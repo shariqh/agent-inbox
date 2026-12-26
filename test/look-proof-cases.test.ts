@@ -66,6 +66,16 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 2: flag needs 2 to 4 options'])
   })
 
+  it('accepts a flag with its own next step, and refuses one that is not text', () => {
+    const c = base()
+    c.seed[1].next_step = 'Pick the soil for the beds.'
+    expect(validateCase(c)).toEqual([])
+    c.seed[1].next_step = ' '
+    expect(validateCase(c)).toEqual(['seed 2: flag next_step must be text'])
+    c.seed[1].next_step = 3
+    expect(validateCase(c)).toEqual(['seed 2: flag next_step must be text'])
+  })
+
   it('numbers a seed from 1', () => {
     const c = base()
     c.seed = [
@@ -122,6 +132,41 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 3: reply needs a flag with ref "nope" before it', 'step 3: unknown ref {ghost}'])
   })
 
+  it('refuses a gone whose selector no earlier see or press checked, naming the step', () => {
+    const c = base()
+    c.steps.push({ do: 'gone', selector: '.answered' })
+    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
+  })
+
+  it('refuses a gone whose see comes after it', () => {
+    const c = base()
+    c.steps.push({ do: 'gone', selector: '.answered' }, { do: 'see', selector: '.answered' })
+    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
+  })
+
+  it('does not take a count, or a see of another selector, for the earlier step', () => {
+    const c = base()
+    c.steps.push({ do: 'count', selector: '.answered', equals: 1 }, { do: 'see', selector: '.answered ' }, { do: 'gone', selector: '.answered' })
+    expect(validateCase(c)).toEqual(['step 6: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
+  })
+
+  it('accepts a gone after a press or a see of the same selector, inside a still step too', () => {
+    const c = base()
+    c.steps.push({ do: 'gone', selector: '.tab' }, { do: 'see', selector: '.card' }, {
+      do: 'still',
+      selectors: ['.tab'],
+      polls: 1,
+      during: [{ do: 'press', selector: '.pill' }, { do: 'gone', selector: '.pill' }, { do: 'gone', selector: '.card' }],
+    })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('names the during step of a gone whose selector nothing checked', () => {
+    const c = base()
+    c.steps.push({ do: 'still', selectors: ['.tab'], polls: 1, during: [{ do: 'press', selector: '.tab' }, { do: 'gone', selector: '.pill' }] })
+    expect(validateCase(c)).toEqual(['step 4, during 2: gone needs an earlier see or press of .pill in view this-mac, other-mac, guest'])
+  })
+
   it('refuses something that is not an object, and an unknown key', () => {
     expect(validateCase(null)).toEqual(['a case must be an object'])
     const c = base()
@@ -133,12 +178,21 @@ describe('validateCase', () => {
 describe('expandCase', () => {
   const c = base() as Case
 
-  it('gives four combinations in order', () => {
-    expect(expandCase(c).map((x) => x.id)).toEqual([
-      'small-this-mac-dark-1440x900',
-      'small-this-mac-dark-1000x700',
-      'small-this-mac-light-1440x900',
-      'small-this-mac-light-1000x700',
+  it('gives every view, theme and size in order, views first', () => {
+    expect(expandCase(c).map((x) => x.id)).toEqual(['this-mac', 'other-mac', 'guest'].flatMap((view) => [
+      `small-${view}-dark-1440x900`,
+      `small-${view}-dark-1000x700`,
+      `small-${view}-light-1440x900`,
+      `small-${view}-light-1000x700`,
+    ]))
+  })
+
+  it('gives only the views a case names', () => {
+    expect(expandCase({ ...c, views: ['guest'] }).map((x) => x.id)).toEqual([
+      'small-guest-dark-1440x900',
+      'small-guest-dark-1000x700',
+      'small-guest-light-1440x900',
+      'small-guest-light-1000x700',
     ])
   })
 
@@ -146,11 +200,11 @@ describe('expandCase', () => {
     expect(expandCase(c)[1]).toEqual({ case: c, view: 'this-mac', theme: 'dark', width: 1000, height: 700, id: 'small-this-mac-dark-1000x700' })
   })
 
-  it('a theme filter keeps two', () => {
-    expect(expandCase(c, { themes: ['light'] }).map((x) => x.id)).toEqual([
-      'small-this-mac-light-1440x900',
-      'small-this-mac-light-1000x700',
-    ])
+  it('a theme filter keeps two in each view', () => {
+    expect(expandCase(c, { themes: ['light'] }).map((x) => x.id)).toEqual(['this-mac', 'other-mac', 'guest'].flatMap((view) => [
+      `small-${view}-light-1440x900`,
+      `small-${view}-light-1000x700`,
+    ]))
   })
 
   it('a size filter and a view filter narrow it further', () => {
@@ -212,24 +266,79 @@ describe('loadCase', () => {
 })
 
 describe('home-today.json', () => {
+  const KITCHEN = '#dashboard [data-session-card][aria-label*=" in kitchen"]'
   const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')
 
   it('validates', () => {
     expect(validateCase(loadCase(file))).toEqual([])
   })
 
-  it('expands to four combinations in this-mac', () => {
-    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual([
-      'home-today-this-mac-dark-1440x900',
-      'home-today-this-mac-dark-1000x700',
-      'home-today-this-mac-light-1440x900',
-      'home-today-this-mac-light-1000x700',
-    ])
+  it('expandCase gives twelve combinations for home-today', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(['this-mac', 'other-mac', 'guest'].flatMap((view) => [
+      `home-today-${view}-dark-1440x900`,
+      `home-today-${view}-dark-1000x700`,
+      `home-today-${view}-light-1440x900`,
+      `home-today-${view}-light-1000x700`,
+    ]))
+  })
+
+  it('checks the guest mark only in guest and the hub\'s name only in other-mac', () => {
+    const c = loadCase(file)
+    const sees = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'see').map((s) => s.selector)
+    const answered = '#needsYouList .nrow.answered[data-card-id="{soil}"]'
+    // and, in every view, the board row's Details and More open
+    const open = ['details.card-context[open]', 'details.disposition-menu[open]'].map((d) => `#needsYouList .nrow.nrow-row .nrow-card ${d}`)
+    expect(sees('this-mac')).toEqual([answered, KITCHEN, ...open])
+    expect(sees('guest')).toEqual([answered, 'html[data-guest]', ...open])
+    expect(sees('other-mac')).toEqual([answered, '.brand-copy small', KITCHEN, ...open])
+    expect(stepsFor(c, 'other-mac').find((s) => s.do === 'see' && s.selector === '.brand-copy small'))
+      .toMatchObject({ text: 'studio\u2019s Inbox', exact: true })
   })
 
   it('counts the asks by their item class, so the board row (nrow-row) is not counted', () => {
     const steps = loadCase(file).steps as Array<{ do: string; selector?: string; equals?: number }>
     const count = steps.find((step) => step.do === 'count')
     expect(count).toEqual({ do: 'count', selector: '#needsYouList .nrow.nrow-item', equals: 3 })
+  })
+
+  it('proves a guest sees no kitchen card by the selector the owner\'s views see one with', () => {
+    const c = loadCase(file)
+    const counts = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'count' && s.selector === KITCHEN)
+    expect(counts('guest')).toEqual([{ do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] }])
+    expect(counts('this-mac')).toEqual([])
+    expect(counts('other-mac')).toEqual([])
+  })
+
+  it('gives each ask its own next step, so their rows are told apart in pictures', () => {
+    const flags = loadCase(file).seed.filter((op) => op.op === 'flag')
+    const steps = flags.map((op) => (op.op === 'flag' ? op.next_step : undefined))
+    expect(steps.every((step) => typeof step === 'string')).toBe(true)
+    expect(new Set(steps).size).toBe(flags.length)
+    expect(flags).toHaveLength(3)
+  })
+
+  it('opens each disclosure of the board row\'s card with a press, takes its picture and measures it', () => {
+    const steps = loadCase(file).steps as Array<{ do: string; selector?: string; name?: string; scope?: string }>
+    const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
+    expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
+      'press', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
+    ])
+  })
+
+  it('proves each disclosure is open before its picture and measure, and Details closed again before More', () => {
+    // the measure scope is the whole card, whose own text and controls are always shown, so a measure alone
+    // passes on a card whose disclosure never opened; the card itself is removed when it closes
+    const card = '#needsYouList .nrow.nrow-row .nrow-card'
+    const steps = loadCase(file).steps as Array<{ do: string; selector?: string; name?: string; equals?: number; views?: string[] }>
+    const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
+    const checks = steps.slice(at + 1).filter((s) => s.do === 'see' || s.do === 'count')
+    expect(checks).toEqual([
+      { do: 'see', selector: `${card} details.card-context[open]` },
+      { do: 'count', selector: `${card} details.card-context[open]`, equals: 0 },
+      { do: 'see', selector: `${card} details.disposition-menu[open]` },
+    ])
+    const before = (name: string) => steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]
+    expect(before('details')).toBe(checks[0])
+    expect(before('more')).toBe(checks[2])
   })
 })

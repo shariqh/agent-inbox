@@ -2,11 +2,19 @@
 // their exact errors, run as a real command; the page it attaches to; and the report it writes. No viewer
 // or browser starts here: every command run below stops at its arguments.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
 import { basename, join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { emptyMeasure, parseRunArgs, pickViewerPage, pollsIn, reportOf, startSource, type ComboResult } from '../scripts/look-proof/proof.mjs'
+import type { Page } from '../scripts/look-proof/cdp.mjs'
+import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
+import { aimPress, markPress, pressResult } from '../scripts/look-proof/measure.mjs'
+import {
+  confirmSeeded, emptyMeasure, hubVersion, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, surfacesCommand, unseenItems,
+  type ComboResult,
+} from '../scripts/look-proof/proof.mjs'
+import { surfacesMarkdown } from '../scripts/look-proof/surfaces.mjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const REPO = resolve(import.meta.dirname, '..')
@@ -55,10 +63,58 @@ describe('the run command refuses bad arguments', () => {
   it('refuses attach mode with more than one combination before it starts anything', async () => {
     const result = await run('run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db')
     expect(result.status).toBe(1)
-    expect(result.stderr).toBe('look-proof: attach mode runs one combination on one fresh store, not 4: '
+    expect(result.stderr).toBe('look-proof: attach mode runs one combination on one fresh store, not 12: '
       + 'pick one --theme and one --size (and one case and view), and start the app on a new database for each run\n')
-    const two = await run('run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db', '--theme', 'dark')
+    const two = await run('run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db', '--theme', 'dark', '--view', 'this-mac')
     expect(two.stderr).toMatch(/^look-proof: attach mode runs one combination on one fresh store, not 2: /)
+  })
+
+  it('refuses attach mode in a view other than this-mac before it starts anything', async () => {
+    const result = await run('run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db',
+      '--theme', 'dark', '--size', '1440x900', '--view', 'guest')
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe("look-proof: attach mode drives this Mac's own page, so it runs only --view this-mac, not guest\n")
+  })
+
+  it('refuses attach mode with a case that seeds no ask before it starts anything', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const file = join(root, 'no-ask.json')
+    writeFileSync(file, JSON.stringify({
+      name: 'no-ask',
+      about: 'One working session in garden and no ask.',
+      seed: [{ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' }],
+      steps: [{ do: 'picture', name: 'home' }],
+    }))
+    const result = await runIn({ PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }, 'run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411',
+      '--db', '/tmp/x/inbox.db', '--case', file, '--theme', 'dark', '--size', '1440x900', '--view', 'this-mac')
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe('look-proof: attach mode needs a case that seeds at least one ask (a flag op), and no-ask seeds none: '
+      + 'without one it cannot confirm the viewer reads --db\n')
+    expect(readdirSync(tmp)).toEqual([])
+  })
+
+  it('refuses two combinations with one id, naming it, before it makes any folder', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const out = join(root, 'out')
+    const env = { PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }
+    const home = join(REPO, 'scripts', 'look-proof', 'cases', 'home-today.json')
+    const twin = join(root, 'twin.json')
+    writeFileSync(twin, readFileSync(home, 'utf8'))
+    const repeated = (id: string) => `look-proof: two combinations have the id ${id}, so they would share one folder and overwrite `
+      + "each other's pictures: give each case its own name, and each --case, --view, --theme and --size once\n"
+
+    // the same --case twice, and two files whose cases share one name
+    for (const args of [['--case', home, '--case', home], ['--case', home, '--case', twin]]) {
+      const result = await runIn(env, 'run', '--out', out, ...args)
+      expect(result.status).toBe(1)
+      expect(result.stderr).toBe(repeated('home-today-this-mac-dark-1440x900'))
+      expect(readdirSync(tmp)).toEqual([])
+      expect(existsSync(out)).toBe(false)
+    }
   })
 
   it('refuses an --out and a $TMPDIR inside .agent-inbox before it makes any folder', async () => {
@@ -89,6 +145,31 @@ describe('the run command refuses bad arguments', () => {
     const none = await run()
     expect(none.status).toBe(1)
     expect(none.stderr).toMatch(/^look-proof: usage: /)
+  })
+})
+
+describe('the surfaces command', () => {
+  it('prints the list, and writes nothing, without --write', async () => {
+    const printed: string[] = []
+    surfacesCommand(['surfaces'], (text) => printed.push(text))
+    expect(printed).toEqual([surfacesMarkdown(REPO)])
+    const result = await run('surfaces')
+    expect(result.status).toBe(0)
+    expect(result.stdout).toBe(surfacesMarkdown(REPO))
+    expect(result.stderr).toBe('')
+  })
+
+  it('refuses an extra word with its usage', async () => {
+    expect(() => surfacesCommand(['surfaces', 'extra'], () => {})).toThrow('usage: proof.mjs surfaces [--write]')
+    const result = await run('surfaces', 'extra')
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe('look-proof: usage: proof.mjs surfaces [--write]\n')
+    expect(result.stdout).toBe('')
+  })
+
+  it('is named in the usage a missing command prints', async () => {
+    const none = await run()
+    expect(none.stderr).toMatch(/^look-proof: usage: proof\.mjs run .*, or proof\.mjs surfaces \[--write\]\n$/)
   })
 })
 
@@ -264,5 +345,138 @@ describe('emptyMeasure', () => {
     expect(emptyMeasure({ ...base, marks: 2, unmeasuredMarks: 2 })).toEqual(['no mark could be measured for contrast (2 found, 2 unmeasured)'])
     expect(emptyMeasure({ ...base, marks: 2, unmeasuredMarks: 1 })).toEqual([])
     expect(emptyMeasure({ ...base, controls: 0 })).toEqual(['no control under main to check for overlap'])
+  })
+})
+
+describe('pressStep', () => {
+  // a page whose recorder answers with `recorded`; the press itself is a no-op
+  function pageThatRecords(recorded: { clicks: number; landed: boolean; trusted: boolean; target: string | null }): Page {
+    const answers = new Map<unknown, unknown>([[markPress, true], [aimPress, { x: 10, y: 20, hit: true }], [pressResult, recorded]])
+    return {
+      evaluate: async (fn: unknown) => answers.get(fn),
+      mouse: async () => {},
+    } as unknown as Page
+  }
+
+  it('passes a landed press whose click was trusted', async () => {
+    const r = await pressStep(pageThatRecords({ clicks: 1, landed: true, trusted: true, target: 'button#go' }), '#go')
+    expect(r).toEqual({ ok: true, problems: [], landed: true, trusted: true, hit: true, target: 'button#go' })
+  })
+
+  it('fails a landed press whose click was not trusted, with its own sentence', async () => {
+    const r = await pressStep(pageThatRecords({ clicks: 1, landed: true, trusted: false, target: 'button#go' }), '#go')
+    expect(r.ok).toBe(false)
+    expect(r.landed).toBe(true)
+    expect(r.trusted).toBe(false)
+    expect(r.problems).toEqual(['the click on #go was not trusted: a page script clicked it, not the real press'])
+  })
+
+  it('reports a press that did not land, trusted or not', async () => {
+    const r = await pressStep(pageThatRecords({ clicks: 0, landed: false, trusted: false, target: null }), '#go')
+    expect(r.ok).toBe(false)
+    expect(r.problems).toEqual(['the press on #go did not land: 0 clicks'])
+  })
+})
+
+describe('unseenItems', () => {
+  const answer = {
+    needsYou: [{ project: 'garden', items: [{ id: 'soil' }, { id: 'fence' }] }, { project: 'kitchen', items: [{ id: 'jars' }] }],
+    notes: [{ project: 'garden', items: [{ id: 'note' }] }],
+    done: [{ id: 'old' }],
+    history: { closed: 1 },
+  }
+
+  it('is empty when every seeded item is in the answer, in any group', () => {
+    expect(unseenItems(['soil', 'jars', 'note', 'old'], answer)).toEqual([])
+    expect(unseenItems([], answer)).toEqual([])
+  })
+
+  it('lists each seeded item the answer lacks, in order', () => {
+    expect(unseenItems(['tomatoes', 'soil', 'beans'], answer)).toEqual(['tomatoes', 'beans'])
+  })
+
+  it('lists every item when the answer is not the items shape', () => {
+    expect(unseenItems(['soil'], null)).toEqual(['soil'])
+    expect(unseenItems(['soil'], { needsYou: 'x', notes: [{ items: 'y' }], done: [null] })).toEqual(['soil'])
+  })
+})
+
+let server: Server | null = null
+// one set for the whole file, so each stand-in gets a port no earlier test used: fetch keeps
+// idle sockets to a port it has asked, and one to a closed stand-in fails the next request there
+const standInPorts = new Set<number>()
+afterEach(async () => {
+  if (server) await new Promise((done) => server!.close(done))
+  server = null
+})
+
+/** A small viewer stand-in on 127.0.0.1 at a port from pickPort; it records the paths asked for. */
+async function viewerAnswering(status: number, body: unknown): Promise<{ port: number; asked: string[] }> {
+  const asked: string[] = []
+  const port = await pickPort(portIsFree, standInPorts)
+  server = createServer((req, res) => {
+    asked.push(`${req.method} ${req.url}`)
+    // no socket outlives an answer, so none can be reused after the stand-in closes
+    res.writeHead(status, { 'content-type': 'application/json', connection: 'close' })
+    res.end(JSON.stringify(body))
+  })
+  await new Promise<void>((done) => server!.listen(port, '127.0.0.1', done))
+  return { port, asked }
+}
+
+describe('hubVersion', () => {
+  it("reads studio's version through the proxy", async () => {
+    const { port, asked } = await viewerAnswering(200, { current: '3.15.1' })
+    expect(await hubVersion(port)).toBe('3.15.1')
+    expect(asked).toEqual(['GET /api/version'])
+  })
+
+  it('throws when the answer has no string "current", instead of giving the page an empty version', async () => {
+    for (const body of [{}, { current: 3 }, null]) {
+      const { port } = await viewerAnswering(200, body)
+      await expect(hubVersion(port)).rejects.toThrow(
+        `studio's remote entry answered /api/version through the proxy without a version: no string "current" in its answer`,
+      )
+      await new Promise((done) => server!.close(done))
+      server = null
+    }
+  })
+
+  it('refuses a forbidden port before it asks anything', async () => {
+    await expect(hubVersion(4392)).rejects.toBeInstanceOf(UnsafeRunError)
+  })
+})
+
+describe('confirmSeeded', () => {
+  it('resolves when the viewer lists every seeded item', async () => {
+    const { port, asked } = await viewerAnswering(200, { needsYou: [{ project: 'garden', items: [{ id: 'soil' }] }], notes: [], done: [] })
+    await expect(confirmSeeded(port, ['soil'])).resolves.toBeUndefined()
+    expect(asked).toEqual(['GET /api/items'])
+  })
+
+  it('stops with UnsafeRunError naming the items the viewer does not list', async () => {
+    const { port } = await viewerAnswering(200, { needsYou: [{ project: 'garden', items: [{ id: 'soil' }] }], notes: [], done: [] })
+    const refused = confirmSeeded(port, ['soil', 'fence'])
+    await expect(refused).rejects.toBeInstanceOf(UnsafeRunError)
+    await expect(confirmSeeded(port, ['soil', 'fence'])).rejects.toThrow(
+      `the viewer on ${port} does not list fence, which this run seeded: it reads another store than --db`,
+    )
+  })
+
+  it('stops with UnsafeRunError when the viewer does not answer with items', async () => {
+    const { port } = await viewerAnswering(500, { error: 'no' })
+    await expect(confirmSeeded(port, ['soil'])).rejects.toThrow(`the viewer on ${port} answered /api/items with 500`)
+    await expect(confirmSeeded(port, ['soil'])).rejects.toBeInstanceOf(UnsafeRunError)
+  })
+
+  it('refuses a forbidden port before it asks anything', async () => {
+    await expect(confirmSeeded(4319, ['soil'])).rejects.toBeInstanceOf(UnsafeRunError)
+  })
+
+  it('refuses to confirm nothing: no seeded ask, no request', async () => {
+    const { port, asked } = await viewerAnswering(200, { needsYou: [], notes: [], done: [] })
+    await expect(confirmSeeded(port, [])).rejects.toThrow('no seeded ask to look for: the viewer cannot be confirmed to read --db')
+    await expect(confirmSeeded(port, [])).rejects.toBeInstanceOf(UnsafeRunError)
+    expect(asked).toEqual([])
   })
 })

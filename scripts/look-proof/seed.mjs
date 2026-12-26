@@ -15,7 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import Database from 'better-sqlite3'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { TSX, UnsafeRunError, assertSafe, checkPort, recordPid, stopRecorded } from './env.mjs'
+import { TSX, UnsafeRunError, assertSafe, checkPort, commandOf, recordPid, stopRecorded } from './env.mjs'
 
 const TAIL_BYTES = 8 * 1024
 // the most `age` may move a claim back: CLAIM_COLD_MS (src/store.ts) is 30 minutes, past which the claim reads as idle
@@ -36,7 +36,7 @@ const SEEDED = Object.freeze({
 const choices = (labels) => labels.map((label, i) => (i === 0 ? { label, recommended: true } : { label }))
 
 export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
-  /** @type {Map<string, { client: Client, transport: StdioClientTransport, pid: number, project: string, doing: string, tail: () => string }>} */
+  /** @type {Map<string, { client: Client, transport: StdioClientTransport, pid: number, command: string, project: string, doing: string, tail: () => string }>} */
   const sessions = new Map()
   const refs = {}
   const pids = []
@@ -45,9 +45,12 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
     assertSafe(guard())
     const cwd = join(dirname(env.HOME), 'work', project)
     mkdirSync(cwd, { recursive: true })
+    // the SDK spawns it without a shell (cross-spawn, shell: false), so ps shows exactly this command
+    const args = ['--import', TSX, join(repo, 'src', 'mcp-server.ts'), '--project', project]
+    const command = commandOf(process.execPath, args)
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: ['--import', TSX, join(repo, 'src', 'mcp-server.ts'), '--project', project],
+      args,
       cwd,
       env,
       stderr: 'pipe',
@@ -70,9 +73,9 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
       await client.close()
       throw new Error(`the MCP server for session ${name} has no pid\n${tail()}`)
     }
-    recordPid(runRoot, { pid, executable: process.execPath, what: `MCP server for session ${name} (${project})` })
+    recordPid(runRoot, { pid, command, what: `MCP server for session ${name} (${project})` })
     pids.push(pid)
-    const session = { client, transport, pid, project, doing: '', tail }
+    const session = { client, transport, pid, command, project, doing: '', tail }
     sessions.set(name, session)
     return session
   }
@@ -151,6 +154,8 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
             kind: 'question',
             title: op.title,
             ...SEEDED,
+            // the page shows an ask's next step as its row's headline, so a case tells its asks apart by it
+            next_step: op.next_step ?? SEEDED.next_step,
             impact: 'The agent waits for this answer.',
             options: choices(op.options),
           })
@@ -184,7 +189,7 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
       for (const [name, session] of sessions) {
         sessions.delete(name)
         try {
-          const ours = session.transport.pid === null || stopRecorded(session.pid, process.execPath, () => {})
+          const ours = session.transport.pid === null || stopRecorded(session.pid, session.command, () => {})
           // ps no longer shows our server: give an exit that is still being reported a moment to land
           if (!ours) await delay(CLOSE_GRACE_MS)
           if (ours || session.transport.pid === null) {

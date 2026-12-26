@@ -5,9 +5,11 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
+import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CHROME_ARGS,
+  FIXED_ENV,
   FORBIDDEN_PORTS,
   PORT_RANGE,
   UnsafeRunError,
@@ -18,12 +20,14 @@ import {
   checkRun,
   childEnv,
   chromeEnv,
+  commandOf,
   forbiddenRoots,
   isOurProcess,
   macPaths,
   makeRun,
   pickPort,
   recordPid,
+  releasePorts,
   resolvedPath,
   startChrome,
   stopRecorded,
@@ -35,8 +39,9 @@ afterEach(vi.unstubAllEnvs)
 
 const CHILD_KEYS = [
   'AGENT_INBOX_DB', 'AGENT_INBOX_GH', 'AGENT_INBOX_MACHINE', 'AGENT_INBOX_MESH_DIR', 'AGENT_INBOX_OWNER_TOKEN',
-  'AGENT_INBOX_PORT', 'AGENT_INBOX_RUNTIME_ROOT', 'HOME', 'PATH', 'TMPDIR', 'TZ',
+  'AGENT_INBOX_PORT', 'AGENT_INBOX_RUNTIME_ROOT', 'HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'TMPDIR', 'TZ', 'USER',
 ]
+const COMBO = 'home-today-this-mac-dark-1440x900'
 
 /** A scratch root with a fake home whose .agent-inbox is a real folder, and the forbidden roots of that home. */
 function setup(): { root: string; forbidden: string[] } {
@@ -45,8 +50,8 @@ function setup(): { root: string; forbidden: string[] } {
   return { root, forbidden: forbiddenRoots([join(root, 'fakehome')]) }
 }
 
-function laptopEnv(runRoot: string, port = 4400): Record<string, string> {
-  return childEnv({ runRoot, mac: 'laptop', port, ownerToken: 'owner-token' })
+function laptopEnv(runRoot: string, port = 4400, combo = COMBO): Record<string, string> {
+  return childEnv({ runRoot, combo, mac: 'laptop', port, ownerToken: 'owner-token' })
 }
 
 describe('constants', () => {
@@ -59,11 +64,17 @@ describe('constants', () => {
 })
 
 describe('macPaths', () => {
-  it('puts each Mac in its own folder and shares tmp', () => {
-    expect(macPaths('/r', 'studio')).toEqual({
-      home: '/r/studio/home', db: '/r/studio/db/inbox.db', mesh: '/r/studio/mesh',
-      runtime: '/r/studio/runtime', work: '/r/studio/work', tmp: '/r/tmp',
+  it('puts each Mac in its own folder inside the combination\'s folder and shares tmp', () => {
+    expect(macPaths('/r', COMBO, 'studio')).toEqual({
+      home: `/r/${COMBO}/studio/home`, db: `/r/${COMBO}/studio/db/inbox.db`, mesh: `/r/${COMBO}/studio/mesh`,
+      runtime: `/r/${COMBO}/studio/runtime`, work: `/r/${COMBO}/studio/work`, tmp: '/r/tmp',
     })
+  })
+
+  it('refuses a combination id that is not one plain folder name, or names a shared folder', () => {
+    for (const combo of ['', '..', '.', 'a/b', '../x', 'A-b', 'tmp', 'chrome', 'chrome-home', '-x']) {
+      expect(() => macPaths('/r', combo, 'laptop'), combo).toThrow(UnsafeRunError)
+    }
   })
 })
 
@@ -74,17 +85,48 @@ describe('childEnv', () => {
     vi.stubEnv('XDG_DATA_HOME', '/x')
     const env = laptopEnv(root)
     expect(Object.keys(env).sort()).toEqual(CHILD_KEYS)
-    expect(env.HOME).toBe(`${root}/laptop/home`)
+    expect(env.HOME).toBe(`${root}/${COMBO}/laptop/home`)
     expect(env).toMatchObject({
-      TZ: 'UTC', TMPDIR: `${root}/tmp`, AGENT_INBOX_DB: `${root}/laptop/db/inbox.db`, AGENT_INBOX_PORT: '4400',
+      TZ: 'UTC', TMPDIR: `${root}/tmp`, AGENT_INBOX_DB: `${root}/${COMBO}/laptop/db/inbox.db`, AGENT_INBOX_PORT: '4400',
       AGENT_INBOX_MACHINE: 'laptop', AGENT_INBOX_GH: '/usr/bin/false', AGENT_INBOX_OWNER_TOKEN: 'owner-token',
     })
   })
 
   it('takes the attach database and the PATH it is given', () => {
-    const env = childEnv({ runRoot: '/r', mac: 'studio', port: 4401, ownerToken: 't', path: '/usr/bin:/bin', db: '/t/r/db/inbox.db' })
+    const env = childEnv({ runRoot: '/r', combo: COMBO, mac: 'studio', port: 4401, ownerToken: 't', path: '/usr/bin:/bin', db: '/t/r/db/inbox.db' })
     expect(env.PATH).toBe('/usr/bin:/bin')
     expect(env.AGENT_INBOX_DB).toBe('/t/r/db/inbox.db')
+  })
+
+  it('gives two combinations of one run no HOME, mesh folder, runtime root or database in common', () => {
+    const { root, forbidden } = setup()
+    const dark = laptopEnv(root, 4400, 'home-today-this-mac-dark-1440x900')
+    const light = laptopEnv(root, 4401, 'home-today-this-mac-light-1440x900')
+    for (const key of ['HOME', 'AGENT_INBOX_MESH_DIR', 'AGENT_INBOX_RUNTIME_ROOT', 'AGENT_INBOX_DB']) {
+      expect(dark[key], key).not.toBe(light[key])
+      expect(dark[key]!.startsWith(`${root}/home-today-this-mac-dark-1440x900/`), key).toBe(true)
+      expect(light[key]!.startsWith(`${root}/home-today-this-mac-light-1440x900/`), key).toBe(true)
+    }
+    // the shared temporary folder is the one thing they keep in common
+    expect(dark.TMPDIR).toBe(light.TMPDIR)
+    expect(checkRun(dark, { runRoot: root, forbidden })).toEqual([])
+    expect(checkRun(light, { runRoot: root, forbidden })).toEqual([])
+  })
+
+  it('fixes the four variables the MCP SDK would copy from the parent', () => {
+    expect(FIXED_ENV).toEqual({ LOGNAME: 'owner', SHELL: '/usr/bin/false', TERM: 'dumb', USER: 'owner' })
+    expect(Object.isFrozen(FIXED_ENV)).toBe(true)
+    vi.stubEnv('LOGNAME', 'parent-logname')
+    vi.stubEnv('SHELL', '/bin/parent-shell')
+    vi.stubEnv('TERM', 'parent-term')
+    vi.stubEnv('USER', 'parent-user')
+    const env = laptopEnv('/r')
+    expect(env).toMatchObject(FIXED_ENV)
+    // what StdioClientTransport hands the server: the SDK's inherited variables, then the given environment over them
+    const handed = { ...getDefaultEnvironment(), ...env }
+    expect(Object.keys(handed).sort()).toEqual(CHILD_KEYS)
+    expect(handed).toMatchObject(FIXED_ENV)
+    expect(Object.values(handed).some((v) => v.startsWith('parent-') || v === '/bin/parent-shell')).toBe(false)
   })
 })
 
@@ -98,7 +140,7 @@ describe('chromeEnv and CHROME_ARGS', () => {
     expect(env.TMPDIR!.startsWith(`${root}/`)).toBe(true)
   })
 
-  it('CHROME_ARGS fences the network', () => {
+  it('CHROME_ARGS is pinned to this exact list', () => {
     const { root } = setup()
     const args = CHROME_ARGS(4401, root)
     expect(args).toContain('--disable-background-networking')
@@ -189,6 +231,37 @@ describe('checkRun', () => {
     expect(problems.some((p) => p.includes('AGENT_INBOX_PORT'))).toBe(true)
   })
 
+  it('refuses a fixed variable that is missing or changed, as the SDK would fill or keep it', () => {
+    const { root, forbidden } = setup()
+    const missing: Record<string, string> = { ...laptopEnv(root) }
+    delete missing.USER
+    expect(checkRun(missing, { runRoot: root, forbidden })).toEqual(['USER is missing: it must be owner'])
+    const changed = { ...laptopEnv(root), SHELL: '/bin/zsh', TERM: 'xterm-256color' }
+    expect(checkRun(changed, { runRoot: root, forbidden })).toEqual([
+      'SHELL is /bin/zsh: it must be /usr/bin/false',
+      'TERM is xterm-256color: it must be dumb',
+    ])
+  })
+
+  it('compares the run folder exactly, so a folder named in another case is outside it', () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'look-proof-aBcDeF')
+    const other = join(root, 'look-proof-AbCdEf')
+    const env = { ...laptopEnv(run), HOME: join(other, COMBO, 'laptop', 'home') }
+    const problems = checkRun(env, { runRoot: run, forbidden })
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatch(/^HOME \(.*look-proof-AbCdEf.*\) lies outside the run folder .*look-proof-aBcDeF$/)
+  })
+
+  it.runIf(process.platform === 'darwin')('still refuses .Agent-Inbox in another case on macOS', () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'fakehome', '.Agent-Inbox', 'run')
+    const problems = checkRun(laptopEnv(run), { runRoot: run, forbidden })
+    expect(problems.some((p) => p.startsWith('the run folder') && p.includes('.agent-inbox'))).toBe(true)
+    expect(problems.some((p) => p.startsWith('HOME') && p.includes('.agent-inbox'))).toBe(true)
+    expect(checkOutside(join(root, 'fakehome', '.AGENT-INBOX', 'out'), forbidden, '--out')).toHaveLength(1)
+  })
+
   it('refuses a variable childEnv does not set', () => {
     const { root, forbidden } = setup()
     const problems = checkRun({ ...laptopEnv(root), XDG_DATA_HOME: '/x' }, { runRoot: root, forbidden })
@@ -247,6 +320,22 @@ describe('checkAttach', () => {
     expect(checkAttach({ db: 'r/db/inbox.db', viewerPort: 4401, devtoolsPort: 4402, forbidden, tmp: join(root, 't') }).length).toBeGreaterThan(0)
   })
 
+  it('compares the temporary folder exactly, so one named in another case is outside it', () => {
+    const { root, forbidden } = setup()
+    const problems = checkAttach({
+      db: join(root, 'look-proof-AbCdEf', 'inbox.db'), viewerPort: 4401, devtoolsPort: 4402, forbidden, tmp: join(root, 'look-proof-aBcDeF'),
+    })
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatch(/^the database .* lies outside the temporary folder /)
+  })
+
+  it.runIf(process.platform === 'darwin')('checkAttach still refuses a database under .AGENT-INBOX on macOS', () => {
+    const { root, forbidden } = setup()
+    const problems = checkAttach({ db: join(root, 'fakehome', '.AGENT-INBOX', 'inbox.db'), viewerPort: 4401, devtoolsPort: 4402, forbidden, tmp: root })
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatch(/lies inside .*\.agent-inbox$/)
+  })
+
   it('checkAttach accepts a database inside the temporary folder on two free ports', () => {
     const { root, forbidden } = setup()
     expect(checkAttach({ db: join(root, 't', 'r', 'db', 'inbox.db'), viewerPort: 4401, devtoolsPort: 4402, forbidden, tmp: join(root, 't') })).toEqual([])
@@ -271,27 +360,84 @@ describe('pickPort', () => {
     await expect(pickPort(async () => false, new Set())).rejects.toThrow('no free port in 4400-4499')
     await expect(pickPort(async () => false, new Set())).rejects.toBeInstanceOf(UnsafeRunError)
   })
+
+  it('pickPort takes a port the run has not used before one it freed, and a freed one when no other is left', async () => {
+    const used = new Set([4400, 4401])
+    const taken = new Set<number>()
+    expect(await pickPort(async () => true, taken, used)).toBe(4402)
+    expect(used.has(4402) && taken.has(4402)).toBe(true)
+    // every port but the freed 4400 and 4401 is held by another program
+    expect(await pickPort(async (p) => p < 4402, taken, used)).toBe(4400)
+  })
+})
+
+describe('releasePorts', () => {
+  it('frees each port that is closed again, and keeps one that is still open', async () => {
+    const taken = new Set([4400, 4401, 4402, 4410])
+    const open = await releasePorts([4400, 4401, 4402], taken, async (p) => p !== 4401)
+    expect(open).toEqual([4401])
+    expect([...taken].sort()).toEqual([4401, 4410])
+  })
+
+  it('a run of four cases in every view no longer runs out of ports', async () => {
+    // Chrome's port, then per combination a viewer, and for studio its remote entry and proxy; 48 combinations
+    const taken = new Set<number>()
+    const used = new Set<number>()
+    const listening = new Set<number>()
+    const free = async (p: number) => !listening.has(p)
+    const listen = async () => {
+      const port = await pickPort(free, taken, used)
+      listening.add(port)
+      return port
+    }
+    await listen()
+    for (let combo = 0; combo < 48; combo++) {
+      const ports = [await listen()]
+      if (combo % 3 !== 0) ports.push(await listen(), await listen())
+      // the combination's processes stop, and their ports close
+      for (const port of ports) listening.delete(port)
+      expect(await releasePorts(ports, taken, free)).toEqual([])
+    }
+    expect(taken.size).toBe(1)
+    expect(used.size).toBe(100)
+  })
 })
 
 describe('isOurProcess', () => {
-  it('matches the pid and the executable only', () => {
+  it('matches the pid and the whole recorded command only', () => {
     const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-    const line = ` 4242 ${chrome} --headless`
-    expect(isOurProcess(line, 4242, chrome)).toBe(true)
-    expect(isOurProcess(line, 4243, chrome)).toBe(false)
-    expect(isOurProcess(' 4242 /usr/bin/other', 4242, chrome)).toBe(false)
-    expect(isOurProcess('', 4242, chrome)).toBe(false)
+    const command = commandOf(chrome, ['--headless', '--user-data-dir=/private/tmp/look-proof-AbC123/chrome'])
+    const line = ` 4242 ${command}`
+    expect(isOurProcess(line, 4242, command)).toBe(true)
+    expect(isOurProcess(line, 4243, command)).toBe(false)
+    expect(isOurProcess(' 4242 /usr/bin/other', 4242, command)).toBe(false)
+    expect(isOurProcess('', 4242, command)).toBe(false)
+  })
+
+  it('refuses a process whose command differs after the executable', () => {
+    const node = '/usr/local/bin/node'
+    const viewer = commandOf(node, ['--import', 'file:///repo/node_modules/tsx/dist/loader.mjs', 'src/viewer-server.ts'])
+    // the same node running another program, the same program with more arguments, or the executable alone
+    expect(isOurProcess(` 4242 ${node} /elsewhere/server.mjs`, 4242, viewer)).toBe(false)
+    expect(isOurProcess(` 4242 ${viewer} --port 4400`, 4242, viewer)).toBe(false)
+    expect(isOurProcess(` 4242 ${node}`, 4242, viewer)).toBe(false)
+    expect(isOurProcess(` 4242 ${viewer}`, 4242, node)).toBe(false)
+  })
+
+  it('commandOf joins the executable and its arguments with spaces, as ps shows them', () => {
+    expect(commandOf('/a b/c', ['--x=1', 'MAP * ^NOTFOUND'])).toBe('/a b/c --x=1 MAP * ^NOTFOUND')
+    expect(commandOf('/bin/x', [])).toBe('/bin/x')
   })
 })
 
 describe('recordPid', () => {
   it('recordPid keeps every entry', () => {
     const { root } = setup()
-    recordPid(root, { pid: 4242, executable: '/usr/bin/node', what: 'viewer laptop' })
-    recordPid(root, { pid: 4243, executable: '/usr/bin/chrome', what: 'chrome' })
+    recordPid(root, { pid: 4242, command: '/usr/bin/node src/viewer-server.ts', what: 'viewer laptop' })
+    recordPid(root, { pid: 4243, command: '/usr/bin/chrome --headless', what: 'chrome' })
     expect(JSON.parse(readFileSync(join(root, 'pids.json'), 'utf8'))).toEqual([
-      { pid: 4242, executable: '/usr/bin/node', what: 'viewer laptop' },
-      { pid: 4243, executable: '/usr/bin/chrome', what: 'chrome' },
+      { pid: 4242, command: '/usr/bin/node src/viewer-server.ts', what: 'viewer laptop' },
+      { pid: 4243, command: '/usr/bin/chrome --headless', what: 'chrome' },
     ])
   })
 })
@@ -351,23 +497,28 @@ describe('stopRecorded', () => {
     child = null
   })
 
-  it('signals only the pid running the recorded executable, and nothing once it is gone', async () => {
-    child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { env: { PATH: process.env.PATH ?? '' }, stdio: 'ignore' })
+  it('signals only the pid running the whole recorded command, and nothing once it is gone', async () => {
+    const args = ['-e', 'setTimeout(() => {}, 30000)']
+    child = spawn(process.execPath, args, { env: { PATH: process.env.PATH ?? '' }, stdio: 'ignore' })
     await once(child, 'spawn')
     const pid = child.pid!
     const exited = once(child, 'exit')
+    const command = commandOf(process.execPath, args)
 
     const wrong = vi.fn()
     expect(stopRecorded(pid, '/usr/bin/false', wrong)).toBe(false)
+    // a stale id that another node program now holds: the same executable, another script
+    expect(stopRecorded(pid, commandOf(process.execPath, ['/elsewhere/server.mjs']), wrong)).toBe(false)
+    expect(stopRecorded(pid, process.execPath, wrong)).toBe(false)
     expect(wrong).not.toHaveBeenCalled()
 
     const right = vi.fn(() => child!.kill('SIGTERM'))
-    expect(stopRecorded(pid, process.execPath, right)).toBe(true)
+    expect(stopRecorded(pid, command, right)).toBe(true)
     expect(right).toHaveBeenCalledTimes(1)
     await exited
 
     const late = vi.fn()
-    expect(stopRecorded(pid, process.execPath, late)).toBe(false)
+    expect(stopRecorded(pid, command, late)).toBe(false)
     expect(late).not.toHaveBeenCalled()
   })
 })

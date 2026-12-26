@@ -58,7 +58,8 @@ type Exceptions = ReadonlyArray<string | { selector: string }>
 export function installRecorder(win: Win): void
 export function markPress(win: Win, selector: string): boolean
 export function aimPress(win: Win): { x: number; y: number; hit: boolean } | null
-export function pressResult(win: Win): { clicks: number; landed: boolean; target: string | null }
+/** `clicks` counts a label's click and the one the browser then sends its control as one; `trusted` is true only for a landed, trusted click. */
+export function pressResult(win: Win): { clicks: number; landed: boolean; trusted: boolean; target: string | null }
 export function collectTexts(win: Win, scope: string, exceptions?: Exceptions): TextSample[]
 export function collectMarks(win: Win, selectors: readonly string[]): MarkSample[]
 export function collectControls(win: Win, scope: string, exceptions?: Exceptions): ControlSample[]

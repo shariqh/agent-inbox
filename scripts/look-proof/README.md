@@ -1,9 +1,9 @@
 # look-proof: the proof tool
 
 `look-proof` checks the Inbox page the way a person meets it: in a real browser, with real
-mouse and key input, in both themes and at two window sizes. It starts its own viewer and a
-headless Chrome, fills a fresh store through real MCP calls, runs a case's steps, and writes a
-report and pictures. Every byte of state it makes lives in one temporary folder.
+mouse and key input, in both themes and at two window sizes, and in three views. It starts its
+own viewer and a headless Chrome, fills a fresh store through real MCP calls, runs a case's steps,
+and writes a report and pictures. Every byte of state it makes lives in one temporary folder.
 
 ## Why it exists
 
@@ -12,87 +12,228 @@ does not: when the page rebuilds a row between the press and the release, Chrome
 at all, or sends it to an ancestor of the button, and the answer is lost. jsdom cannot show
 this, because it has no layout and no real input. `look-proof` presses with real input events
 at the centre of the element, records where the click lands, and reports a press that landed
-anywhere else as "did not land". It also measures what a picture alone would miss:
+anywhere else as "did not land". It also records whether the click was trusted, that is made by
+the browser from real input: a press whose click landed but was not trusted (a page script calling
+`el.click()`) fails as "not trusted", so it can never count as a press. And it measures what a
+picture alone would miss:
 
 - text contrast of at least 4.5 to 1, and 3 to 1 for the marks a case declares;
 - controls whose boxes overlap;
 - text clipped by a box that does not scroll;
 - boxes that must hold still through an answer and the polls after it.
 
+## Only what is rendered
+
+Every measurement skips what the page does not render, as a picture would. Checked in headless
+Chrome 159 through the tool's own driver: an element inside a closed `<details>` has a full box
+(`getBoundingClientRect()` gives it a width and a height, laid over whatever follows) and its
+computed `display` and `visibility` are as usual, but its `checkVisibility()` is false, as it is
+under `content-visibility: hidden` (the condition MDN lists for the method with no options). So the
+contrast, overlap, clip and mark checks and the boxes a `still` step reads leave out an element
+whose `checkVisibility()` is false; a page without the method (jsdom) has no layout to skip. To
+measure what a disclosure holds, a case opens it with a real press and measures it open, with a
+picture of that state. The live test checks this on a small page (`measures nothing in a closed
+details, ...`).
+
+## A press on a label
+
+A label passes its click on to the control it names. Checked in headless Chrome 159 through the
+tool's own driver: one real press on a `<label for="...">` fires two clicks, the first on the
+label and then one on its control, at the same point, and both are trusted. A label that holds
+its control fires the same pair. So when a `press` step's selector matches a label, the tool marks
+the label's control too, and counts a click on that control that directly follows the label's
+own click as part of the same press: one landed, trusted press. A click on the control alone is
+not a press on its label. The live test checks this (`counts a press on a label as one landed,
+trusted press`).
+
 ## The two commands
 
 ```sh
-# today's Home in both themes and both sizes, on This Mac
+# today's Home in every view, both themes and both sizes
 node scripts/look-proof/proof.mjs run --out "$TMPDIR/look-proof-out"
 
 # the same run as a test, which also proves the press and overlap checks on small pages
 npm run test:look-proof
 ```
 
-`run` takes `--case <file>` (default `cases/home-today.json`), and `--view`, `--theme` (`dark`,
-`light`) and `--size` (`1440x900`, `1000x700`), each one or more times, to run fewer
-combinations. `--chrome <path>` names another Chrome. It prints one line per combination,
-`<id>: passed` or `<id>: failed: <first problem>`, each followed by how many samples it could
-not measure (`(0 unmeasured)`; the report lists them), then the run folder and the report, and
-exits 1 when anything failed.
+`run` takes `--case <file>` (default `cases/home-today.json`), and `--view` (`this-mac`,
+`other-mac`, `guest`), `--theme` (`dark`, `light`) and `--size` (`1440x900`, `1000x700`), each one
+or more times, to run fewer combinations. `--chrome <path>` names another Chrome. It prints one line
+per combination, `<id>: passed` or `<id>: failed: <first problem>`, each followed by how many
+samples it could not measure (`(0 unmeasured)`; the report lists them), then the run folder and the
+report, and exits 1 when anything failed.
 
 `npm run test:look-proof` sets `AGENT_INBOX_LOOK_PROOF=1` and runs
 `test/look-proof-live.test.ts`. Without the switch, or without Chrome at
-`/Applications/Google Chrome.app`, that file is skipped, so CI runs only the fast tests.
+`/Applications/Google Chrome.app`, its Chrome tests are skipped, so CI runs only the fast tests.
+When a live test fails or times out, it first stops the proof command and waits for it to exit, then
+every process recorded in its run folder's `pids.json` (each only when `ps` shows the whole recorded
+command), then keeps its folders, renamed with `-kept` at the end, and prints where they are. A
+passing test removes its folders.
+
+## The three views
+
+- **`this-mac`**: the Inbox on the Mac it runs on. The tool starts one viewer as `laptop` and
+  opens its own page.
+- **`other-mac`**: the Inbox of another Mac, `studio`, as the owner sees it from their laptop.
+  The tool starts one viewer as `studio` with its remote entry turned on: before the viewer
+  starts, it writes `remote.json` beside studio's store (mode 0600), naming the host
+  `studio.example.ts.net`, the owner's login `owner@example.com`, one paired device of the
+  owner's and one guest. The page is served by that remote entry, through the app's own gate
+  (`src/viewer-remote.ts`).
+- **`guest`**: the same Inbox as a guest (`guest@example.com`) sees it, who was given the garden
+  project only. The page reads its scope from `/api/version` and marks itself `html[data-guest]`.
+
+On a real tailnet, Tailscale Serve stands in front of the remote entry and adds the person's
+login, and the hub view in the app adds the pairing secret. The tool has no tailnet, so a small
+proxy of its own (`startHeaderProxy` in `views.mjs`, on 127.0.0.1 only) does that job: it sets
+the hub's `Host`, the Tailscale login and the pairing secret, rewrites a sent `Origin` to
+`https://studio.example.ts.net`, and drops a `Tailscale-Funnel-Request`. Everything behind it,
+the gate included, is the app's own. In the page, the app's hub view would give it a bridge
+(`electron/remote-preload.cjs`) saying it is studio's; the tool sets a stand-in for that bridge
+before the page's own code runs (`deskBridge`), so the sidebar reads "studio's Inbox".
+
+So the tool's `other-mac` and `guest` pictures show the real remote entry and gate, and the real
+page as the hub serves it, inside a stand-in shell: not the app's window, not Tailscale. Two
+pictures it cannot take at all, because only the app on the viewing Mac draws them:
+
+- **the strip above another Mac's page**: the switch `This Mac · <other Mac> · All` that the
+  viewing Mac's own page draws in the inset above the other Mac's view (`public/hub-strip.js`);
+- **the All view**, where the viewing Mac's page shows both Macs' records together
+  (`public/all-view.js`).
+
+Take those two by hand, from the real app on two Macs:
+
+1. Update the other Mac to the build under test first, then the viewing Mac.
+2. On the viewing Mac, choose the other Mac in the strip. Expect its Inbox below the strip, with
+   the other Mac's name pressed in the switch.
+3. Take a picture of the window at 1440x900 and at 1000x700, in the dark theme and in the light
+   theme: four pictures.
+4. Choose All in the strip. Expect both Macs' asks on one page. Take the same four pictures.
+5. Keep the eight pictures with the tool's report for the same build.
+
+If something's off:
+
+- No strip: the viewing Mac has no other Mac connected. Connect it in Settings and look again.
+- The other Mac's name shows a status word instead of its page: it is not online. Wake it or
+  check that it runs the same build.
+- All shows one Mac's records greyed: that Mac's records are stale. Wait for it to come online,
+  then take the pictures.
 
 ## What today's Home fails
 
-The command fails on today's app, and that is expected until release 1 fixes these. The live
-test lists each one exactly (`TODAY` in `test/look-proof-live.test.ts`), so it passes on today's
-app and fails on any new, changed or fixed finding. When a release fixes one, take it off both
-lists. No check is loosened for them and the case has no exception.
+The command fails on today's app, and that is expected until release 1 fixes these. The live test
+lists each one exactly (`TODAY` in `test/look-proof-live.test.ts`), so it passes on today's app and
+fails on any new, changed or fixed finding. The findings below hold in all three views. When a
+release fixes one, take it off both lists. No check is loosened for them and the case has no
+exception.
 
-- **Contrast, light theme**: the `Plan` glyph on a board row, 4.26 to 1 (both sizes); the
-  `Plan · Spring plan` line in the open row card, 3.86 to 1; the board id beside it, 2.62 to 1;
-  the `Decline` button, 4.44 to 1 (the last three at 1440x900, where the card is open).
-- **Contrast, dark theme**: the board id in the open row card, 3.2 to 1 (1440x900).
-- **Clipping**: the outcomes card on the dashboard and its list, in every combination; the reply
-  box (`textarea.reply-input`) at 1440x900, 34 px of content in 32 px.
+Each finding is named with the state it shows in, which is also the picture to find it in: `home`
+(the first picture), `details` (the board row's card with its Details open) and `more` (the same
+card with its More open instead). A measure of the card alone would pass with both closed, since the
+card's own text and controls are always shown, so the case sees each one `[open]` before its
+picture and counts Details closed again before it opens More.
+
+- **Contrast, light theme**: in `home`, the `Plan` glyph on a board row, 4.26 to 1 (both sizes). In
+  `details`, the `Plan · Spring plan` line in Details, 3.86 to 1, and the board id beside it, 2.62
+  to 1 (both sizes). In `more`, the `Decline` button, 4.44 to 1 (both sizes).
+- **Contrast, dark theme**: in `details`, the board id, 3.2 to 1 (both sizes).
+- **Clipping**: in `home`, the outcomes card on the dashboard and its list, in every combination.
+  The reply box (`textarea.reply-input`), 34 px of content in 32 px, wherever the board row's card
+  is open: in `details` and `more` at both sizes, and in `home` at 1440x900, where that card is open
+  by itself.
 - **Holding still**: the fence and tomatoes asks move up 2.3 px when the soil ask opens, and stay
-  there through the three polls, in every combination.
+  there through the three polls, in every combination (between the `home` and `open` pictures).
+
+## Which tests pin a surface
+
+A release that changes one surface of the app reads that surface's tests first. `surfaces.json`
+names each surface with its releases, its selectors, the `test/dom` harness helpers its tests call,
+and any tests named by file-name prefix. The list made from it is
+[`design/one-at-a-time/tests-by-surface.md`](../../design/one-at-a-time/tests-by-surface.md), a
+snapshot that the plan of each release writes again:
+
+```sh
+node scripts/look-proof/proof.mjs surfaces          # print the Markdown
+node scripts/look-proof/proof.mjs surfaces --write  # write design/one-at-a-time/tests-by-surface.md
+```
+
+A test file counts for a surface when it contains a selector followed by a character that cannot
+continue a name (so `#search` does not match `#searchResults`; a selector ending in `-`, such as
+`settings-group-`, is a prefix), when a `test/dom` file imports one of its helpers from `./harness`
+and calls it as `name(` (a file that defines its own `row` does not count for the harness's), or
+when its base name starts with one of the surface's named tests. That is wider than a plain
+`grep -rlF` of the selectors. The tool's own tests (`look-proof-*`) are left out. After adding a
+selector or helper, write the list again and commit it with the change;
+`test/look-proof-surfaces.test.ts` checks that every selector is found in `public/` and every helper
+in `test/dom/harness.ts`, so a typo fails.
 
 ## What it keeps where
 
 - **The run folder.** One folder under `$TMPDIR` named `look-proof-` and six random
-  characters. It holds Chrome's profile and home, each combination's store, the MCP servers'
-  homes, and `pids.json`, a list of every process the tool started (`pid`, `executable`,
-  `what`). The tool deletes nothing: it prints the folder's path at the end and leaves it for
-  the workspace sweep (`npm run sweep`, see `docs/workspace-hygiene.md`).
+  characters. Each combination has its own folder in it, named by its id, holding one folder
+  per Mac (`laptop/` in this-mac, `studio/` in other-mac and guest), so no combination starts on
+  files another one left. After a run that Mac folder holds two folders: `db/`, with the store
+  (`inbox.db`) and, for studio, its `remote.json` beside it; and `work/`, the MCP servers' work
+  folders, one per project. The Mac's `HOME`, mesh folder and runtime root are set to `home/`,
+  `mesh/` and `runtime/` in the same folder, but nothing makes them in a run, so they are not
+  there. Only `tmp/`, Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a
+  list of every process the tool started (`pid`, `command`, `what`), are shared. The tool deletes
+  nothing: it prints the folder's path at the end and leaves it for the workspace sweep
+  (`npm run sweep`, see `docs/workspace-hygiene.md`).
 - **The output.** `--out` holds `report.json` and one picture per `picture` step, named
   `<combination id>-<name>.png`. The tool refuses an `--out` inside the repository, and an
   `--out` or a `$TMPDIR` that resolves inside the real `~/.agent-inbox`, before it makes any
   folder or starts any process.
-- **Processes.** Each child gets an environment built from a short list, never the tool's own,
-  with `HOME` and every Agent Inbox path inside the run folder. Ports come from 4400-4499;
-  4319 and 4392 are never used. The tool stops only the processes it recorded, by their pid,
-  after `ps` shows the command it started.
+- **Local paths in the records.** `report.json` and `pids.json` hold local paths: the run folder,
+  the pictures, and each process's whole command, with the repository's own path. Those include
+  the local user's name, so never commit or share a report or a `pids.json` as it is.
+- **Processes.** Each child gets an environment built from a short list, never the tool's own, with
+  `HOME` and every Agent Inbox path inside the run folder. The MCP SDK copies `LOGNAME`, `SHELL`,
+  `TERM` and `USER` from the tool before it lays the given environment over them, so the list gives
+  those four fixed values (`owner`, `/usr/bin/false`, `dumb`, `owner`) and the guard refuses a child
+  whose values differ. Ports come from 4400-4499; 4319 and 4392 are never used. A combination's
+  ports are freed once its processes have stopped and nothing listens on them any more. A port the
+  run has not used yet is picked first, so each combination has a fresh browser origin until the
+  range runs out; after that a freed port is used again (each combination clears the page's
+  `localStorage` first either way). The proxy in front of studio's remote entry, like `remote.json`,
+  refuses a port this run did not pick. The tool stops only the processes it recorded, by their pid,
+  and only when `ps -o pid=,command= -p <pid>` shows the whole command it started: the executable
+  and every argument, so for a node child the script it runs, and for Chrome its `--user-data-dir`
+  in the run folder. A pid that another program holds by then, even the same node running another
+  script, is left alone.
 
 Motion is forced to calm in every combination. A case that needs the full motion sets it in its
 `storage`: `"storage": { "agent-inbox-motion": "full" }`.
 
 ## Cases
 
-A case is a JSON file in `cases/`. Each one runs once for every view, theme and size (four
-combinations today), each on a fresh store and a fresh browser origin. A combination's id is
-`<case>-<view>-<theme>-<width>x<height>`, such as `home-today-this-mac-dark-1440x900`.
-[`cases/home-today.json`](cases/home-today.json) is the example:
+A case is a JSON file in `cases/`. Each one runs once for every view, theme and size (twelve
+combinations for `home-today`), each on a fresh store and a fresh browser origin. A combination's id
+is `<case>-<view>-<theme>-<width>x<height>`, such as `home-today-this-mac-dark-1440x900`. It names
+the combination's folder and its pictures, so the tool refuses two combinations with one id (the
+same `--case` given twice, or two cases with one `name`) before it makes any folder or starts
+anything. [`cases/home-today.json`](cases/home-today.json) is the example:
 
 - `name`, `about`: the case's id and one sentence on what it proves.
+- `views`: the views the case runs in (all three when it is left out).
 - `storage`: keys set in the page's `localStorage` before it loads.
-- `seed`: what the store holds first, made through real MCP calls: `status` (a session at
-  work), `flag` (an ask with options, named by `ref`), `row` (a board row waiting), `reply` and
+- `seed`: what the store holds first, made through real MCP calls: `status` (a session at work),
+  `flag` (an ask with options, named by `ref`, with its own `next_step`, which the page shows as the
+  row's headline; "Choose one option." when it has none), `row` (a board row waiting), `reply` and
   `age`.
 - `steps`, run in order: `press`, `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
   check that could measure no text (or no declared mark), or an overlap check with no control.
-  A selector can name a seeded ask as `{ref}`, which becomes its id.
+  A `gone` step needs an earlier `see` or `press` of the same selector, in each view it runs in,
+  so it cannot pass on a selector that never matched.
+  A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
+  only in those views: `home-today` checks `html[data-guest]` in guest only and the sidebar's
+  "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,
+  beside a `see` of the same selector in the views that show it, so the selector is proven to match:
+  `home-today` sees the kitchen session's card in this-mac and other-mac and counts none in guest.
 - `exceptions`: selectors a check skips, each with its `reason`. `marks`: selectors measured at
   3 to 1.
 
@@ -115,11 +256,14 @@ node scripts/look-proof/proof.mjs run --attach <devtools port> --viewer-port <vi
   --db <its database> --theme dark --size 1440x900 --out "$TMPDIR/look-proof-out"
 ```
 
-Attach mode runs exactly one combination, so it needs one `--theme` and one `--size` (and a
-case with one view): it seeds the app's store, and a second combination would meet the first
-one's asks. Start the copy on a new database for each run. The tool refuses a database outside
-`$TMPDIR` or under the real `~/.agent-inbox`, and a port outside 4400-4499. It reloads the page
-and only detaches at the end: it never closes the app's window.
+Attach mode runs exactly one combination, so it needs one `--theme`, one `--size` and
+`--view this-mac`, the only view it drives: it seeds the app's store, and a second combination would
+meet the first one's asks. Start the copy on a new database for each run. The tool refuses a
+database outside `$TMPDIR` or under the real `~/.agent-inbox`, a port outside 4400-4499, and a case
+that seeds no ask (no `flag` op), as it would have nothing to look for. After seeding, it reads
+`/api/items` from the viewer on `--viewer-port` and stops unless every ask it seeded is there, so a
+viewer that reads another store than `--db` is never driven. It reloads the page and only detaches
+at the end: it never closes the app's window.
 
 ## If something is off
 
@@ -132,4 +276,4 @@ and only detaches at the end: it never closes the app's window.
   `npm run sweep` list it.
 - **A leftover process** after the tool was killed: read `pids.json` in the run folder, run
   `ps -o pid=,command= -p <pid>` for each entry, and stop it with `kill <pid>` only when the
-  command is the `executable` recorded beside it. Never stop processes by name.
+  command `ps` shows is exactly the `command` recorded beside it. Never stop processes by name.

@@ -2,9 +2,12 @@
 // test/look-proof-probes.test.ts: the page functions the proof tool sends into the page
 // (scripts/look-proof/measure.mjs). The driver sends `(${fn})(window, ...args)`, so each one is run
 // here as source text: a function that reached for an outer name would throw. jsdom has no layout and
-// no elementFromPoint, so the collect* functions are proven live by the tool's own run, not here.
+// no elementFromPoint, so the collect* functions are proven live by the tool's own run; here they are run
+// on stand-in boxes only for what they skip.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { aimPress, installRecorder, markPress, pressResult } from '../scripts/look-proof/measure.mjs'
+import {
+  aimPress, boxesOf, collectClips, collectControls, collectMarks, collectTexts, installRecorder, markPress, pressResult,
+} from '../scripts/look-proof/measure.mjs'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fn = (...args: any[]) => any
@@ -15,8 +18,13 @@ const install = send(installRecorder)
 const mark = send(markPress)
 const aim = send(aimPress)
 const result = send(pressResult)
+const texts = send(collectTexts)
+const controls = send(collectControls)
+const clips = send(collectClips)
+const marks = send(collectMarks)
+const boxes = send(boxesOf)
 
-type Recorder = { polls: number; press: unknown }
+type Recorder = { polls: number; press: { clicks: Array<{ trusted: boolean }> } | null }
 const recorder = () => (window as unknown as { __lookProof: Recorder }).__lookProof
 
 function click(el: Element) {
@@ -73,12 +81,12 @@ describe('the press recorder', () => {
   it('reports a click on another element as not landed', () => {
     expect(mark(window, '#go')).toBe(true)
     click(document.getElementById('other') as Element)
-    expect(result(window)).toEqual({ clicks: 1, landed: false, target: 'button#other' })
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#other' })
   })
 
   it('reports no click as not landed', () => {
     mark(window, '#go')
-    expect(result(window)).toEqual({ clicks: 0, landed: false, target: null })
+    expect(result(window)).toEqual({ clicks: 0, landed: false, trusted: false, target: null })
   })
 
   it('reports two clicks as not landed', () => {
@@ -90,10 +98,16 @@ describe('the press recorder', () => {
     expect(r.landed).toBe(false)
   })
 
-  it('reports a click on a child of the marked element as landed', () => {
+  it('reports a click on a child of the marked element as landed, and not trusted from a script', () => {
     mark(window, '#go')
     click(document.getElementById('in') as Element)
-    expect(result(window)).toEqual({ clicks: 1, landed: true, target: 'span#in' })
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'span#in' })
+  })
+
+  it('records whether each click was trusted: a dispatched one is not', () => {
+    mark(window, '#go')
+    click(document.getElementById('go') as Element)
+    expect(recorder().press?.clicks.map((c) => c.trusted)).toEqual([false])
   })
 
   it('names the tag, id and classes of the target', () => {
@@ -135,6 +149,54 @@ describe('the press recorder', () => {
   })
 })
 
+describe('a press on a label', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<label id="lab" for="box">Loam</label><input id="box" type="checkbox">'
+      + '<label id="wrap"><span id="wt">Wrap</span> <input id="wc" type="radio"></label><button id="other">Other</button>'
+    install(window)
+  })
+
+  it('counts the label and the click the browser sends its control as one landed press', () => {
+    mark(window, '#lab')
+    click(document.getElementById('lab') as Element)
+    // the label's activation clicked its control, as Chrome does
+    expect((document.getElementById('box') as HTMLInputElement).checked).toBe(true)
+    expect(recorder().press?.clicks).toHaveLength(2)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'label#lab' })
+  })
+
+  it('counts a label that holds its control the same way', () => {
+    mark(window, '#wrap')
+    click(document.getElementById('wt') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'span#wt' })
+  })
+
+  it('marks the control while the label is marked, and clears both', () => {
+    mark(window, '#lab')
+    expect(document.getElementById('box')?.hasAttribute('data-look-proof-press-control')).toBe(true)
+    mark(window, '#other')
+    expect(document.querySelector('[data-look-proof-press-control]')).toBeNull()
+    mark(window, '#lab')
+    result(window)
+    expect(document.querySelector('[data-look-proof-press], [data-look-proof-press-control]')).toBeNull()
+  })
+
+  it('does not take a click on the control alone for a press on its label', () => {
+    mark(window, '#lab')
+    click(document.getElementById('box') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'input#box' })
+  })
+
+  it('still reports a second press on the label as two clicks', () => {
+    mark(window, '#lab')
+    click(document.getElementById('lab') as Element)
+    click(document.getElementById('lab') as Element)
+    const r = result(window)
+    expect(r.clicks).toBe(2)
+    expect(r.landed).toBe(false)
+  })
+})
+
 describe('aimPress', () => {
   it('returns null when nothing is marked', () => {
     install(window)
@@ -169,5 +231,81 @@ describe('aimPress', () => {
 
     from.mockReturnValue(null)
     expect(aim(window)?.hit).toBe(false)
+  })
+})
+
+describe('what is not rendered', () => {
+  // Chrome lays out the content of a closed <details> and gives it a box, but does not render it, and its
+  // checkVisibility() is false (checked in headless Chrome 159, scripts/look-proof/README.md). jsdom has no
+  // layout and no checkVisibility, so a box, a canvas and, where a test says so, checkVisibility stand in.
+  const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
+  const proto = Element.prototype as unknown as { checkVisibility?: () => boolean }
+  // Chrome's answer for this page: false inside a closed details, apart from its summary
+  const chromeLike = function (this: Element) {
+    return this.closest('details:not([open]) > :not(summary)') === null
+  }
+  const clipped = (id: string) => {
+    const el = document.getElementById(id) as HTMLElement
+    Object.defineProperty(el, 'scrollHeight', { value: 40 })
+    Object.defineProperty(el, 'clientHeight', { value: 20 })
+    Object.defineProperty(el, 'clientWidth', { value: 50 })
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = '<main id="m"><p id="seen">Seen</p><button id="shown">Shown</button><div id="vc">Clipped</div>'
+      + '<details id="d"><summary id="s">Details</summary><p id="hid">Hidden</p><button id="hb">Decline</button>'
+      + '<div id="hc">Clipped inside</div></details></main>'
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(BOX)
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([BOX] as unknown as DOMRectList)
+    let fill = ''
+    const ctx = {
+      clearRect() {},
+      fillRect() {},
+      get fillStyle() { return fill },
+      set fillStyle(v: string) { fill = v },
+      getImageData: () => ({ data: [0, 0, 0, 255] }),
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    clipped('vc')
+    clipped('hc')
+  })
+  afterEach(() => {
+    delete proto.checkVisibility
+  })
+
+  const measured = () => ({
+    texts: (texts(window, 'main', []) as Array<{ text: string }>).map((t) => t.text).sort(),
+    controls: (controls(window, 'main', []) as Array<{ path: string }>).map((c) => c.path.split(' > ').pop()).sort(),
+    clips: (clips(window, 'main', []) as Array<{ path: string }>).map((c) => c.path.split(' > ').pop()).sort(),
+    marks: (marks(window, ['#shown', '#hb']) as Array<{ path: string }>).map((m) => m.path.split(' > ').pop()).sort(),
+    boxes: Object.entries(boxes(window, ['#shown', '#hb']) as Record<string, unknown>).filter(([, b]) => b !== null).map(([s]) => s),
+  })
+
+  it('measures nothing inside a closed details, though it has a box', () => {
+    proto.checkVisibility = chromeLike
+    expect(measured()).toEqual({
+      texts: ['Clipped', 'Details', 'Seen', 'Shown'],
+      controls: ['button#shown'],
+      clips: ['div#vc'],
+      marks: ['button#shown'],
+      boxes: ['#shown'],
+    })
+  })
+
+  it('measures it once the details is open', () => {
+    proto.checkVisibility = chromeLike
+    ;(document.getElementById('d') as HTMLDetailsElement).open = true
+    expect(measured()).toEqual({
+      texts: ['Clipped', 'Clipped inside', 'Decline', 'Details', 'Hidden', 'Seen', 'Shown'],
+      controls: ['button#hb', 'button#shown'],
+      clips: ['div#hc', 'div#vc'],
+      marks: ['button#hb', 'button#shown'],
+      boxes: ['#shown', '#hb'],
+    })
+  })
+
+  it('takes every element with a box as rendered where checkVisibility is missing, as in jsdom', () => {
+    expect(proto.checkVisibility).toBeUndefined()
+    expect(measured().texts).toEqual(['Clipped', 'Clipped inside', 'Decline', 'Details', 'Hidden', 'Seen', 'Shown'])
   })
 })

@@ -1,12 +1,13 @@
 {
   "name": "home-today",
-  "about": "Today's Home: three asks and one board row waiting, two working sessions. Answer the soil ask and check that the other asks hold still while the page polls.",
+  "about": "Today's Home, on this Mac and as the owner and a guest see studio's from another Mac: three asks and one board row waiting, two working sessions. Answer the soil ask and check that the other asks hold still while the page polls, that a guest never sees the kitchen project, then open the board row's Details and More and measure what they show.",
+  "views": ["this-mac", "other-mac", "guest"],
   "storage": { "agent-inbox-default-sort": "newest" },
   "seed": [
     { "op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds" },
-    { "op": "flag", "session": "g1", "ref": "soil", "title": "Which soil for the raised beds?", "options": ["Loam", "Compost mix"] },
-    { "op": "flag", "session": "g1", "ref": "tomatoes", "title": "Plant the tomatoes this week?", "options": ["Yes", "Wait a week"] },
-    { "op": "flag", "session": "g1", "ref": "fence", "title": "How tall should the fence be?", "options": ["Four feet", "Six feet"] },
+    { "op": "flag", "session": "g1", "ref": "soil", "title": "Which soil for the raised beds?", "options": ["Loam", "Compost mix"], "next_step": "Pick the soil for the raised beds." },
+    { "op": "flag", "session": "g1", "ref": "tomatoes", "title": "Plant the tomatoes this week?", "options": ["Yes", "Wait a week"], "next_step": "Say when to plant the tomatoes." },
+    { "op": "flag", "session": "g1", "ref": "fence", "title": "How tall should the fence be?", "options": ["Four feet", "Six feet"], "next_step": "Choose a height for the fence." },
     { "op": "row", "session": "g1", "board": "Spring plan", "label": "Order seeds", "options": ["Order now", "Wait"] },
     { "op": "status", "session": "k1", "project": "kitchen", "doing": "Sorting the spice rack" }
   ],
@@ -30,6 +31,22 @@
       ]
     },
     { "do": "see", "selector": "#needsYouList .nrow.answered[data-card-id=\"{soil}\"]" },
-    { "do": "picture", "name": "answered" }
+    { "do": "see", "selector": "html[data-guest]", "views": ["guest"] },
+    { "do": "see", "selector": ".brand-copy small", "text": "studio’s Inbox", "exact": true, "views": ["other-mac"] },
+    { "do": "see", "selector": "#dashboard [data-session-card][aria-label*=\" in kitchen\"]", "views": ["this-mac", "other-mac"] },
+    { "do": "count", "selector": "#dashboard [data-session-card][aria-label*=\" in kitchen\"]", "equals": 0, "views": ["guest"] },
+    { "do": "picture", "name": "answered" },
+    { "do": "press", "selector": "#needsYouList .nrow.nrow-row .nrow-title" },
+    { "do": "press", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.card-context > summary" },
+    { "do": "see", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.card-context[open]" },
+    { "do": "picture", "name": "details" },
+    { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "press", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.card-context > summary" },
+    { "do": "count", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.card-context[open]", "equals": 0 },
+    { "do": "press", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.disposition-menu > summary" },
+    { "do": "key", "key": "Tab" },
+    { "do": "see", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.disposition-menu[open]" },
+    { "do": "picture", "name": "more" },
+    { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["overlap", "clip", "contrast"] }
   ]
 }

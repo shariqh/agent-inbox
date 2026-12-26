@@ -342,7 +342,7 @@ describe('early theme bootstrap and palette', () => {
     expect(rules).not.toContain('var(--app-soft)')
     expect(rules).toContain('var(--app-surface)')
     expect(rules).toContain('var(--app-text)')
-    expect(rules).toContain('var(--app-edge)')
+    expect(rules).toContain('var(--app-quiet-hover)')
     expect(rules).not.toContain('var(--app-code-border)')
     expect(rules).toContain('var(--app-danger)')
     expect(rules).toContain('var(--app-focus)')

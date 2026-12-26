@@ -165,7 +165,7 @@ export const QUIET_PILLS: readonly string[] = [
 /** The quiet text buttons: a filter or view word in a header bar, with no edge and no fill. */
 export const QUIET_TEXT: readonly string[] = ['.header-toggle', '.relay-btn', '.queue-tools-toggle', '.triage-hold-show', '.show-more']
 /** A quiet pill on an inset ground takes the card fill: in dark the quiet fill equals the inset. */
-export const INSET_QUIET = '.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn'
+export const INSET_QUIET = '.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn'
 
 describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
   it('reads --app-outline nowhere in the app, and the token is gone', () => {
@@ -188,6 +188,15 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
     expect(rule(flat, INSET_QUIET)).toBe('background: var(--app-surface);')
     expect(css.indexOf(`${INSET_QUIET} {`)).toBeLessThan(SLICE)
     expect(allRules(css).find((r) => r.selector.startsWith('.relay-card .relay-open:hover'))?.body).toBe('background: var(--app-quiet-hover);')
+  })
+  it('leaves the session ask\'s Compare options as link text on the inset, with no fill at rest or on hover', () => {
+    const hover = allRules(css).find((r) => r.selector.startsWith('.relay-card .relay-open:hover'))?.selector ?? ''
+    for (const list of [INSET_QUIET, hover]) {
+      const replyRow = splitSelectors(list).filter((part) => part.includes('.reply-row button'))
+      expect(replyRow).toHaveLength(1)
+      expect(replyRow[0]).toMatch(/:not\([^)]*\.compare-toggle\b/)
+    }
+    expect(rule(flat, '.sp-ask .compare-toggle')).toMatch(/\bbackground: none;/)
   })
   it('draws the code block\'s Copy as a pill on the card fill, quiet where the block itself is the card fill', () => {
     expect(declOf('.structured-code-copy', 'border-color')).toBe('transparent')

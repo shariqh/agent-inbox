@@ -330,8 +330,11 @@ describe('the small round (Ruling D-1)', () => {
       expect(at(s), base).toBeGreaterThan(at(base))
     }
   })
-  it('lifts Find\'s keyboard-active row with the selected-row material, and no later Find row rule sets a fill over it', () => {
-    const s = '.find-row[data-active="true"]'
+  it('lifts Find\'s keyboard-active row with the selected-row material unless it is open, and no later Find row rule sets a fill over it', () => {
+    // an open row is a card with insets in it: the material's dark fill equals the inset, so an open row keeps its card fill
+    expect(rule(flat, '.find-row:has(> .find-row-body)')).toMatch(/^background: var\(--app-surface\);$/)
+    expect(rule(flat, '.find-row[data-active="true"]')).toBe('')
+    const s = '.find-row[data-active="true"]:not(:has(> .find-row-body))'
     const body = rule(flat, s)
     expect(body).toMatch(/background: var\(--app-row-selected\);/)
     expect(body).toMatch(/box-shadow: var\(--app-row-selected-shadow\);/)

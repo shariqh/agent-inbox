@@ -4082,8 +4082,8 @@ body.hub-reconnecting #status { display: none; }
 /* a Note that was not saved says so in the row it was written in */
 .find-row-problem { margin: var(--sp-2) 0 0; color: var(--app-warning); font-size: var(--fs-meta); }
 .find-row:has(> .find-row-body) { background: var(--app-surface); }
-/* the row the keyboard steers takes the queue's selected-row material, open or not, so it comes after the open row's fill */
-.find-row[data-active="true"] { background: var(--app-row-selected); box-shadow: var(--app-row-selected-shadow); }
+/* the row the keyboard steers takes the queue's selected-row material; an open row keeps its card fill, so the insets in it keep their shape */
+.find-row[data-active="true"]:not(:has(> .find-row-body)) { background: var(--app-row-selected); box-shadow: var(--app-row-selected-shadow); }
 .find-foot { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: 0 var(--sp-4); }
 .find-foot:empty { display: none; }
 /* Step B: chats. The Chats line under the chips while that chip is selected: the tool toggles, Show

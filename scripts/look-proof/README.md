@@ -226,12 +226,10 @@ and More closed again before the hover.
   the board id beside it, 2.62 to 1 (both sizes). The card's `live` session name, 3.74 to 1, in
   `details`, `more` and `hover` at both sizes, and in `home` at 1440x900, where that card is open by
   itself. In `home` at 1000x700, the activity ribbon's green outcome key (`●`), 3.26 to 1.
-- **Contrast, dark theme**: in `home`, the `Plan` glyph on a board row, 4.38 to 1 (both sizes). In
-  `details`, the board id, 3.45 to 1, and in `more`, the `Decline` button, 4.25 to 1 (both sizes).
-- **Contrast, the sidebar's tab strip** at 1000x700, in `home`: a tab's count (`1`), 3.54 to 1 dark
-  and 4.41 to 1 light, and in the dark theme a tab's name (`Plans`, `Find`), 4.25 to 1.
-- **Contrast, the rail** at 1440x900, in `home`: the quiet `kitchen` project's name, 2.86 to 1 dark
-  and 2.28 to 1 light, in this-mac and other-mac (a guest, given garden only, has no kitchen in the
+- **Contrast, dark theme**: in `details`, the board id, 3.45 to 1, and in `more`, the `Decline`
+  button, 4.25 to 1 (both sizes).
+- **Contrast, the rail** at 1440x900, in `home`: the quiet `kitchen` project's name, 3.1 to 1 dark
+  and 2.26 to 1 light, in this-mac and other-mac (a guest, given garden only, has no kitchen in the
   rail); in the dark theme, in every view, the count of a project with an escalated ask (`4`), 4 to 1.
 - **Clipping**: in `home`, the outcomes card on the dashboard and its list, in every combination.
   The board row's card, wherever it is open: its reply box (`textarea.reply-input`), 36 px of content
@@ -240,7 +238,14 @@ and More closed again before the hover.
 - **Holding still**: the fence and tomatoes asks move up 0.9 px when the soil ask opens, and stay
   there through the three polls, in every combination (between the `home` and `open` pictures).
 
-Lines in `TODAY`: 148.
+Gone with the depth step: the sidebar's tab strip at 1000x700 (a tab's count, 3.54 to 1 dark and
+4.41 to 1 light, and a tab's name in the dark theme, 4.25 to 1), now that the sidebar stands on the
+page ground and its current tab is the lifted tile; and the `Plan` glyph on a board row in the dark
+theme (4.38 to 1), now that the selected row is the neutral lifted tile, not the accent wash. On the
+page ground the rail's quiet name reads 3.1 to 1 dark (from 2.86) and 2.26 to 1 light (from 2.28):
+the same name, still failing, for a later step.
+
+Lines in `TODAY`: 133.
 
 ### look-plans
 
@@ -257,15 +262,13 @@ dialog and its step detail): the page under it cannot be used, and the state bef
 the guest view the owner's approval step, `Approve the budget`, is someone else's
 (`tr.board-row.waits-other`); the owner's views count none.
 
-- **Contrast, a step's open button** (`button.row-expand`), in every state but `flow`: 2.14 and
-  3.33 to 1 in the dark theme, 2.21 and 2.45 to 1 in the light theme (the ratio differs from step to
-  step); on the open step's own button from `step` on, 3.33 to 1 dark and 2.45 to 1 light.
+- **Contrast, a step's open button** (`button.row-expand`), in every state but `flow`: 2.24 and
+  3.51 to 1 in the dark theme, 2.26 and 2.5 to 1 in the light theme (the ratio differs from step to
+  step); on the open step's own button from `step` on, 3.51 to 1 dark and 2.5 to 1 light.
 - **Contrast, the archived plan's summary**, in `archived`: its count (`1 of 1`), 4.01 to 1 dark and
   2.88 to 1 light, and its `complete` badge, 2.26 to 1 light.
-- **Contrast, Plan flow**: an empty result (`div.mission-result.empty`), 1.92 to 1 dark and 1.71 to 1
+- **Contrast, Plan flow**: an empty result (`div.mission-result.empty`), 2.03 to 1 dark and 1.76 to 1
   light.
-- **Contrast, the sidebar's tab strip** at 1000x700, in every state but `flow`: a tab's count, 3.54
-  to 1 dark and 4.41 to 1 light, and in the dark theme a tab's name, 4.25 to 1.
 - **Contrast, the rail** at 1440x900, dark, in every state but `flow`: the count of a project with an
   escalated ask, 4 to 1.
 - **Clipping**: the open panel's reply box (`textarea.reply-input`) in `step`, `answers` and
@@ -274,7 +277,14 @@ the guest view the owner's approval step, `Approve the budget`, is someone else'
 
 Measured alone, Plan flow overlaps nothing.
 
-Lines in `TODAY`: 324.
+Gone with the depth step: the sidebar's tab strip at 1000x700, in every state but `flow` (a tab's
+count, 3.54 to 1 dark and 4.41 to 1 light, and a tab's name in the dark theme, 4.25 to 1), now that
+the sidebar stands on the page ground and its current tab is the lifted tile. The plan is a card on
+the new card fill and Plan flow a panel, so a step's open button reads 2.24 and 3.51 to 1 dark (from
+2.14 and 3.33) and 2.26 and 2.5 to 1 light (from 2.21 and 2.45), and an empty result 2.03 to 1 dark
+(from 1.92) and 1.76 to 1 light (from 1.71): the same controls, still failing, for later steps.
+
+Lines in `TODAY`: 279.
 
 ### look-find
 
@@ -304,25 +314,31 @@ presses the first session card and sees its panel (`#dashFocus`) shown before th
 Both states are measured over the whole page.
 
 - **Contrast, the answered asks** (in cellar and attic, so not a guest's), in both states: each
-  ask's muted chip, 2.89 and 3.63 to 1 dark, 2.66 and 3.01 to 1 light, and its time, 3.56 and 4.16
-  to 1 dark, 2.78 and 2.91 to 1 light. In `home`, its dismiss button, 3.78 to 1 dark and 3.24 to 1
+  ask's muted chip, 3.21 and 3.85 to 1 dark, 2.78 and 3.01 to 1 light, and its time, 3.87 and 4.18
+  to 1 dark, 2.83 and 2.91 to 1 light. In `home`, its dismiss button, 4.19 to 1 dark and 3.65 to 1
   light.
 - **Contrast, the session panel**, in `session`: the answered ask it lists, 4.33 to 1 dark and 3.67
-  to 1 light, and its `Answered` tag, 3.74 to 1 dark and 3.4 to 1 light. In the light theme, the
+  to 1 light, and its `Answered` tag, 3.61 to 1 dark and 3.25 to 1 light. In the light theme, the
   message box's send button, 3.74 to 1.
 - **Contrast, the green of the outcomes, light theme, in every view and both sizes**: in both states,
   each outcome's arrow in Just landed (`button.dashboard-outcome::after`), 3.26 to 1, the ribbon's
   outcome key, 3.26 to 1, and its outcome marks, 3.35 to 1. In `session`, the panel's `Working`
   state, 3.13 to 1.
-- **At 1440x900, in every view**: the quiet project names in the rail fail contrast, 2.86 to 1 dark
-  and 2.28 to 1 light. In each state that one line stands for every quiet project name in the rail,
+- **At 1440x900, in every view**: the quiet project names in the rail fail contrast, 3.1 to 1 dark
+  and 2.26 to 1 light. In each state that one line stands for every quiet project name in the rail,
   not only `garden`: the names share its path and ratio (a run listed all seven of the owner's
   projects at both ratios), and a guest's rail holds `garden` alone.
-- **At 1000x700, dark, in every view**: a tab's name in the tab strip, 4.25 to 1, in both states.
 
 With an outcome listed, Just landed is not clipped as it is on Home.
 
-Lines in `TODAY`: 152.
+Gone with the depth step: a tab's name in the tab strip at 1000x700, dark, in every view and both
+states (4.25 to 1), now that the sidebar stands on the page ground and its current tab is the lifted
+tile. On the new grounds the same texts still fail with other ratios, for later steps: the rail's
+quiet names (from 2.86 dark and 2.28 light), the answered asks' chips (from 2.89 and 3.63 dark, 2.66
+light), times (from 3.56 and 4.16 dark, 2.78 light) and dismiss button (from 3.78 dark and 3.24
+light), and the session panel's `Answered` tag (from 3.74 dark and 3.4 light).
+
+Lines in `TODAY`: 146.
 
 ### look-cards
 

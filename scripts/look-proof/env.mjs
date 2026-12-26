@@ -338,11 +338,17 @@ export function psLine(pid) {
 }
 
 /**
- * The start time `ps` shows for `pid`, but only while it shows exactly `command` there; null when the process is gone
- * or runs something else. Read right after a start, it is what the record keeps beside the pid.
+ * The start time `ps` shows for `pid`, but only while it shows exactly `command` there; null when the process is gone,
+ * runs something else, or `ps` itself failed. Read right after a start, it is what the record keeps beside the pid.
  */
 export function startedOf(pid, command) {
-  const line = psLine(pid)
+  let line
+  try {
+    line = psLine(pid)
+  } catch {
+    // a ps that fails right after a start must not keep the pid from being recorded: no start time, and the stop leaves it
+    return null
+  }
   const shown = line === null ? null : parsePsLine(line)
   return shown !== null && shown.pid === pid && shown.command === command ? shown.started : null
 }
@@ -406,12 +412,14 @@ const READY_STEP_MS = 100
 const READY_LIMIT_MS = 30_000
 
 /**
- * Spawns one child, records its pid, and keeps the last 8 KiB of its output. A stop that finds its pid alive with
- * another command says so through `report`. Once the child has printed a line
+ * Spawns one child, records its pid, and keeps the last 8 KiB of its output. `track(handle)` is called as soon as the
+ * pid is recorded, before the wait, so a stop that comes while the child is still starting reaches it. A stop that finds
+ * its pid alive with another command says so through `report`. Once the child has printed a line
  * matching `printed`, `ready(match)` is asked every 100 ms until it is true; a child that exits first, or is
- * not ready in 30 s, fails with its tail.
+ * not ready in 30 s, fails with its tail. A child that did not become ready is stopped before the error leaves, through
+ * its own handle (not yet reaped, so its pid cannot have been given to anything else), whether or not a start time was read.
  */
-async function startChild({ executable, args, options, runRoot, what, printed, ready, report }) {
+export async function startChild({ executable, args, options, runRoot, what, printed, ready, report = reportToStderr, track = () => {} }) {
   const child = spawn(executable, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
   const last = (buffer) => (buffer.length > TAIL_BYTES ? buffer.subarray(buffer.length - TAIL_BYTES) : buffer)
   let output = Buffer.alloc(0)
@@ -436,36 +444,47 @@ async function startChild({ executable, args, options, runRoot, what, printed, r
     child.once('spawn', done)
     child.once('error', (error) => fail(new Error(`${what} did not start: ${error.message}\n${tail()}`)))
   })
-  const pid = child.pid
-  const command = commandOf(executable, args)
-  // read now, while the child is surely still the one just started: ps must show exactly its command
-  const started = startedOf(pid, command)
-  recordPid(runRoot, { pid, command, started, what })
-  const identity = { command, started }
-
   const exitWithin = (ms) => Promise.race([exit.then(() => true), delay(ms, false)])
-  const handle = {
-    pid,
-    command,
-    started,
-    tail,
-    async stop() {
-      if (exited) return
-      if (!stopRecorded(pid, identity, () => child.kill('SIGTERM'), report)) return
-      if (await exitWithin(STOP_WAIT_MS)) return
-      if (!stopRecorded(pid, identity, () => child.kill('SIGKILL'), report)) return
-      await exitWithin(STOP_WAIT_MS)
-    },
-  }
+  try {
+    const pid = child.pid
+    const command = commandOf(executable, args)
+    // read now, while the child is surely still the one just started: ps must show exactly its command
+    const started = startedOf(pid, command)
+    recordPid(runRoot, { pid, command, started, what })
+    if (started === null) report(`pid ${pid} (${what}) was recorded without a start time, so a stop will leave it alone`)
+    const identity = { command, started }
+    const handle = {
+      pid,
+      command,
+      started,
+      tail,
+      async stop() {
+        if (exited) return
+        if (!stopRecorded(pid, identity, () => child.kill('SIGTERM'), report)) return
+        if (await exitWithin(STOP_WAIT_MS)) return
+        if (!stopRecorded(pid, identity, () => child.kill('SIGKILL'), report)) return
+        await exitWithin(STOP_WAIT_MS)
+      },
+    }
+    track(handle)
 
-  const deadline = Date.now() + READY_LIMIT_MS
-  while (Date.now() < deadline) {
-    if (exited) throw new Error(`${what} exited before it was ready (code ${child.exitCode}, signal ${child.signalCode})\n${tail()}`)
-    if (match !== null && (await ready(match)) && !exited) return handle
-    await delay(READY_STEP_MS)
+    const deadline = Date.now() + READY_LIMIT_MS
+    while (Date.now() < deadline) {
+      if (exited) throw new Error(`${what} exited before it was ready (code ${child.exitCode}, signal ${child.signalCode})\n${tail()}`)
+      if (match !== null && (await ready(match)) && !exited) return handle
+      await delay(READY_STEP_MS)
+    }
+    throw new Error(`${what} was not ready after ${READY_LIMIT_MS / 1000} s\n${tail()}`)
+  } catch (error) {
+    if (!exited) {
+      child.kill('SIGTERM')
+      if (!(await exitWithin(STOP_WAIT_MS))) {
+        child.kill('SIGKILL')
+        await exitWithin(STOP_WAIT_MS)
+      }
+    }
+    throw error
   }
-  await handle.stop()
-  throw new Error(`${what} was not ready after ${READY_LIMIT_MS / 1000} s\n${tail()}`)
 }
 
 async function answers(url) {
@@ -478,7 +497,7 @@ async function answers(url) {
 }
 
 /** One viewer from the worktree, on the environment checkRun just accepted. */
-export async function startViewer({ repo, runRoot, env, forbidden, report }) {
+export async function startViewer({ repo, runRoot, env, forbidden, report, track }) {
   assertSafe(checkRun(env, { runRoot, forbidden }))
   const port = env.AGENT_INBOX_PORT
   // the printed line (src/viewer-server.ts) proves the answer comes from this child, not a leftover viewer on the port
@@ -488,6 +507,7 @@ export async function startViewer({ repo, runRoot, env, forbidden, report }) {
     options: { cwd: repo, env },
     runRoot,
     report,
+    track,
     what: `viewer ${env.AGENT_INBOX_MACHINE} on ${port}`,
     printed: new RegExp(`^agent-inbox viewer on http://127\\.0\\.0\\.1:${port}$`, 'm'),
     ready: async () => (await answers(`http://127.0.0.1:${port}/api/version`)) !== null,
@@ -525,7 +545,7 @@ export function CHROME_ARGS(port, runRoot) {
 }
 
 /** One headless Chrome on `port`, with its own home and profile inside a run folder that lies outside every forbidden root. */
-export async function startChrome({ chrome, port, runRoot, forbidden = forbiddenRoots(), report }) {
+export async function startChrome({ chrome, port, runRoot, forbidden = forbiddenRoots(), report, track }) {
   const problem = checkPort(port)
   if (problem) throw new UnsafeRunError(problem)
   assertSafe(checkOutside(runRoot, forbidden, 'the run folder'))
@@ -537,6 +557,7 @@ export async function startChrome({ chrome, port, runRoot, forbidden = forbidden
     options: { env: chromeEnv(runRoot) },
     runRoot,
     report,
+    track,
     what: `Chrome on ${port}`,
     printed: new RegExp(`^DevTools listening on (ws://127\\.0\\.0\\.1:${port}/devtools/browser/\\S+)`, 'm'),
     ready: async (match) => {

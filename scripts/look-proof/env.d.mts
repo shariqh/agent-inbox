@@ -83,6 +83,10 @@ export function stopRecorded(pid: number, identity: Identity, signal: () => void
 export function makeRun(forbidden?: string[]): string
 
 export type Started = { pid: number; command: string; started: string | null; tail(): string; stop(): Promise<void> }
-export function startViewer(o: { repo: string; runRoot: string; env: Record<string, string>; forbidden: string[]; report?: (text: string) => void }): Promise<Started>
+export function startChild(o: {
+  executable: string; args: string[]; options: Record<string, unknown>; runRoot: string; what: string; printed: RegExp
+  ready: (match: RegExpExecArray) => Promise<boolean>; report?: (text: string) => void; track?: (child: Started) => void
+}): Promise<Started>
+export function startViewer(o: { repo: string; runRoot: string; env: Record<string, string>; forbidden: string[]; report?: (text: string) => void; track?: (child: Started) => void }): Promise<Started>
 export function CHROME_ARGS(port: number, runRoot: string): string[]
-export function startChrome(o: { chrome: string; port: number; runRoot: string; forbidden?: string[]; report?: (text: string) => void }): Promise<Started>
+export function startChrome(o: { chrome: string; port: number; runRoot: string; forbidden?: string[]; report?: (text: string) => void; track?: (child: Started) => void }): Promise<Started>

@@ -84,12 +84,35 @@ function sayThenDo(text, done) {
 function die(why) {
   if (dying) return
   dying = true
+  // whatever happens next, a crash is not a success: an event loop that drains before the stops finish still exits non-zero
+  process.exitCode = 1
   const run = runningRun
   const timer = setTimeout(() => process.exit(1), CRASH_STOP_MS)
   timer.unref()
   Promise.resolve(run ? run.stopAll() : undefined)
     .catch(() => {})
     .finally(() => sayThenDo(`look-proof: stopped by ${why}\n${run ? `run folder: ${run.runRoot}\n` : ''}`, () => process.exit(1)))
+}
+
+/**
+ * What a signal or a crash must stop. Each entry stops one thing at most once, and stopAll starts every stop at once, so
+ * a slow stop never delays another's turn (a child that ignores SIGTERM takes about ten seconds, and the cap on a crash
+ * is thirty).
+ */
+export function makeStopper() {
+  const active = new Set()
+  const track = (stop) => {
+    const entry = async () => {
+      active.delete(entry)
+      await stop()
+    }
+    active.add(entry)
+    return entry
+  }
+  const stopAll = async () => {
+    await Promise.all([...active].map((entry) => entry().catch(() => {})))
+  }
+  return { track, stopAll }
 }
 
 const withStack = (error) => (error instanceof Error ? (error.stack ?? error.message) : String(error))
@@ -592,19 +615,7 @@ async function runProof(o, log) {
   const ownerToken = randomBytes(16).toString('hex')
   mkdirSync(o.out, { recursive: true })
 
-  // what a signal must stop, newest last; each entry stops one thing at most once
-  const active = new Set()
-  const track = (stop) => {
-    const entry = async () => {
-      active.delete(entry)
-      await stop()
-    }
-    active.add(entry)
-    return entry
-  }
-  const stopAll = async () => {
-    for (const entry of [...active].reverse()) await entry().catch(() => {})
-  }
+  const { track, stopAll } = makeStopper()
   const onSignal = (signal) => {
     stopAll().finally(() => {
       process.stderr.write(`look-proof: stopped by ${signal}\nrun folder: ${runRoot}\n`)
@@ -620,9 +631,9 @@ async function runProof(o, log) {
     let devtoolsPort = o.attach
     if (!attach) {
       devtoolsPort = await pickPort(portIsFree, taken, used)
-      const chrome = await startChrome({ chrome: o.chrome, port: devtoolsPort, runRoot, forbidden, report })
+      // tracked as soon as it is recorded, so a signal or a crash while it starts stops it
+      const chrome = await startChrome({ chrome: o.chrome, port: devtoolsPort, runRoot, forbidden, report, track: (child) => track(() => child.stop()) })
       pids.push(chrome.pid)
-      track(() => chrome.stop())
     }
     const missing = missingMethods(await devtoolsJson(devtoolsPort, '/json/protocol'), USED_METHODS)
     if (missing.length > 0) throw new Error(`the browser lacks ${missing.join(', ')}`)
@@ -669,9 +680,8 @@ async function runProof(o, log) {
             writeRemoteSetting(env, remoteSetting({ viewerPort, port: remotePort, ownerSecret, guestSecret, taken }), guard)
             who = combo.view === 'guest' ? { login: HUB.guestLogin, secret: guestSecret } : { login: HUB.login, secret: ownerSecret }
           }
-          const viewer = await startViewer({ repo: REPO, runRoot, env, forbidden, report })
+          const viewer = await startViewer({ repo: REPO, runRoot, env, forbidden, report, track: (child) => { viewerStop = track(() => child.stop()) } })
           pids.push(viewer.pid)
-          viewerStop = track(() => viewer.stop())
           if (who !== null) {
             const proxy = await startHeaderProxy({ listenPort: proxyPort, targetPort: remotePort, who, taken })
             proxyStop = track(() => proxy.close())

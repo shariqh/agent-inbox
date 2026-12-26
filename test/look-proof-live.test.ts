@@ -2,8 +2,9 @@
 // CASES and view its file runs (`proves <case> in <view>`) runs the command on that case in both themes and both sizes:
 // This Mac, the owner's other Mac and a guest, the last two on studio's Inbox through its real remote entry
 // (scripts/look-proof/views.mjs), and a page case in the other-mac view alone. `-t "<case>"` runs one case.
-// The others prove, on small pages, that a press on a button rebuilt under the pointer is reported as not landed,
-// that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// The others prove, on small pages, that a press on a button rebuilt between the press and the release is reported
+// as not landed, that one built again before the press is taken as landed on the fresh button only while it still
+// matches the selector, and is recorded as rebuilt, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
@@ -707,6 +708,56 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(texts.map((t) => t.text)).not.toContain('in garden')
     expect(contrastFailures(texts).failures.map((f) => f.text)).toEqual(['two lines'])
     expect(clippedText(await page.evaluate(collectClips, 'body', [])).map((c) => c.path)).toEqual(['div#clip'])
+  }, 60_000)
+
+  // A page whose button is built again, at the same place, on the pointer's first move onto it: the move the press
+  // sends before it presses (cdp.mjs mouse), so the mark is on a node that has left the document by the click,
+  // while the press, the release and the click all reach the fresh node. Each event is logged with the generation
+  // of the button it reached (0 the marked one, 1 the fresh one).
+  const rebuiltOnMove = (freshId: string) => `<!doctype html><body style="margin:0">
+<button id="b" data-gen="0" style="position:absolute;left:40px;top:40px;width:120px;height:40px">More</button>
+<script>
+  window.log = []
+  const old = document.getElementById('b')
+  window.old = old
+  for (const type of ['pointermove', 'mousemove', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    addEventListener(type, (e) => {
+      const gen = e.target.dataset ? e.target.dataset.gen : undefined
+      if (gen !== undefined && window.log.at(-1) !== type + ' ' + gen) window.log.push(type + ' ' + gen)
+    }, true)
+  }
+  old.addEventListener('pointermove', () => {
+    if (!old.isConnected) return
+    const fresh = document.createElement('button')
+    fresh.id = '${freshId}'
+    fresh.dataset.gen = '1'
+    fresh.textContent = old.textContent
+    fresh.style.cssText = old.style.cssText
+    old.replaceWith(fresh)
+  })
+</script></body>`
+
+  it('takes a press on a button built again under the pointer before the click as landed, and records rebuilt', async () => {
+    const page = await chromeWith(rebuiltOnMove('b'))
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '#b')
+    // the marked button really left the document, and every event of the press after the move reached the fresh one
+    expect(await page.evaluate('[window.old.isConnected, document.getElementById("b") === window.old, document.getElementById("b").dataset.gen]'))
+      .toEqual([false, false, '1'])
+    expect(await page.evaluate('window.log')).toEqual(['pointermove 0', 'pointerdown 1', 'mousedown 1', 'pointerup 1', 'mouseup 1', 'click 1'])
+    expect(r).toEqual({ ok: true, problems: [], landed: true, trusted: true, hit: true, target: 'button#b', rebuilt: true })
+  }, 60_000)
+
+  it('reports a press as not landed when the button built again no longer matches the selector', async () => {
+    const page = await chromeWith(rebuiltOnMove('c'))
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '#b')
+    expect(await page.evaluate('[window.old.isConnected, document.getElementById("b"), document.getElementById("c").dataset.gen]'))
+      .toEqual([false, null, '1'])
+    expect(await page.evaluate('window.log')).toEqual(['pointermove 0', 'pointerdown 1', 'mousedown 1', 'pointerup 1', 'mouseup 1', 'click 1'])
+    expect(r).toEqual({
+      ok: false, problems: ['the press on #b did not land: 1 click, the first on button#c'], landed: false, trusted: false, hit: true, target: 'button#c',
+    })
   }, 60_000)
 })
 

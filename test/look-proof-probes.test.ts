@@ -234,6 +234,116 @@ describe('a press on a label', () => {
   })
 })
 
+// The page can build a control again between the mark and the click (Home rebuilds its rows when a clock text
+// changes): a marked node that has left the document is stood for by the selector's first match at click time.
+describe('a press on a control the page built again', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<button class="x" id="one">1</button><button class="x" id="two">2</button>'
+      + '<button class="x" id="three">3</button><button id="other">Other</button>'
+    install(window)
+  })
+
+  /** Replaces `id` with a fresh button of the same text; `attrs` are the fresh one's id and class. */
+  function rebuild(id: string, attrs: { id: string; className: string }) {
+    const old = document.getElementById(id) as Element
+    const fresh = document.createElement('button')
+    fresh.id = attrs.id
+    fresh.className = attrs.className
+    fresh.innerHTML = `<span id="${attrs.id}-in">${old.textContent}</span>`
+    old.replaceWith(fresh)
+    return fresh
+  }
+
+  it('takes a click on the fresh node that matches the selector as landed, and says it was rebuilt', () => {
+    mark(window, '#one')
+    const fresh = rebuild('one', { id: 'one', className: 'x' })
+    click(fresh)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'button#one.x', rebuilt: true })
+  })
+
+  it('takes a click inside the fresh node as landed too', () => {
+    mark(window, '#one')
+    rebuild('one', { id: 'one', className: 'x' })
+    click(document.getElementById('one-in') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'span#one-in', rebuilt: true })
+  })
+
+  it('does not land on a fresh node that no longer matches the selector', () => {
+    mark(window, '#one')
+    const fresh = rebuild('one', { id: 'won', className: 'x' })
+    click(fresh)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#won.x' })
+  })
+
+  it('does not land on another match while the marked node is still in the document, even one now first', () => {
+    mark(window, '.x')
+    // a copy carries the mark's attribute; only the marked node itself counts while it is in the document
+    const copy = (document.getElementById('one') as Element).cloneNode(true) as Element
+    copy.id = 'copy'
+    document.body.prepend(copy)
+    click(copy)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#copy.x' })
+    mark(window, '.x')
+    click(document.getElementById('two') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#two.x' })
+  })
+
+  it('stands for the marked node with the first match only', () => {
+    mark(window, '.x')
+    ;(document.getElementById('one') as Element).remove()
+    // #two is now the first match; a click on #three is not on it
+    click(document.getElementById('three') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#three.x' })
+  })
+
+  it('does not land when the marked node left and nothing matches the selector', () => {
+    mark(window, '#one')
+    ;(document.getElementById('one') as Element).remove()
+    click(document.getElementById('other') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#other' })
+  })
+
+  it('records an untrusted click on the fresh node as it records one on a marked node', () => {
+    mark(window, '#two')
+    click(document.getElementById('two') as Element)
+    const marked = result(window)
+    mark(window, '#two')
+    click(rebuild('two', { id: 'two', className: 'x' }))
+    expect(result(window)).toEqual({ ...marked, rebuilt: true })
+    expect(marked).toEqual({ clicks: 1, landed: true, trusted: false, target: 'button#two.x' })
+  })
+
+  it('still fails two clicks on the fresh node', () => {
+    mark(window, '#one')
+    const fresh = rebuild('one', { id: 'one', className: 'x' })
+    click(fresh)
+    click(fresh)
+    const r = result(window)
+    expect(r.clicks).toBe(2)
+    expect(r.landed).toBe(false)
+    expect(r.rebuilt).toBeUndefined()
+  })
+
+  it('counts a rebuilt label and the click the browser sends its control as one press', () => {
+    document.body.innerHTML = '<label id="lab" for="box">Loam</label><input id="box" type="checkbox">'
+    mark(window, '#lab')
+    // both the label and its control are built again; the fresh control carries no mark
+    const box = document.createElement('input')
+    box.id = 'box'
+    box.type = 'checkbox'
+    ;(document.getElementById('box') as Element).replaceWith(box)
+    const lab = document.createElement('label')
+    lab.id = 'lab'
+    lab.htmlFor = 'box'
+    lab.textContent = 'Loam'
+    ;(document.getElementById('lab') as Element).replaceWith(lab)
+    click(lab)
+    expect(box.checked).toBe(true)
+    expect(recorder().press?.clicks).toHaveLength(2)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'label#lab', rebuilt: true })
+  })
+})
+
 describe('aimPress', () => {
   it('returns null when nothing is marked', () => {
     install(window)

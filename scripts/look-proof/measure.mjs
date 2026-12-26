@@ -415,14 +415,22 @@ export function installRecorder(win) {
   win.addEventListener(
     'click',
     (event) => {
-      if (!state.press) return
+      const press = state.press
+      if (!press) return
       const t = event.target
       const el = t && t.closest ? t : null
       const classes = el && typeof el.className === 'string' ? el.className.split(/\s+/).filter(Boolean) : []
-      state.press.clicks.push({
-        landed: Boolean(el && el.closest('[data-look-proof-press]')),
-        // on the control of a marked label: the click the browser sends it when the label is clicked
-        control: Boolean(el && el.closest('[data-look-proof-press-control]')),
+      const inside = (node) => Boolean(el && node && node.contains(el))
+      // the marked node, while it is in the document; once the page has built it again, the selector's first
+      // match at the moment of the click stands for it (scripts/look-proof/README.md, "A press on a control built again")
+      const rebuilt = !press.marked.isConnected
+      const on = rebuilt ? win.document.querySelector(press.selector) : press.marked
+      // a label's control: the click the browser sends it when the label is clicked
+      const control = rebuilt ? (on && on.tagName === 'LABEL' ? on.control : null) : press.control
+      press.clicks.push({
+        landed: inside(on),
+        control: inside(control),
+        rebuilt,
         trusted: event.isTrusted === true,
         target: el ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + classes.map((c) => '.' + c).join('') : String(t),
       })
@@ -444,8 +452,9 @@ export function markPress(win, selector) {
   }
   el.setAttribute('data-look-proof-press', '')
   // a label's click makes the browser click its control too (scripts/look-proof/README.md): one press, one target
-  if (el.tagName === 'LABEL' && el.control) el.control.setAttribute('data-look-proof-press-control', '')
-  state.press = { clicks: [] }
+  const control = el.tagName === 'LABEL' && el.control ? el.control : null
+  if (control) control.setAttribute('data-look-proof-press-control', '')
+  state.press = { clicks: [], selector, marked: el, control }
   return true
 }
 
@@ -482,9 +491,11 @@ export function isHovered(win, selector) {
 }
 
 /**
- * What the armed press recorded; clears the mark and disarms. `landed` means exactly one click, on the mark;
- * `trusted` that this click came from real input, not a page script. A click on a marked label's control that
- * directly follows a landed click on the label is the browser's own, and counts as part of that press.
+ * What the armed press recorded; clears the mark and disarms. `landed` means exactly one click, on the mark, or,
+ * when the marked node had left the document by the time of the click, on the selector's first match then (and
+ * `rebuilt` is true, present only then); `trusted` that this click came from real input, not a page script. A
+ * click on a marked label's control that directly follows a landed click on the label is the browser's own, and
+ * counts as part of that press.
  */
 export function pressResult(win) {
   const state = win.__lookProof
@@ -494,7 +505,9 @@ export function pressResult(win) {
   for (const old of win.document.querySelectorAll('[data-look-proof-press-control]')) old.removeAttribute('data-look-proof-press-control')
   const clicks = recorded.filter((c, i) => !(c.control && i > 0 && recorded[i - 1].landed && !recorded[i - 1].control))
   const landed = clicks.length === 1 && clicks[0].landed
-  return { clicks: clicks.length, landed, trusted: landed && clicks[0].trusted, target: clicks.length ? clicks[0].target : null }
+  const r = { clicks: clicks.length, landed, trusted: landed && clicks[0].trusted, target: clicks.length ? clicks[0].target : null }
+  if (landed && clicks[0].rebuilt) r.rebuilt = true
+  return r
 }
 
 /**

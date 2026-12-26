@@ -50,6 +50,27 @@ own click as part of the same press: one landed, trusted press. A click on the c
 not a press on its label. The live test checks this (`counts a press on a label as one landed,
 trusted press`).
 
+## A press on a control built again
+
+The page sometimes builds a control again between the moment the tool marks it and the moment the
+click arrives: Home rebuilds its rows when a clock text changes, and the tab strip is drawn again
+when data arrives. The click then reaches a fresh node at the same place. So a press has landed
+when exactly one trusted click reaches the first match of its selector at the moment of the click.
+While the node the tool marked is still in the document, the click must reach that node or
+something inside it, as above. Once the marked node has left the document, the selector's first
+match at the moment of the click stands for it (a label that stands for it brings its own control,
+as above), and the press step's result in `report.json` says `rebuilt: true`. Everything else fails
+as before: a click on anything else (a fresh node that no longer matches the selector, or a later
+match while an earlier one exists, included), a marked node still in the document that was not the
+one clicked, a second click, an untrusted click, a covered centre and an empty box.
+
+`rebuilt: true` is neither a finding nor a problem, and it is not in `TODAY`: the press still proves
+that real input at that point reaches the control its selector names. It is recorded so that a
+control rebuilt under the pointer is never hidden. The live test checks both sides on a small page
+whose button is built again on the pointer's move onto it, before the press (`takes a press on a
+button built again under the pointer before the click as landed, and records rebuilt`, and `reports
+a press as not landed when the button built again no longer matches the selector`).
+
 ## The two commands
 
 ```sh
@@ -171,13 +192,6 @@ and More closed again before the hover. The `hover` state finds nothing today.
   by itself.
 - **Holding still**: the fence and tomatoes asks move up 2.3 px when the soil ask opens, and stay
   there through the three polls, in every combination (between the `home` and `open` pictures).
-
-Now and then one of this case's presses fails as "did not land" with one click, the first on
-`summary` or another control of the open card. The list rebuilds every row when a clock text
-changes, about once a minute, and a press that falls on that rebuild reaches the new node, not the
-one the tool marked. The press still takes effect for a person, but the tool fails any press on a
-node rebuilt under the pointer, so run the case again. The failure is not a line in `TODAY` and
-the rule is not loosened for it. Two failures in a row point to a real defect: look into it then.
 
 Lines in `TODAY`: 121.
 

@@ -231,7 +231,9 @@ export function pickViewerPage(list, viewerPort) {
 
 /**
  * One press with real input on the first match of `selector`; `ok` only when exactly one click landed on it and
- * that click was trusted, so a page script calling `el.click()` never counts as a press.
+ * that click was trusted, so a page script calling `el.click()` never counts as a press. When the page built the
+ * marked node again before the click, the selector's first match then stands for it, and the result says
+ * `rebuilt: true` (scripts/look-proof/README.md, "A press on a control built again").
  */
 export async function pressStep(page, selector) {
   const missed = (problem) => ({ ok: false, problems: [problem], landed: false, trusted: false, hit: false, target: null })
@@ -252,7 +254,10 @@ export async function pressStep(page, selector) {
   } else if (!r.trusted) {
     problems.push(`the click on ${selector} was not trusted: a page script clicked it, not the real press`)
   }
-  return { ok: problems.length === 0, problems, landed: r.landed, trusted: r.trusted, hit: true, target: r.target }
+  const result = { ok: problems.length === 0, problems, landed: r.landed, trusted: r.trusted, hit: true, target: r.target }
+  // a record, not a problem: the click reached the control the selector names, built again since the mark
+  if (r.rebuilt) result.rebuilt = true
+  return result
 }
 
 /**

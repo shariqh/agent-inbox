@@ -44,8 +44,12 @@ export type Report = {
   cleanup: string[]
 }
 
-/** `ok` only when the press landed and its click was trusted; an untrusted landing has its own problem sentence. */
-export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean; trusted: boolean; hit: boolean; target: string | null }
+/**
+ * `ok` only when the press landed and its click was trusted; an untrusted landing has its own problem sentence.
+ * `rebuilt` is there, and true, only when the click landed on the selector's first match because the page had built
+ * the marked node again; it is a record, not a problem.
+ */
+export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean; trusted: boolean; hit: boolean; target: string | null; rebuilt?: true }
 
 /** `ok` only when the pointer is on the element's centre and the page says it is `:hover`; a missing element is not moved to, a covered one is. */
 export type HoverStepResult = { ok: boolean; problems: string[]; hit: boolean; hovered: boolean }

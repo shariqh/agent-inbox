@@ -69,7 +69,7 @@ export function startedOf(pid: number, command: string): string | null
 export function recordPid(runRoot: string, entry: { pid: number; command: string; started?: string | null; what: string }): void
 /** What `ps -ww -o pid=,lstart=,command= -p <pid>` shows for `pid` (its first line, whole however wide the terminal); null when there is no such process. */
 export function psLine(pid: number): string | null
-/** The sentence for a recorded pid that is alive but is not the recorded process: the pid, what ps shows, and what was recorded. */
+/** The sentence for a recorded pid that is alive but is not the recorded process: the pid, what was recorded, and the executable and start time ps shows (never its arguments). */
 export function leftAlone(pid: number, line: string, identity: Identity): string
 /** One line on stderr; a closed stderr is not an error. */
 export function reportToStderr(text: string): void

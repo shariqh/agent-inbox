@@ -347,11 +347,14 @@ export function startedOf(pid, command) {
   return shown !== null && shown.pid === pid && shown.command === command ? shown.started : null
 }
 
-/** The sentence for a recorded pid that is alive but is not the recorded process: the pid, what ps shows, what was recorded. */
+/**
+ * The sentence for a recorded pid that is alive but is not the recorded process: the pid, what is recorded, and what ps
+ * shows. The process there is not ours, so only its executable and start time are repeated, never its arguments.
+ */
 export function leftAlone(pid, line, identity) {
   const cut = (text) => (text.length > SHOWN_MAX ? `${text.slice(0, SHOWN_MAX)}...` : text)
   const shown = parsePsLine(line)
-  const now = shown === null ? cut(line.trim()) : `${cut(shown.command)} (started ${shown.started})`
+  const now = shown === null ? 'a line that is not a process line' : `${cut(shown.command.split(/\s+/)[0])} (started ${shown.started}; its arguments are not shown)`
   const timed = typeof identity.started === 'string' && identity.started !== ''
   const then = `${cut(identity.command)}${timed ? ` (started ${identity.started})` : ''}`
   const lead = timed ? `pid ${pid} is not the process this run recorded` : `pid ${pid} has no recorded start time to match`

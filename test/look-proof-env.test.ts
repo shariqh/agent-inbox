@@ -22,6 +22,7 @@ import {
   chromeEnv,
   commandOf,
   forbiddenRoots,
+  leftAlone,
   startedOf,
   isOurProcess,
   macPaths,
@@ -572,7 +573,9 @@ describe('stopRecorded', () => {
     expect(signal).not.toHaveBeenCalled()
     expect(said).toHaveLength(1)
     expect(said[0]).toContain(`pid ${pid} `)
-    expect(said[0]).toContain(`ps shows ${commandOf(process.execPath, SLEEP)}`)
+    // another program's arguments are never repeated: only its executable and start time
+    expect(said[0]).toContain(`ps shows ${process.execPath} (started ${started}`)
+    expect(said[0]).not.toContain('setTimeout')
     expect(said[0]).toContain(`recorded ${recorded}`)
 
     const exited = once(child, 'exit')
@@ -581,6 +584,15 @@ describe('stopRecorded', () => {
     said.length = 0
     expect(stopRecorded(pid, { command: recorded, started }, signal, (text: string) => said.push(text))).toBe(false)
     expect(said).toEqual([])
+  })
+
+  it('repeats nothing of a line it cannot read, and only the executable of one it can', () => {
+    const recorded = { command: '/usr/bin/node /srv/run/server.mjs', started: 'Mon Nov 23 01:49:39 2026' }
+    expect(leftAlone(7, 'unexpected --token=hunter2', recorded)).not.toContain('hunter2')
+    const said = leftAlone(7, '    7 Tue Nov 24 02:00:00 2026 /usr/bin/other --token=hunter2', recorded)
+    expect(said).toContain('/usr/bin/other (started Tue Nov 24 02:00:00 2026')
+    expect(said).not.toContain('hunter2')
+    expect(said).toContain(`recorded ${recorded.command} (started ${recorded.started})`)
   })
 
   it('shows the whole command however long, whatever the width of the terminal', async () => {

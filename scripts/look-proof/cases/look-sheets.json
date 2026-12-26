@@ -1,6 +1,6 @@
 {
   "name": "look-sheets",
-  "about": "Settings and the sheets over it, on this Mac and as the owner and a guest see studio's from another Mac: open Settings and measure it, open its guide sheet and measure the sheet, close both, then open the keyboard sheet and measure it, close it with Escape, and last search for an ask and measure the search and its results. The theme is never changed by a press.",
+  "about": "Settings and the sheets over it, on this Mac and as the owner and a guest see studio's from another Mac: open Settings and measure it, open its guide sheet and measure the sheet, close both, then open the keyboard sheet and measure it, close it with Escape, and last search for an ask and measure its field and results list. The theme is never changed by a press.",
   "views": ["this-mac", "other-mac", "guest"],
   "seed": [
     { "op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds" },
@@ -30,6 +30,6 @@
     { "do": "wait", "polls": 1 },
     { "do": "see", "selector": "#searchResults:not([hidden])", "text": "Which soil" },
     { "do": "picture", "name": "search" },
-    { "do": "measure", "scope": ".floating-search", "checks": ["overlap", "clip", "contrast"] }
+    { "do": "measure", "scope": "#search, #searchResults", "checks": ["overlap", "clip", "contrast"] }
   ]
 }

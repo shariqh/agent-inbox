@@ -315,9 +315,10 @@ the keyboard sheet before the `keys` picture, and closes it with Escape. Last it
 top bar's search, waits one poll, as Find does, and sees the ask in the results before the `search`
 picture. Settings is the page's own panel and the page beside it still takes a press, so `settings`
 is measured over the whole page. The guide sheet and the keyboard sheet lie over the page, so each is
-measured alone (`#guideSheet`, `#keyboardbox`), and `search` measures the search box with its
-results (`.floating-search`). No press changes the theme. The guide sheet and the keyboard sheet
-find nothing.
+measured alone (`#guideSheet`, `#keyboardbox`), and `search` measures the search field and its
+results list (`#search, #searchResults`), not the box around them: the list hangs below the box,
+placed absolutely, so the clip rule would count the box clipped though nothing in it is cut off. No
+press changes the theme. The guide sheet and the keyboard sheet find nothing.
 
 - **Contrast, the sidebar under Settings**, in `settings`: while Settings is open the sidebar's
   parts are drawn at a third of their opacity (`body.settings-open`) and still take a press, so they
@@ -326,10 +327,9 @@ find nothing.
   button, the section label, the agent picker's label and the rail's names and counts; at 1000x700
   the project menu's name and count in their place.
 - **Contrast, the search results**, in `search`: a result's context line, 4.27 to 1, dark only.
-- **Clipping**: in `search`, the search box, which its open results overflow, in every combination.
-  In `settings` at 1440x900, the sidebar, as on Home.
+- **Clipping**: in `settings` at 1440x900, the sidebar, as on Home.
 
-Lines in `TODAY`: 138.
+Lines in `TODAY`: 126.
 
 ### look-dialogs
 

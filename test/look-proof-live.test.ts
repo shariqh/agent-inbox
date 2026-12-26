@@ -218,7 +218,7 @@ const GUEST_CARDS: Record<string, string[]> = {
 }
 
 // look-sheets: Settings (settings), measured over the whole page; its guide sheet (guide) and the keyboard sheet (keys),
-// each measured alone, find nothing; the search box with its results (search). The same in every view. With Settings
+// each measured alone, find nothing; the search field and its results (search). The same in every view. With Settings
 // open the sidebar's parts are drawn at a third of their opacity and still take a press, so they fail contrast
 const RAIL_TAB = 'nav#rail > div.rail-row > button.rail-tab'
 const SESSIONS_TEXT = 'aside.sidebar-shell > button#sessionsIndicator.sessions-indicator > span.si-text'
@@ -227,7 +227,6 @@ const TAB_NAME = 'aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.ta
 const SECTION_LABEL = 'div.app-shell > aside.sidebar-shell > div.sidebar-section-label'
 const AGENT_LABEL = 'div.app-shell > aside.sidebar-shell > label.agent-pick > span.tab-label'
 const DISCLOSURE = 'aside.sidebar-shell > div#projectDisclosure.project-disclosure.tablet-projects > button#projectDisclosureToggle.project-disclosure-toggle'
-const SEARCH_CLIPPED = 'search: clip div.app-shell > div.workspace-shell.content > header#topbar > div.floating-search'
 const SEARCH_CONTEXT = 'div#searchResults.search-results > div.search-result-group > div#search-result-0.search-result > span.search-result-context'
 const settingsWide = (badges: string[], names: string[], quiet: string, sessions: string, tabs: [string, string], name: string, strong: string) => [
   `settings: clip ${SIDEBAR}`,
@@ -249,10 +248,10 @@ const settingsNarrow = (tabs: [string, string], count: string, name: string, str
   `settings: contrast ${strong} at ${BRAND} > strong`,
 ]
 const SHEETS: Record<string, string[]> = {
-  'dark-1440x900': [...settingsWide(['1.22', '1.34'], ['1.22', '1.35'], '1.74', '1.71', ['1.93', '2'], '2.66', '2.71'), SEARCH_CLIPPED, `search: contrast 4.27 at ${SEARCH_CONTEXT}`],
-  'dark-1000x700': [...settingsNarrow(['1.64', '1.76'], '2', '2.66', '2.71'), SEARCH_CLIPPED, `search: contrast 4.27 at ${SEARCH_CONTEXT}`],
-  'light-1440x900': [...settingsWide(['1.16', '1.23'], ['1.16', '1.23'], '1.54', '1.57', ['1.62', '1.66'], '2.03', '2.01'), SEARCH_CLIPPED],
-  'light-1000x700': [...settingsNarrow(['1.51', '1.56'], '1.66', '2.03', '2.01'), SEARCH_CLIPPED],
+  'dark-1440x900': [...settingsWide(['1.22', '1.34'], ['1.22', '1.35'], '1.74', '1.71', ['1.93', '2'], '2.66', '2.71'), `search: contrast 4.27 at ${SEARCH_CONTEXT}`],
+  'dark-1000x700': [...settingsNarrow(['1.64', '1.76'], '2', '2.66', '2.71'), `search: contrast 4.27 at ${SEARCH_CONTEXT}`],
+  'light-1440x900': settingsWide(['1.16', '1.23'], ['1.16', '1.23'], '1.54', '1.57', ['1.62', '1.66'], '2.03', '2.01'),
+  'light-1000x700': settingsNarrow(['1.51', '1.56'], '1.66', '2.03', '2.01'),
 }
 
 // look-dialogs: in the owner's views, the Review queue (review) and Handoffs (handoffs), each measured alone, then the

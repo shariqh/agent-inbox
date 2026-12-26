@@ -1187,13 +1187,15 @@ describe('look-sheets.json', () => {
     ])
     expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['settings', 'guide', 'keys', 'search'])
     expect(steps.at(-2)).toEqual({ do: 'picture', name: 'search' })
-    expect(steps.at(-1)).toEqual({ do: 'measure', scope: '.floating-search', checks: ['overlap', 'clip', 'contrast'] })
+    expect(steps.at(-1)).toEqual({ do: 'measure', scope: '#search, #searchResults', checks: ['overlap', 'clip', 'contrast'] })
   })
 
   it('look-sheets measures Settings over the page and each sheet over itself', () => {
     const steps = loadCase(file).steps as Loose[]
-    // a sheet over the page is measured alone, as Plan flow is; Settings is the page's own panel
-    expect(steps.filter((s) => s.do === 'measure').map((s) => s.scope)).toEqual(['body', '#guideSheet', '#keyboardbox', '.floating-search'])
+    // a sheet over the page is measured alone, as Plan flow is; Settings is the page's own panel. Search measures its
+    // field and results list, not the box around them: the list hangs below the box, so the clip rule would count the
+    // box clipped
+    expect(steps.filter((s) => s.do === 'measure').map((s) => s.scope)).toEqual(['body', '#guideSheet', '#keyboardbox', '#search, #searchResults'])
   })
 
   it('look-sheets searches as Find does: one poll, then the results by text', () => {

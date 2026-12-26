@@ -59,6 +59,54 @@ const HUB_READY_MS = 10_000
 const HUB_STEP_MS = 100
 
 const message = (error) => (error instanceof Error ? error.message : String(error))
+
+// What a crash must stop: set by runProof while it has children, so a handler that is installed once for the
+// process can reach them. Null before the run starts and after its children have stopped.
+let runningRun = null
+let dying = false
+let handlersInstalled = false
+// the most a crash waits for the children to stop (each stop has its own, shorter limits) before it exits anyway
+const CRASH_STOP_MS = 30_000
+
+/** Writes to stderr and calls `done` when it is written or has failed: a closed stderr is not a second crash. */
+function sayThenDo(text, done) {
+  try {
+    process.stderr.write(text, () => done())
+  } catch {
+    done()
+  }
+}
+
+/**
+ * The tool dies on purpose: it stops every child it still has, by the same recorded-pid check as a signal, says why
+ * on stderr, and exits 1. Called once, whatever else fails while it works: a closed stdout or stderr, a second error.
+ */
+function die(why) {
+  if (dying) return
+  dying = true
+  const run = runningRun
+  const timer = setTimeout(() => process.exit(1), CRASH_STOP_MS)
+  timer.unref()
+  Promise.resolve(run ? run.stopAll() : undefined)
+    .catch(() => {})
+    .finally(() => sayThenDo(`look-proof: stopped by ${why}\n${run ? `run folder: ${run.runRoot}\n` : ''}`, () => process.exit(1)))
+}
+
+const withStack = (error) => (error instanceof Error ? (error.stack ?? error.message) : String(error))
+
+/**
+ * Once per process, for the `run` command: an uncaught exception, an unhandled rejection, and an error on stdout or
+ * stderr (a closed pipe, as when the output goes to `head`) each stop the children and exit 1, instead of leaving
+ * Chrome and the servers running. The stream guards also stop the error event from being thrown again by itself.
+ */
+function guardProcess() {
+  if (handlersInstalled) return
+  handlersInstalled = true
+  process.on('uncaughtException', (error) => die(`an uncaught error: ${withStack(error)}`))
+  process.on('unhandledRejection', (reason) => die(`an unhandled rejection: ${withStack(reason)}`))
+  process.stdout.on('error', (error) => die(`an error on stdout: ${message(error)}`))
+  process.stderr.on('error', (error) => die(`an error on stderr: ${message(error)}`))
+}
 const round = (n) => Math.round(n * 10) / 10
 
 // macOS folders are case-insensitive by default, as env.mjs folds them
@@ -565,6 +613,7 @@ async function runProof(o, log) {
   }
   process.once('SIGINT', onSignal)
   process.once('SIGTERM', onSignal)
+  runningRun = { stopAll, runRoot }
 
   const results = []
   try {
@@ -692,6 +741,7 @@ async function runProof(o, log) {
     }
   } finally {
     await stopAll()
+    runningRun = null
     process.off('SIGINT', onSignal)
     process.off('SIGTERM', onSignal)
     log(`run folder: ${runRoot}`)
@@ -721,6 +771,7 @@ export async function main(argv) {
       surfacesCommand(argv)
       return
     }
+    guardProcess()
     const options = parseRunArgs(argv)
     const report = await runProof(options, (line) => process.stdout.write(`${line}\n`))
     if (!report.ok) process.exitCode = 1

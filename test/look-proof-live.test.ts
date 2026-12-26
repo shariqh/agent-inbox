@@ -19,7 +19,7 @@
 // The `stopAndKeep` block at the end is a fast test that runs without the switch.
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
@@ -298,7 +298,44 @@ async function proveView(view: View): Promise<void> {
   for (const name of pictures) expect(startsWithPng(join(out, name)), name).toBe(true)
 }
 
+/**
+ * Runs the command on Home in one combination, with a real Chrome, and makes it die as `kind` says (the preload
+ * test/fixtures/look-proof-crash.mjs) once its viewer is running; returns how it ended and what it recorded.
+ */
+async function dieMidRun(kind: 'throw' | 'stdout') {
+  const tmp = scratchDir('look-proof-live-')
+  const out = scratchDir('look-proof-live-out-')
+  evidence.push(tmp, out)
+  const trigger = join(tmp, 'now')
+  const argv = ['--import', join(REPO, 'test', 'fixtures', 'look-proof-crash.mjs'), SCRIPT, 'run', '--out', out,
+    '--view', 'this-mac', '--theme', 'dark', '--size', '1440x900']
+  const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: tmp, LOOK_PROOF_CRASH: kind, LOOK_PROOF_CRASH_AT: trigger }
+  const child = spawn(process.execPath, argv, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const command = commandOf(process.execPath, argv)
+  recordPid(tmp, { pid: child.pid!, command, started: startedOf(child.pid!, command), what: 'the proof command' })
+  let stderr = ''
+  child.stderr!.on('data', (chunk) => { stderr += chunk })
+  if (kind === 'stdout') child.stdout!.destroy()
+  const exited = new Promise<number | null>((done) => child.once('exit', (code) => done(code)))
+  const recordedIn = (): Array<{ pid: number; started?: string; what: string }> => readdirSync(tmp).filter((name) => name.startsWith('look-proof-'))
+    .flatMap((name) => (existsSync(join(tmp, name, 'pids.json')) ? JSON.parse(readFileSync(join(tmp, name, 'pids.json'), 'utf8')) : []))
+  // Chrome is up and the viewer has started: the command has children to leave behind
+  await waitUntil(() => recordedIn().some((r) => r.what.startsWith('viewer')), 'the viewer to be recorded', 60_000)
+  writeFileSync(trigger, 'now')
+  const code = await exited
+  return { code, stderr, recorded: recordedIn() }
+}
+
 describe.skipIf(off)('look-proof in a real headless Chrome', () => {
+  it.each(['throw', 'stdout'] as const)('stops Chrome and the viewer when the command dies from an injected %s', async (kind) => {
+    const { code, stderr, recorded } = await dieMidRun(kind)
+    expect(code, stderr).toBe(1)
+    expect(stderr).toMatch(kind === 'throw' ? /look-proof: stopped by an uncaught error: Error: injected crash/ : /look-proof: stopped by an error on stdout/)
+    expect(recorded.map((r) => r.what.split(' ')[0])).toEqual(expect.arrayContaining(['Chrome', 'viewer']))
+    // every recorded child is gone, by the recorded pid, as ps shows
+    await waitUntil(() => recorded.every((r) => gone(r.pid)), `the pids ${recorded.map((r) => r.pid).join(', ')} to be gone`, 30_000)
+  }, 150_000)
+
   it("proves today's Home on This Mac", () => proveView('this-mac'), 4 * COMBO_MS)
 
   it("proves today's Home on the other Mac, through studio's remote entry", () => proveView('other-mac'), 4 * COMBO_MS)

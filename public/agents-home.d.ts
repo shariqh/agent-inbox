@@ -1,4 +1,5 @@
 import type { AttentionEntry } from './attention.js'
+import type { ProjectColor } from './colors.js'
 import type { LaneActivity, LaneBoard } from './lanes.js'
 import type { SessionCard } from './sessions.js'
 
@@ -56,7 +57,7 @@ export interface AgentsHomeDeps {
   /** the launch UI while the app's switch is on, else null */
   launches?: () => AgentsHomeLaunches | null
   hasDraft?: (session: string) => boolean
-  projectColor?: (project: string) => string
+  projectColor?: (project: string) => ProjectColor
   /** the one-shot pulse on a new call (#304), where motion is allowed */
   pulse?: (el: Element) => void
   /** the global "Not delivered" fold (#411) */

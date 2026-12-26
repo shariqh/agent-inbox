@@ -2032,7 +2032,6 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .pl-title { grid-area: title; min-width: 0; overflow: hidden; color: var(--app-text); font-size: var(--fs-lead); font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .pl-project { display: flex; grid-area: project; min-width: 0; align-items: center; gap: var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .pl-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--pl-project, var(--app-text-soft)); }
 .pl-progress { display: flex; grid-area: progress; min-width: 0; align-items: center; gap: var(--sp-2); }
 .pl-bar { height: 6px; min-width: 0; flex: 1; overflow: hidden; border-radius: var(--radius-pill); background: var(--app-border); }
 .pl-bar > i { display: block; width: var(--pl-done, 0%); height: 100%; background: var(--app-success); }
@@ -2371,7 +2370,6 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .ah-group + .ah-group { margin-top: var(--sp-5); }
 /* §3.3: Working's project head (dot, name, count) at the group-head size (§4) */
 .ah-group-head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--app-border); font-size: var(--fs-title); font-weight: 600; }
-.ah-group-head i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--ah-group, var(--app-text-soft)); }
 .ah-group-count { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 600; }
 .ah-group-count::before { margin-right: var(--sp-2); content: "·"; }
 /* min(): a card narrower than 300px (a phone) takes the full width rather than overflowing */
@@ -2732,7 +2730,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .qt-state, .qt-session, .qt-branch, .qt-caption, .qt-since { display: flex; min-width: 0; align-items: center; gap: var(--sp-2); overflow: hidden; white-space: nowrap; }
 .qt-state > *, .qt-session > *, .qt-branch > *, .qt-caption > *, .qt-since > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .qt-row .sc-dot, .qt-dot, .qt-row .sc-here, .qt-row .sc-asking { flex: none; }
-.qt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ah-group, var(--app-text-soft)); }
+.qt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--slot, var(--app-text-soft)); }
 .qt-project { font-weight: 600; }
 .qt-row .sc-state { font-size: var(--fs-body); }
 .qt-row .sc-agent, .qt-row .sc-origin, .qt-since { color: var(--app-muted); }

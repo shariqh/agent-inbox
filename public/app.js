@@ -3131,7 +3131,7 @@ const agentsHome = installAgentsHome({
   }),
   launches: () => (launchesOn() ? launchUi : null),
   hasDraft: (session) => messageDrafts.has(session),
-  projectColor: (project) => pcolor(project).dot,
+  projectColor: (project) => pcolor(project),
   scrollBehavior: () => motion.scrollBehavior(),
   pulse: (el) => { if (dashboardMotion()) playOnce(el, 'pulse', 'dash-lane-pulse') },
   paintUndelivered,
@@ -3154,7 +3154,7 @@ const agentsHome = installAgentsHome({
 const plansLane = installPlansLane({
   open: (id) => focusItem(id),
   openAll: () => selectTab('boards'),
-  projectColor: (project) => pcolor(project).dot,
+  projectColor: (project) => pcolor(project),
   scrollBehavior: () => motion.scrollBehavior(),
 })
 

@@ -24,12 +24,14 @@ describe('the disc (M10, M31)', () => {
     expect(rule(flat, `[data-slot="${slot}"]`)).toBe(`--slot: var(${tokenOf(slot)}); --slot-letter: var(${tokenOf(slot, '-letter')}); --slot-band: var(${tokenOf(slot, '-band')});`)
   })
 
-  // Tasks 4 and 5 delete the older site rules (.pdot, .proj-dot, .find-dot, .pl-dot, .ah-group-head i);
-  // Task 5 turns this into a plain `it`.
-  it.fails('no site rule sizes or fills a disc', () => {
+  it('no site rule sizes or fills a disc', () => {
     const site = /\.(?:rail-dot|pdot|proj-dot|find-dot|pl-dot)\b|\.ah-group-head i\b/
     for (const r of allRules(css).filter((r) => site.test(r.selector) && !/:not\(\.project-disc\)|\.all\b|\.unknown\b/.test(r.selector))) {
       expect(r.body, r.selector).not.toMatch(/(?:^|;)\s*(?:width|height|background|font-size):/)
     }
+  })
+
+  it('reads a quiet row\'s dot from its slot', () => {
+    expect(rule(flat, '.qt-dot')).toContain('background: var(--slot, var(--app-text-soft));')
   })
 })

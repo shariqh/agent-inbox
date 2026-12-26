@@ -7,7 +7,9 @@ import { readFileSync } from 'node:fs'
 
 const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8')
 const start = css.indexOf('/* UX pass, slice 4: Find.')
-const block = css.slice(start)
+// the Find part ends where the forced-colours part, the last block of the file, begins
+const forcedFrom = css.indexOf('/* Forced colours', start)
+const block = css.slice(start, forcedFrom === -1 ? undefined : forcedFrom)
 
 describe('the Find stylesheet block', () => {
   it('is one block, last in the file', () => {

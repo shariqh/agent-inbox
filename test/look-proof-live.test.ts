@@ -45,7 +45,7 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const COMBO_MS = 120_000
 
 // the cases the live test runs, in run order
-const CASES: readonly string[] = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards']
+const CASES: readonly string[] = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs']
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
 
@@ -217,12 +217,91 @@ const GUEST_CARDS: Record<string, string[]> = {
   'light-1000x700': OUTCOMES_CLIPPED,
 }
 
+// look-sheets: Settings (settings), measured over the whole page; its guide sheet (guide) and the keyboard sheet (keys),
+// each measured alone, find nothing; the search box with its results (search). The same in every view. With Settings
+// open the sidebar's parts are drawn at a third of their opacity and still take a press, so they fail contrast
+const RAIL_TAB = 'nav#rail > div.rail-row > button.rail-tab'
+const SESSIONS_TEXT = 'aside.sidebar-shell > button#sessionsIndicator.sessions-indicator > span.si-text'
+const BRAND = 'aside.sidebar-shell > div.brand > span.brand-copy'
+const TAB_NAME = 'aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-name'
+const SECTION_LABEL = 'div.app-shell > aside.sidebar-shell > div.sidebar-section-label'
+const AGENT_LABEL = 'div.app-shell > aside.sidebar-shell > label.agent-pick > span.tab-label'
+const DISCLOSURE = 'aside.sidebar-shell > div#projectDisclosure.project-disclosure.tablet-projects > button#projectDisclosureToggle.project-disclosure-toggle'
+const SEARCH_CLIPPED = 'search: clip div.app-shell > div.workspace-shell.content > header#topbar > div.floating-search'
+const SEARCH_CONTEXT = 'div#searchResults.search-results > div.search-result-group > div#search-result-0.search-result > span.search-result-context'
+const settingsWide = (badges: string[], names: string[], quiet: string, sessions: string, tabs: [string, string], name: string, strong: string) => [
+  `settings: clip ${SIDEBAR}`,
+  ...badges.map((ratio) => `settings: contrast ${ratio} at ${RAIL_TAB} > span.rail-badge`),
+  ...names.map((ratio) => `settings: contrast ${ratio} at ${RAIL_TAB} > span.rail-name`),
+  ...[`${BRAND} > small`, SECTION_LABEL, AGENT_LABEL].map((path) => `settings: contrast ${quiet} at ${path}`),
+  ...['si-k', 'si-s'].map((part) => `settings: contrast ${sessions} at ${SESSIONS_TEXT} > span.${part}`),
+  `settings: contrast ${tabs[0]} at ${TAB_COUNT}`,
+  `settings: contrast ${tabs[1]} at ${TAB_NAME}`,
+  `settings: contrast ${name} at ${SESSIONS_TEXT} > span.si-v`,
+  `settings: contrast ${strong} at ${BRAND} > strong`,
+]
+const settingsNarrow = (tabs: [string, string], count: string, name: string, strong: string) => [
+  `settings: contrast ${tabs[0]} at ${TAB_COUNT}`,
+  `settings: contrast ${tabs[1]} at ${TAB_NAME}`,
+  `settings: contrast ${count} at ${DISCLOSURE} > span#projectDisclosureCount.project-disclosure-count`,
+  `settings: contrast ${name} at ${DISCLOSURE} > span#projectDisclosureName.project-disclosure-name`,
+  `settings: contrast ${name} at ${SESSIONS_TEXT} > span.si-v`,
+  `settings: contrast ${strong} at ${BRAND} > strong`,
+]
+const SHEETS: Record<string, string[]> = {
+  'dark-1440x900': [...settingsWide(['1.22', '1.34'], ['1.22', '1.35'], '1.74', '1.71', ['1.93', '2'], '2.66', '2.71'), SEARCH_CLIPPED, `search: contrast 4.27 at ${SEARCH_CONTEXT}`],
+  'dark-1000x700': [...settingsNarrow(['1.64', '1.76'], '2', '2.66', '2.71'), SEARCH_CLIPPED, `search: contrast 4.27 at ${SEARCH_CONTEXT}`],
+  'light-1440x900': [...settingsWide(['1.16', '1.23'], ['1.16', '1.23'], '1.54', '1.57', ['1.62', '1.66'], '2.03', '2.01'), SEARCH_CLIPPED],
+  'light-1000x700': [...settingsNarrow(['1.51', '1.56'], '1.66', '2.03', '2.01'), SEARCH_CLIPPED],
+}
+
+// look-dialogs: in the owner's views, the Review queue (review) and Handoffs (handoffs), each measured alone, then the
+// archived projects (archived): the rail's fold open at 1440x900, measured over the whole page, and the project
+// menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing. A guest has no archived project
+// and measures Home (home), where the ask in front's reply box is open by itself at 1440x900, as the board row's card
+// is in home-today
+const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
+const DECK_KEYS = 'div#lightbox > div.lb-panel > div.lb-shortcuts > kbd'
+const DECK_REPLY = 'div.card.card-question > div.options > div.reply-row > textarea.reply-input'
+const ASK_REPLY = 'div.nrow-card-compose > div.options > div.reply-row > textarea.reply-input'
+const CLOSED_ROW = 'details.closed-fold > div.rail-row'
+const STAR = 'div.nrow-l1 > div.nrow-meta > span.nrow-star > button.star-btn'
+const HOME_WIDE = (state: string) => [SIDEBAR, OUTCOMES, OUTCOME_LIST, ASK_REPLY].map((path) => `${state}: clip ${path}`)
+const DIALOGS: Record<string, string[]> = {
+  'dark-1440x900': [
+    `review: clip ${DECK_REPLY}`, `review: contrast 1.33 at ${DECK_PREV}`, `review: contrast 4.45 at ${DECK_KEYS}`,
+    ...HOME_WIDE('archived'),
+    `archived: contrast 3.14 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
+    `archived: contrast 3.73 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
+  ],
+  'dark-1000x700': [`review: clip ${DECK_REPLY}`, `review: contrast 1.33 at ${DECK_PREV}`, `review: contrast 4.45 at ${DECK_KEYS}`],
+  'light-1440x900': [
+    `review: clip ${DECK_REPLY}`, `review: contrast 1.21 at ${DECK_PREV}`,
+    ...HOME_WIDE('archived'),
+    `archived: contrast 2.59 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
+    `archived: contrast 2.82 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
+    'archived: contrast 3.21 at div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle',
+    `archived: contrast 3.26 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
+    `archived: contrast 3.42 at ${STAR}`,
+    'archived: contrast 3.5 at nav#rail > details.closed-fold > summary > span.closed-muted',
+  ],
+  'light-1000x700': [`review: clip ${DECK_REPLY}`, `review: contrast 1.21 at ${DECK_PREV}`],
+}
+const GUEST_DIALOGS: Record<string, string[]> = {
+  'dark-1440x900': HOME_WIDE('home'),
+  'dark-1000x700': OUTCOMES_CLIPPED,
+  'light-1440x900': [...HOME_WIDE('home'), `home: contrast 3.42 at ${STAR}`],
+  'light-1000x700': [...OUTCOMES_CLIPPED, `home: contrast 3.42 at ${STAR}`],
+}
+
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', (view) => (view === 'guest' ? HOME : OWNER_HOME)),
   ...listsOf('look-plans', (view) => (view === 'guest' ? GUEST_PLANS : PLANS)),
   ...listsOf('look-find', () => FIND),
   ...listsOf('look-agents', (view) => (view === 'guest' ? GUEST_AGENTS : AGENTS)),
   ...listsOf('look-cards', (view) => (view === 'guest' ? GUEST_CARDS : CARDS)),
+  ...listsOf('look-sheets', () => SHEETS),
+  ...listsOf('look-dialogs', (view) => (view === 'guest' ? GUEST_DIALOGS : DIALOGS)),
 }
 
 /** Each combination's list in TODAY; a combination with none fails here, before its run starts. */

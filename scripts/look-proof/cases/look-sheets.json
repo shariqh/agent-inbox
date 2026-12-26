@@ -1,0 +1,35 @@
+{
+  "name": "look-sheets",
+  "about": "Settings and the sheets over it, on this Mac and as the owner and a guest see studio's from another Mac: open Settings and measure it, open its guide sheet and measure the sheet, close both, then open the keyboard sheet and measure it, close it with Escape, and last search for an ask and measure the search and its results. The theme is never changed by a press.",
+  "views": ["this-mac", "other-mac", "guest"],
+  "seed": [
+    { "op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds" },
+    { "op": "flag", "session": "g1", "ref": "soil", "title": "Which soil for the raised beds?", "options": ["Loam", "Compost mix"] }
+  ],
+  "steps": [
+    { "do": "press", "selector": "#gear" },
+    { "do": "see", "selector": "#setup:not([hidden])" },
+    { "do": "picture", "name": "settings" },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "press", "selector": "#setup [data-guide]" },
+    { "do": "see", "selector": "#guideSheet:not([hidden])" },
+    { "do": "picture", "name": "guide" },
+    { "do": "measure", "scope": "#guideSheet", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "press", "selector": "#guideSheet .guide-close" },
+    { "do": "count", "selector": "#guideSheet:not([hidden])", "equals": 0 },
+    { "do": "press", "selector": "#gear" },
+    { "do": "count", "selector": "#setup:not([hidden])", "equals": 0 },
+    { "do": "press", "selector": "#keyboardHelp" },
+    { "do": "see", "selector": "#keyboardbox:not([hidden])" },
+    { "do": "picture", "name": "keys" },
+    { "do": "measure", "scope": "#keyboardbox", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "key", "key": "Escape" },
+    { "do": "count", "selector": "#keyboardbox:not([hidden])", "equals": 0 },
+    { "do": "press", "selector": "#search" },
+    { "do": "type", "text": "soil" },
+    { "do": "wait", "polls": 1 },
+    { "do": "see", "selector": "#searchResults:not([hidden])", "text": "Which soil" },
+    { "do": "picture", "name": "search" },
+    { "do": "measure", "scope": ".floating-search", "checks": ["overlap", "clip", "contrast"] }
+  ]
+}

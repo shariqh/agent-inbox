@@ -1150,3 +1150,154 @@ describe('look-cards.json', () => {
     ])
   })
 })
+
+describe('look-sheets.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-sheets.json')
+  type Loose = { do: string; selector?: string; name?: string; equals?: number; text?: string; scope?: string; checks?: string[] }
+
+  it('look-sheets.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-sheets'))
+  })
+
+  it('look-sheets seeds a session and the soil ask', () => {
+    expect(loadCase(file).seed).toEqual([
+      { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
+      { op: 'flag', session: 'g1', ref: 'soil', title: 'Which soil for the raised beds?', options: ['Loam', 'Compost mix'] },
+    ])
+  })
+
+  it('look-sheets opens and closes its sheets in order', () => {
+    const steps = loadCase(file).steps as Loose[]
+    // the guide sheet opens from inside Settings (#setup [data-guide]), so it nests: it closes first, then Settings
+    expect(steps.filter((s) => s.do === 'see' || s.do === 'count').map((s) => (s.do === 'count' ? [s.do, s.selector, s.equals] : [s.do, s.selector]))).toEqual([
+      ['see', '#setup:not([hidden])'],
+      ['see', '#guideSheet:not([hidden])'],
+      ['count', '#guideSheet:not([hidden])', 0],
+      ['count', '#setup:not([hidden])', 0],
+      ['see', '#keyboardbox:not([hidden])'],
+      ['count', '#keyboardbox:not([hidden])', 0],
+      ['see', '#searchResults:not([hidden])'],
+    ])
+    expect(steps.filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
+      '#gear', '#setup [data-guide]', '#guideSheet .guide-close', '#gear', '#keyboardHelp', '#search',
+    ])
+    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['settings', 'guide', 'keys', 'search'])
+    expect(steps.at(-2)).toEqual({ do: 'picture', name: 'search' })
+    expect(steps.at(-1)).toEqual({ do: 'measure', scope: '.floating-search', checks: ['overlap', 'clip', 'contrast'] })
+  })
+
+  it('look-sheets measures Settings over the page and each sheet over itself', () => {
+    const steps = loadCase(file).steps as Loose[]
+    // a sheet over the page is measured alone, as Plan flow is; Settings is the page's own panel
+    expect(steps.filter((s) => s.do === 'measure').map((s) => s.scope)).toEqual(['body', '#guideSheet', '#keyboardbox', '.floating-search'])
+  })
+
+  it('look-sheets searches as Find does: one poll, then the results by text', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#search')
+    expect(steps.slice(at, at + 4)).toEqual([
+      { do: 'press', selector: '#search' },
+      { do: 'type', text: 'soil' },
+      { do: 'wait', polls: 1 },
+      { do: 'see', selector: '#searchResults:not([hidden])', text: 'Which soil' },
+    ])
+  })
+})
+
+describe('look-dialogs.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-dialogs.json')
+  const OWNER = ['this-mac', 'other-mac']
+  const ARCHIVED = '#rail .closed-fold, #closedProjectsTrigger'
+  const FOLD = '#rail .closed-fold > summary'
+  const POPOVER = '#closedProjectsTrigger'
+  type Loose = { do: string; selector?: string; name?: string; equals?: number; scope?: string; views?: string[]; sizes?: string[] }
+
+  it('look-dialogs.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-dialogs'))
+  })
+
+  it('look-dialogs closes cellar after every seed in it', () => {
+    const seed = loadCase(file).seed
+    expect(seed).toEqual([
+      { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
+      { op: 'flag', session: 'g1', ref: 'soil', title: 'Which soil for the raised beds?', options: ['Loam', 'Compost mix'], next_step: 'Pick the soil for the raised beds.' },
+      { op: 'flag', session: 'g1', ref: 'fence', title: 'How tall should the fence be?', options: ['Four feet', 'Six feet'], next_step: 'Choose a height for the fence.' },
+      // a done flag with its own next step is a handoff
+      { op: 'flag', session: 'g1', kind: 'done', title: 'Gate hung', next_step: 'Check the new gate.' },
+      { op: 'status', session: 'c1', project: 'cellar', doing: 'Stacking the jars' },
+      { op: 'flag', session: 'c1', ref: 'shelf', title: 'Which shelf for the jars?', options: ['Top', 'Bottom'] },
+      { op: 'close', project: 'cellar' },
+    ])
+    const close = seed.findIndex((op) => op.op === 'close')
+    const inCellar = new Set(seed.flatMap((op) => (op.op === 'status' && op.project === 'cellar' ? [op.session] : [])))
+    const last = Math.max(...seed.map((op, i) => ('session' in op && inCellar.has(op.session) ? i : -1)))
+    expect(close).toBe(seed.length - 1)
+    expect(last).toBeLessThan(close)
+  })
+
+  it('look-dialogs reaches the fold at 1440x900 and the popover at 1000x700', () => {
+    const c = loadCase(file)
+    const presses = (size: '1440x900' | '1000x700') => stepsFor(c, 'this-mac', size).filter((s) => s.do === 'press').map((s) => (s as Loose).selector)
+    expect(presses('1440x900')).toContain(FOLD)
+    expect(presses('1440x900')).not.toContain(POPOVER)
+    expect(presses('1000x700')).toContain(POPOVER)
+    expect(presses('1000x700')).not.toContain(FOLD)
+    // the rail sits behind the project disclosure at 1000x700, so the disclosure opens first
+    expect(presses('1000x700').slice(-2)).toEqual(['#projectDisclosureToggle', POPOVER])
+    const tail = (size: '1440x900' | '1000x700') => (stepsFor(c, 'other-mac', size) as Loose[]).slice(-4).map(({ views: _v, sizes: _s, ...s }) => s)
+    expect(tail('1440x900')).toEqual([
+      { do: 'press', selector: FOLD },
+      { do: 'see', selector: '#rail .closed-fold[open]' },
+      { do: 'picture', name: 'archived' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+    // the popover lies over the page, so its state is measured over the popover alone
+    expect(tail('1000x700')).toEqual([
+      { do: 'press', selector: POPOVER },
+      { do: 'see', selector: '#closedProjectsPopover' },
+      { do: 'picture', name: 'archived' },
+      { do: 'measure', scope: '#closedProjectsPopover', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+  })
+
+  it('look-dialogs opens the Review queue, then Handoffs, each measured alone and closed with Escape', () => {
+    const steps = (stepsFor(loadCase(file), 'this-mac', '1440x900') as Loose[]).map(({ views: _v, sizes: _s, ...s }) => s)
+    expect(steps.slice(0, 13)).toEqual([
+      { do: 'press', selector: '.queue-tools-toggle' },
+      { do: 'press', selector: '.triage-btn' },
+      { do: 'see', selector: '#lightbox:not([hidden])' },
+      { do: 'picture', name: 'review' },
+      { do: 'measure', scope: '#lightbox', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'key', key: 'Escape' },
+      { do: 'count', selector: '#lightbox:not([hidden])', equals: 0 },
+      { do: 'press', selector: '.relay-btn' },
+      { do: 'see', selector: '#relaybox:not([hidden])' },
+      { do: 'picture', name: 'handoffs' },
+      { do: 'measure', scope: '#relaybox', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'key', key: 'Escape' },
+      { do: 'count', selector: '#relaybox:not([hidden])', equals: 0 },
+    ])
+    expect(stepsFor(loadCase(file), 'other-mac', '1440x900')).toEqual(stepsFor(loadCase(file), 'this-mac', '1440x900'))
+  })
+
+  it('look-dialogs proves a guest has no archived project by the selector the owner\'s views see', () => {
+    const c = loadCase(file)
+    for (const size of ['1440x900', '1000x700'] as const) {
+      const owner = stepsFor(c, 'this-mac', size).filter((s) => (s.do === 'see' || s.do === 'count') && s.selector === ARCHIVED)
+      expect(owner, size).toEqual([{ do: 'see', selector: ARCHIVED, views: OWNER }])
+      expect(stepsFor(c, 'guest', size), size).toEqual([
+        { do: 'count', selector: ARCHIVED, equals: 0, views: ['guest'] },
+        { do: 'picture', name: 'home', views: ['guest'] },
+        { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'], views: ['guest'] },
+      ])
+    }
+  })
+})

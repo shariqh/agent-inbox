@@ -305,6 +305,60 @@ checks the set-up pages by hand.
 
 Lines in `TODAY`: 28.
 
+### look-sheets
+
+Settings and the sheets, with one ask in garden, in all three views, which find the same. The case
+presses the gear and sees Settings shown before the `settings` picture, then presses the guide button
+in Settings' heading and sees the guide sheet before the `guide` picture. It closes the sheet with
+its close button and Settings with the gear, counting each closed, then presses `Keyboard` and sees
+the keyboard sheet before the `keys` picture, and closes it with Escape. Last it types `soil` in the
+top bar's search, waits one poll, as Find does, and sees the ask in the results before the `search`
+picture. Settings is the page's own panel and the page beside it still takes a press, so `settings`
+is measured over the whole page. The guide sheet and the keyboard sheet lie over the page, so each is
+measured alone (`#guideSheet`, `#keyboardbox`), and `search` measures the search box with its
+results (`.floating-search`). No press changes the theme. The guide sheet and the keyboard sheet
+find nothing.
+
+- **Contrast, the sidebar under Settings**, in `settings`: while Settings is open the sidebar's
+  parts are drawn at a third of their opacity (`body.settings-open`) and still take a press, so they
+  fail, from 1.16 to 2.71 to 1: at both sizes the brand's name, the sessions button's state and the
+  tab strip's names and counts; at 1440x900 also the brand's second line, the rest of the sessions
+  button, the section label, the agent picker's label and the rail's names and counts; at 1000x700
+  the project menu's name and count in their place.
+- **Contrast, the search results**, in `search`: a result's context line, 4.27 to 1, dark only.
+- **Clipping**: in `search`, the search box, which its open results overflow, in every combination.
+  In `settings` at 1440x900, the sidebar, as on Home.
+
+Lines in `TODAY`: 138.
+
+### look-dialogs
+
+The dialogs over Home and the archived projects, with two asks and a handoff (`Gate hung`, a done
+note with a next step) in garden, and an ask in cellar, which the seed closes last. In this-mac and
+other-mac the case opens the queue's tools with `Filter`, presses `Review queue` and sees the deck
+before the `review` picture, closes it with Escape, then presses `Handoffs` and sees it before the
+`handoffs` picture, and closes it with Escape. Each dialog covers the page with a scrim, so each is
+measured alone (`#lightbox`, `#relaybox`). Then the archived projects (`archived`): at 1440x900 the
+case presses the rail's `Closed (1)` fold and sees it open, measured over the whole page; at 1000x700,
+where the rail sits behind the project menu, it opens the menu, presses `Archived (1)` and sees the
+popover, measured alone. Handoffs and the popover find nothing. A guest, given garden only, has no
+archived project: the case counts neither the fold nor the menu's `Archived` button, by the selector
+the owner's views see, and measures Home as `home`.
+
+- **Contrast, the Review queue**, in `review`: its `Back` button, disabled on the first ask, 1.33
+  to 1 dark and 1.21 to 1 light; the shortcut keys under the card, 4.45 to 1 dark.
+- **Contrast, the archived projects at 1440x900**, in `archived`: the closed `cellar` name and its
+  count in the fold, 3.73 and 3.14 to 1 dark, 2.82 and 2.59 to 1 light; in the light theme also the
+  fold's `1 muted` note (3.5 to 1), its `Reopen` glyph (3.26 to 1), the queue tools' filter buttons,
+  left open since the Review queue (3.21 to 1), and an ask's star (3.42 to 1).
+- **Clipping**: the deck's reply box in `review`, in every owner combination. At 1440x900, in
+  `archived` and in the guest's `home`, the sidebar, the outcomes card and its list, and the reply
+  box of the ask in front, which is open by itself at that size, as on Home.
+- **Guest**: the outcomes card and its list are clipped at 1000x700 too, and in the light theme an
+  ask's star fails contrast, 3.42 to 1.
+
+Lines in `TODAY`: 66.
+
 ## Which tests pin a surface
 
 A release that changes one surface of the app reads that surface's tests first. `surfaces.json`

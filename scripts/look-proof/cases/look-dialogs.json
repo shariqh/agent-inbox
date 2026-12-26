@@ -1,0 +1,41 @@
+{
+  "name": "look-dialogs",
+  "about": "The dialogs over Home and the archived projects, on this Mac and as the owner sees studio's from another Mac: two asks and a handoff in garden, and cellar closed with an ask in it. Open the Review queue, then Handoffs, each measured alone and closed with Escape, then the archived projects: the rail's fold at 1440x900 and the project menu's popover at 1000x700. A guest, given garden only, has no archived project, which the case counts, and measures Home.",
+  "views": ["this-mac", "other-mac", "guest"],
+  "seed": [
+    { "op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds" },
+    { "op": "flag", "session": "g1", "ref": "soil", "title": "Which soil for the raised beds?", "options": ["Loam", "Compost mix"], "next_step": "Pick the soil for the raised beds." },
+    { "op": "flag", "session": "g1", "ref": "fence", "title": "How tall should the fence be?", "options": ["Four feet", "Six feet"], "next_step": "Choose a height for the fence." },
+    { "op": "flag", "session": "g1", "kind": "done", "title": "Gate hung", "next_step": "Check the new gate." },
+    { "op": "status", "session": "c1", "project": "cellar", "doing": "Stacking the jars" },
+    { "op": "flag", "session": "c1", "ref": "shelf", "title": "Which shelf for the jars?", "options": ["Top", "Bottom"] },
+    { "op": "close", "project": "cellar" }
+  ],
+  "steps": [
+    { "do": "press", "selector": ".queue-tools-toggle", "views": ["this-mac", "other-mac"] },
+    { "do": "press", "selector": ".triage-btn", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#lightbox:not([hidden])", "views": ["this-mac", "other-mac"] },
+    { "do": "picture", "name": "review", "views": ["this-mac", "other-mac"] },
+    { "do": "measure", "scope": "#lightbox", "checks": ["overlap", "clip", "contrast"], "views": ["this-mac", "other-mac"] },
+    { "do": "key", "key": "Escape", "views": ["this-mac", "other-mac"] },
+    { "do": "count", "selector": "#lightbox:not([hidden])", "equals": 0, "views": ["this-mac", "other-mac"] },
+    { "do": "press", "selector": ".relay-btn", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#relaybox:not([hidden])", "views": ["this-mac", "other-mac"] },
+    { "do": "picture", "name": "handoffs", "views": ["this-mac", "other-mac"] },
+    { "do": "measure", "scope": "#relaybox", "checks": ["overlap", "clip", "contrast"], "views": ["this-mac", "other-mac"] },
+    { "do": "key", "key": "Escape", "views": ["this-mac", "other-mac"] },
+    { "do": "count", "selector": "#relaybox:not([hidden])", "equals": 0, "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#rail .closed-fold, #closedProjectsTrigger", "views": ["this-mac", "other-mac"] },
+    { "do": "press", "selector": "#rail .closed-fold > summary", "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
+    { "do": "see", "selector": "#rail .closed-fold[open]", "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
+    { "do": "press", "selector": "#projectDisclosureToggle", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
+    { "do": "press", "selector": "#closedProjectsTrigger", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
+    { "do": "see", "selector": "#closedProjectsPopover", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
+    { "do": "picture", "name": "archived", "views": ["this-mac", "other-mac"] },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"], "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
+    { "do": "measure", "scope": "#closedProjectsPopover", "checks": ["overlap", "clip", "contrast"], "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
+    { "do": "count", "selector": "#rail .closed-fold, #closedProjectsTrigger", "equals": 0, "views": ["guest"] },
+    { "do": "picture", "name": "home", "views": ["guest"] },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"], "views": ["guest"] }
+  ]
+}

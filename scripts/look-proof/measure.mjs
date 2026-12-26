@@ -415,14 +415,23 @@ export function installRecorder(win) {
   win.addEventListener(
     'click',
     (event) => {
-      if (!state.press) return
+      const press = state.press
+      if (!press) return
       const t = event.target
       const el = t && t.closest ? t : null
       const classes = el && typeof el.className === 'string' ? el.className.split(/\s+/).filter(Boolean) : []
-      state.press.clicks.push({
-        landed: Boolean(el && el.closest('[data-look-proof-press]')),
-        // on the control of a marked label: the click the browser sends it when the label is clicked
-        control: Boolean(el && el.closest('[data-look-proof-press-control]')),
+      const inside = (node) => Boolean(el && node && node.contains(el))
+      // the marked node, while it is in the document; once the page has built it again, the selector's first
+      // match at the moment of the click stands for it (scripts/look-proof/README.md, "A press on a control built again")
+      const rebuilt = !press.marked.isConnected
+      const on = rebuilt ? win.document.querySelector(press.selector) : press.marked
+      // a label's control, read now (the page may have built it again under a label that stayed): the click the
+      // browser sends it when the label is clicked
+      const control = on && on.tagName === 'LABEL' ? on.control : null
+      press.clicks.push({
+        landed: inside(on),
+        control: inside(control),
+        rebuilt,
         trusted: event.isTrusted === true,
         target: el ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + classes.map((c) => '.' + c).join('') : String(t),
       })
@@ -431,35 +440,31 @@ export function installRecorder(win) {
   )
 }
 
-/** Marks the first match (and, for a label, its control) and arms the recorder; false when nothing matches. */
-export function markPress(win, selector) {
+/**
+ * Marks the first match of `selector`, arms the recorder and aims at that match, all in one call, so no page script
+ * can run between the mark and the aim (scripts/look-proof/README.md, "A press on a control built again"). A label's
+ * control is not marked: the recorder reads it at the click. `{ marked: false }` when nothing matches, and nothing is
+ * armed; otherwise `aim` is the match's centre in viewport pixels and whether that point is on it, or null for an
+ * empty box.
+ */
+export function armPress(win, selector) {
   const state = win.__lookProof
   if (!state) throw new Error('look-proof recorder is not installed')
   for (const old of win.document.querySelectorAll('[data-look-proof-press]')) old.removeAttribute('data-look-proof-press')
-  for (const old of win.document.querySelectorAll('[data-look-proof-press-control]')) old.removeAttribute('data-look-proof-press-control')
   const el = win.document.querySelector(selector)
   if (!el) {
     state.press = null
-    return false
+    return { marked: false }
   }
   el.setAttribute('data-look-proof-press', '')
-  // a label's click makes the browser click its control too (scripts/look-proof/README.md): one press, one target
-  if (el.tagName === 'LABEL' && el.control) el.control.setAttribute('data-look-proof-press-control', '')
-  state.press = { clicks: [] }
-  return true
-}
-
-/** The marked element's centre in viewport pixels, and whether that point is on it; null for an empty box. */
-export function aimPress(win) {
-  const el = win.document.querySelector('[data-look-proof-press]')
-  if (!el) return null
+  state.press = { clicks: [], selector, marked: el }
   if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
   const r = el.getBoundingClientRect()
-  if (!(r.width > 0 && r.height > 0)) return null
+  if (!(r.width > 0 && r.height > 0)) return { marked: true, aim: null }
   const x = r.left + r.width / 2
   const y = r.top + r.height / 2
   const top = win.document.elementFromPoint(x, y)
-  return { x, y, hit: Boolean(top) && (top === el || el.contains(top)) }
+  return { marked: true, aim: { x, y, hit: Boolean(top) && (top === el || el.contains(top)) } }
 }
 
 /** The first match's centre in viewport pixels, and whether that point is on it; null when nothing matches or its box is empty. */
@@ -482,19 +487,22 @@ export function isHovered(win, selector) {
 }
 
 /**
- * What the armed press recorded; clears the mark and disarms. `landed` means exactly one click, on the mark;
- * `trusted` that this click came from real input, not a page script. A click on a marked label's control that
- * directly follows a landed click on the label is the browser's own, and counts as part of that press.
+ * What the armed press recorded; clears the mark and disarms. `landed` means exactly one click, on the mark, or,
+ * when the marked node had left the document by the time of the click, on the selector's first match then (and
+ * `rebuilt` is true, present only then); `trusted` that this click came from real input, not a page script. A
+ * click on the label's control (read at the click) that directly follows a landed click on the label is the
+ * browser's own, and counts as part of that press.
  */
 export function pressResult(win) {
   const state = win.__lookProof
   const recorded = state && state.press ? state.press.clicks : []
   if (state) state.press = null
   for (const old of win.document.querySelectorAll('[data-look-proof-press]')) old.removeAttribute('data-look-proof-press')
-  for (const old of win.document.querySelectorAll('[data-look-proof-press-control]')) old.removeAttribute('data-look-proof-press-control')
   const clicks = recorded.filter((c, i) => !(c.control && i > 0 && recorded[i - 1].landed && !recorded[i - 1].control))
   const landed = clicks.length === 1 && clicks[0].landed
-  return { clicks: clicks.length, landed, trusted: landed && clicks[0].trusted, target: clicks.length ? clicks[0].target : null }
+  const r = { clicks: clicks.length, landed, trusted: landed && clicks[0].trusted, target: clicks.length ? clicks[0].target : null }
+  if (landed && clicks[0].rebuilt) r.rebuilt = true
+  return r
 }
 
 /**
@@ -512,9 +520,24 @@ export function pressResult(win) {
  */
 export function collectTexts(win, scope, exceptions) {
   const doc = win.document
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
   // Chrome gives the content of a closed <details> a box but does not render it; checkVisibility() says so
   // (false under content-visibility: hidden). A page without it (jsdom) has no layout to skip.
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const ctx = (() => {
     const c = doc.createElement('canvas')
     c.width = 1
@@ -704,7 +727,22 @@ export function collectTexts(win, scope, exceptions) {
  */
 export function collectMarks(win, selectors) {
   const doc = win.document
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const ctx = (() => {
     const c = doc.createElement('canvas')
     c.width = 1
@@ -884,7 +922,22 @@ export function collectMarks(win, selectors) {
  */
 export function collectColours(win, scope, allowSelectors, exceptions) {
   const doc = win.document
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const ctx = (() => {
     const c = doc.createElement('canvas')
     c.width = 1
@@ -1075,7 +1128,22 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
  */
 export function collectControls(win, scope, exceptions) {
   const doc = win.document
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const controls = 'button, a[href], input, textarea, select, [role=tab], [role=button]'
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>
@@ -1129,7 +1197,22 @@ export function collectControls(win, scope, exceptions) {
  */
 export function collectClips(win, scope, exceptions) {
   const doc = win.document
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>
     selectors.some((s) => {
@@ -1176,7 +1259,22 @@ export function collectClips(win, scope, exceptions) {
 
 /** The box of the first match of each selector: `null` when nothing matches or it is not rendered. */
 export function boxesOf(win, selectors) {
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const out = {}
   for (const selector of selectors) {
     const el = win.document.querySelector(selector)

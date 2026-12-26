@@ -1,34 +1,38 @@
-// test/look-proof-live.test.ts: the proof tool (scripts/look-proof/) against a real headless Chrome. The first
-// three tests run the command on today's Home in both themes and both sizes, one view each: This Mac, the owner's
-// other Mac and a guest, the last two on studio's Inbox through its real remote entry (scripts/look-proof/views.mjs).
-// The others prove, on small pages, that a press on a button rebuilt under the pointer is reported as not landed,
-// that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// test/look-proof-live.test.ts: the proof tool (scripts/look-proof/) against a real headless Chrome. One test per case in
+// CASES and view its file runs (`proves <case> in <view>`) runs the command on that case in both themes and both sizes:
+// This Mac, the owner's other Mac and a guest, the last two on studio's Inbox through its real remote entry
+// (scripts/look-proof/views.mjs), and a page case in the other-mac view alone. `-t "<case>"` runs one case.
+// The others prove, on small pages, that a press on a button rebuilt between the press and the release is reported
+// as not landed, that one built again before the press is taken as landed on the fresh button only while it still
+// matches the selector, and is recorded as rebuilt, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
 // pids.json) lies inside it and afterEach removes it; the tool itself deletes nothing.
 //
-// Today's app fails some of the Home case's checks. TODAY lists each one exactly, with the state it shows in
-// (the picture taken before its measure step), so this test passes on today's app and fails on any new,
+// Today's app fails some of each case's checks. TODAY lists each one exactly, by combination, with the state it
+// shows in (the picture taken before its measure step), so this test passes on today's app and fails on any new,
 // changed or fixed finding: when release 1 fixes one, it comes off the list (scripts/look-proof/README.md lists
-// the same ones). No check is loosened and the case has no exception.
+// the same ones, and states how many lines each case has). No check is loosened and no case has an exception.
 //
 // A test that fails or times out first stops the proof command and waits for it, then every process recorded in
 // its run folders, through the tool's own stopRecorded, then keeps its folders and prints where (stopAndKeep,
 // test/look-proof-keep.ts).
-// The `stopAndKeep` block at the end is a fast test that runs without the switch.
+// The `TODAY`, `runEveryStage` and `stopAndKeep` blocks at the end are fast tests that run without the switch.
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
+import { expandCase, loadCase, stepsFor, VIEWS, type Case, type SizeName, type Step, type View } from '../scripts/look-proof/cases.mjs'
 import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
   boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
   offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
-import { hoverStep, pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
+import { hoverStep, pressStep, type Report } from '../scripts/look-proof/proof.mjs'
+import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -36,64 +40,321 @@ import { waitUntil } from './wait.js'
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const REPO = resolve(import.meta.dirname, '..')
 const SCRIPT = join(REPO, 'scripts', 'look-proof', 'proof.mjs')
+const README = readFileSync(join(REPO, 'scripts', 'look-proof', 'README.md'), 'utf8')
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const COMBO_MS = 120_000
-const CASE = JSON.parse(readFileSync(join(REPO, 'scripts', 'look-proof', 'cases', 'home-today.json'), 'utf8')) as {
-  steps: Array<{ do: string; selectors?: string[]; name?: string }>
-}
-// the still step's selectors as the case writes them, so a moved box is named without its random card id
-const HELD = CASE.steps.find((s) => s.do === 'still')!.selectors!
-// each measure step's state: the name of the picture taken just before it (home, details, more)
-const STATES: string[] = []
-{
-  let shown = ''
-  for (const step of CASE.steps) {
-    if (step.do === 'picture') shown = step.name!
-    if (step.do === 'measure') STATES.push(shown)
-  }
-}
 
-// what today's app fails, by combination; each entry is `<state>: contrast <ratio> at <path>`, `<state>: clip <path>`,
-// `<state>: overlap <a> and <b>`, `<state>: mark <ratio> at <path>` or `moved <selector as the case writes it>`
-const BOARD_ID = 'div.lb-row-card > details.card-context > div.meta > span.board-id'
+// the cases the live test runs, in run order
+const CASES: readonly string[] = [
+  'home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline',
+]
+const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
+const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
+
+// what today's app fails, by combination id; each entry takes one of the forms findingsOf writes
+// (test/look-proof-findings.ts): `<state>: contrast <ratio> at <path>`, `<state>: clip <path>`,
+// `<state>: overlap <a> and <b>`, `<state>: mark <ratio> at <path>`, `<state>: colour <family or rgb(r, g, b)> at <path>`,
+// `<state>: cvd <a> and <b> <distance> <normal|protan|deutan>` or `moved <selector as the case writes it>`
+
+/** Each finding in each of the states, as `<state>: <finding>`. */
+const inStates = (states: readonly string[], ...findings: string[]): string[] => states.flatMap((state) => findings.map((f) => `${state}: ${f}`))
+
+// what every page around the cases shares, without its state
+// the whole page: at 1440x900 the sidebar is too narrow for its content
+const SIDEBAR = 'div.app-shell > aside.sidebar-shell'
+const SIDEBAR_CLIPPED = `home: clip ${SIDEBAR}`
+// the tab strip at 1000x700: in the dark theme a tab's name (4.25 to 1), and where a tab shows a count ("1"), the
+// count, 3.54 to 1 dark and 4.41 to 1 light
+const TAB_COUNT = 'aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-count'
+const TAB_NAME = 'contrast 4.25 at aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-name'
+const TABS: Record<'dark' | 'light', string[]> = { dark: [`contrast 3.54 at ${TAB_COUNT}`, TAB_NAME], light: [`contrast 4.41 at ${TAB_COUNT}`] }
+// the rail at 1440x900: a quiet project's name, which a guest has only where garden is quiet, and, in the dark theme,
+// the count of a project with an escalated ask (4 to 1)
+const RAIL_NAME = 'nav#rail > div.rail-row > button.rail-tab.quiet > span.rail-name'
+const RAIL_QUIET: Record<'dark' | 'light', string> = { dark: `contrast 2.86 at ${RAIL_NAME}`, light: `contrast 2.28 at ${RAIL_NAME}` }
+const RAIL_ESCALATED = 'contrast 4 at nav#rail > div.rail-row > button.rail-tab > span.rail-badge.escalated'
+// the outcomes card on the dashboard and its list, clipped at home
 const OUTCOMES = 'section#dashboard.panel > div.dashboard > div.dashboard-grid > section.dashboard-card.dashboard-outcomes'
 const OUTCOME_LIST = 'div.dashboard > div.dashboard-grid > section.dashboard-card.dashboard-outcomes > div.dashboard-outcome-list'
+const OUTCOMES_CLIPPED = [`home: clip ${OUTCOMES}`, `home: clip ${OUTCOME_LIST}`]
+// green words in the light theme: the activity ribbon's outcome key, 3.26 to 1, wherever the ribbon is drawn
+const RIBBON_KEY = 'contrast 3.26 at section.dashboard-card.dashboard-activity > div.dashboard-activity-total > span.dash-ribbon-legend > span.dash-ribbon-key-outcome'
+// an open card's live session name, 3.74 to 1 in the light theme
+const LIVE = 'contrast 3.74 at div.nrow-card-head > div > div.nrow-card-session > span.nrow-session.live'
+
+// home-today: the still step's selectors as the case writes them, so a moved box is named without its random card id
+const HOME_HELD = heldOf(LOADED['home-today']!.steps)
+const BOARD_ID = 'div.lb-row-card > details.card-context > div.meta > span.board-id'
 const REPLY = 'div.nrow-card-compose > div.row-answer > div.reply-row > textarea.reply-input'
+const CARD_CLOSE = 'div.nrow.nrow-row > div.nrow-card > div.nrow-card-head > button.nrow-card-close'
 const GLYPH = 'div.nrow.nrow-row > div.nrow-l1 > div.nrow-primary > button.nrow-glyph'
 const PLAN_META = 'div.nrow-card-scroll > div.lb-row-card > details.card-context > div.meta'
 const DECLINE = 'div.row-answer > details.disposition-menu > div.disposition-actions > button.disposition-btn.decline'
-// the fence and tomatoes rows move up 2.3 px when the soil card opens, and stay there through the polls
-const MOVED = [`moved ${HELD[1]}`, `moved ${HELD[2]}`]
-// the outcomes card is clipped at home; the reply box is clipped wherever the board row's card is open (at home only
-// at 1440x900, where that card is open by itself)
-const OUTCOMES_CLIPPED = [`home: clip ${OUTCOMES}`, `home: clip ${OUTCOME_LIST}`]
-const CARD_REPLY = [`details: clip ${REPLY}`, `more: clip ${REPLY}`]
+// the fence and tomatoes rows move up when the soil card opens, and stay there through the polls
+const MOVED = [`moved ${HOME_HELD[1]}`, `moved ${HOME_HELD[2]}`]
+// the board row's card: its reply box and its close button are clipped wherever it is open (at home only at
+// 1440x900, where that card is open by itself)
+const CARD_CLIPPED = inStates(['details', 'more'], `clip ${REPLY}`, `clip ${CARD_CLOSE}`)
+const HOME_CARD_CLIPPED = inStates(['home'], `clip ${REPLY}`, `clip ${CARD_CLOSE}`)
+// the card's own text: in the dark theme its board id and its Decline button; in the light theme the board id, the
+// plan line in Details, and the live session name in every state the card is open in
+const CARD_DARK = [`details: contrast 3.45 at ${BOARD_ID}`, `more: contrast 4.25 at ${DECLINE}`]
+const CARD_LIGHT = [
+  `details: contrast 2.62 at ${BOARD_ID}`, `details: contrast 3.86 at ${PLAN_META}`, ...inStates(['details', 'hover', 'more'], LIVE),
+]
 // by theme and size; each view starts from these
 const HOME: Record<string, string[]> = {
-  'dark-1440x900': [...OUTCOMES_CLIPPED, `home: clip ${REPLY}`, `details: contrast 3.2 at ${BOARD_ID}`, ...CARD_REPLY, ...MOVED],
-  'dark-1000x700': [...OUTCOMES_CLIPPED, `details: contrast 3.2 at ${BOARD_ID}`, ...CARD_REPLY, ...MOVED],
-  'light-1440x900': [
-    `home: contrast 4.26 at ${GLYPH}`, ...OUTCOMES_CLIPPED, `home: clip ${REPLY}`,
-    `details: contrast 3.86 at ${PLAN_META}`, `details: contrast 2.62 at ${BOARD_ID}`, `more: contrast 4.44 at ${DECLINE}`, ...CARD_REPLY, ...MOVED,
+  'dark-1440x900': [
+    ...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, SIDEBAR_CLIPPED, `home: ${RAIL_ESCALATED}`, `home: contrast 4.38 at ${GLYPH}`,
+    ...CARD_DARK, ...CARD_CLIPPED, ...MOVED,
   ],
-  'light-1000x700': [
-    `home: contrast 4.26 at ${GLYPH}`, ...OUTCOMES_CLIPPED,
-    `details: contrast 3.86 at ${PLAN_META}`, `details: contrast 2.62 at ${BOARD_ID}`, `more: contrast 4.44 at ${DECLINE}`, ...CARD_REPLY, ...MOVED,
-  ],
+  'dark-1000x700': [...OUTCOMES_CLIPPED, ...inStates(['home'], ...TABS.dark), `home: contrast 4.38 at ${GLYPH}`, ...CARD_DARK, ...CARD_CLIPPED, ...MOVED],
+  'light-1440x900': [...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, SIDEBAR_CLIPPED, `home: ${LIVE}`, ...CARD_LIGHT, ...CARD_CLIPPED, ...MOVED],
+  'light-1000x700': [...OUTCOMES_CLIPPED, `home: ${RIBBON_KEY}`, ...inStates(['home'], ...TABS.light), ...CARD_LIGHT, ...CARD_CLIPPED, ...MOVED],
 }
-type View = 'this-mac' | 'other-mac' | 'guest'
-const VIEW_FINDINGS: Record<View, Record<string, string[]>> = {
-  'this-mac': HOME,
-  'other-mac': HOME,
-  guest: HOME,
+// the owner's views, on either Mac, add the quiet kitchen project's rail name, which a guest, given garden only, does
+// not have
+const OWNER_HOME: Record<string, string[]> = {
+  ...HOME,
+  'dark-1440x900': [...HOME['dark-1440x900']!, `home: ${RAIL_QUIET.dark}`],
+  'light-1440x900': [...HOME['light-1440x900']!, `home: ${RAIL_QUIET.light}`],
 }
-const TODAY: Record<string, string[]> = Object.fromEntries(
-  Object.entries(VIEW_FINDINGS).flatMap(([view, byLook]) => Object.entries(byLook).map(([look, list]) => [`home-today-${view}-${look}`, list])),
+
+/** One case's lists in every view it runs: `byLook` gives a view's lists by `<theme>-<size>`. */
+const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>): Record<string, string[]> => Object.fromEntries(
+  (LOADED[name]!.views ?? VIEWS).flatMap((view) => Object.entries(byLook(view)).map(([look, list]) => [`${name}-${view}-${look}`, list])),
 )
+
+// look-plans: the plan full (plans), a step's detail open (step), a waiting step's answers open too (answers), the
+// pointer on its plain answer (answer-hover, contrast only), the archived plans open (archived), and Plan flow (flow).
+// Every state but flow is measured over the whole page, and a panel once open stays open, so most findings repeat from
+// state to state; flow measures Plan flow alone (#missionbox), which covers the page with a scrim
+const PLAN_ALL = ['plans', 'step', 'answers', 'answer-hover', 'archived'] // the states measured over the whole page
+const PLAN_FULL = ['plans', 'step', 'answers', 'archived'] // of those, the ones measured for overlap and clip too
+const PLAN_OPEN = ['step', 'answers', 'archived'] // a step's panel is open
+const PLAN_OPEN_ALL = ['step', 'answers', 'answer-hover', 'archived']
+const ROW_EXPAND = 'table.board-table.matrix > tr.board-row > td.row-action > button.row-expand'
+const ROW_EXPAND_OPEN = 'table.board-table.matrix > tr.board-row.open > td.row-action > button.row-expand'
+const PANEL_REPLY = 'div.row-panel > div.row-answer > div.reply-row > textarea.reply-input'
+const PANEL_SEND = 'div.row-panel > div.row-answer > div.reply-row > button'
+const ARCHIVED_SUMMARY = 'details.archived-fold > details.board.complete > summary.card-summary.plan-line'
+const FLOW_ROOT = 'div#missionbox > div.mission-panel > div.mission-graph > div.mission-root-column'
+const FLOW_RESULT = 'div.mission-graph > div.mission-paths > div.mission-path > div.mission-result.empty'
+const SESSIONS = 'div.app-shell > aside.sidebar-shell > button#sessionsIndicator.sessions-indicator'
+const PROJECTS_TOGGLE = 'div.app-shell > aside.sidebar-shell > div#projectDisclosure.project-disclosure.tablet-projects > button#projectDisclosureToggle.project-disclosure-toggle'
+const AGENT_SELECT = 'div.app-shell > aside.sidebar-shell > label.agent-pick > select#agentSelect'
+const KEYBOARD_HELP = 'div.workspace-shell.content > header#topbar > div#keyboardTools.keyboard-tools > button#keyboardHelp'
+// a step's note beside whose step it is, which only a guest's rows carry (a guest sees the owner named)
+const ROW_NOTE = (row: string) => `details.board > table.board-table.matrix > tr.${row} > td.row-note.has-who`
+const PLANS_EVERY = [...inStates(PLAN_OPEN, `clip ${PANEL_REPLY}`), ...inStates(['flow'], `clip ${FLOW_ROOT}`)]
+const PLANS_WIDE = [...inStates(PLAN_FULL, `clip ${SIDEBAR}`), ...inStates(['archived'], `overlap ${KEYBOARD_HELP} and ${ROW_EXPAND}`)]
+const PLANS_NARROW = inStates(['archived'], `overlap ${SESSIONS} and ${PANEL_SEND}`, `overlap ${SESSIONS} and ${PANEL_REPLY}`,
+  `overlap ${PROJECTS_TOGGLE} and ${PANEL_REPLY}`, `overlap ${AGENT_SELECT} and ${PANEL_REPLY}`)
+const PLANS_DARK = [
+  ...inStates(PLAN_ALL, `contrast 2.14 at ${ROW_EXPAND}`, `contrast 3.33 at ${ROW_EXPAND}`),
+  ...inStates(PLAN_OPEN_ALL, `contrast 3.33 at ${ROW_EXPAND_OPEN}`), ...inStates(['archived'], `contrast 4.01 at ${ARCHIVED_SUMMARY} > span.plan-count`),
+  ...inStates(['flow'], `contrast 1.92 at ${FLOW_RESULT}`),
+]
+const PLANS_LIGHT = [
+  ...inStates(PLAN_ALL, `contrast 2.21 at ${ROW_EXPAND}`, `contrast 2.45 at ${ROW_EXPAND}`),
+  ...inStates(PLAN_OPEN_ALL, `contrast 2.45 at ${ROW_EXPAND_OPEN}`),
+  ...inStates(['archived'], `contrast 2.88 at ${ARCHIVED_SUMMARY} > span.plan-count`, `contrast 2.26 at ${ARCHIVED_SUMMARY} > span.complete-badge`),
+  ...inStates(['flow'], `contrast 1.71 at ${FLOW_RESULT}`),
+]
+const PLANS: Record<string, string[]> = {
+  'dark-1440x900': [...PLANS_EVERY, ...PLANS_WIDE, ...PLANS_DARK, ...inStates(PLAN_ALL, RAIL_ESCALATED)],
+  'dark-1000x700': [...PLANS_EVERY, ...PLANS_NARROW, ...PLANS_DARK, ...inStates(PLAN_ALL, ...TABS.dark)],
+  'light-1440x900': [...PLANS_EVERY, ...PLANS_WIDE, ...PLANS_LIGHT],
+  'light-1000x700': [...PLANS_EVERY, ...PLANS_NARROW, ...PLANS_LIGHT, ...inStates(PLAN_ALL, ...TABS.light)],
+}
+// a guest's step notes, which name whose step it is, are clipped at 1000x700
+const GUEST_NOTES = [
+  ...inStates(PLAN_FULL, ...['board-row', 'board-row.needs-answer', 'board-row.waits-other'].map((row) => `clip ${ROW_NOTE(row)}`)),
+  ...inStates(PLAN_OPEN, `clip ${ROW_NOTE('board-row.open')}`),
+]
+const GUEST_PLANS: Record<string, string[]> = {
+  ...PLANS,
+  'dark-1000x700': [...PLANS['dark-1000x700']!, ...GUEST_NOTES],
+  'light-1000x700': [...PLANS['light-1000x700']!, ...GUEST_NOTES],
+}
+
+// look-find: the three searches (answer, plan, done) find the same, in every view; the quiet project in the rail at
+// 1440x900 is garden
+const FIND_STATES = ['answer', 'plan', 'done']
+const FIND: Record<string, string[]> = {
+  'dark-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.dark),
+  'dark-1000x700': inStates(FIND_STATES, ...TABS.dark),
+  'light-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.light),
+  'light-1000x700': inStates(FIND_STATES, ...TABS.light),
+}
+// look-agents: the home with seven sessions at work, Just landed and the ribbon (home), and the first session's panel
+// open beside its card (session). The two answered asks, in cellar and attic, are not a guest's, given garden only; at
+// 1440x900 one rail line stands for every quiet project name in the rail, in every view (a guest's holds garden alone)
+const AGENT_STATES = ['home', 'session']
+const ASK_META = 'div.nrow.nrow-item > div.nrow-l1 > div.nrow-meta'
+const FOCUS_ANSWERED = 'section.dash-focus-part.sp-asks > div.dash-focus-asks > p.sp-answered'
+const MSG_SEND = 'div.dash-focus-composer > div.msg-composer > div.msg-actions > button.msg-send'
+const OUTCOME_LINK = 'div.dashboard-grid > section.dashboard-card.dashboard-outcomes > div.dashboard-outcome-list > button.dashboard-outcome::after'
+const RIBBON_MARK = 'div.dash-ribbon > div.dash-ribbon-lane > span.dash-ribbon-track > span.dash-ribbon-mark.outcome'
+const WORKING = 'aside#dashFocus.dash-focus > div.sp-head > div.dash-focus-head > span.sp-state.tone-working'
+// in the light theme, in every view: the green of the outcomes (each outcome's link mark, the ribbon's key and its
+// outcome marks) in both states, and the session panel's working state
+const AGENTS_GREEN = [
+  ...inStates(AGENT_STATES, `contrast 3.26 at ${OUTCOME_LINK}`, RIBBON_KEY, `contrast 3.35 at ${RIBBON_MARK}`),
+  `session: contrast 3.13 at ${WORKING}`,
+]
+// each answered ask's muted chip and its time, in both states; its dismiss button at home; the session panel's answered ask
+const AGENTS_ASKS_DARK = [
+  ...inStates(AGENT_STATES, `contrast 2.89 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.63 at ${ASK_META} > span.chip.chip-muted`,
+    `contrast 3.56 at ${ASK_META} > time.nrow-asked`, `contrast 4.16 at ${ASK_META} > time.nrow-asked`),
+  ...inStates(['home'], `contrast 3.78 at ${ASK_META} > button.nrow-dismiss`),
+  ...inStates(['session'], `contrast 4.33 at ${FOCUS_ANSWERED} > span`, `contrast 3.74 at ${FOCUS_ANSWERED} > span.sp-answered-tag`),
+]
+const AGENTS_ASKS_LIGHT = [
+  ...inStates(AGENT_STATES, `contrast 2.66 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
+    `contrast 2.78 at ${ASK_META} > time.nrow-asked`, `contrast 2.91 at ${ASK_META} > time.nrow-asked`),
+  ...inStates(['home'], `contrast 3.24 at ${ASK_META} > button.nrow-dismiss`),
+  ...inStates(['session'], `contrast 3.67 at ${FOCUS_ANSWERED} > span`, `contrast 3.4 at ${FOCUS_ANSWERED} > span.sp-answered-tag`,
+    `contrast 3.74 at ${MSG_SEND}`),
+]
+const GUEST_AGENTS: Record<string, string[]> = {
+  'dark-1440x900': inStates(AGENT_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.dark),
+  'dark-1000x700': inStates(AGENT_STATES, TAB_NAME),
+  'light-1440x900': [...inStates(AGENT_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.light), ...AGENTS_GREEN],
+  'light-1000x700': AGENTS_GREEN,
+}
+// the owner's views add the answered asks
+const AGENTS: Record<string, string[]> = {
+  'dark-1440x900': [...GUEST_AGENTS['dark-1440x900']!, ...AGENTS_ASKS_DARK],
+  'dark-1000x700': [...GUEST_AGENTS['dark-1000x700']!, ...AGENTS_ASKS_DARK],
+  'light-1440x900': [...GUEST_AGENTS['light-1440x900']!, ...AGENTS_ASKS_LIGHT],
+  'light-1000x700': [...GUEST_AGENTS['light-1000x700']!, ...AGENTS_ASKS_LIGHT],
+}
+
+// Home with nothing open, measured over the whole page (home): the outcomes card and its list are clipped, at
+// 1440x900 the sidebar too and the quiet project names in the rail fail contrast in one line, the ribbon's outcome key
+// fails in the light theme, and a tab's name in the dark theme at 1000x700. look-calm finds this in every view, and so
+// does a guest's look-cards
+const QUIET_HOME: Record<string, string[]> = {
+  'dark-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED, `home: ${RAIL_QUIET.dark}`],
+  'dark-1000x700': [...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
+  'light-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED, `home: ${RAIL_QUIET.light}`, `home: ${RIBBON_KEY}`],
+  'light-1000x700': [...OUTCOMES_CLIPPED, `home: ${RIBBON_KEY}`],
+}
+
+// look-cards: in the owner's views, the Agent cards grid (cards) and one agent's page (agent), which fail only the
+// sidebar and the rail at 1440x900 and a tab's name in the dark theme at 1000x700; a guest has no cards tab and
+// measures Home (QUIET_HOME)
+const CARDS_STATES = ['cards', 'agent']
+const CARDS: Record<string, string[]> = {
+  'dark-1440x900': inStates(CARDS_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.dark),
+  'dark-1000x700': inStates(CARDS_STATES, TAB_NAME),
+  'light-1440x900': inStates(CARDS_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.light),
+  'light-1000x700': [],
+}
+
+// look-sheets: Settings (settings), measured over its own panel, the page heading and the gear, finds nothing; so do
+// its guide sheet (guide) and the keyboard sheet (keys), each measured alone; the search field and its results
+// (search) fail in the dark theme. The same in every view
+const SEARCH_CONTEXT = 'div#searchResults.search-results > div.search-result-group > div#search-result-0.search-result > span.search-result-context'
+const SHEETS: Record<string, string[]> = {
+  'dark-1440x900': [`search: contrast 4.38 at ${SEARCH_CONTEXT}`],
+  'dark-1000x700': [`search: contrast 4.38 at ${SEARCH_CONTEXT}`],
+  'light-1440x900': [],
+  'light-1000x700': [],
+}
+
+// look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
+// owner's views, the archived projects (archived): the rail's fold open at 1440x900, measured over the whole page, and
+// the project menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing, and a guest's deck
+// finds what the owner's does. A guest has no archived project and measures Home (home), where the ask in front's
+// card is open by itself at 1440x900, as the board row's card is in home-today, and the queue's filter buttons,
+// left open since the Review queue, fail contrast in the light theme at both sizes
+const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
+const DECK_REPLY = 'div.card.card-question > div.options > div.reply-row > textarea.reply-input'
+const ASK_REPLY = 'div.nrow-card-compose > div.options > div.reply-row > textarea.reply-input'
+const ASK_CLOSE = 'div.nrow.nrow-item > div.nrow-card > div.nrow-card-head > button.nrow-card-close'
+const CLOSED_ROW = 'details.closed-fold > div.rail-row'
+const CLOSED_MUTED = 'nav#rail > details.closed-fold > summary > span.closed-muted'
+const STAR = 'div.nrow-l1 > div.nrow-meta > span.nrow-star > button.star-btn'
+const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
+const HOME_WIDE = (state: string) => [SIDEBAR, OUTCOMES, OUTCOME_LIST, ASK_REPLY, ASK_CLOSE].map((path) => `${state}: clip ${path}`)
+// the Review queue, the same in every view
+const REVIEW: Record<'dark' | 'light', string[]> = {
+  dark: [`review: clip ${DECK_REPLY}`, `review: contrast 1.3 at ${DECK_PREV}`],
+  light: [`review: clip ${DECK_REPLY}`, `review: contrast 1.21 at ${DECK_PREV}`],
+}
+const DIALOGS: Record<string, string[]> = {
+  'dark-1440x900': [
+    ...REVIEW.dark,
+    ...HOME_WIDE('archived'),
+    `archived: contrast 2.87 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
+    `archived: contrast 3.48 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
+    `archived: contrast 4.19 at ${CLOSED_MUTED}`,
+    `archived: contrast 4.35 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
+  ],
+  'dark-1000x700': REVIEW.dark,
+  'light-1440x900': [
+    ...REVIEW.light,
+    ...HOME_WIDE('archived'),
+    `archived: contrast 2.55 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
+    `archived: contrast 2.78 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
+    `archived: contrast 3.21 at ${FILTERS}`,
+    `archived: contrast 3.23 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
+    `archived: contrast 3.43 at ${CLOSED_MUTED}`,
+    `archived: contrast 3.55 at ${STAR}`,
+    `archived: ${LIVE}`,
+  ],
+  'light-1000x700': REVIEW.light,
+}
+const GUEST_DIALOGS: Record<string, string[]> = {
+  'dark-1440x900': [...REVIEW.dark, ...HOME_WIDE('home')],
+  'dark-1000x700': [...REVIEW.dark, ...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
+  'light-1440x900': [...REVIEW.light, ...HOME_WIDE('home'), `home: contrast 3.21 at ${FILTERS}`, `home: contrast 3.55 at ${STAR}`, `home: ${LIVE}`],
+  'light-1000x700': [...REVIEW.light, ...OUTCOMES_CLIPPED, `home: contrast 3.21 at ${FILTERS}`, `home: contrast 3.55 at ${STAR}`, `home: ${RIBBON_KEY}`],
+}
+
+// look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
+// (QUIET_HOME): the quiet project names in the rail are garden and kitchen for the owner, garden for a guest.
+// look-empty: Home on an empty store (home), the same in every view: the outcomes card, at 1440x900 the sidebar, and a
+// tab's name in the dark theme at 1000x700; with no project the rail holds no name, and with no outcome no ribbon key
+const EMPTY: Record<string, string[]> = {
+  'dark-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED],
+  'dark-1000x700': [...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
+  'light-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED],
+  'light-1000x700': OUTCOMES_CLIPPED,
+}
+// look-offline: the offline page (offline) finds nothing
+const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+
+const TODAY: Record<string, string[]> = {
+  ...listsOf('home-today', (view) => (view === 'guest' ? HOME : OWNER_HOME)),
+  ...listsOf('look-plans', (view) => (view === 'guest' ? GUEST_PLANS : PLANS)),
+  ...listsOf('look-find', () => FIND),
+  ...listsOf('look-agents', (view) => (view === 'guest' ? GUEST_AGENTS : AGENTS)),
+  ...listsOf('look-cards', (view) => (view === 'guest' ? QUIET_HOME : CARDS)),
+  ...listsOf('look-sheets', () => SHEETS),
+  ...listsOf('look-dialogs', (view) => (view === 'guest' ? GUEST_DIALOGS : DIALOGS)),
+  ...listsOf('look-calm', () => QUIET_HOME),
+  ...listsOf('look-empty', () => EMPTY),
+  ...listsOf('look-offline', () => OFFLINE),
+}
+
+/** Each combination's list in TODAY; a combination with none fails here, before its run starts. */
+function todayOf(ids: string[]): Record<string, string[]> {
+  const missing = ids.filter((id) => !Object.hasOwn(TODAY, id))
+  if (missing.length > 0) {
+    throw new Error(`TODAY has no list for ${missing.join(', ')}: add one (empty until a run finds something) before running its case`)
+  }
+  return Object.fromEntries(ids.map((id) => [id, TODAY[id]!]))
+}
+
+// home-today's own checks
 // the Mac whose folder each view's combinations use
 const MAC: Record<View, string> = { 'this-mac': 'laptop', 'other-mac': 'studio', guest: 'studio' }
-// the fewest controls a measure step must find under main, so it never passes on an empty page: a guest's page
-// at 1000x700 has four (Show keys, Keyboard, Filter, and one session's Open; a guest sends no messages)
+// the fewest controls home-today's first measure step must find, so it never passes on an empty page: floors from
+// when it measured main alone, where a guest's page at 1000x700 has four (Show keys, Keyboard, Filter, and one
+// session's Open; a guest sends no messages); the whole page holds those too
 const MIN_CONTROLS: Record<View, number> = { 'this-mac': 5, 'other-mac': 5, guest: 4 }
 // the kitchen session's card: the owner sees it on both Macs, and a guest, given garden only, never does
 const KITCHEN = { selector: '#dashboard [data-session-card][aria-label*=" in kitchen"]' }
@@ -103,49 +364,42 @@ const OWN_SEES: Record<View, Array<{ selector: string; text?: string }>> = {
   'other-mac': [KITCHEN, { selector: '.brand-copy small', text: 'studio\u2019s Inbox' }],
   guest: [{ selector: 'html[data-guest]' }],
 }
-
-type Failures = {
-  contrast?: Array<{ path: string; ratio: number }>
-  clip?: Array<{ path: string }>
-  overlap?: Array<{ a: string; b: string }>
-  marks?: Array<{ path: string; ratio: number }>
-}
-
-/** A combination's measure and still findings in TODAY's terms, sorted, without repeats. */
-function findingsOf(steps: StepResult[]): string[] {
-  const measures = steps.filter((s) => s.do === 'measure')
-  expect(measures).toHaveLength(STATES.length)
-  const still = steps.find((s) => s.do === 'still')!
-  const selectors = still.selectors as string[]
-  const moved = still.moved as Array<{ selector: string }>
-  return [...new Set([
-    ...measures.flatMap((measure, i) => {
-      const failures = measure.failures as Failures
-      const at = STATES[i]
-      return [
-        ...(failures.contrast ?? []).map((f) => `${at}: contrast ${f.ratio} at ${f.path}`),
-        ...(failures.clip ?? []).map((f) => `${at}: clip ${f.path}`),
-        ...(failures.overlap ?? []).map((f) => `${at}: overlap ${f.a} and ${f.b}`),
-        ...(failures.marks ?? []).map((f) => `${at}: mark ${f.ratio} at ${f.path}`),
-      ]
-    }),
-    ...moved.map((m) => `moved ${HELD[selectors.indexOf(m.selector)]}`),
-  ])].sort()
-}
-
-/** Every problem that is not one of findingsOf's: a press, a count, a poll, an empty measure, an error. */
-function otherProblems(steps: StepResult[], at = ''): string[] {
-  return steps.flatMap((s) => {
-    let own = s.problems
-    if (s.do === 'measure') {
-      const f = s.failures as Failures
-      // a measure step's own problems come first (emptyMeasure), then one per failure
-      own = own.slice(0, own.length - (f.contrast?.length ?? 0) - (f.clip?.length ?? 0) - (f.overlap?.length ?? 0) - (f.marks?.length ?? 0))
+type ComboReport = Report['combos'][number]
+// each case's own checks of a combination's results, beyond what proveCase checks for every case
+const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> = {
+  'home-today': (combo, view) => {
+    expect(typeof combo.gutter, combo.id).toBe('number')
+    const still = combo.steps.find((s) => s.do === 'still')!
+    const presses = (still.during ?? []).filter((s) => s.do === 'press')
+    expect(presses.map((p) => p.landed), combo.id).toEqual([true, true])
+    expect(presses.map((p) => p.trusted), combo.id).toEqual([true, true])
+    expect(still.boxes, combo.id).toHaveLength(5)
+    const measure = combo.steps.find((s) => s.do === 'measure')!
+    expect(measure.texts, combo.id).toBeGreaterThanOrEqual(20)
+    expect(measure.controls, combo.id).toBeGreaterThanOrEqual(MIN_CONTROLS[view])
+    expect(combo.steps.find((s) => s.do === 'count')!.ok, combo.id).toBe(true)
+    const sees = combo.steps.filter((s) => s.do === 'see')
+    for (const own of OWN_SEES[view]) {
+      const step = sees.find((s) => s.selector === own.selector)
+      expect(step?.ok, `${combo.id}: see ${own.selector}`).toBe(true)
+      if (own.text !== undefined) expect(step?.text, combo.id).toBe(own.text)
     }
-    if (s.do === 'still') own = own.slice(0, own.length - (s.moved as unknown[]).length - (s.during ?? []).filter((d) => !d.ok).length)
-    return [...own.map((p) => `${at}step ${s.index} ${s.do}: ${p}`), ...otherProblems(s.during ?? [], `${at}step ${s.index} during, `)]
-  })
+    // and none of another view's
+    const others = Object.values(OWN_SEES).flat().filter((s) => !OWN_SEES[view].includes(s)).map((s) => s.selector)
+    expect(sees.filter((s) => others.includes(s.selector as string)), combo.id).toEqual([])
+    // the guest's page holds no kitchen card, by the selector the other views prove matches one
+    const kitchen = combo.steps.filter((s) => s.do === 'count' && s.selector === KITCHEN.selector)
+    expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
+    // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open
+    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(5).fill([true, true]))
+    // the pointer stood on a plain answer for the last measure
+    expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true])
+    for (const measure of combo.steps.filter((s) => s.do === 'measure').slice(1)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
+  },
 }
+
+/** The picture steps of a list, those inside a still step's `during` included. */
+const picturesIn = (steps: Step[]): number => steps.reduce((n, s) => n + (s.do === 'picture' ? 1 : 0) + (s.do === 'still' ? picturesIn(s.during) : 0), 0)
 
 const off = process.env.AGENT_INBOX_LOOK_PROOF !== '1' || !existsSync(CHROME)
 
@@ -225,25 +479,37 @@ async function chromeWith(html: string, ready = 'button'): Promise<Page> {
   }
 }
 
-/** Runs the command on today's Home in one view, in both themes and both sizes, and checks what it reports. */
-async function proveView(view: View): Promise<void> {
-  const today = Object.fromEntries(Object.entries(TODAY).filter(([id]) => id.startsWith(`home-today-${view}-`)))
+/** Runs the command on one case in one view, in both themes and both sizes, and checks what it reports. */
+async function proveCase(name: string, view: View): Promise<void> {
+  const file = caseFile(name)
+  const c = LOADED[name]!
+  const isPage = c.page !== undefined
+  const combos = expandCase(c, { views: [view] })
+  const today = todayOf(combos.map((x) => x.id))
+  // each combination's steps, as the tool runs them at its size
+  const stepsOf = Object.fromEntries(combos.map((x) => [x.id, stepsFor(c, view, `${x.width}x${x.height}` as SizeName)]))
   const tmp = scratchDir('look-proof-live-')
   const out = scratchDir('look-proof-live-out-')
   evidence.push(tmp, out)
-  const result = await runProof(['run', '--out', out, '--view', view], tmp, 4 * COMBO_MS - 10_000)
-  const file = join(out, 'report.json')
-  expect(existsSync(file), `${result.stdout}\n${result.stderr}`).toBe(true)
-  const report = JSON.parse(readFileSync(file, 'utf8')) as Report
+  const result = await runProof(['run', '--out', out, '--case', file, '--view', view], tmp, 4 * COMBO_MS - 10_000)
+  const reportFile = join(out, 'report.json')
+  expect(existsSync(reportFile), `${result.stdout}\n${result.stderr}`).toBe(true)
+  const report = JSON.parse(readFileSync(reportFile, 'utf8')) as Report
+  // how many presses each combination made, and how many landed on a control the page built again (said, not judged)
+  for (const combo of combos) {
+    const ran = report.combos.find((x) => x.id === combo.id)
+    if (!ran) continue
+    const { presses, rebuilt } = pressesOf(ran.steps)
+    console.info(`${name} ${view} ${combo.theme} ${combo.width}x${combo.height}: ${presses} presses, ${rebuilt} rebuilt`)
+  }
 
-  // everything the tool started is stopped, whether or not the page passed
-  expect(report.pids.length).toBeGreaterThanOrEqual(4)
+  // everything the tool started is stopped, whether or not the page passed (a page case starts Chrome alone)
+  expect(report.pids.length).toBeGreaterThanOrEqual(isPage ? 1 : 4)
   await waitUntil(() => report.pids.every(gone), `the pids ${report.pids.join(', ')} to be gone`)
 
-  expect(report.combos.map((c) => c.id).sort()).toEqual(['dark-1000x700', 'dark-1440x900', 'light-1000x700', 'light-1440x900']
-    .map((look) => `home-today-${view}-${look}`))
-  expect(report.combos.flatMap((c) => [...(c.error ? [`${c.id}: ${c.error}`] : []), ...otherProblems(c.steps, `${c.id}: `)])).toEqual([])
-  expect(Object.fromEntries(report.combos.map((c) => [c.id, findingsOf(c.steps)])))
+  expect(report.combos.map((x) => x.id).sort()).toEqual(Object.keys(today).sort())
+  expect(report.combos.flatMap((x) => [...(x.error ? [`${x.id}: ${x.error}`] : []), ...otherProblems(x.steps, `${x.id}: `)])).toEqual([])
+  expect(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(x.steps, statesOf(stepsOf[x.id]!), heldOf(stepsOf[x.id]!))])))
     .toEqual(Object.fromEntries(Object.entries(today).map(([id, list]) => [id, [...new Set(list)].sort()])))
   // the tool still fails the run while today's findings stand
   const failing = Object.values(today).some((list) => list.length > 0)
@@ -251,53 +517,32 @@ async function proveView(view: View): Promise<void> {
   expect(report.ok).toBe(!failing)
   expect(report.unmeasured).toEqual([])
 
-  // each combination had its own folder; only tmp, Chrome's profile and home, and the record are shared
-  const runs = readdirSync(tmp).filter((name) => name.startsWith('look-proof-'))
+  const runs = readdirSync(tmp).filter((entry) => entry.startsWith('look-proof-'))
   expect(runs).toHaveLength(1)
-  expect(readdirSync(join(tmp, runs[0]!)).sort()).toEqual([...Object.keys(today), 'chrome', 'chrome-home', 'pids.json', 'tmp'].sort())
-  for (const id of Object.keys(today)) expect(readdirSync(join(tmp, runs[0]!, id)), id).toEqual([MAC[view]])
-  // the Mac's folder holds its store and the MCP servers' work folders; its HOME, mesh and runtime paths are set
-  // but nothing makes them (the README says so)
-  for (const id of Object.keys(today)) expect(readdirSync(join(tmp, runs[0]!, id, MAC[view])).sort(), id).toEqual(['db', 'work'])
-  // studio's remote entry was turned on by a remote.json beside its store, readable by its owner alone
-  for (const id of Object.keys(today)) {
-    const remote = join(tmp, runs[0]!, id, MAC[view], 'db', 'remote.json')
-    expect(existsSync(remote), id).toBe(view !== 'this-mac')
-    if (view !== 'this-mac') expect(statSync(remote).mode & 0o777, id).toBe(0o600)
-  }
-
-  for (const combo of report.combos) {
-    expect(typeof combo.gutter, combo.id).toBe('number')
-    const still = combo.steps.find((s) => s.do === 'still')!
-    const presses = (still.during ?? []).filter((s) => s.do === 'press')
-    expect(presses.map((p) => p.landed), combo.id).toEqual([true, true])
-    expect(presses.map((p) => p.trusted), combo.id).toEqual([true, true])
-    expect(still.boxes, combo.id).toHaveLength(5)
-    const measure = combo.steps.find((s) => s.do === 'measure')!
-    expect(measure.texts, combo.id).toBeGreaterThanOrEqual(20)
-    expect(measure.controls, combo.id).toBeGreaterThanOrEqual(MIN_CONTROLS[view])
-    expect(combo.steps.find((s) => s.do === 'count')!.ok, combo.id).toBe(true)
-    const sees = combo.steps.filter((s) => s.do === 'see')
-    for (const own of OWN_SEES[view]) {
-      const step = sees.find((s) => s.selector === own.selector)
-      expect(step?.ok, `${combo.id}: see ${own.selector}`).toBe(true)
-      if (own.text !== undefined) expect(step?.text, combo.id).toBe(own.text)
+  const run = join(tmp, runs[0]!)
+  if (isPage) {
+    // no combination folder: a page case makes no store and starts no viewer
+    expect(readdirSync(run).sort()).toEqual(['chrome', 'chrome-home', 'pids.json', 'tmp'])
+  } else {
+    // each combination had its own folder; only tmp, Chrome's profile and home, and the record are shared
+    expect(readdirSync(run).sort()).toEqual([...Object.keys(today), 'chrome', 'chrome-home', 'pids.json', 'tmp'].sort())
+    for (const id of Object.keys(today)) {
+      expect(readdirSync(join(run, id)), id).toEqual([MAC[view]])
+      // the Mac's folder holds its store and what the case's seeds make; its HOME and runtime paths are set but
+      // nothing makes them (the README says so)
+      expect(readdirSync(join(run, id, MAC[view])).sort(), id).toEqual(macFolderOf(c))
+      // studio's remote entry was turned on by a remote.json beside its store, readable by its owner alone
+      const remote = join(run, id, MAC[view], 'db', 'remote.json')
+      expect(existsSync(remote), id).toBe(view !== 'this-mac')
+      if (view !== 'this-mac') expect(statSync(remote).mode & 0o777, id).toBe(0o600)
     }
-    // and none of another view's
-    const others = Object.values(OWN_SEES).flat().filter((s) => !OWN_SEES[view].includes(s)).map((s) => s.selector)
-    expect(sees.filter((s) => others.includes(s.selector as string)), combo.id).toEqual([])
-    // the guest's page holds no kitchen card, by the selector the other views prove matches one
-    const kitchen = combo.steps.filter((s) => s.do === 'count' && s.selector === KITCHEN.selector)
-    expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
-    // each disclosure of the board row's card opened with a real press, and was measured open
-    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(4).fill([true, true]))
-    for (const measure of combo.steps.filter((s) => s.do === 'measure').slice(1)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
   }
 
-  const pictures = readdirSync(out).filter((name) => name.endsWith('.png'))
-  // home, open and answered, then the board row's card with its Details open and with its More open
-  expect(pictures).toHaveLength(20)
-  for (const name of pictures) expect(startsWithPng(join(out, name)), name).toBe(true)
+  for (const combo of report.combos) EXTRA[name]?.(combo, view)
+
+  const pictures = readdirSync(out).filter((entry) => entry.endsWith('.png'))
+  expect(pictures).toHaveLength(Object.values(stepsOf).reduce((n, steps) => n + picturesIn(steps), 0))
+  for (const picture of pictures) expect(startsWithPng(join(out, picture)), picture).toBe(true)
 }
 
 /**
@@ -338,11 +583,10 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     await waitUntil(() => recorded.every((r) => gone(r.pid)), `the pids ${recorded.map((r) => r.pid).join(', ')} to be gone`, 30_000)
   }, 150_000)
 
-  it("proves today's Home on This Mac", () => proveView('this-mac'), 4 * COMBO_MS)
-
-  it("proves today's Home on the other Mac, through studio's remote entry", () => proveView('other-mac'), 4 * COMBO_MS)
-
-  it("proves today's Home as a guest sees it, through studio's remote entry", () => proveView('guest'), 4 * COMBO_MS)
+  // every case in every view its file runs; studio's remote entry serves the other-mac and guest views
+  it.each(CASES.flatMap((name) => (LOADED[name]!.views ?? VIEWS).map((view) => [name, view] as const)))(
+    'proves %s in %s', (name, view) => proveCase(name, view), 4 * COMBO_MS,
+  )
 
   it('emulates prefers-color-scheme', async () => {
     const page = await chromeWith(`<!doctype html><style>body{background:#fff}@media (prefers-color-scheme: dark){body{background:#000}}</style><body></body>`, 'body')
@@ -565,6 +809,102 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(controls).toHaveLength(2)
     expect(overlappingPairs(controls)).toHaveLength(1)
   }, 60_000)
+
+  it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
+    // the app's own .visually-hidden rule, as public/style.css writes it
+    const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
+    expect(rule).toMatch(/clip-path: inset\(50%\)/)
+    // pale text on white (#bbb, 1.92 to 1), hidden the app's way, beside pale text clipped by a box that does not scroll
+    const page = await chromeWith(`<!doctype html><body style="margin:0;background:#fff;color:#000"><style>${rule}</style>
+<h1 style="margin:0;font-size:16px">Plans <span id="vh" class="visually-hidden" style="color:#bbb">in garden</span></h1>
+<div id="clip" style="height:10px;overflow:hidden;color:#bbb">two<br>lines</div>
+<button>Plan</button></body>`)
+    // how Chrome writes the two clips, which the rule reads; and the span's content is larger than its box, so the
+    // clip check would read it, and it has a box Chrome takes as visible
+    expect(await page.evaluate((win) => {
+      const el = win.document.getElementById('vh')!
+      const cs = win.getComputedStyle(el)
+      return [cs.clipPath, cs.clip, cs.position, el.scrollWidth > el.clientWidth, el.checkVisibility()]
+    })).toEqual(['inset(50%)', 'rect(0px, 0px, 0px, 0px)', 'absolute', true, true])
+    const texts = await page.evaluate(collectTexts, 'body', [])
+    expect(texts.map((t) => t.text)).not.toContain('in garden')
+    expect(contrastFailures(texts).failures.map((f) => f.text)).toEqual(['two lines'])
+    expect(clippedText(await page.evaluate(collectClips, 'body', [])).map((c) => c.path)).toEqual(['div#clip'])
+  }, 60_000)
+
+  // A page whose button is built again, at the same place, on the pointer's first move onto it: the move the press
+  // sends before it presses (cdp.mjs mouse), so the mark is on a node that has left the document by the click,
+  // while the press, the release and the click all reach the fresh node. Each event is logged with the generation
+  // of the button it reached (0 the marked one, 1 the fresh one).
+  const rebuiltOnMove = (freshId: string) => `<!doctype html><body style="margin:0">
+<button id="b" data-gen="0" style="position:absolute;left:40px;top:40px;width:120px;height:40px">More</button>
+<script>
+  window.log = []
+  const old = document.getElementById('b')
+  window.old = old
+  for (const type of ['pointermove', 'mousemove', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    addEventListener(type, (e) => {
+      const gen = e.target.dataset ? e.target.dataset.gen : undefined
+      if (gen !== undefined && window.log.at(-1) !== type + ' ' + gen) window.log.push(type + ' ' + gen)
+    }, true)
+  }
+  old.addEventListener('pointermove', () => {
+    if (!old.isConnected) return
+    const fresh = document.createElement('button')
+    fresh.id = '${freshId}'
+    fresh.dataset.gen = '1'
+    fresh.textContent = old.textContent
+    fresh.style.cssText = old.style.cssText
+    old.replaceWith(fresh)
+  })
+</script></body>`
+
+  it('takes a press on a button built again under the pointer before the click as landed, and records rebuilt', async () => {
+    const page = await chromeWith(rebuiltOnMove('b'))
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '#b')
+    // the marked button really left the document, and every event of the press after the move reached the fresh one
+    expect(await page.evaluate('[window.old.isConnected, document.getElementById("b") === window.old, document.getElementById("b").dataset.gen]'))
+      .toEqual([false, false, '1'])
+    expect(await page.evaluate('window.log')).toEqual(['pointermove 0', 'pointerdown 1', 'mousedown 1', 'pointerup 1', 'mouseup 1', 'click 1'])
+    expect(r).toEqual({ ok: true, problems: [], landed: true, trusted: true, hit: true, target: 'button#b', rebuilt: true })
+  }, 60_000)
+
+  it('reports a press as not landed when the button built again no longer matches the selector', async () => {
+    const page = await chromeWith(rebuiltOnMove('c'))
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '#b')
+    expect(await page.evaluate('[window.old.isConnected, document.getElementById("b"), document.getElementById("c").dataset.gen]'))
+      .toEqual([false, null, '1'])
+    expect(await page.evaluate('window.log')).toEqual(['pointermove 0', 'pointerdown 1', 'mousedown 1', 'pointerup 1', 'mouseup 1', 'click 1'])
+    expect(r).toEqual({
+      ok: false, problems: ['the press on #b did not land: 1 click, the first on button#c'], landed: false, trusted: false, hit: true, target: 'button#c',
+    })
+  }, 60_000)
+})
+
+describe('TODAY', () => {
+  it('CASES names every case file in scripts/look-proof/cases/, and nothing else', () => {
+    const files = readdirSync(join(REPO, 'scripts', 'look-proof', 'cases')).filter((entry) => entry.endsWith('.json')).map((entry) => entry.slice(0, -'.json'.length))
+    expect([...CASES].sort()).toEqual(files.sort())
+  })
+
+  it('names every combination of every case, and nothing else', () => {
+    expect(Object.keys(TODAY).sort()).toEqual(CASES.flatMap((name) => expandCase(LOADED[name]!).map((x) => x.id)).sort())
+  })
+
+  it('refuses a combination with no list before a run starts, and gives each other its own', () => {
+    const id = 'home-today-this-mac-dark-1440x900'
+    expect(todayOf([id])).toEqual({ [id]: TODAY[id] })
+    expect(() => todayOf([id, 'look-attic-this-mac-dark-1440x900', 'look-attic-guest-dark-1440x900'])).toThrow(
+      'TODAY has no list for look-attic-this-mac-dark-1440x900, look-attic-guest-dark-1440x900: add one (empty until a run finds something) before running its case',
+    )
+  })
+
+  it('the README states how many lines each case has in TODAY', () => {
+    const lines = (name: string) => expandCase(LOADED[name]!).reduce((n, x) => n + new Set(TODAY[x.id] ?? []).size, 0)
+    expect(readmeCounts(README)).toEqual(Object.fromEntries(CASES.map((name) => [name, lines(name)])))
+  })
 })
 
 describe('runEveryStage', () => {

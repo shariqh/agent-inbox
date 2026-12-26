@@ -178,7 +178,8 @@ in `test/dom/harness.ts`, so a typo fails.
   folders, one per project. The Mac's `HOME`, mesh folder and runtime root are set to `home/`,
   `mesh/` and `runtime/` in the same folder, but nothing makes them in a run, so they are not
   there. Only `tmp/`, Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a
-  list of every process the tool started (`pid`, `command`, `started`, `what`), are shared. The tool deletes
+  list of every process the tool started (`pid`, `command`, `started`, `what`), are shared. A page
+  case's combinations start no viewer and make no folder in the run folder. The tool deletes
   nothing: it prints the folder's path at the end and leaves it for the workspace sweep
   (`npm run sweep`, see `docs/workspace-hygiene.md`).
 - **The output.** `--out` holds `report.json` and one picture per `picture` step, named
@@ -219,6 +220,17 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
 
 - `name`, `about`: the case's id and one sentence on what it proves.
 - `views`: the views the case runs in (all three when it is left out).
+- `page`: makes the case a page case, which opens one page of the repository as a file instead of
+  the app: a path relative to the repository that ends `.html`, with no `..` segment and no
+  backslash, such as `electron/remote-offline.html`. The tool refuses a page that is not a file in
+  the repository, and a page case in attach mode, before it starts anything. It starts no viewer
+  and seeds nothing, so a page case has an empty `seed`, no `storage`, and no `wait`, `still` or
+  `seed` step (the app's polls are not there). It runs only the other-mac view, the view whose Mac
+  the offline page stands for: before the page's own code runs, a stand-in for the hub view's
+  bridge (`offlineBridge` in `views.mjs`) answers that studio is retrying and that a retry fails,
+  so `electron/remote-offline.html` reads "Can’t reach studio". The page takes its theme from
+  `prefers-color-scheme`, which the tool emulates for each combination's theme, not from
+  `localStorage`.
 - `storage`: keys set in the page's `localStorage` before it loads.
 - `seed`: what the store holds first, made through real MCP calls: `status` (a session at work),
   `flag` (an ask with options, named by `ref`, with its own `next_step`, which the page shows as the

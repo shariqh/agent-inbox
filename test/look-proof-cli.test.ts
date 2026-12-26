@@ -11,11 +11,12 @@ import type { Page } from '../scripts/look-proof/cdp.mjs'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
 import { aimPress, markPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
 import {
-  STEPS, confirmSeeded, emptyMeasure, hubVersion, paletteReader, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource,
-  surfacesCommand, unseenItems,
+  STEPS, confirmSeeded, emptyMeasure, hubVersion, pageReadyIn, pageSource, paletteReader, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf,
+  startSource, surfacesCommand, unseenItems,
   type ComboResult,
 } from '../scripts/look-proof/proof.mjs'
 import { surfacesMarkdown } from '../scripts/look-proof/surfaces.mjs'
+import { offlineBridge } from '../scripts/look-proof/views.mjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const REPO = resolve(import.meta.dirname, '..')
@@ -100,6 +101,43 @@ describe('the run command refuses bad arguments', () => {
     expect(result.status).toBe(1)
     expect(result.stderr).toBe('look-proof: attach mode needs a case that seeds at least one ask (a flag op), and no-ask seeds none: '
       + 'without one it cannot confirm the viewer reads --db\n')
+    expect(readdirSync(tmp)).toEqual([])
+  })
+
+  // the offline page in the other-mac view, as the cases test accepts it
+  function writePageCase(root: string, page: string): string {
+    const file = join(root, 'offline-page.json')
+    writeFileSync(file, JSON.stringify({
+      name: 'offline-page',
+      about: 'The page the hub view shows when studio does not answer.',
+      page,
+      views: ['other-mac'],
+      seed: [],
+      steps: [{ do: 'picture', name: 'start' }, { do: 'see', selector: '#title' }],
+    }))
+    return file
+  }
+
+  it('refuses a page case in attach mode before it starts anything', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const file = writePageCase(root, 'electron/remote-offline.html')
+    const result = await runIn({ PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }, 'run', '--out', OUT, '--attach', '4410',
+      '--viewer-port', '4411', '--db', '/tmp/x/inbox.db', '--case', file)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe("look-proof: attach mode drives the app's own page, not the page case offline-page\n")
+    expect(readdirSync(tmp)).toEqual([])
+  })
+
+  it('refuses a page that is not a file before it starts anything', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const file = writePageCase(root, 'electron/missing.html')
+    const result = await runIn({ PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }, 'run', '--out', OUT, '--case', file)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe('look-proof: the page electron/missing.html is not a file in the repository\n')
     expect(readdirSync(tmp)).toEqual([])
   })
 
@@ -347,6 +385,39 @@ describe('the start-up marker', () => {
     const other = documentAt('http://127.0.0.1:4402', 2)
     runInNewContext(source, other)
     expect(pollsIn(other, marker)).toBe(-1)
+  })
+})
+
+describe('the page marker', () => {
+  const url = 'file:///Users/owner/agent-inbox/electron/remote-offline.html'
+
+  // a document at `href` whose recorder is already installed, so the page source only runs the bridge and stamps
+  // its marker (the recorder itself needs a real page)
+  function documentAt(href: string): Record<string, any> {
+    const doc: Record<string, any> = { location: { href }, __lookProof: { polls: 0, press: null } }
+    doc.window = doc
+    return doc
+  }
+
+  it('pageSource stamps its marker only on its own file', async () => {
+    const marker = 'look-proof-fff'
+    const source = pageSource({ url, marker, desk: offlineBridge() })
+    const own = documentAt(url)
+    runInNewContext(source, own)
+    expect(own[marker]).toBe(true)
+    expect(await own.agentInboxDesk.connection()).toEqual({ mode: 'hub', label: 'studio', state: 'retrying', version: null })
+    const other = documentAt('file:///Users/owner/agent-inbox/electron/other.html')
+    runInNewContext(source, other)
+    expect(other[marker]).toBeUndefined()
+    expect(other.agentInboxDesk).toBeUndefined()
+  })
+
+  it('pageReadyIn needs the marker and a complete document', () => {
+    const marker = 'look-proof-fff'
+    expect(pageReadyIn({ [marker]: true, document: { readyState: 'complete' } } as never, marker)).toBe(true)
+    expect(pageReadyIn({ [marker]: true, document: { readyState: 'interactive' } } as never, marker)).toBe(false)
+    expect(pageReadyIn({ document: { readyState: 'complete' } } as never, marker)).toBe(false)
+    expect(pageReadyIn({ 'look-proof-ggg': true, document: { readyState: 'complete' } } as never, marker)).toBe(false)
   })
 })
 

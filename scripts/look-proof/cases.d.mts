@@ -43,6 +43,11 @@ export type Case = {
   name: string
   about: string
   views?: View[]
+  /**
+   * A page case: a repository-relative path to an .html file, opened as a file in the other-mac view only, with no
+   * store, no viewer, no storage and no polls (so no wait, still or seed step).
+   */
+  page?: string
   storage?: Record<string, string>
   exceptions?: { contrast?: Exception[]; clip?: Exception[]; overlap?: Exception[]; colours?: Exception[]; cvd?: PairException[] }
   marks?: string[]

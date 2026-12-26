@@ -100,6 +100,10 @@ export function main(argv: string[]): Promise<void>
 export function pollsIn(win: object, marker: string): number
 /** What every new document in the tab runs first; it stamps `marker` on each document on `origin`, and runs `desk` (deskBridge) there first. */
 export function startSource(opts: { origin: string; theme: Theme; storage?: Record<string, string>; marker: string; desk?: string }): string
+/** What a page case's tab runs first: on the document at `url` only, it runs `desk` (offlineBridge), stamps `marker` and installs the press recorder once. */
+export function pageSource(opts: { url: string; marker: string; desk: string }): string
+/** True once the document ran pageSource stamped with `marker` and has loaded (`readyState` complete). */
+export function pageReadyIn(win: { document: { readyState: string } }, marker: string): boolean
 
 /** What a signal or a crash must stop: `track` adds one stop (run at most once), `stopAll` starts every stop at once and waits for them. */
 export function makeStopper(): { track(stop: () => unknown): () => Promise<void>; stopAll(): Promise<void> }

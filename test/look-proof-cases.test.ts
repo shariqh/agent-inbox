@@ -282,6 +282,65 @@ describe('validateCase', () => {
   })
 })
 
+describe('a page case', () => {
+  /** The offline page in the other-mac view, as the live test runs it; each test breaks one thing in a copy. */
+  function pageCase(): Record<string, any> {
+    return {
+      name: 'offline-page',
+      about: 'The page the hub view shows when studio does not answer.',
+      page: 'electron/remote-offline.html',
+      views: ['other-mac'],
+      seed: [],
+      steps: [{ do: 'picture', name: 'start' }, { do: 'see', selector: '#title' }],
+    }
+  }
+  const PATH_MESSAGE = 'page: expected a repository path to an .html file'
+
+  it('accepts a page case', () => {
+    expect(validateCase(pageCase())).toEqual([])
+  })
+
+  it('refuses a page path that leaves the repository', () => {
+    for (const page of ['electron/../../x.html', '../x.html']) {
+      expect(validateCase({ ...pageCase(), page }), page).toEqual([PATH_MESSAGE])
+    }
+  })
+
+  it('refuses an absolute page path', () => {
+    expect(validateCase({ ...pageCase(), page: '/Users/owner/x.html' })).toEqual([PATH_MESSAGE])
+  })
+
+  it('refuses a page that is not html', () => {
+    expect(validateCase({ ...pageCase(), page: 'electron/remote-offline.css' })).toEqual([PATH_MESSAGE])
+  })
+
+  it('refuses a page path with a backslash or that is not text', () => {
+    expect(validateCase({ ...pageCase(), page: 'electron\\remote-offline.html' })).toEqual([PATH_MESSAGE])
+    expect(validateCase({ ...pageCase(), page: 7 })).toEqual([PATH_MESSAGE])
+  })
+
+  it('refuses seeds, storage, other views and polls in a page case', () => {
+    const seeded = pageCase()
+    seeded.seed = [{ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding' }]
+    expect(validateCase(seeded)).toEqual(['page: a page case seeds nothing'])
+    expect(validateCase({ ...pageCase(), storage: { 'agent-inbox-motion': 'full' } })).toEqual(['page: a page case sets no storage'])
+    expect(validateCase({ ...pageCase(), views: ['other-mac', 'guest'] })).toEqual(['page: a page case runs only the other-mac view'])
+    expect(validateCase({ ...pageCase(), views: ['this-mac'] })).toEqual(['page: a page case runs only the other-mac view'])
+    const everyView = pageCase()
+    delete everyView.views
+    expect(validateCase(everyView)).toEqual(['page: a page case runs only the other-mac view'])
+    const waits = pageCase()
+    waits.steps.push({ do: 'wait', polls: 1 })
+    expect(validateCase(waits)).toEqual(["step 3: wait needs the app's polls, which a page case does not have"])
+    const holds = pageCase()
+    holds.steps.push({ do: 'still', selectors: ['#title'], polls: 1, during: [{ do: 'press', selector: '#retry' }] })
+    expect(validateCase(holds)).toEqual(["step 3: still needs the app's polls, which a page case does not have"])
+    const seeds = pageCase()
+    seeds.steps.push({ do: 'seed', op: 'status', session: 'g1', project: 'garden', doing: 'Weeding' })
+    expect(validateCase(seeds)).toEqual(["step 3: seed needs the app's polls, which a page case does not have"])
+  })
+})
+
 describe('expandCase', () => {
   const c = base() as Case
 

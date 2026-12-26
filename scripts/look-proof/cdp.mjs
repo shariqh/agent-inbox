@@ -174,6 +174,9 @@ export async function attachPage(target) {
     async vision(type) {
       await send('Emulation.setEmulatedVisionDeficiency', { type })
     },
+    async scheme(theme) {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
+    },
     async size(width, height) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     },

@@ -365,6 +365,7 @@ describe('missingMethods', () => {
       'Input.dispatchKeyEvent',
       'Emulation.setDeviceMetricsOverride',
       'Emulation.setFocusEmulationEnabled',
+      'Emulation.setEmulatedMedia',
       'Emulation.setEmulatedVisionDeficiency',
     ])
   })

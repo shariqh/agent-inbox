@@ -14,7 +14,11 @@ export const VIEWS = Object.freeze(['this-mac', 'other-mac', 'guest'])
 const NAME = /^[a-z0-9-]{1,40}$/
 const CHECKS = ['overlap', 'clip', 'contrast', 'colours', 'cvd']
 const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap', 'colours', 'cvd']
-const CASE_KEYS = ['name', 'about', 'views', 'storage', 'exceptions', 'marks', 'allow', 'pairs', 'seed', 'steps']
+const CASE_KEYS = ['name', 'about', 'views', 'page', 'storage', 'exceptions', 'marks', 'allow', 'pairs', 'seed', 'steps']
+// a page case's page: a path inside the repository, relative, with no `..` segment and no backslash, ending .html
+const PAGE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+\.html$/
+// the steps that need the app's polls (a recorder counting them) or its store, which a page case does not have
+const APP_ONLY_DOS = ['wait', 'still', 'seed']
 const VISIONS = ['protanopia', 'deuteranopia']
 // the colour families a case may allow, by the names measure.mjs gives them
 const FAMILY_NAMES = Object.keys(FAMILIES)
@@ -226,6 +230,19 @@ export function validateCase(json) {
           })
         }
       }
+    }
+  }
+
+  // a page case opens one repository page in the other-mac view: no store, no viewer, no polls
+  if (json.page !== undefined) {
+    if (typeof json.page !== 'string' || !PAGE_PATH.test(json.page)) out.push('page: expected a repository path to an .html file')
+    if (Array.isArray(json.seed) && json.seed.length > 0) out.push('page: a page case seeds nothing')
+    if (json.storage !== undefined) out.push('page: a page case sets no storage')
+    if (!(Array.isArray(json.views) && json.views.length === 1 && json.views[0] === 'other-mac')) out.push('page: a page case runs only the other-mac view')
+    if (Array.isArray(json.steps)) {
+      json.steps.forEach((s, i) => {
+        if (isObject(s) && APP_ONLY_DOS.includes(s.do)) out.push(`step ${i + 1}: ${s.do} needs the app's polls, which a page case does not have`)
+      })
     }
   }
 

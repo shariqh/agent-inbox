@@ -17,6 +17,7 @@ export const USED_METHODS = Object.freeze([
   'Input.dispatchKeyEvent',
   'Emulation.setDeviceMetricsOverride',
   'Emulation.setFocusEmulationEnabled',
+  'Emulation.setEmulatedMedia',
   'Emulation.setEmulatedVisionDeficiency',
 ])
 

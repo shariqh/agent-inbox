@@ -142,6 +142,15 @@ describe('openPage', () => {
     ])
   })
 
+  it('scheme sends prefers-color-scheme', async () => {
+    const devtools = await fakeDevTools()
+    const page = await opened(devtools)
+    await page.scheme('dark')
+    expect(sent(devtools.seen.messages)).toEqual([
+      { method: 'Emulation.setEmulatedMedia', params: { features: [{ name: 'prefers-color-scheme', value: 'dark' }] } },
+    ])
+  })
+
   it('key sends keyDown with text for a letter and rawKeyDown with Meta', async () => {
     const devtools = await fakeDevTools()
     const page = await opened(devtools)

@@ -84,13 +84,14 @@ describe('Settings → Shared location, as drawn', () => {
     const boxes = [...section.querySelectorAll<HTMLInputElement>('.shared-check input[type="checkbox"]')]
     expect(boxes.map((box) => box.id)).toEqual(['shared-all', 'shared-project-0'])
     for (const box of boxes) expect(declared(box), box.id).toContain('accent-color: var(--app-text)')
-    // the app's own switch and toggle say it the same way
+    // the app's own switch is drawn, not native
     const toggle = document.createElement('input')
     toggle.type = 'checkbox'
     const inToggle = document.createElement('label')
     inToggle.className = 'settings-row settings-switch-row'
     inToggle.append(toggle)
     document.body.append(inToggle)
-    expect(declared(toggle)).toContain('accent-color: var(--app-text)')
+    expect(declared(toggle)).toContain('appearance: none')
+    expect(declared(toggle)).toContain('width: 40px')
   })
 })

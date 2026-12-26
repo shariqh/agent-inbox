@@ -963,6 +963,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 :where(button, a, [tabindex]):focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; border-radius: var(--radius-control); }
 #needsYouList .nrow.selected:focus-visible { outline-offset: 0; }
 :where(input, select, textarea, summary):where(:focus-visible) { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--app-text) 22%, transparent); }
 [role="tab"][aria-selected="true"] { font-weight: 600; }
 
 /* ── source links: issue + PR chips (issue #30) ───────────────────────────────
@@ -1833,7 +1834,10 @@ a.link-file-action { text-decoration: none; }
 .settings-row-label { margin: 0; color: var(--app-text); font-size: var(--fs-body); font-weight: 650; overflow-wrap: anywhere; }
 .settings-row-hint { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 400; line-height: 1.4; }
 .settings-switch-row { cursor: pointer; }
-.settings-switch-row > input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--app-text); }
+.settings-switch-row > input[type="checkbox"] { flex: none; width: 40px; height: 24px; margin: 0; appearance: none; border-radius: var(--radius-control); background: radial-gradient(circle at 12px 12px, var(--app-edge) 8px, transparent 8.5px); box-shadow: inset 0 0 0 1.5px var(--app-edge); cursor: pointer; }
+.settings-switch-row > input[type="checkbox"]:checked { background: radial-gradient(circle at 28px 12px, var(--app-on-primary) 8px, transparent 8.5px), var(--app-primary); box-shadow: none; }
+.settings-switch-row > input[type="checkbox"]:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+.settings-switch-row > input[type="checkbox"]:disabled { opacity: .55; cursor: default; }
 .settings-row select { flex: none; min-width: 180px; max-width: 100%; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .settings-segmented { display: inline-flex; flex: none; border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); overflow: hidden; }

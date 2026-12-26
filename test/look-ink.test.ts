@@ -151,3 +151,23 @@ describe('focus and links (S15, S16)', () => {
     expect(rule(flat, selector)).toMatch(/text-decoration: underline/)
   })
 })
+
+describe('the Settings switch and selection (S17, S18)', () => {
+  const sw = '.settings-switch-row > input[type="checkbox"]'
+  it('draws the toggle as a 40 by 24 switch, off: a grey ring and knob', () => {
+    const body = rule(flat, sw)
+    for (const d of ['appearance: none;', 'width: 40px;', 'height: 24px;', 'border-radius: var(--radius-control);', 'box-shadow: inset 0 0 0 1.5px var(--app-edge);', 'background: radial-gradient(circle at 12px 12px, var(--app-edge) 8px, transparent 8.5px);']) expect(body).toContain(d)
+  })
+  it('fills the switch with primary and moves the knob 16 px when on', () => {
+    expect(rule(flat, `${sw}:checked`)).toBe('background: radial-gradient(circle at 28px 12px, var(--app-on-primary) 8px, transparent 8.5px), var(--app-primary); box-shadow: none;')
+  })
+  it('rings the switch on focus', () => {
+    expect(rule(flat, `${sw}:focus-visible`)).toContain('outline: 2px solid var(--app-focus);')
+  })
+  it('draws the knob in the background and no pseudo-element on a checkbox', () => {
+    expect(allRules(css).filter((r) => /input\[type="checkbox"\][^,]*::(?:before|after)/.test(r.selector))).toEqual([])
+  })
+  it('selects text in a grey', () => {
+    expect(rule(flat, '::selection')).toBe('background: color-mix(in srgb, var(--app-text) 22%, transparent);')
+  })
+})

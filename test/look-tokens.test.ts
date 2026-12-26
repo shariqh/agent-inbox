@@ -388,11 +388,9 @@ describe('design/look-tokens.json matches public/style.css', () => {
 describe('the window colours match the same roles', () => {
   const hex = (value: string): string => value.toLowerCase()
 
-  it('maps the window colours to page, ink, ink2, quiet and hairline', () => {
-    expect(look.windowColours).toMatchObject({
-      electronBackground: 'page',
-      offlinePage: { '--bg': 'page', '--ink': 'ink', '--muted': 'ink2', '--button': 'quiet', '--line': 'hairline' },
-    })
+  it('maps the window colours to page, ink, ink2 and quiet', () => {
+    expect(look.windowColours.electronBackground).toBe('page')
+    expect(look.windowColours.offlinePage).toEqual({ '--bg': 'page', '--ink': 'ink', '--muted': 'ink2', '--button': 'quiet' })
   })
 
   it('gives Electron windows the page colour', () => {

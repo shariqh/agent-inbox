@@ -126,7 +126,7 @@
   "windowColours": {
     "about": "Colours outside the stylesheet that must equal a role: Electron's window background (electron/main.cjs THEME_BACKGROUND_COLORS) and the hub view's offline page (electron/remote-offline.css, which cannot load style.css).",
     "electronBackground": "page",
-    "offlinePage": {"--bg": "page", "--ink": "ink", "--muted": "ink2", "--button": "quiet", "--line": "hairline"}
+    "offlinePage": {"--bg": "page", "--ink": "ink", "--muted": "ink2", "--button": "quiet"}
   },
   "landingPage": {
     "about": "marketing/index.html, the landing page. It cannot load style.css, so its own two blocks (:root and html[data-theme=\"dark\"]) carry each --cp-* colour named here, with the value of the role in tokens below; a role's var(--app-x) is the page's var(--cp-x). The landing set is a frozen copy of the look before release 1: its tokens, corners, spacing and type do not follow the app's. test/look-landing.test.ts fails when the page and this section disagree.",

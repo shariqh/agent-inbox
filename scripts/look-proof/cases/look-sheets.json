@@ -10,7 +10,7 @@
     { "do": "press", "selector": "#gear" },
     { "do": "see", "selector": "#setup:not([hidden])" },
     { "do": "picture", "name": "settings" },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "measure", "scope": "#setup, #topbar .page-heading, #gear", "checks": ["overlap", "clip", "contrast"] },
     { "do": "press", "selector": "#setup [data-guide]" },
     { "do": "see", "selector": "#guideSheet:not([hidden])" },
     { "do": "picture", "name": "guide" },

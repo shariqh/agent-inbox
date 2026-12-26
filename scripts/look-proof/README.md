@@ -313,23 +313,21 @@ in Settings' heading and sees the guide sheet before the `guide` picture. It clo
 its close button and Settings with the gear, counting each closed, then presses `Keyboard` and sees
 the keyboard sheet before the `keys` picture, and closes it with Escape. Last it types `soil` in the
 top bar's search, waits one poll, as Find does, and sees the ask in the results before the `search`
-picture. Settings is the page's own panel and the page beside it still takes a press, so `settings`
-is measured over the whole page. The guide sheet and the keyboard sheet lie over the page, so each is
-measured alone (`#guideSheet`, `#keyboardbox`), and `search` measures the search field and its
-results list (`#search, #searchResults`), not the box around them: the list hangs below the box,
-placed absolutely, so the clip rule would count the box clipped though nothing in it is cut off. No
-press changes the theme. The guide sheet and the keyboard sheet find nothing.
+picture. `settings` is measured over Settings' own panel (`#setup`: its heading, the guide button,
+its groups and their rows), the page heading it names (`#topbar .page-heading`, "Agent Inbox" over
+"Settings") and the gear that closes it (`#gear`), not over the whole page: while Settings is open
+the app keeps the sidebar and the search dimmed to a third of their opacity (`body.settings-open`),
+on purpose, and no step of this release changes that, so a person judges the dim (item 13 of "What
+only a person can check") and it is not recorded as a finding. The guide sheet and the keyboard
+sheet lie over the page, so each is measured alone (`#guideSheet`, `#keyboardbox`), and `search`
+measures the search field and its results list (`#search, #searchResults`), not the box around
+them: the list hangs below the box, placed absolutely, so the clip rule would count the box clipped
+though nothing in it is cut off. No press changes the theme. Settings, the guide sheet and the
+keyboard sheet find nothing.
 
-- **Contrast, the sidebar under Settings**, in `settings`: while Settings is open the sidebar's
-  parts are drawn at a third of their opacity (`body.settings-open`) and still take a press, so they
-  fail, from 1.16 to 2.71 to 1: at both sizes the brand's name, the sessions button's state and the
-  tab strip's names and counts; at 1440x900 also the brand's second line, the rest of the sessions
-  button, the section label, the agent picker's label and the rail's names and counts; at 1000x700
-  the project menu's name and count in their place.
 - **Contrast, the search results**, in `search`: a result's context line, 4.27 to 1, dark only.
-- **Clipping**: in `settings` at 1440x900, the sidebar, as on Home.
 
-Lines in `TODAY`: 126.
+Lines in `TODAY`: 6.
 
 ### look-dialogs
 
@@ -400,7 +398,7 @@ Lines in `TODAY`: 0.
 ## What only a person can check
 
 The cases above prove what the tool can reach: the page, in a real browser, with real input. These
-twelve things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
+thirteen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
 app and with the pictures of the build under test (pictures stay out of the repository). Each says
 what to look at and why the tool cannot.
 
@@ -449,6 +447,11 @@ what to look at and why the tool cannot.
 12. **The launch dialog** (`.launch-dialog`): the New session dialog, in both themes. Why not the
     tool: it opens only when the desktop bridge grants launches (`public/launch-ui.js`), which no
     view of the tool has.
+13. **The page under Settings**: while Settings is open, the sidebar and the search are dimmed to a
+    third of their opacity (`body.settings-open`) and still take a press. Look at them in both
+    themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
+    kept on purpose, so its low contrast is a judgement of the picture, not a finding, and
+    `look-sheets` measures Settings without the dimmed page.
 
 The archived-projects surfaces (the fold in the rail at 1440x900, the popover at 1000x700) are not
 on this list: `look-dialogs` reaches both.

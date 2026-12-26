@@ -219,41 +219,15 @@ const GUEST_CARDS: Record<string, string[]> = {
   'light-1000x700': OUTCOMES_CLIPPED,
 }
 
-// look-sheets: Settings (settings), measured over the whole page; its guide sheet (guide) and the keyboard sheet (keys),
-// each measured alone, find nothing; the search field and its results (search). The same in every view. With Settings
-// open the sidebar's parts are drawn at a third of their opacity and still take a press, so they fail contrast
-const RAIL_TAB = 'nav#rail > div.rail-row > button.rail-tab'
-const SESSIONS_TEXT = 'aside.sidebar-shell > button#sessionsIndicator.sessions-indicator > span.si-text'
-const BRAND = 'aside.sidebar-shell > div.brand > span.brand-copy'
-const TAB_NAME = 'aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-name'
-const SECTION_LABEL = 'div.app-shell > aside.sidebar-shell > div.sidebar-section-label'
-const AGENT_LABEL = 'div.app-shell > aside.sidebar-shell > label.agent-pick > span.tab-label'
-const DISCLOSURE = 'aside.sidebar-shell > div#projectDisclosure.project-disclosure.tablet-projects > button#projectDisclosureToggle.project-disclosure-toggle'
+// look-sheets: Settings (settings), measured over its own panel, the page heading and the gear, finds nothing; so do
+// its guide sheet (guide) and the keyboard sheet (keys), each measured alone; the search field and its results
+// (search) fail in the dark theme. The same in every view
 const SEARCH_CONTEXT = 'div#searchResults.search-results > div.search-result-group > div#search-result-0.search-result > span.search-result-context'
-const settingsWide = (badges: string[], names: string[], quiet: string, sessions: string, tabs: [string, string], name: string, strong: string) => [
-  `settings: clip ${SIDEBAR}`,
-  ...badges.map((ratio) => `settings: contrast ${ratio} at ${RAIL_TAB} > span.rail-badge`),
-  ...names.map((ratio) => `settings: contrast ${ratio} at ${RAIL_TAB} > span.rail-name`),
-  ...[`${BRAND} > small`, SECTION_LABEL, AGENT_LABEL].map((path) => `settings: contrast ${quiet} at ${path}`),
-  ...['si-k', 'si-s'].map((part) => `settings: contrast ${sessions} at ${SESSIONS_TEXT} > span.${part}`),
-  `settings: contrast ${tabs[0]} at ${TAB_COUNT}`,
-  `settings: contrast ${tabs[1]} at ${TAB_NAME}`,
-  `settings: contrast ${name} at ${SESSIONS_TEXT} > span.si-v`,
-  `settings: contrast ${strong} at ${BRAND} > strong`,
-]
-const settingsNarrow = (tabs: [string, string], count: string, name: string, strong: string) => [
-  `settings: contrast ${tabs[0]} at ${TAB_COUNT}`,
-  `settings: contrast ${tabs[1]} at ${TAB_NAME}`,
-  `settings: contrast ${count} at ${DISCLOSURE} > span#projectDisclosureCount.project-disclosure-count`,
-  `settings: contrast ${name} at ${DISCLOSURE} > span#projectDisclosureName.project-disclosure-name`,
-  `settings: contrast ${name} at ${SESSIONS_TEXT} > span.si-v`,
-  `settings: contrast ${strong} at ${BRAND} > strong`,
-]
 const SHEETS: Record<string, string[]> = {
-  'dark-1440x900': [...settingsWide(['1.22', '1.34'], ['1.22', '1.35'], '1.74', '1.71', ['1.93', '2'], '2.66', '2.71'), `search: contrast 4.27 at ${SEARCH_CONTEXT}`],
-  'dark-1000x700': [...settingsNarrow(['1.64', '1.76'], '2', '2.66', '2.71'), `search: contrast 4.27 at ${SEARCH_CONTEXT}`],
-  'light-1440x900': settingsWide(['1.16', '1.23'], ['1.16', '1.23'], '1.54', '1.57', ['1.62', '1.66'], '2.03', '2.01'),
-  'light-1000x700': settingsNarrow(['1.51', '1.56'], '1.66', '2.03', '2.01'),
+  'dark-1440x900': [`search: contrast 4.27 at ${SEARCH_CONTEXT}`],
+  'dark-1000x700': [`search: contrast 4.27 at ${SEARCH_CONTEXT}`],
+  'light-1440x900': [],
+  'light-1000x700': [],
 }
 
 // look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the

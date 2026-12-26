@@ -4,7 +4,7 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { lookBlocks, readRepo, rule, stripComments, topLevel } from './look-css.js'
+import { allRules, lookBlocks, readRepo, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
@@ -100,5 +100,16 @@ describe('counts and needs-you marks (S13, S14, M33)', () => {
   it('gives the waiting segment the pink mark and the others segment the to-do look', () => {
     expect(rule(flat, ':is(.plan-seg, .pl-bar > i)[data-state="needs"], .sc-bar [data-seg="waiting"]')).toContain('background: var(--app-accent-mark);')
     expect(rule(flat, ':is(.plan-seg, .pl-bar > i)[data-state="others"], .sc-bar [data-seg="others"]')).toContain('background: var(--app-border);')
+  })
+})
+
+describe('red for failures only, and the unread dot (S13, M29)', () => {
+  it('draws a blocked row with ink words and no tint', () => {
+    expect(rule(flat, '.board-table tr:has(.blocked) .row-label')).toBe('color: var(--app-text); font-weight: 600;')
+    expect(allRules(css).some((r) => r.selector === '.board-table tr:has(.blocked) td')).toBe(false)
+    expect(rule(flat, '.board-table.matrix tr.needs-answer td')).toBe('background: transparent;')
+  })
+  it('edges the Answer button in grey', () => {
+    expect(rule(flat, '.answer-btn')).toContain('border: 1px solid var(--app-edge);')
   })
 })

@@ -634,12 +634,11 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .board-table .row-label { font-weight: 500; white-space: nowrap; }
 .board-table .row-note { opacity: .8; width: 100%; white-space: pre-wrap; }
 /* unread: an accent dot drawn by CSS (the glyph in the markup stays for screen readers and is not painted) */
-.unseen { display: inline-block; width: 8px; height: 8px; margin-left: var(--sp-1); border-radius: 50%; background: var(--app-accent); font-size: 0; vertical-align: middle; }
+.unseen { display: inline-block; width: 8px; height: 8px; margin-left: var(--sp-1); border-radius: 50%; background: var(--app-muted); font-size: 0; vertical-align: middle; }
 .board-table .row-action { text-align: right; }
 /* status accents on the label text so state reads at a glance even past the glyph */
 .board-table tr .missing ~ td, .board-table tr:has(.missing) .row-label { color: color-mix(in srgb, var(--app-danger) 70%, var(--app-text)); }
-.board-table tr:has(.blocked) .row-label { color: color-mix(in srgb, var(--app-danger) 70%, var(--app-text)); font-weight: 600; }
-.board-table tr:has(.blocked) td { background: color-mix(in srgb, var(--app-danger) 6%, transparent); }
+.board-table tr:has(.blocked) .row-label { color: var(--app-text); font-weight: 600; }
 .show-more {
   display: block;
   width: 100%;
@@ -949,7 +948,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 /* the matrix's at-a-glance "you already did this one" (#36) — the row keeps its
    🚧 status glyph, because only an agent may change that */
 .handled-dot { margin-left: var(--sp-2); font-size: var(--fs-tag); color: color-mix(in srgb, var(--app-success) 70%, var(--app-text)); }
-.answer-btn { font: inherit; font-size: var(--fs-tag); padding: 1px var(--sp-2); border-radius: var(--radius-pill); border: 1px solid color-mix(in srgb, var(--app-danger) 45%, transparent); background: transparent; color: inherit; cursor: pointer; font-weight: 600; }
+.answer-btn { font: inherit; font-size: var(--fs-tag); padding: 1px var(--sp-2); border-radius: var(--radius-pill); border: 1px solid var(--app-edge); background: transparent; color: inherit; cursor: pointer; font-weight: 600; }
 .row-expand { font: inherit; font-size: var(--fs-tag); padding: 1px var(--sp-1); border: none; background: transparent; color: inherit; opacity: .4; cursor: pointer; }
 .row-panel-row td { padding: var(--sp-1) var(--sp-2) var(--sp-2) var(--sp-6) !important; }
 .row-panel { font-size: var(--fs-meta); }
@@ -1745,7 +1744,7 @@ a.link-file-action { text-decoration: none; }
 .complete-badge { color: var(--app-success); }
 .board-table td { border-color: color-mix(in srgb, var(--app-border) 70%, transparent); }
 .board-table.matrix .board-row:hover td { background: var(--app-inset); }
-.board-table.matrix tr.needs-answer td { background: var(--app-accent-soft); }
+.board-table.matrix tr.needs-answer td { background: transparent; }
 .board-table.matrix tr.needs-answer .row-label { color: var(--app-text); }
 .annotation-dot { color: var(--app-muted); font-size: var(--fs-tag); font-weight: 650; }
 .archived-fold > summary { color: var(--app-text-soft); opacity: 1; }
@@ -2960,8 +2959,8 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
    only, off under reduced motion (the block above) and under Calm (below), as the other loops are. */
 button[data-press] { position: relative; }
 button[data-press="sending"] {
-  border-color: var(--app-accent) !important;
-  background: var(--app-accent-soft) !important;
+  border-color: var(--app-text) !important;
+  background: var(--app-inset) !important;
   color: var(--app-text) !important;
   opacity: 1 !important;
   cursor: progress !important;
@@ -2976,7 +2975,7 @@ button[data-press="sending"]::before {
   bottom: 0;
   width: 30%;
   height: 2px;
-  background: var(--app-accent);
+  background: var(--app-text);
   pointer-events: none;
   animation: press-sweep calc(var(--motion-slow) * 2) var(--motion-ease-in-out) infinite alternate;
 }

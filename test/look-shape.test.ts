@@ -151,6 +151,6 @@ describe('accent', () => {
     }
     const unseen = css.match(/\n\.unseen\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(unseen).toMatch(/border-radius:\s*50%/)
-    expect(unseen).toMatch(/background:\s*var\(--app-accent\)/)
+    expect(unseen).toMatch(/background:\s*var\(--app-muted\)/)
   })
 })

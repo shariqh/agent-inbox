@@ -35,8 +35,9 @@ describe('the press feedback section of public/style.css (#669)', () => {
   })
 
   it('draws sending, sent and held without touching the control’s box', () => {
-    expect(rule('button[data-press="sending"]')).toMatch(/border-color:\s*var\(--app-accent\)/)
-    expect(rule('button[data-press="sending"]')).toMatch(/background:\s*var\(--app-accent-soft\)/)
+    expect(rule('button[data-press="sending"]')).toMatch(/border-color:\s*var\(--app-text\)/)
+    expect(rule('button[data-press="sending"]')).toMatch(/background:\s*var\(--app-inset\)/)
+    expect(rule(SWEEP)).toMatch(/background:\s*var\(--app-text\)/)
     expect(rule('button[data-press="sending"]')).toMatch(/cursor:\s*progress/)
     // sent is not the resting look of a recommended pill or "I've done my part" (solid accent): success tokens, no accent
     const sent = rule('button[data-press="sent"]')
@@ -46,7 +47,7 @@ describe('the press feedback section of public/style.css (#669)', () => {
     expect(sent).toMatch(/opacity:\s*1/)
     expect(sent).not.toMatch(/accent/)
     expect(sent).not.toMatch(/animation/)
-    // the sending look keeps the accent
+    // the sending look is ink
     expect(rule('button[data-press="sending"]')).not.toMatch(/success/)
     // the bar is gone once sent: a still bar along the bottom overhung the rounded corners in a real run
     expect(rules(block).some((r) => r.selector.trim() === 'button[data-press="sent"]::before')).toBe(false)

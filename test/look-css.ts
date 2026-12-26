@@ -15,6 +15,17 @@ export interface LookToken {
   appOnly?: boolean
 }
 
+/** The frozen set marketing/index.html follows: it does not change with the app's look. */
+export interface LandingPage {
+  about: string
+  colours: Record<string, string>
+  tokens: Record<string, { light: string; dark: string }>
+  displayType: Record<string, string>
+  corners: Record<string, number>
+  spacing: Record<string, number>
+  type: Record<string, number>
+}
+
 export interface LookFile {
   tokens: Record<string, LookToken>
   windowColours: { electronBackground: string; offlinePage: Record<string, string> }
@@ -23,6 +34,7 @@ export interface LookFile {
   type: Record<string, number | string>
   motion: Record<string, number | string>
   layout: Record<string, number | string>
+  landingPage: LandingPage
 }
 
 export const readLookFile = (): LookFile => JSON.parse(readRepo('design/look-tokens.json')) as LookFile

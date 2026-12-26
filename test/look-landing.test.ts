@@ -5,10 +5,8 @@
 import { describe, expect, it } from 'vitest'
 import { normalise, readLookFile, readRepo, stripComments } from './look-css.js'
 
-interface LandingPage { colours: Record<string, string>; displayType: Record<string, string> }
-
 const look = readLookFile()
-const landing = (look as unknown as { landingPage: LandingPage }).landingPage
+const landing = look.landingPage
 const page = readRepo('marketing/index.html')
 const style = stripComments(page.slice(page.indexOf('<style>') + 7, page.indexOf('</style>')))
 
@@ -32,7 +30,7 @@ const declarationsOf = (property: RegExp): string[] =>
 describe('marketing/index.html uses the suite tokens', () => {
   it('gives each --cp-* colour its role’s value, light and dark', () => {
     for (const [name, role] of Object.entries(landing.colours)) {
-      const token = look.tokens[role]
+      const token = landing.tokens[role]
       expect(token, `${name} → ${role}`).toBeDefined()
       for (const [appearance, block] of [['light', light], ['dark', dark]] as const) {
         const expected = normalise(token![appearance].replace(/--app-/g, '--cp-'))
@@ -46,11 +44,11 @@ describe('marketing/index.html uses the suite tokens', () => {
     expect(declared.filter((name) => !(name in landing.colours))).toEqual([])
   })
 
-  it('has the suite’s corners, spacing and type steps, and the landing display sizes', () => {
+  it('has the landing set’s corners, spacing and type steps, and the landing display sizes', () => {
     const px = (value: number | string): string => (typeof value === 'number' ? `${value}px` : value)
     const expected: Record<string, string> = {}
     for (const [section, prefix] of [['corners', '--radius-'], ['spacing', '--sp-'], ['type', '--fs-']] as const) {
-      for (const [name, value] of Object.entries(look[section])) if (name !== 'about') expected[`${prefix}${name}`] = px(value)
+      for (const [name, value] of Object.entries(landing[section])) expected[`${prefix}${name}`] = px(value)
     }
     for (const [name, value] of Object.entries(landing.displayType)) if (name !== 'about') expected[`--fs-${name}`] = value
     const declared = Object.fromEntries(Object.entries(light).filter(([name]) => /^--(?:radius|sp|fs)-/.test(name)))

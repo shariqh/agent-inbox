@@ -143,3 +143,34 @@ describe('the window colours match the same roles', () => {
     }
   })
 })
+
+describe('the landing set', () => {
+  it('freezes the landing set at the earlier values', () => {
+    expect(look.landingPage.tokens).toEqual({
+      ground: { light: '#EFEFEF', dark: '#181818' },
+      surface: { light: '#FFFFFF', dark: '#282828' },
+      surface2: { light: '#F6F6F6', dark: '#202020' },
+      hairline: { light: '#DDDDDD', dark: '#383838' },
+      cellOutline: { light: '#A5A5A5', dark: '#888888' },
+      ink: { light: '#1B1B1B', dark: '#F1F1F1' },
+      ink2: { light: '#525252', dark: '#B4B4B4' },
+      ink3: { light: '#676767', dark: '#989898' },
+      accent: { light: '#A63864', dark: '#EB84BB' },
+      accentSoft: {
+        light: 'color-mix(in srgb, var(--app-accent) 10%, transparent)',
+        dark: 'color-mix(in srgb, var(--app-accent) 16%, transparent)',
+      },
+      onPrimary: { light: '#FFFFFF', dark: '#181818' },
+      green: { light: '#2A7230', dark: '#7BC67E' },
+      amber: { light: '#8A5300', dark: '#F0B44C' },
+      shade: { light: '#000000', dark: '#000000' },
+      shadow: {
+        light: '0 1px 2px color-mix(in srgb, var(--app-shade) 12%, transparent)',
+        dark: '0 1px 2px color-mix(in srgb, var(--app-shade) 36%, transparent)',
+      },
+    })
+    expect(look.landingPage.corners).toEqual({ control: 8, card: 12, window: 16, pill: 999 })
+    expect(look.landingPage.spacing).toEqual({ 1: 4, 2: 8, 3: 12, 4: 16, 5: 24, 6: 32 })
+    expect(look.landingPage.type).toEqual({ tag: 11, meta: 12, body: 13, lead: 15, title: 17, page: 22, lane: 28 })
+  })
+})

@@ -29,7 +29,7 @@
     "offlinePage": {"--bg": "ground", "--ink": "ink", "--muted": "ink2", "--button": "surface", "--line": "hairline"}
   },
   "landingPage": {
-    "about": "marketing/index.html, the landing page. It cannot load style.css, so its own two blocks (:root and html[data-theme=\"dark\"]) carry each --cp-* colour named here, with the role's light and dark value; a role's var(--app-x) is the page's var(--cp-x). It uses the corners, spacing and type steps above, plus the display sizes below, which only the landing page has. test/look-landing.test.ts fails when the page and this file disagree.",
+    "about": "marketing/index.html, the landing page. It cannot load style.css, so its own two blocks (:root and html[data-theme=\"dark\"]) carry each --cp-* colour named here, with the value of the role in tokens below; a role's var(--app-x) is the page's var(--cp-x). The landing set is a frozen copy of the look before release 1: its tokens, corners, spacing and type do not follow the app's. test/look-landing.test.ts fails when the page and this section disagree.",
     "colours": {
       "--cp-bg": "ground",
       "--cp-bg-elevated": "surface2",
@@ -48,13 +48,33 @@
       "--cp-shade": "shade",
       "--cp-shadow": "shadow"
     },
+    "tokens": {
+      "ground": {"light": "#EFEFEF", "dark": "#181818"},
+      "surface": {"light": "#FFFFFF", "dark": "#282828"},
+      "surface2": {"light": "#F6F6F6", "dark": "#202020"},
+      "hairline": {"light": "#DDDDDD", "dark": "#383838"},
+      "cellOutline": {"light": "#A5A5A5", "dark": "#888888"},
+      "ink": {"light": "#1B1B1B", "dark": "#F1F1F1"},
+      "ink2": {"light": "#525252", "dark": "#B4B4B4"},
+      "ink3": {"light": "#676767", "dark": "#989898"},
+      "accent": {"light": "#A63864", "dark": "#EB84BB"},
+      "accentSoft": {"light": "color-mix(in srgb, var(--app-accent) 10%, transparent)", "dark": "color-mix(in srgb, var(--app-accent) 16%, transparent)"},
+      "onPrimary": {"light": "#FFFFFF", "dark": "#181818"},
+      "green": {"light": "#2A7230", "dark": "#7BC67E"},
+      "amber": {"light": "#8A5300", "dark": "#F0B44C"},
+      "shade": {"light": "#000000", "dark": "#000000"},
+      "shadow": {"light": "0 1px 2px color-mix(in srgb, var(--app-shade) 12%, transparent)", "dark": "0 1px 2px color-mix(in srgb, var(--app-shade) 36%, transparent)"}
+    },
     "displayType": {
       "about": "CSS --fs-<name>, landing page only: headings that scale with the window between two sizes.",
       "display": "clamp(36px, 3.7vw, 48px)",
       "stat": "clamp(28px, 3.5vw, 48px)",
       "hero": "clamp(48px, 5.35vw, 72px)",
       "hero-narrow": "clamp(36px, 9.8vw, 48px)"
-    }
+    },
+    "corners": {"control": 8, "card": 12, "window": 16, "pill": 999},
+    "spacing": {"1": 4, "2": 8, "3": 12, "4": 16, "5": 24, "6": 32},
+    "type": {"tag": 11, "meta": 12, "body": 13, "lead": 15, "title": 17, "page": 22, "lane": 28}
   },
   "corners": {
     "about": "px; CSS --radius-<name>. Controls 8, cards 12, windows and sheets 16, pills for tags. 50% stays for dots and avatars.",

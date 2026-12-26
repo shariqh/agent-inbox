@@ -99,6 +99,107 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 2: session "g9" has no status before it'])
   })
 
+  describe('plan rows and archives', () => {
+    const row = (label: string, extra: Record<string, unknown> = {}) => ({ op: 'row', session: 'g1', board: 'Spring plan', label, ...extra })
+    const withSeed = (...ops: Record<string, unknown>[]) => {
+      const c = base()
+      c.seed = [c.seed[0], ...ops]
+      return c
+    }
+
+    it('refuses a row status the store does not know', () => {
+      const c = withSeed(row('Clear', { status: 'waiting', options: ['A', 'B'] }))
+      expect(validateCase(c)).toEqual(['seed 2: row status must be one of done, partial, missing, tracked, na, blocked'])
+    })
+
+    it('refuses options on a row that is not blocked', () => {
+      const c = withSeed(row('Clear', { status: 'done', options: ['A', 'B'] }))
+      expect(validateCase(c)).toEqual(['seed 2: row options are only for a blocked row'])
+    })
+
+    it('refuses an action_owner on a row that is not blocked', () => {
+      const c = withSeed(row('Clear', { status: 'tracked', action_owner: 'approval' }))
+      expect(validateCase(c)).toEqual(['seed 2: row action_owner is only for a blocked row'])
+    })
+
+    it('refuses an action_owner that is neither decision nor approval', () => {
+      const c = withSeed(row('Clear', { options: ['A', 'B'], action_owner: 'task' }))
+      expect(validateCase(c)).toEqual(['seed 2: row action_owner must be decision or approval'])
+    })
+
+    it('refuses a blocked row with one option, as before', () => {
+      const c = withSeed(row('Clear', { options: ['A'] }))
+      expect(validateCase(c)).toEqual(['seed 2: row needs 2 to 4 options'])
+    })
+
+    it('refuses waits_on that is not a list of labels', () => {
+      const c = withSeed(row('Clear', { status: 'done' }), row('Turn', { status: 'done', waits_on: 'Clear' }))
+      expect(validateCase(c)).toEqual(['seed 3: row waits_on must be a list of labels'])
+    })
+
+    it('refuses waits_on naming a row not seeded before it', () => {
+      const c = withSeed(row('Turn', { status: 'partial', waits_on: ['Clear'] }), row('Clear', { status: 'done' }))
+      expect(validateCase(c)).toEqual(['seed 2: row waits_on "Clear" names no earlier row of Spring plan'])
+    })
+
+    it('refuses a second row with the same label on one board', () => {
+      const c = withSeed(row('Clear', { status: 'done' }), row('Clear', { status: 'partial' }))
+      expect(validateCase(c)).toEqual(['seed 3: row "Clear" is already on Spring plan'])
+    })
+
+    it('keeps the same label apart on boards of two projects', () => {
+      const c = withSeed(
+        row('Clear', { status: 'done' }),
+        { op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking' },
+        { op: 'row', session: 'k1', board: 'Spring plan', label: 'Clear', status: 'done' },
+        { op: 'archive', session: 'k1', board: 'Spring plan' },
+        row('Turn', { status: 'done' }),
+      )
+      expect(validateCase(c)).toEqual([])
+    })
+
+    it('refuses a row on a board after its archive', () => {
+      const c = withSeed(row('Clear', { status: 'done' }), { op: 'archive', session: 'g1', board: 'Spring plan' }, row('Turn', { status: 'done' }))
+      expect(validateCase(c)).toEqual(['seed 4: row on Spring plan comes after its archive'])
+    })
+
+    it('refuses an archive of a board with no row', () => {
+      const c = withSeed({ op: 'archive', session: 'g1', board: 'Spring plan' })
+      expect(validateCase(c)).toEqual(['seed 2: archive needs an earlier row on Spring plan in the same project'])
+    })
+
+    it('refuses an archive of a board another project made', () => {
+      const c = withSeed(
+        row('Clear', { status: 'done' }),
+        { op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking' },
+        { op: 'archive', session: 'k1', board: 'Spring plan' },
+      )
+      expect(validateCase(c)).toEqual(['seed 4: archive needs an earlier row on Spring plan in the same project'])
+    })
+
+    it('refuses an archive without a board, and a second archive', () => {
+      const c = withSeed(row('Clear', { status: 'done' }), { op: 'archive', session: 'g1' })
+      expect(validateCase(c)).toEqual(['seed 3: archive needs board'])
+      const d = withSeed(row('Clear', { status: 'done' }), { op: 'archive', session: 'g1', board: 'Spring plan' }, { op: 'archive', session: 'g1', board: 'Spring plan' })
+      expect(validateCase(d)).toEqual(['seed 4: Spring plan is already archived'])
+    })
+
+    it('accepts every status, waits_on, an approval row and an archive', () => {
+      const c = withSeed(
+        row('Clear the beds', { status: 'done' }),
+        row('Turn the soil', { status: 'partial', waits_on: ['Clear the beds'] }),
+        row('Order seeds', { options: ['Order now', 'Wait'] }),
+        row('Mend the fence', { status: 'missing' }),
+        row('Plant the beans', { status: 'tracked', waits_on: ['Turn the soil', 'Order seeds'] }),
+        row('Paint the shed', { status: 'na' }),
+        row('Approve the budget', { status: 'blocked', action_owner: 'approval', options: ['Approve', 'Decline'] }),
+        { op: 'row', session: 'g1', board: 'Autumn plan', label: 'Rake the leaves', status: 'done' },
+        { op: 'archive', session: 'g1', board: 'Autumn plan' },
+      )
+      expect(validateCase(c)).toEqual([])
+    })
+  })
+
   it('refuses a step limited to a view the case does not run', () => {
     const c = base()
     c.views = ['this-mac']

@@ -40,6 +40,8 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
   const sessions = new Map()
   const refs = {}
   const pids = []
+  // the board_version each board last answered with, by `<project>\u0000<board>`: a board this seeder wrote needs it on its next write
+  const versions = new Map()
 
   async function open(name, project, agent) {
     assertSafe(guard())
@@ -115,6 +117,12 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
     if (!response.ok) throw new Error(`reply to ${ref} answered ${response.status}: ${await response.text()}`)
   }
 
+  /** Keeps the board_version in a board_row answer, for the next write to that board. */
+  function keep(key, text) {
+    const version = JSON.parse(text).board_version
+    if (Number.isInteger(version)) versions.set(key, version)
+  }
+
   function age(name, minutes) {
     assertSafe(guard())
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_AGE_MINUTES) {
@@ -166,16 +174,33 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
         }
         case 'row': {
           const session = known(op.session)
-          await call(op.session, session, 'board_row', {
+          const status = op.status ?? 'blocked'
+          const key = `${session.project}\u0000${op.board}`
+          const args = {
             title: op.board,
             label: op.label,
-            status: 'blocked',
+            status,
             note: SEEDED.detail,
-            next_step: SEEDED.next_step,
-            action_owner: SEEDED.action_owner,
-            impact: 'The plan waits for this answer.',
-            options: choices(op.options),
-          })
+            ...(versions.has(key) ? { board_version: versions.get(key) } : {}),
+            ...(op.waits_on !== undefined ? { waits_on: op.waits_on } : {}),
+            ...(status === 'blocked'
+              ? {
+                  next_step: SEEDED.next_step,
+                  action_owner: op.action_owner ?? SEEDED.action_owner,
+                  impact: 'The plan waits for this answer.',
+                  options: choices(op.options),
+                }
+              : {}),
+          }
+          const text = await call(op.session, session, 'board_row', args)
+          keep(key, text)
+          return
+        }
+        case 'archive': {
+          const session = known(op.session)
+          const key = `${session.project}\u0000${op.board}`
+          const text = await call(op.session, session, 'board_archive', { title: op.board, board_version: versions.get(key) })
+          if (JSON.parse(text).ok !== true) throw new Error(`archive of ${op.board} was refused`)
           return
         }
         case 'reply':

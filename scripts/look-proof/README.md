@@ -234,8 +234,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
 - `storage`: keys set in the page's `localStorage` before it loads.
 - `seed`: what the store holds first, made through real MCP calls: `status` (a session at work),
   `flag` (an ask with options, named by `ref`, with its own `next_step`, which the page shows as the
-  row's headline; "Choose one option." when it has none), `row` (a board row waiting), `reply` and
-  `age`.
+  row's headline; "Choose one option." when it has none), `row` (a plan row: `status` is `done`,
+  `partial`, `missing`, `tracked`, `na` or `blocked`, which is the default; `waits_on` lists labels
+  of earlier rows of the same plan; a blocked row takes 2 to 4 `options` and an `action_owner` of
+  `decision` or `approval`, and no other row takes either), `archive` (archives a plan an earlier
+  row made, so nothing may add a row to it after), `reply` and `age`.
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.

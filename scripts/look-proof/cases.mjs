@@ -23,6 +23,8 @@ const VISIONS = ['protanopia', 'deuteranopia']
 // the colour families a case may allow, by the names measure.mjs gives them
 const FAMILY_NAMES = Object.keys(FAMILIES)
 const AGENTS = ['claude-code', 'copilot']
+const ROW_STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
+const ACTION_OWNERS = ['decision', 'approval']
 const STEP_DOS = ['press', 'hover', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -54,6 +56,15 @@ function suffixProblem(selector, at) {
 
 const refsIn = (text) => [...text.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1])
 
+/** The board a session's project holds under this title (made empty when `make` is set), or null; boards are kept per project. */
+function boardOf(state, session, title, make = false) {
+  const project = state.sessions.get(session)
+  if (project === undefined) return null
+  const key = `${project}\u0000${title}`
+  if (make && !state.boards.has(key)) state.boards.set(key, { labels: new Set(), archived: false })
+  return state.boards.get(key) ?? null
+}
+
 /** The problems with one seed op, without a position prefix; `state` tracks sessions and flag refs so far. */
 function seedProblems(op, state) {
   if (!isObject(op)) return ['a seed must be an object']
@@ -68,21 +79,60 @@ function seedProblems(op, state) {
     case 'status':
       needText('session', 'project', 'doing')
       if (op.agent !== undefined && !AGENTS.includes(op.agent)) out.push(`status agent must be ${AGENTS.join(' or ')}`)
-      if (out.length === 0) state.sessions.add(op.session)
+      if (out.length === 0) state.sessions.set(op.session, op.project)
       break
     case 'flag':
-    case 'row':
-      needText('session', ...(op.op === 'flag' ? ['ref', 'title'] : ['board', 'label']))
+      needText('session', 'ref', 'title')
       if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
-        out.push(`${op.op} needs 2 to 4 options`)
+        out.push('flag needs 2 to 4 options')
       }
       needSession()
-      if (op.op === 'flag' && op.next_step !== undefined && !isText(op.next_step)) out.push('flag next_step must be text')
-      if (op.op === 'flag' && isText(op.ref)) {
+      if (op.next_step !== undefined && !isText(op.next_step)) out.push('flag next_step must be text')
+      if (isText(op.ref)) {
         if (state.refs.has(op.ref)) out.push(`flag ref "${op.ref}" is already used`)
         else state.refs.add(op.ref)
       }
       break
+    case 'row': {
+      needText('session', 'board', 'label')
+      needSession()
+      const status = op.status ?? 'blocked'
+      if (!ROW_STATUSES.includes(status)) {
+        out.push(`row status must be one of ${ROW_STATUSES.join(', ')}`)
+        break
+      }
+      if (status === 'blocked') {
+        if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
+          out.push('row needs 2 to 4 options')
+        }
+        if (op.action_owner !== undefined && !ACTION_OWNERS.includes(op.action_owner)) out.push('row action_owner must be decision or approval')
+      } else {
+        if (op.options !== undefined) out.push('row options are only for a blocked row')
+        if (op.action_owner !== undefined) out.push('row action_owner is only for a blocked row')
+      }
+      const board = isText(op.session) && isText(op.board) ? boardOf(state, op.session, op.board, true) : null
+      if (op.waits_on !== undefined && !(Array.isArray(op.waits_on) && op.waits_on.every(isText))) out.push('row waits_on must be a list of labels')
+      else if (board && Array.isArray(op.waits_on)) {
+        for (const label of op.waits_on) if (!board.labels.has(label)) out.push(`row waits_on "${label}" names no earlier row of ${op.board}`)
+      }
+      if (board && isText(op.label)) {
+        if (board.archived) out.push(`row on ${op.board} comes after its archive`)
+        else if (board.labels.has(op.label)) out.push(`row "${op.label}" is already on ${op.board}`)
+        else board.labels.add(op.label)
+      }
+      break
+    }
+    case 'archive': {
+      needText('session', 'board')
+      needSession()
+      if (isText(op.session) && isText(op.board)) {
+        const board = boardOf(state, op.session, op.board)
+        if (!board) out.push(`archive needs an earlier row on ${op.board} in the same project`)
+        else if (board.archived) out.push(`${op.board} is already archived`)
+        else board.archived = true
+      }
+      break
+    }
     case 'reply':
       needText('ref', 'text')
       if (isText(op.ref) && !state.refs.has(op.ref)) out.push(`reply needs a flag with ref "${op.ref}" before it`)
@@ -299,7 +349,7 @@ export function validateCase(json) {
   }
 
   // `pairs` is whether the case lists pairs, which a cvd check needs; `hovered` the views where a hover left the pointer
-  const state = { sessions: new Set(), refs: new Set(), checked: [], pairs: Array.isArray(json.pairs) && json.pairs.length > 0, hovered: new Set() }
+  const state = { sessions: new Map(), boards: new Map(), refs: new Set(), checked: [], pairs: Array.isArray(json.pairs) && json.pairs.length > 0, hovered: new Set() }
   if (!Array.isArray(json.seed)) out.push('seed: expected a list')
   else json.seed.forEach((op, i) => out.push(...seedProblems(op, state).map((m) => `seed ${i + 1}: ${m}`)))
   if (!Array.isArray(json.steps) || json.steps.length === 0) out.push('steps: at least one step is required')

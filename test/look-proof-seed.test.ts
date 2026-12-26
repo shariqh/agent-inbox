@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FIXED_ENV, UnsafeRunError, checkRun, childEnv, forbiddenRoots, macPaths, startedOf } from '../scripts/look-proof/env.mjs'
 import { createSeeder, type Seeder } from '../scripts/look-proof/seed.mjs'
-import { getBoard, listItems, openDb } from '../src/store.js'
+import { getBoard, getBoardByTitle, listItems, openDb } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -97,6 +97,55 @@ describe('createSeeder', () => {
     expect(recorded[0]).toMatchObject({ started: startedOf(seeder.pids[0]!, recorded[0]!.command) })
     expect(typeof (recorded[0] as { started?: unknown }).started).toBe('string')
     expect(existsSync(join(macPaths(s.runRoot, COMBO, 'laptop').work, 'garden'))).toBe(true)
+  }, SLOW)
+
+  it('seeds a row of every status on one plan, with waits_on, and archives another plan', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
+    const row = (label: string, extra: Record<string, unknown>) =>
+      seeder.apply({ op: 'row', session: 'a', board: 'Spring plan', label, ...extra } as Parameters<Seeder['apply']>[0])
+    await row('Clear the beds', { status: 'done' })
+    await row('Turn the soil', { status: 'partial', waits_on: ['Clear the beds'] })
+    await row('Order seeds', { status: 'blocked', options: ['Order now', 'Wait'] })
+    await row('Mend the fence', { status: 'missing' })
+    await row('Plant the beans', { status: 'tracked', waits_on: ['Turn the soil', 'Order seeds'] })
+    await row('Paint the shed', { status: 'na' })
+    await row('Approve the budget', { status: 'blocked', action_owner: 'approval', options: ['Approve', 'Decline'] })
+    await seeder.apply({ op: 'row', session: 'a', board: 'Autumn plan', label: 'Rake the leaves', status: 'done' })
+    await seeder.apply({ op: 'archive', session: 'a', board: 'Autumn plan' })
+
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const spring = getBoardByTitle(db, 'garden', 'Spring plan')!
+      expect(spring.rows.map((r) => [r.label, r.status])).toEqual([
+        ['Clear the beds', 'done'],
+        ['Turn the soil', 'partial'],
+        ['Order seeds', 'blocked'],
+        ['Mend the fence', 'missing'],
+        ['Plant the beans', 'tracked'],
+        ['Paint the shed', 'na'],
+        ['Approve the budget', 'blocked'],
+      ])
+      const byLabel = (label: string) => spring.rows.find((r) => r.label === label)!
+      expect(byLabel('Turn the soil').waits_on).toEqual(['Clear the beds'])
+      expect(byLabel('Approve the budget').action_owner).toBe('approval')
+      expect(byLabel('Order seeds').action_owner).toBe('decision')
+      expect(byLabel('Clear the beds').options ?? []).toEqual([])
+      expect(getBoardByTitle(db, 'garden', 'Autumn plan')?.status).toBe('archived')
+    } finally {
+      db.close()
+    }
+    expect(seeder.pids).toHaveLength(1)
+  }, SLOW)
+
+  it('archive throws when the store refuses it', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
+    await seeder.apply({ op: 'row', session: 'a', board: 'Spring plan', label: 'Clear the beds', status: 'done' })
+    await seeder.apply({ op: 'archive', session: 'a', board: 'Spring plan' })
+    await expect(seeder.apply({ op: 'archive', session: 'a', board: 'Spring plan' })).rejects.toThrow('archive of Spring plan was refused')
   }, SLOW)
 
   it('ages a claim by 20 minutes', async () => {

@@ -8,11 +8,25 @@ export const THEMES: readonly Theme[]
 export const SIZES: readonly Size[]
 export const VIEWS: readonly View[]
 
+export type RowStatus = 'done' | 'partial' | 'missing' | 'tracked' | 'na' | 'blocked'
+
 export type SeedOp =
   | { op: 'status'; session: string; project: string; doing: string; agent?: 'claude-code' | 'copilot' }
   /** `next_step`, which the page shows as the row's headline, defaults to "Choose one option." */
   | { op: 'flag'; session: string; ref: string; title: string; options: string[]; next_step?: string }
-  | { op: 'row'; session: string; board: string; label: string; options: string[] }
+  /** `status` defaults to blocked; only a blocked row takes `options` (2 to 4) and `action_owner`; `waits_on` names earlier rows of the board */
+  | {
+      op: 'row'
+      session: string
+      board: string
+      label: string
+      status?: RowStatus
+      waits_on?: string[]
+      action_owner?: 'decision' | 'approval'
+      options?: string[]
+    }
+  /** Archives a board the same project's earlier rows made. */
+  | { op: 'archive'; session: string; board: string }
   | { op: 'reply'; ref: string; text: string }
   | { op: 'age'; session: string; minutes: number }
 

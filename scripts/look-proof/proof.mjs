@@ -721,13 +721,13 @@ async function devtoolsJson(port, path) {
   return response.json()
 }
 
-/** Runs every combination of every case; returns the report it wrote. */
 /** The seed ops a case runs, in order: its seed list, then each seed step, one inside a still step's `during` too. */
 function seedOpsIn(c) {
   const inSteps = (steps) => steps.flatMap((s) => [...(s.do === 'seed' ? [s.op] : []), ...(s.do === 'still' ? inSteps(s.during) : [])])
   return [...c.seed.map((op) => op.op), ...inSteps(c.steps)]
 }
 
+/** Runs every combination of every case; returns the report it wrote. */
 async function runProof(o, log) {
   const combos = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
   if (combos.length === 0) throw new Error('no combination to run')

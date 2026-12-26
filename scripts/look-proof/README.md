@@ -646,10 +646,10 @@ database outside `$TMPDIR` or under the real `~/.agent-inbox`, a port outside 44
 that seeds no ask (no `flag` op), as it would have nothing to look for, and, before anything starts,
 a case that seeds a `close` or a `mesh` op, in its seed list or in a step: a close writes to the
 viewer before the tool has confirmed that it reads `--db`, and a mesh op writes a mesh folder in
-the run folder, which the app never reads. After seeding, it reads
-`/api/items` from the viewer on `--viewer-port` and stops unless every ask it seeded is there, so a
-viewer that reads another store than `--db` is never driven. It reloads the page and only detaches
-at the end: it never closes the app's window.
+the run folder, which the app never reads. After seeding, it reads `/api/items` from the viewer on
+`--viewer-port` and stops unless every ask it seeded is there, so a viewer that reads another store
+than `--db` is never driven. It reloads the page and only detaches at the end: it never closes the
+app's window.
 
 ## Stopping what the tool started
 

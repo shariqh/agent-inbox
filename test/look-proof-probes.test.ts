@@ -225,6 +225,31 @@ describe('a press on a label', () => {
     expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'input#box' })
   })
 
+  it('counts a marked label that stayed and the click the browser sends its control built again as one press', () => {
+    mark(window, '#lab')
+    // only the control is built again; the label stays, so its control is read at the click
+    const box = document.createElement('input')
+    box.id = 'box'
+    box.type = 'checkbox'
+    ;(document.getElementById('box') as Element).replaceWith(box)
+    click(document.getElementById('lab') as Element)
+    expect(box.checked).toBe(true)
+    expect(recorder().press?.clicks).toHaveLength(2)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'label#lab' })
+  })
+
+  it('does the same for a label that holds its control, built again inside it', () => {
+    mark(window, '#wrap')
+    const radio = document.createElement('input')
+    radio.id = 'wc'
+    radio.type = 'radio'
+    ;(document.getElementById('wc') as Element).replaceWith(radio)
+    click(document.getElementById('wt') as Element)
+    expect(radio.checked).toBe(true)
+    expect(recorder().press?.clicks).toHaveLength(2)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'span#wt' })
+  })
+
   it('still reports a second press on the label as two clicks', () => {
     mark(window, '#lab')
     click(document.getElementById('lab') as Element)
@@ -287,6 +312,30 @@ describe('a press on a control the page built again', () => {
     mark(window, '.x')
     click(document.getElementById('two') as Element)
     expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#two.x' })
+  })
+
+  it('does not land on a fresh first match while the marked node, moved elsewhere, is still in the document', () => {
+    mark(window, '.x')
+    const one = document.getElementById('one') as Element
+    document.body.append(one)
+    const fresh = document.createElement('button')
+    fresh.id = 'fresh'
+    fresh.className = 'x'
+    document.body.prepend(fresh)
+    expect(document.querySelector('.x')).toBe(fresh)
+    expect(one.isConnected).toBe(true)
+    click(fresh)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#fresh.x' })
+  })
+
+  it('takes a click on the marked node removed and put back before the click as landed, not rebuilt', () => {
+    mark(window, '#two')
+    const two = document.getElementById('two') as Element
+    const next = two.nextSibling
+    two.remove()
+    document.body.insertBefore(two, next)
+    click(two)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'button#two.x' })
   })
 
   it('stands for the marked node with the first match only', () => {

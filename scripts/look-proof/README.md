@@ -45,11 +45,12 @@ small page (`measures nothing in a closed details, ...`).
 A label passes its click on to the control it names. Checked in headless Chrome 159 through the
 tool's own driver: one real press on a `<label for="...">` fires two clicks, the first on the
 label and then one on its control, at the same point, and both are trusted. A label that holds
-its control fires the same pair. So when a `press` step's selector matches a label, the tool marks
-the label's control too, and counts a click on that control that directly follows the label's
-own click as part of the same press: one landed, trusted press. A click on the control alone is
-not a press on its label. The live test checks this (`counts a press on a label as one landed,
-trusted press`).
+its control fires the same pair. So when a `press` step's selector matches a label, the tool counts
+a click on the label's control that directly follows the label's own click as part of the same
+press: one landed, trusted press. The control is read from the label at the moment of each click,
+so a control the page built again under a label that stayed still counts. A click on the control
+alone is not a press on its label. The live test checks this (`counts a press on a label as one
+landed, trusted press`).
 
 ## A press on a control built again
 

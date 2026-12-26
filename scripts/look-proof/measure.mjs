@@ -425,8 +425,9 @@ export function installRecorder(win) {
       // match at the moment of the click stands for it (scripts/look-proof/README.md, "A press on a control built again")
       const rebuilt = !press.marked.isConnected
       const on = rebuilt ? win.document.querySelector(press.selector) : press.marked
-      // a label's control: the click the browser sends it when the label is clicked
-      const control = rebuilt ? (on && on.tagName === 'LABEL' ? on.control : null) : press.control
+      // a label's control, read now (the page may have built it again under a label that stayed): the click the
+      // browser sends it when the label is clicked
+      const control = on && on.tagName === 'LABEL' ? on.control : null
       press.clicks.push({
         landed: inside(on),
         control: inside(control),
@@ -459,7 +460,7 @@ export function armPress(win, selector) {
   // a label's click makes the browser click its control too (scripts/look-proof/README.md): one press, one target
   const control = el.tagName === 'LABEL' && el.control ? el.control : null
   if (control) control.setAttribute('data-look-proof-press-control', '')
-  state.press = { clicks: [], selector, marked: el, control }
+  state.press = { clicks: [], selector, marked: el }
   if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
   const r = el.getBoundingClientRect()
   if (!(r.width > 0 && r.height > 0)) return { marked: true, aim: null }
@@ -492,8 +493,8 @@ export function isHovered(win, selector) {
  * What the armed press recorded; clears the mark and disarms. `landed` means exactly one click, on the mark, or,
  * when the marked node had left the document by the time of the click, on the selector's first match then (and
  * `rebuilt` is true, present only then); `trusted` that this click came from real input, not a page script. A
- * click on a marked label's control that directly follows a landed click on the label is the browser's own, and
- * counts as part of that press.
+ * click on the label's control (read at the click) that directly follows a landed click on the label is the
+ * browser's own, and counts as part of that press.
  */
 export function pressResult(win) {
   const state = win.__lookProof

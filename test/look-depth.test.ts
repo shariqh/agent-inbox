@@ -159,7 +159,7 @@ describe('edges (K7, K8, K43)', () => {
     expect(rule(flat, '.sp-ask:has(.sp-ask-waiting)')).toBe('')
     expect(rule(flat, '.updates-notice')).toMatch(/border-left: 3px solid var\(--app-edge\);/)
   })
-  const BORDER_STRONG_LEFT = 18 // Tasks 7, 9 and 11 change this number; they add no second count test
+  const BORDER_STRONG_LEFT = 16 // Tasks 7, 9 and 11 change this number; they add no second count test
   it('keeps N border-strong uses for the later steps', () => {
     expect(css.match(/var\(--app-border-strong\)/g)).toHaveLength(BORDER_STRONG_LEFT)
   })
@@ -242,4 +242,30 @@ describe('sheets and dialogs (S6, S7, S30, K22)', () => {
     expect(rule(flat, '.closed-fold .rail-badge')).toMatch(/background: var\(--app-count\);/)
   })
   it('uses no window corner any more', () => expect(css.replace(/--radius-window:[^;]*;/, '')).not.toMatch(/--radius-window/))
+})
+
+describe('selection (S9)', () => {
+  it('rests a queue row on the page with no visible edge', () => {
+    const body = rule(flat, '.nrow')
+    expect(body).toMatch(/border: 1px solid transparent;/)
+    expect(body).toMatch(/background: transparent;/)
+    expect(rule(flat, '.nrow:hover')).toBe('background: var(--app-row-hover);')
+  })
+  it('lifts a selected or open row as a neutral tile', () => {
+    for (const s of ['.nrow.selected, #needsYouList .nrow.selected', '.nrow[data-open="1"]']) {
+      expect(rule(flat, s), s).toMatch(/border-color: transparent;/)
+      expect(rule(flat, s), s).toMatch(/background: var\(--app-row-selected\);/)
+      expect(rule(flat, s), s).toMatch(/box-shadow: var\(--app-row-selected-shadow\);/)
+      expect(rule(flat, s), s).not.toMatch(/accent/)
+    }
+  })
+  it('keeps a selected or open row\'s material under the pointer', () => {
+    const at = (s: string) => flat.lastIndexOf(`\n${s} {`)
+    expect(at('.nrow:hover')).toBeGreaterThan(-1)
+    expect(at('.nrow:hover')).toBeLessThan(at('.nrow.selected, #needsYouList .nrow.selected'))
+    expect(at('.nrow:hover')).toBeLessThan(at('.nrow[data-open="1"]'))
+  })
+  it('marks the current agent card with an edge ring, not pink', () => {
+    expect(rule(flat, '.ma-card[aria-current="true"]')).toBe('box-shadow: inset 0 0 0 1px var(--app-edge);')
+  })
 })

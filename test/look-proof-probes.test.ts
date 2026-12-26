@@ -626,6 +626,8 @@ describe('what is clipped away entirely', () => {
     // one copy beside each rendered(), which is what calls it
     expect(copies).toHaveLength((source.match(/^ {2}const rendered = /gm) ?? []).length)
     expect(copies.length).toBeGreaterThanOrEqual(6)
+    // and no copy at another indent or in another form escapes the count
+    expect(copies).toHaveLength((source.match(/const clippedAway = /g) ?? []).length)
     expect(new Set(copies).size).toBe(1)
   })
 

@@ -362,6 +362,12 @@ describe('clippedText', () => {
   it('judges each axis on its own overflow and spill', () => {
     expect(clippedText([entry({ overflowX: 'visible', scrollWidth: 120, spillX: 0, scrollHeight: 40, spillY: null })])[0]?.axes).toEqual(['y'])
   })
+  it('passes on which element passes each edge farthest, and null where none was given', () => {
+    const visible = { overflowX: 'visible', overflowY: 'visible', scrollWidth: 120 }
+    expect(clippedText([entry({ ...visible, spillX: 4, spillByX: 'div#box > span#dot' })])[0])
+      .toMatchObject({ spillX: 4, spillByX: 'div#box > span#dot', spillByY: null })
+    expect(clippedText([entry({ scrollWidth: 120 })])[0]).toMatchObject({ spillByX: null, spillByY: null })
+  })
 })
 
 describe('movedBoxes', () => {

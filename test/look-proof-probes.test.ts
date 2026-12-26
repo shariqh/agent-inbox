@@ -677,6 +677,11 @@ describe('collectClips: how far content passes the edge', () => {
       .find((c) => c.path.endsWith('#' + id))
     return { spillX: sample?.spillX, spillY: sample?.spillY }
   }
+  const by = (id: string) => {
+    const sample = (clips(window, 'main', []) as Array<{ path: string; spillByX?: string | null; spillByY?: string | null }>)
+      .find((c) => c.path.endsWith('#' + id))
+    return { spillByX: sample?.spillByX, spillByY: sample?.spillByY }
+  }
 
   beforeEach(() => {
     document.body.innerHTML = `<main><div id="box">Beds<span id="handle" style="position: absolute"></span><div id="kid">Loam</div>
@@ -685,7 +690,7 @@ describe('collectClips: how far content passes the edge', () => {
   <div id="cut" style="overflow-x: hidden; overflow-y: hidden"><span id="long">A long note</span></div>
   <svg id="pic"></svg><span id="sr" class="vh" style="position: absolute; clip-path: inset(50%)">for screen readers</span>
   <span id="wrap" style="display: contents"><span id="inner">Rows</span></span>
-  <div id="icon"><span id="iconsr" style="position: absolute; clip-path: inset(50%)">Close</span></div></div>
+  <div id="icon"><span id="iconsr" style="position: absolute; clip-path: inset(50%)">Close</span></div><span id="dot"></span><span id="nudge" style="position: relative; background-color: rgb(136, 136, 136)"></span></div>
 <div id="hid" style="overflow-x: hidden; overflow-y: hidden">x</div><textarea id="ta">Soil</textarea></main>`
     boxRects = { box: at(100, 20) }
     textRects = {}
@@ -746,10 +751,36 @@ describe('collectClips: how far content passes the edge', () => {
     expect(spill('box').spillX).toBe(30)
   })
 
-  it('does not take an in-flow element whose only text is for screen readers', () => {
+  it('counts an in-flow element by its box, though its only text is for screen readers', () => {
     boxRects = { ...boxRects, icon: at(150) }
     textRects = { iconsr: at(150) }
-    expect(spill('box').spillX).toBe(0)
+    expect(spill('box').spillX).toBe(50)
+  })
+
+  it('counts an in-flow element that holds nothing by its box, as a dot', () => {
+    boxRects = { ...boxRects, dot: at(104, 12, 96, 4) }
+    expect(spill('box')).toEqual({ spillX: 4, spillY: 0 })
+  })
+  it('counts a relative or sticky element that holds nothing as in flow, and not an absolute one', () => {
+    boxRects = { ...boxRects, nudge: at(106), handle: at(140) }
+    expect(spill('box').spillX).toBe(6)
+    document.getElementById('nudge')!.style.position = 'sticky'
+    expect(spill('box').spillX).toBe(6)
+  })
+  it('names the element that passes each edge farthest, and null where nothing passes or the axis is cut', () => {
+    boxRects = { ...boxRects, dot: at(104, 12, 96, 4) }
+    textRects = { box: at(112) }
+    expect(by('box')).toEqual({ spillByX: 'main > div#box', spillByY: null })
+    define('hid', { scrollWidth: 50 })
+    expect(by('hid').spillByX).toBeNull()
+  })
+  it('names a dot with no text when its box passes the edge farther than any text, and null on the axis that is cut', () => {
+    // y is cut and x is not; on y the dot would also pass farther than the text
+    document.getElementById('box')!.style.overflowY = 'clip'
+    boxRects = { ...boxRects, dot: at(108, 30, 96, 4) }
+    textRects = { box: at(102, 24) }
+    expect(by('box')).toEqual({ spillByX: 'main > div#box > span#dot', spillByY: null })
+    expect(spill('box')).toEqual({ spillX: 8, spillY: null })
   })
 
   it('measures no spill for a box that is itself a form control or an image, or on an axis that is cut', () => {
@@ -809,6 +840,9 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     bar: place(0, 0, 400, 60), key: place(300, 10, 100, 40), open: place(310, 20, 60, 30), away: place(290, 0, 120, 60),
     side: place(0, 90, 100, 60), menu: place(0, 140, 40, 10), free: place(10, 100, 60, 30), low: place(500, 300, 60, 30),
     glass: place(480, 290, 100, 60), veil: place(480, 290, 100, 60), fab: place(520, 310, 20, 20),
+    dock: place(600, 400, 40, 40), pin: place(600, 400, 40, 40), pinmark: place(610, 410, 20, 20), under: place(605, 405, 30, 30),
+    tray: place(700, 400, 60, 40), tool: place(700, 400, 60, 40), beneath: place(705, 405, 30, 30),
+    strip: place(800, 500, 80, 40), shaded: place(805, 505, 30, 30),
   }
   const page = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null }
   const scroll = (el: Element, top: number) => Object.defineProperty(el, 'scrollTop', { value: top, configurable: true })
@@ -823,11 +857,14 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
 
   beforeEach(() => {
     document.body.innerHTML = `<header id="bar" style="position: sticky; background-color: rgb(255, 255, 255)"><button id="key">Keyboard</button></header>
-<main><button id="open">Open</button><button id="free">Free</button><button id="low">Low</button></main>
+<main><button id="open">Open</button><button id="free">Free</button><button id="low">Low</button><button id="under">Under</button><button id="beneath">Beneath</button><button id="shaded">Shaded</button></main>
 <nav id="away" style="position: fixed; display: none"><button>Menu</button></nav>
 <nav id="side" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="menu">Menu</button></nav>
 <div id="glass" style="position: fixed"></div><div id="veil" style="position: fixed; background-color: rgb(0, 0, 0); opacity: 0"></div>
-<button id="fab" style="position: fixed; background-color: rgb(0, 0, 0)">+</button>`
+<button id="fab" style="position: fixed; background-color: rgb(0, 0, 0)">+</button>
+<div id="dock" style="position: fixed"><button id="pin" style="background-color: rgb(0, 0, 0)"><span id="pinmark" style="background-color: rgb(255, 0, 0)">+</span></button></div>
+<div id="tray" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="tool" style="background-color: rgb(0, 0, 0)">Tool</button></div>
+<a id="go" href="#garden"><div id="strip" style="position: fixed; background-color: rgb(255, 255, 255)">Garden</div></a>`
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       return (PLACES[this.id] ?? NOTHING) as unknown as DOMRect
     })
@@ -879,6 +916,21 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
       onTop(id)
       expect(coveredOf('low')).toEqual([])
     }
+  })
+
+  it('takes no bar through the paint of a control inside it, nor of what the control holds', () => {
+    for (const id of ['pin', 'pinmark']) {
+      onTop(id)
+      expect(coveredOf('under')).toEqual([])
+    }
+  })
+  it('still takes a bar that paints itself when a control inside it is on top', () => {
+    onTop('tool')
+    expect(coveredOf('beneath')).toEqual([{ x: 705, y: 405, width: 30, height: 30 }])
+  })
+  it('keeps the paint of a bar that sits inside a link', () => {
+    onTop('strip')
+    expect(coveredOf('shaded')).toEqual([{ x: 805, y: 505, width: 30, height: 30 }])
   })
 
   it('takes no bar on a page nothing scrolled, and a sticky bar only when what scrolled holds it', () => {

@@ -703,6 +703,21 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
       'button#soil and button#count'])
   }, 60_000)
 
+  it('reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:3000px">
+<div style="height:400px"></div>
+<div style="position:relative;height:60px"><button id="under" style="position:absolute;left:100px;top:0;width:80px;height:30px">Beds</button>
+<button id="beneath" style="position:absolute;left:300px;top:0;width:80px;height:30px">Rows</button></div>
+<div id="dock" style="position:fixed;left:100px;top:40px;width:80px;height:30px;z-index:10"><button id="add" style="width:80px;height:30px;border:0;background:#000;color:#fff">+</button></div>
+<header id="tray" style="position:fixed;left:300px;top:40px;width:80px;height:30px;z-index:10;background:#fff"><button id="tool" style="width:80px;height:30px">Tool</button></header></body>`)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    // scrolled so Beds lies under the + button and Rows under Tool
+    await page.evaluate((win) => win.scrollTo(0, 360))
+    const controls = await page.evaluate(collectControls, 'body', [])
+    expect(named(overlappingPairs(controls.map((c) => ({ ...c, covered: [] }))))).toEqual(['button#beneath and button#tool', 'button#under and button#add'])
+    expect(named(overlappingPairs(controls))).toEqual(['button#under and button#add'])
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
@@ -737,23 +752,29 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
 <div id="contents" style="width:100px"><span style="display:contents"><span style="display:inline-block;width:150px">Rows</span></span></div>
 <div id="tall" style="height:30px;width:60px"><div style="height:40px">Beds</div></div>
 <div id="slack" style="height:30px;width:60px;font-size:10px;line-height:32px">Beds</div>
-<div id="top" style="height:30px;width:60px"><div style="position:relative;top:-4px;height:20px;line-height:20px">Rows</div><div style="height:20px"></div></div>
-<div id="left" style="width:100px;white-space:nowrap"><span style="position:relative;left:-6px">Rows</span><div style="width:150px;height:1px"></div></div></body>`)
+<div id="top" style="position:relative;height:30px;width:60px"><div style="position:relative;top:-4px;height:20px;line-height:20px">Rows</div><div style="position:absolute;left:0;top:0;width:1px;height:40px"></div></div>
+<div id="left" style="position:relative;width:100px;white-space:nowrap"><span style="position:relative;left:-6px">Rows</span><div style="position:absolute;left:0;top:0;width:150px;height:1px"></div></div>
+<div id="dot" style="width:100px"><span style="display:inline-block;margin-left:96px;width:8px;height:8px;border-radius:50%;background:#888"></span></div>
+<div id="ghost" style="width:100px"><div style="width:150px;height:1px"></div></div></body>`)
     expect(await page.evaluate('document.characterSet')).toBe('UTF-8')
     const all = await page.evaluate(collectClips, 'body', [])
     // the two that cut nothing are still collected (their content is wider than they are), with nothing past the edge
     expect(all.filter((c) => /^div#(handle|line)/.test(c.path)).map((c) => [c.path, c.spillX])).toEqual([['div#handle', 0], ['div#line.line', 0]])
     const found = clippedText(all)
-    expect(found.map((c) => c.path).sort()).toEqual(['button#badge', 'button#spill', 'div#contents', 'div#cut', 'div#left', 'div#tall', 'div#top', 'div#wide'])
+    expect(found.map((c) => c.path).sort()).toEqual(['button#badge', 'button#spill', 'div#contents', 'div#cut', 'div#dot', 'div#ghost', 'div#left', 'div#tall',
+      'div#top', 'div#wide'])
     const at = (path: string) => found.find((c) => c.path === path)!
     // an in-flow child 10 px past the bottom
     expect([at('div#tall').axes, at('div#tall').spillY]).toEqual([['y'], 10])
     // a 32 px line in 30 px whose text is inside: collected, nothing past the edge, not found
     expect(all.find((c) => c.path === 'div#slack')?.spillY).toBe(0)
-    // content 4 px past the top, while an empty block makes the scroll size
+    // content 4 px past the top, while an absolute empty block makes the scroll size
     expect([at('div#top').axes, at('div#top').spillY]).toEqual([['y'], 4])
     // text 6 px past the left edge
     expect([at('div#left').axes, at('div#left').spillX]).toEqual([['x'], 6])
+    // an empty dot 4 px past the right edge, and an empty block 50 px past it: each counts by its box
+    expect([at('div#dot').axes, at('div#dot').spillX]).toEqual([['x'], 4])
+    expect([at('div#ghost').axes, at('div#ghost').spillX]).toEqual([['x'], 50])
   }, 60_000)
 
   // A page whose button is built again, at the same place, on the pointer's first move onto it: the move the press
@@ -837,6 +858,20 @@ describe('README', () => {
     const part = README.slice(start, README.indexOf('\n## ', start + 1))
     expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 16 }, (_, i) => i + 1))
     expect(part).toMatch(/These\s+sixteen\s+things/)
+  })
+  it('names the live tests of the clip and overlap rules, and leaves dots and bars to the tool', () => {
+    const start = README.indexOf('## What the clip and overlap checks count')
+    const part = README.slice(start, README.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ')
+    for (const name of [
+      'skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each other',
+      'counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line',
+      'reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself',
+    ]) expect(part).toContain(name)
+    expect(part).toContain('spillByX')
+    expect(part).toContain('an absolutely positioned descendant with no text')
+    expect(part).not.toContain('an in-flow element with no text, image or control in it')
+    const item = README.slice(README.indexOf('\n14. **'), README.indexOf('\n15. **')).replace(/\s+/g, ' ')
+    expect(item).not.toMatch(/a dot, a bar or a rule/)
   })
 })
 

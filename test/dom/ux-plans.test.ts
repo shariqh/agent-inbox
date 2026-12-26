@@ -1468,10 +1468,7 @@ describe('the harness enforces reachability on Plans (RT-3)', () => {
 
 describe('the stylesheet (CSS)', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
-  // the Plans part ends where the forced-colours part, the last block of the file, begins
-  const plansFrom = css.indexOf('/* UX pass, slice 3: Plans as bars.')
-  const forcedFrom = css.indexOf('/* Forced colours', plansFrom)
-  const slice = css.slice(plansFrom, forcedFrom === -1 ? undefined : forcedFrom)
+  const slice = css.slice(css.indexOf('/* UX pass, slice 3: Plans as bars.'))
   it('colours the four states from existing tokens, the Working card’s included', () => {
     expect(slice).toMatch(/\[data-state="done"\][^{]*\{[^}]*background: var\(--app-border-strong\)/)
     expect(slice).toMatch(/\[data-state="progress"\][^{]*\{[^}]*background: var\(--app-text\)/)

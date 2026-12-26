@@ -35,3 +35,39 @@ describe('ticks where a word means done (S20, M26)', () => {
     expect(rule(flat, '.handled-dot')).toMatch(/color: var\(--app-text\);/)
   })
 })
+
+describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
+  const LANDED_DOT = '.pickup.picked::before, .outcome-label::before, .structured-code-status[data-state="success"]::before, .mission-result.outcome > span:first-child::before'
+  it('draws each landed dot as a border', () => {
+    const dot = rule(flat, LANDED_DOT)
+    expect(dot).toMatch(/content: "";/)
+    expect(dot).toMatch(/width: 0;[^}]*height: 0;/)
+    expect(dot).toMatch(/border: 3px solid var\(--app-success\);/)
+    expect(dot).toMatch(/border-radius: 50%;/)
+    expect(dot).not.toMatch(/background|box-shadow/)
+  })
+  it('draws a live session in ink in the row and the card head', () => {
+    expect(rule(flat, '.nrow-session.live')).toBe('border-color: var(--app-border); color: var(--app-text);')
+    expect(rule(flat, '.nrow-card-head .nrow-session:not(.live)')).toBe('color: var(--app-text-soft);')
+  })
+  it.each([
+    ['.msg-delivery[data-state="now"]', 'color: var(--app-text);'],
+    ['.lb-clear', 'color: var(--app-text);'],
+    ['.pickup.picked', 'color: var(--app-text);'],
+    ['.structured-code-status[data-state="success"]', 'color: var(--app-text);'],
+    ['.src-chip.tone-good', 'color: var(--app-text);'],
+    ['.ma-tone-up', '--ma-tone: var(--app-text);'],
+    ['.relay-result', 'background: var(--app-inset);'],
+    ['.mission-result.outcome', 'border-color: var(--app-border);'],
+  ])('%s reads no green', (selector, now) => {
+    const bodies = allRules(css).filter((r) => r.selector === selector).map((r) => r.body).join(' ')
+    expect(bodies).toContain(now)
+    expect(bodies).not.toMatch(/app-success|app-outcome/)
+  })
+  it('.nrow-change is an ink word on a hairline in both its rules', () => {
+    const bodies = allRules(css).filter((r) => r.selector === '.nrow-change').map((r) => r.body)
+    expect(bodies.length).toBeGreaterThanOrEqual(2)
+    for (const body of bodies) expect(body).not.toMatch(/app-success/)
+    expect(rule(flat, '.nrow-change')).toMatch(/border-color: var\(--app-border\);[^}]*color: var\(--app-text\);/)
+  })
+})

@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // scripts/look-proof/proof.mjs: the proof tool's command. `run` expands each case into its combinations
-// (view, theme, size) and runs each one on a fresh store, a fresh viewer port (so a fresh browser origin
-// with empty storage) and a fresh tab of one headless Chrome: it seeds through real MCP calls, opens the
-// page with the theme set and motion calm, then runs the case's steps with real input and writes
-// <out>/report.json and <out>/<combination id>-<picture name>.png. Attach mode drives a page that is
-// already open in a development copy of the app instead.
+// (view, theme, size) and runs each one in its own folder of the run folder (a fresh store, HOME, mesh folder
+// and runtime root), on a viewer port the run has not used yet while the range lasts (so a fresh browser origin
+// with empty storage) and a fresh tab of one headless Chrome: it seeds through real MCP calls, opens the page
+// with the theme set and motion calm, then runs the case's steps with real input and writes <out>/report.json
+// and <out>/<combination id>-<picture name>.png. In the this-mac view the page is the viewer's own (Mac `laptop`);
+// in other-mac and guest it is studio's, served through its real remote entry behind a stand-in for Tailscale
+// Serve, with the owner's or the guest's pairing (views.mjs). Attach mode drives a page that is already open in a
+// development copy of the app instead, in the this-mac view only.
 //
 // Everything it starts keeps its state in one run folder that makeRun() made in $TMPDIR, and is stopped
 // by the pid it recorded; the tool deletes nothing and prints the folder at the end. Pictures and the
@@ -13,9 +16,10 @@
 // usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>]
 //        proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> [--case <file>] --theme t --size WxH
 //        (attach mode runs exactly one combination, as the app's store is seeded once)
+//        proof.mjs surfaces [--write]: the tests that pin each surface, as Markdown (--write: design/one-at-a-time/tests-by-surface.md)
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -23,14 +27,16 @@ import { parseArgs } from 'node:util'
 import { attachPage, closeStartTabs, openPage } from './cdp.mjs'
 import { SIZES, THEMES, VIEWS, expandCase, fill, loadCase, stepsFor } from './cases.mjs'
 import {
-  UnsafeRunError, assertSafe, checkAttach, checkOutside, checkRun, childEnv, forbiddenRoots, macPaths, makeRun, pickPort,
-  portIsFree, resolvedPath, startChrome, startViewer,
+  UnsafeRunError, assertSafe, checkAttach, checkOutside, checkPort, checkRun, childEnv, forbiddenRoots, makeRun, pickPort,
+  portIsFree, releasePorts, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
   USED_METHODS, aimPress, boxesOf, clippedText, collectClips, collectControls, collectMarks, collectTexts, contrastFailures,
   installRecorder, markFailures, markPress, missingMethods, movedBoxes, overlappingPairs, pressResult,
 } from './measure.mjs'
 import { createSeeder } from './seed.mjs'
+import { OUTPUT_FILE, surfacesMarkdown } from './surfaces.mjs'
+import { HUB, deskBridge, newSecret, remoteSetting, startHeaderProxy } from './views.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, '..', '..')
@@ -38,7 +44,8 @@ const DEFAULT_CASE = join(HERE, 'cases', 'home-today.json')
 const DEFAULT_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SIZE_NAMES = SIZES.map(([w, h]) => `${w}x${h}`)
 const USAGE = 'usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>], '
-  + 'or proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> --theme t --size WxH [--case <file>]'
+  + 'or proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> --theme t --size WxH [--case <file>], '
+  + 'or proof.mjs surfaces [--write]'
 
 // the page polls with setInterval(load, 3000) (public/app.js)
 const POLL_MS = 3_000
@@ -46,6 +53,10 @@ const FIRST_POLL_LIMIT_MS = 30_000
 const POLL_STEP_MS = 100
 // time for the click a release makes to reach the page's listeners
 const AFTER_PRESS_MS = 150
+const ITEMS_TIMEOUT_MS = 10_000
+// how long studio's remote entry may take to answer through the proxy once its viewer is ready
+const HUB_READY_MS = 10_000
+const HUB_STEP_MS = 100
 
 const message = (error) => (error instanceof Error ? error.message : String(error))
 const round = (n) => Math.round(n * 10) / 10
@@ -134,9 +145,12 @@ export function pickViewerPage(list, viewerPort) {
     && typeof t.url === 'string' && originOf(t.url) === origin)
 }
 
-/** One press with real input on the first match of `selector`; `ok` only when exactly one click landed on it. */
+/**
+ * One press with real input on the first match of `selector`; `ok` only when exactly one click landed on it and
+ * that click was trusted, so a page script calling `el.click()` never counts as a press.
+ */
 export async function pressStep(page, selector) {
-  const missed = (problem) => ({ ok: false, problems: [problem], landed: false, hit: false, target: null })
+  const missed = (problem) => ({ ok: false, problems: [problem], landed: false, trusted: false, hit: false, target: null })
   if (!(await page.evaluate(markPress, selector))) return missed(`nothing matches ${selector}`)
   const aim = await page.evaluate(aimPress)
   if (aim === null || !aim.hit) {
@@ -148,10 +162,44 @@ export async function pressStep(page, selector) {
   await page.mouse(aim.x, aim.y)
   await delay(AFTER_PRESS_MS)
   const r = await page.evaluate(pressResult)
-  const problems = r.landed
-    ? []
-    : [`the press on ${selector} did not land: ${r.clicks} click${r.clicks === 1 ? '' : 's'}${r.target ? `, the first on ${r.target}` : ''}`]
-  return { ok: r.landed, problems, landed: r.landed, hit: true, target: r.target }
+  const problems = []
+  if (!r.landed) {
+    problems.push(`the press on ${selector} did not land: ${r.clicks} click${r.clicks === 1 ? '' : 's'}${r.target ? `, the first on ${r.target}` : ''}`)
+  } else if (!r.trusted) {
+    problems.push(`the click on ${selector} was not trusted: a page script clicked it, not the real press`)
+  }
+  return { ok: problems.length === 0, problems, landed: r.landed, trusted: r.trusted, hit: true, target: r.target }
+}
+
+const idsIn = (list) => (Array.isArray(list) ? list.flatMap((item) => (typeof item?.id === 'string' ? [item.id] : [])) : [])
+
+/** The seeded ids that an /api/items answer does not list, in order; [] when it lists them all. */
+export function unseenItems(ids, answer) {
+  const listed = new Set([
+    ...[...(Array.isArray(answer?.needsYou) ? answer.needsYou : []), ...(Array.isArray(answer?.notes) ? answer.notes : [])]
+      .flatMap((group) => idsIn(group?.items)),
+    ...idsIn(answer?.done),
+  ])
+  return ids.filter((id) => !listed.has(id))
+}
+
+/** Attach mode: stops with UnsafeRunError unless the viewer on `viewerPort` lists every item this run seeded. */
+export async function confirmSeeded(viewerPort, ids) {
+  const problem = checkPort(viewerPort)
+  if (problem) throw new UnsafeRunError(`the viewer cannot be asked for its items: ${problem}`)
+  if (ids.length === 0) throw new UnsafeRunError('no seeded ask to look for: the viewer cannot be confirmed to read --db')
+  let response
+  try {
+    response = await fetch(`http://127.0.0.1:${viewerPort}/api/items`, { signal: AbortSignal.timeout(ITEMS_TIMEOUT_MS) })
+  } catch (error) {
+    throw new UnsafeRunError(`the viewer on ${viewerPort} did not answer /api/items: ${message(error)}`)
+  }
+  if (!response.ok) throw new UnsafeRunError(`the viewer on ${viewerPort} answered /api/items with ${response.status}`)
+  const answer = await response.json().catch(() => null)
+  const unseen = unseenItems(ids, answer)
+  if (unseen.length > 0) {
+    throw new UnsafeRunError(`the viewer on ${viewerPort} does not list ${unseen.join(', ')}, which this run seeded: it reads another store than --db`)
+  }
 }
 
 const stepPassed = (step) => step.ok && (step.during ?? []).every(stepPassed)
@@ -210,12 +258,14 @@ const countOf = (win, selector) => win.document.querySelectorAll(selector).lengt
  * What every new document in the tab runs first. On the viewer's origin only, and once per tab (a
  * sessionStorage marker), it clears localStorage, sets the theme, calm motion, then the case's own storage;
  * then it stamps the marker on each document, so pollsIn knows the document is this combination's, and
- * installs the press recorder in each document, once.
+ * installs the press recorder in each document, once. `desk`, when given, is source that runs first in each
+ * document on the origin (deskBridge, for studio's page).
  */
-export function startSource({ origin, theme, storage, marker }) {
+export function startSource({ origin, theme, storage, marker, desk }) {
   return `(() => {
   if (location.origin !== ${JSON.stringify(origin)}) return
-  if (sessionStorage.getItem(${JSON.stringify(marker)}) === null) {
+${desk ? `  ${desk}
+` : ''}  if (sessionStorage.getItem(${JSON.stringify(marker)}) === null) {
     sessionStorage.setItem(${JSON.stringify(marker)}, '1')
     localStorage.clear()
     localStorage.setItem('agent-inbox-theme', ${JSON.stringify(theme)})
@@ -405,6 +455,44 @@ function commitOf() {
   }
 }
 
+/**
+ * studio's remote.json, beside its store (src/viewer-remote.ts remoteDir), mode 0600 as the app requires; written
+ * before its viewer starts, after the guard has accepted the environment that names the store.
+ */
+function writeRemoteSetting(env, setting, guard) {
+  assertSafe(guard())
+  const file = join(dirname(env.AGENT_INBOX_DB), 'remote.json')
+  writeFileSync(file, `${JSON.stringify(setting, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
+  chmodSync(file, 0o600)
+}
+
+/**
+ * studio's version, once its remote entry answers /api/version through the proxy, as the page will ask it. An
+ * answer without a string `current` throws, so the page's bridge is never given an empty version.
+ */
+export async function hubVersion(proxyPort) {
+  const problem = checkPort(proxyPort)
+  if (problem) throw new UnsafeRunError(`studio's version cannot be asked for: ${problem}`)
+  const deadline = Date.now() + HUB_READY_MS
+  let last = 'no answer'
+  for (;;) {
+    let answer = null
+    try {
+      const response = await fetch(`http://127.0.0.1:${proxyPort}/api/version`, { signal: AbortSignal.timeout(1_000) })
+      if (response.ok) answer = { body: await response.json().catch(() => null) }
+      else last = `${response.status}`
+    } catch (error) {
+      last = message(error)
+    }
+    if (answer !== null) {
+      if (typeof answer.body?.current === 'string') return answer.body.current
+      throw new Error(`studio's remote entry answered /api/version through the proxy without a version: no string "current" in its answer`)
+    }
+    if (Date.now() > deadline) throw new Error(`studio's remote entry did not answer /api/version through the proxy within ${HUB_READY_MS / 1000} s (${last})`)
+    await delay(HUB_STEP_MS)
+  }
+}
+
 async function devtoolsJson(port, path) {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(10_000) })
   if (!response.ok) throw new Error(`DevTools ${path} answered ${response.status}`)
@@ -415,18 +503,37 @@ async function devtoolsJson(port, path) {
 async function runProof(o, log) {
   const combos = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
   if (combos.length === 0) throw new Error('no combination to run')
+  // a combination's id names its folder and its pictures, so two with one id would overwrite each other
+  const ids = new Set()
+  for (const { id } of combos) {
+    if (ids.has(id)) {
+      throw new Error(`two combinations have the id ${id}, so they would share one folder and overwrite each other's pictures: `
+        + 'give each case its own name, and each --case, --view, --theme and --size once')
+    }
+    ids.add(id)
+  }
   const attach = o.mode === 'attach'
   // the app's store is seeded once, so a second combination would meet the first one's asks
   if (attach && combos.length !== 1) {
     throw new Error(`attach mode runs one combination on one fresh store, not ${combos.length}: `
       + 'pick one --theme and one --size (and one case and view), and start the app on a new database for each run')
   }
+  if (attach && combos[0].view !== 'this-mac') {
+    throw new Error(`attach mode drives this Mac's own page, so it runs only --view this-mac, not ${combos[0].view}`)
+  }
+  // confirmSeeded checks the viewer by the asks this run seeds, so a case without one would confirm nothing
+  if (attach && !combos[0].case.seed.some((op) => op.op === 'flag')) {
+    throw new UnsafeRunError(`attach mode needs a case that seeds at least one ask (a flag op), and ${combos[0].case.name} seeds none: `
+      + 'without one it cannot confirm the viewer reads --db')
+  }
   const forbidden = forbiddenRoots()
   if (attach) assertSafe(checkAttach({ db: o.db, viewerPort: o.viewerPort, devtoolsPort: o.attach, forbidden }))
   // refused before any folder or process is made
   assertSafe(checkOutside(o.out, forbidden, '--out'))
   const runRoot = makeRun(forbidden)
+  // the ports open now, and every port the run has used: a combination's ports leave `taken` once they are closed
   const taken = new Set()
+  const used = new Set()
   const pids = []
   const ownerToken = randomBytes(16).toString('hex')
   mkdirSync(o.out, { recursive: true })
@@ -457,7 +564,7 @@ async function runProof(o, log) {
   try {
     let devtoolsPort = o.attach
     if (!attach) {
-      devtoolsPort = await pickPort(portIsFree, taken)
+      devtoolsPort = await pickPort(portIsFree, taken, used)
       const chrome = await startChrome({ chrome: o.chrome, port: devtoolsPort, runRoot, forbidden })
       pids.push(chrome.pid)
       track(() => chrome.stop())
@@ -470,31 +577,59 @@ async function runProof(o, log) {
       const result = { id: combo.id, gutter: null, steps: [] }
       results.push(result)
       let viewerStop = null
+      let proxyStop = null
       let seederStop = null
       let seeder = null
+      // the ports this combination picked, freed once its processes have stopped
+      const ports = []
+      const pick = async () => {
+        const port = await pickPort(portIsFree, taken, used)
+        ports.push(port)
+        return port
+      }
       try {
         let viewerPort
         let env
         let guard
+        // studio's page goes through its remote entry and the proxy in front of it
+        let proxyPort = null
         if (attach) {
           viewerPort = o.viewerPort
-          env = childEnv({ runRoot, mac: 'laptop', port: viewerPort, ownerToken, db: o.db })
+          env = childEnv({ runRoot, combo: combo.id, mac: 'laptop', port: viewerPort, ownerToken, db: o.db })
           guard = () => checkAttach({ db: o.db, viewerPort, devtoolsPort, forbidden })
         } else {
-          viewerPort = await pickPort(portIsFree, taken)
-          // one store per combination, so each starts empty
-          env = childEnv({ runRoot, mac: 'laptop', port: viewerPort, ownerToken, db: join(dirname(macPaths(runRoot, 'laptop').db), `${combo.id}.db`) })
+          const mac = combo.view === 'this-mac' ? 'laptop' : 'studio'
+          viewerPort = await pick()
+          // the combination's own folder holds its store, HOME, mesh folder and runtime root, so each starts empty
+          env = childEnv({ runRoot, combo: combo.id, mac, port: viewerPort, ownerToken })
           guard = () => checkRun(env, { runRoot, forbidden })
           mkdirSync(dirname(env.AGENT_INBOX_DB), { recursive: true })
+          let who = null
+          let remotePort = null
+          if (mac === 'studio') {
+            remotePort = await pick()
+            proxyPort = await pick()
+            const ownerSecret = newSecret()
+            const guestSecret = newSecret()
+            writeRemoteSetting(env, remoteSetting({ viewerPort, port: remotePort, ownerSecret, guestSecret, taken }), guard)
+            who = combo.view === 'guest' ? { login: HUB.guestLogin, secret: guestSecret } : { login: HUB.login, secret: ownerSecret }
+          }
           const viewer = await startViewer({ repo: REPO, runRoot, env, forbidden })
           pids.push(viewer.pid)
           viewerStop = track(() => viewer.stop())
+          if (who !== null) {
+            const proxy = await startHeaderProxy({ listenPort: proxyPort, targetPort: remotePort, who, taken })
+            proxyStop = track(() => proxy.close())
+          }
         }
         seeder = createSeeder({ repo: REPO, runRoot, env, guard, viewerPort })
         seederStop = track(() => seeder.close())
         for (const op of combo.case.seed) await seeder.apply(op)
+        // the app's viewer must read the store this run seeded, not another one
+        if (attach) await confirmSeeded(viewerPort, Object.values(seeder.refs))
 
-        const origin = `http://127.0.0.1:${viewerPort}`
+        const origin = `http://127.0.0.1:${proxyPort ?? viewerPort}`
+        const desk = proxyPort === null ? undefined : deskBridge(await hubVersion(proxyPort))
         let page
         if (attach) {
           const target = pickViewerPage(await devtoolsJson(devtoolsPort, '/json/list'), viewerPort)
@@ -513,7 +648,7 @@ async function runProof(o, log) {
         await page.size(combo.width, combo.height)
         const marker = `look-proof-${randomBytes(6).toString('hex')}`
         await page.send('Page.addScriptToEvaluateOnNewDocument', {
-          source: startSource({ origin, theme: combo.theme, storage: combo.case.storage, marker }),
+          source: startSource({ origin, theme: combo.theme, storage: combo.case.storage, marker, desk }),
         })
         if (attach) {
           await page.send('Page.reload')
@@ -533,10 +668,13 @@ async function runProof(o, log) {
       } finally {
         const stops = []
         if (seederStop) stops.push(seederStop().catch((error) => `the seeder did not close: ${message(error)}`))
+        if (proxyStop) stops.push(proxyStop().catch((error) => `the proxy did not close: ${message(error)}`))
         if (viewerStop) stops.push(viewerStop().catch((error) => `the viewer did not stop: ${message(error)}`))
         const failed = (await Promise.all(stops)).filter((s) => typeof s === 'string')
         if (failed.length > 0) result.error = [result.error, ...failed].filter(Boolean).join('; ')
         if (seeder) pids.push(...seeder.pids)
+        // a port still open stays taken, so no later combination is given it
+        await releasePorts(ports, taken, portIsFree)
       }
       const one = reportOf([result], { commit: '', runRoot, pids: [] })
       const [line] = one.combos
@@ -559,8 +697,24 @@ async function runProof(o, log) {
   return report
 }
 
+/** The `surfaces` command: prints the list of tests per surface, or with `--write` writes it into the design folder. */
+export function surfacesCommand(argv, print = (text) => process.stdout.write(text)) {
+  const { positionals, values } = parseArgs({ args: argv, strict: true, allowPositionals: true, options: { write: { type: 'boolean' } } })
+  if (positionals.length !== 1 || positionals[0] !== 'surfaces') throw new Error('usage: proof.mjs surfaces [--write]')
+  const markdown = surfacesMarkdown(REPO)
+  if (values.write) {
+    mkdirSync(dirname(OUTPUT_FILE), { recursive: true })
+    writeFileSync(OUTPUT_FILE, markdown)
+    print(`wrote ${OUTPUT_FILE}\n`)
+  } else print(markdown)
+}
+
 export async function main(argv) {
   try {
+    if (argv[0] === 'surfaces') {
+      surfacesCommand(argv)
+      return
+    }
     const options = parseRunArgs(argv)
     const report = await runProof(options, (line) => process.stdout.write(`${line}\n`))
     if (!report.ok) process.exitCode = 1

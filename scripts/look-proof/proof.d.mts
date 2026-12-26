@@ -41,11 +41,18 @@ export type Report = {
   pids: number[]
 }
 
-export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean; hit: boolean; target: string | null }
+/** `ok` only when the press landed and its click was trusted; an untrusted landing has its own problem sentence. */
+export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean; trusted: boolean; hit: boolean; target: string | null }
 
 export function parseRunArgs(argv: string[]): RunOptions
 export function pickViewerPage(list: unknown, viewerPort: number): { id: string; webSocketDebuggerUrl: string } | undefined
 export function pressStep(page: Page, selector: string): Promise<PressStepResult>
+/** The seeded ids an /api/items answer (needsYou and notes by project, and done) does not list, in order. */
+export function unseenItems(ids: readonly string[], answer: unknown): string[]
+/** Attach mode, after seeding: rejects with UnsafeRunError unless the viewer on `viewerPort` lists every seeded id. */
+export function confirmSeeded(viewerPort: number, ids: readonly string[]): Promise<void>
+/** studio's version from /api/version through the proxy; throws when the answer has no string `current`. */
+export function hubVersion(proxyPort: number): Promise<string>
 /** The problems of a measure step that measured nothing; [] when it measured something for every check it asked. */
 export function emptyMeasure(o: {
   scope: string
@@ -60,8 +67,10 @@ export function emptyMeasure(o: {
   unmeasuredMarks?: number
 }): string[]
 export function reportOf(results: ComboResult[], meta: { commit: string; runRoot: string; pids: number[] }): Report
+/** `surfaces [--write]`: prints the Markdown of the tests that pin each surface, or writes it to design/one-at-a-time/tests-by-surface.md. */
+export function surfacesCommand(argv: string[], print?: (text: string) => void): void
 export function main(argv: string[]): Promise<void>
 /** The recorder's poll count, or -1 unless the document ran the start-up source stamped with `marker`. */
 export function pollsIn(win: object, marker: string): number
-/** What every new document in the tab runs first; it stamps `marker` on each document on `origin`. */
-export function startSource(opts: { origin: string; theme: Theme; storage?: Record<string, string>; marker: string }): string
+/** What every new document in the tab runs first; it stamps `marker` on each document on `origin`, and runs `desk` (deskBridge) there first. */
+export function startSource(opts: { origin: string; theme: Theme; storage?: Record<string, string>; marker: string; desk?: string }): string

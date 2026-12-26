@@ -42,7 +42,11 @@ async function boot(release: ReleaseRuntime, opts: Pick<BootOptions, 'interceptF
 }
 
 const folder = (r: ReleaseRuntime): string => join(r.home, '.config', 'opencode')
-const lineOf = (host: string): string => document.querySelector(`.agents-hosts li[data-host="${host}"]`)?.textContent ?? ''
+const lineOf = (host: string): string => {
+  const li = document.querySelector(`.agents-hosts li[data-host="${host}"]`)
+  // a drawn tick counts as the ✓ it replaced
+  return li ? (li.textContent ?? '') + (li.querySelector('.agents-mark .ok-tick') ? '✓' : '') : ''
+}
 const hostOrder = (): string[] => [...document.querySelectorAll('.agents-hosts li')].map((li) => li.getAttribute('data-host') ?? '')
 const updateButton = (): HTMLButtonElement | null => document.querySelector('.agents-update-btn')
 const setupButton = (): HTMLButtonElement | null => document.querySelector('.agents-setup-btn')

@@ -301,14 +301,16 @@ describe('archived plans in brief (issue #299)', () => {
     expect(lane().textContent).toContain('Ship 1 shipped.')
   })
 
-  it('reads the complete list for a Dashboard lens only the archived plans can prove, and not older history', async () => {
-    db = freshDb()
+  // A Dashboard lens (claude's) whose newest outcomes only the archived plans can prove.
+  const seedClaudeLens = (): Database.Database => {
+    const d = freshDb()
+    db = d
     const claude = { project: 'alpha', stream: 'main', agent: 'claude' }
     const resolved = (scope: typeof claude, title: string, outcome?: string) => {
       advanceClock()
-      const id = insertItem(db!, { ...scope, kind: 'question', title })
+      const id = insertItem(d, { ...scope, kind: 'question', title })
       advanceClock()
-      resolveItem(db!, id, outcome)
+      resolveItem(d, id, outcome)
     }
     // claude's oldest outcome, which a hook sweep of 55 newer closures pushes off the page
     resolved(claude, 'Old claude question', 'Old claude outcome.')
@@ -316,21 +318,46 @@ describe('archived plans in brief (issue #299)', () => {
     // claude's four recent outcomes, on the page
     for (const index of [1, 2, 3, 4]) resolved(claude, `Claude item ${index}`, `Claude outcome ${index}.`)
     // claude's archived outcomes, newer still, which alpha's four newest (copilot's) leave out of the brief
-    archived(db, 'alpha', 'Claude archived', 'Background.', ['C1', 'C2'], 'claude')
-    archived(db, 'alpha', 'Newest copilot', 'Background.', ['N1', 'N2', 'N3', 'N4'])
-    const archive = archivedControl()
-    await bootApp(db, { interceptFetch: archive.interceptFetch })
-    expect(recentOutcomes()).toEqual(['N4', 'N3', 'N2', 'N1'])
-    expect(fullReads(archive.control.reads)).toEqual([])
-
+    archived(d, 'alpha', 'Claude archived', 'Background.', ['C1', 'C2'], 'claude')
+    archived(d, 'alpha', 'Newest copilot', 'Background.', ['N1', 'N2', 'N3', 'N4'])
+    return d
+  }
+  const chooseClaude = async (): Promise<void> => {
     const agents = document.getElementById('agentSelect') as HTMLSelectElement
     agents.value = 'claude'
     agents.dispatchEvent(new Event('change', { bubbles: true }))
     await settle()
+  }
+
+  it('reads the complete list for a Dashboard lens only the archived plans can prove, and not older history', async () => {
+    const d = seedClaudeLens()
+    const archive = archivedControl()
+    await bootApp(d, { interceptFetch: archive.interceptFetch })
+    expect(recentOutcomes()).toEqual(['N4', 'N3', 'N2', 'N1'])
+    expect(fullReads(archive.control.reads)).toEqual([])
+
+    await chooseClaude()
     expect(fullReads(archive.control.reads)).toEqual([200])
     expect(recentOutcomes()).toEqual(['C2', 'C1', 'Claude item 4', 'Claude item 3'])
     // the page alone proves claude's lens against older history: it is not read
     expect(archive.control.reads.some((read) => read.path === '/api/items/history')).toBe(false)
+  })
+
+  // M22: while the archived plans that could outrank the listed rows load, the list is busy and the count hides.
+  it('hides the Just landed count while the archived plans that could outrank it load', async () => {
+    const d = seedClaudeLens()
+    const archive = archivedControl()
+    await bootApp(d, { interceptFetch: archive.interceptFetch })
+    const count = () => document.querySelector<HTMLElement>('.dashboard-outcomes .landed-count')!
+    expect([count().hidden, count().textContent]).toEqual([false, '4 landed'])
+    archive.hold()
+    await chooseClaude()
+    expect(document.querySelector('.dashboard-outcome-list')?.getAttribute('aria-busy')).toBe('true')
+    expect(count().hidden).toBe(true)
+    archive.release()
+    await settle()
+    expect(document.querySelector('.dashboard-outcome-list')?.hasAttribute('aria-busy')).toBe(false)
+    expect([count().hidden, count().textContent]).toEqual([false, '4 landed'])
   })
 
   // A project with no more archived outcomes than the brief carries: the open

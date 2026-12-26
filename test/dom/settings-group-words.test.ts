@@ -33,6 +33,11 @@ function visibleText(root: Element): string {
       return
     }
     if (!(node instanceof Element) || (node as HTMLElement).hidden) return
+    if (node.matches('svg.ok-tick')) {
+      // a drawn tick reads as the ✓ it replaced
+      out.push(' ✓ ')
+      return
+    }
     if (node.tagName === 'SELECT') {
       out.push(` ${(node as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''} `)
       return

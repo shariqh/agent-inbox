@@ -150,3 +150,38 @@ export function allRules(source: string): { selector: string; body: string }[] {
     ? allRules(block.body)
     : [{ selector: block.head, body: block.body.trim() }]))
 }
+
+/** Splits a selector list at the commas that sit outside every ( ) and [ ]. */
+function splitSelectors(list: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let from = 0
+  for (let i = 0; i < list.length; i++) {
+    const ch = list[i]!
+    if (ch === '(' || ch === '[') depth++
+    else if (ch === ')' || ch === ']') depth--
+    else if (ch === ',' && depth === 0) {
+      parts.push(list.slice(from, i))
+      from = i + 1
+    }
+  }
+  parts.push(list.slice(from))
+  return parts.map((part) => part.trim()).filter(Boolean)
+}
+
+/**
+ * The selectors, unique and sorted, of every rule whose body reads `var(<name>)` for one of `names`.
+ * The two token blocks (`:root` and the dark one, by exact selector) and keyframe steps are not rules
+ * that read a colour, so they are left out; any other selector starting with `:root` is kept.
+ */
+export function readersOf(source: string, names: string[]): string[] {
+  const reads = names.map((name) => `var(${name})`)
+  const found = new Set<string>()
+  for (const { selector, body } of allRules(source)) {
+    if (selector === LIGHT_SELECTOR || selector === DARK_SELECTOR) continue
+    if (/^(from|to|\d+(\.\d+)?%)(\s*,\s*(from|to|\d+(\.\d+)?%))*$/.test(selector)) continue
+    if (!reads.some((read) => body.includes(read))) continue
+    for (const one of splitSelectors(selector)) found.add(one)
+  }
+  return [...found].sort()
+}

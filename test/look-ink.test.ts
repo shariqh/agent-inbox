@@ -60,7 +60,8 @@ describe('agent teal out (S12)', () => {
 describe('the colour-moves list (P15)', () => {
   it('lists every amber, teal and green move once, with its meaning and what it reads now', () => {
     const declared = lookBlocks(css).light
-    const rows = readRepo('design/one-at-a-time/release-1-colour-moves.md').split('\n').filter((line) => /^\| \d+ \|/.test(line))
+    const text = readRepo('design/one-at-a-time/release-1-colour-moves.md')
+    const rows = text.slice(0, text.indexOf('\n## look/1-green')).split('\n').filter((line) => /^\| \d+ \|/.test(line))
     expect(rows).toHaveLength(45)
     expect(new Set(rows.map((row) => row.split('|')[1]!.trim())).size).toBe(45)
     for (const row of rows) {

@@ -221,14 +221,10 @@ alone would pass with both closed, since the card's own text and controls are al
 case sees each one `[open]` before its picture and counts Details closed again before it opens More,
 and More closed again before the hover.
 
-- **Contrast, light theme**: the card's `live` session name, 3.74 to 1, in `details`, `more` and
-  `hover` at both sizes, and in `home` at 1440x900, where that card is open by itself. In `home` at
-  1000x700, the activity ribbon's green outcome key (`●`), 3.26 to 1. The dark theme finds no
-  contrast.
-- **Clipping**: in `home`, the outcomes card on the dashboard and its list, in every combination.
-  The board row's card, wherever it is open: its reply box (`textarea.reply-input`), 36 px of content
-  in 34 px, in `details` and `more` at both sizes, and in `home` at 1440x900, where that card is open
-  by itself.
+- **Contrast**: nothing.
+- **Clipping**: the board row's card, wherever it is open: its reply box (`textarea.reply-input`),
+  36 px of content in 34 px, in `details` and `more` at both sizes, and in `home` at 1440x900, where
+  that card is open by itself.
 - **Holding still**: the fence and tomatoes asks move up 0.9 px when the soil ask opens, and stay
   there through the three polls, in every combination (between the `home` and `open` pictures).
 
@@ -246,7 +242,14 @@ rail at 1440x900, where the quiet `kitchen` name (3.1 to 1 dark, 2.26 to 1 light
 step in place of the .5 fade, and the escalated count (4 to 1 dark) is the pink mark with its own
 figures.
 
-Lines in `TODAY`: 102.
+Gone with the green step: the card's `live` session name (3.74 to 1 light, in `details`, `more` and
+`hover` at both sizes and in `home` at 1440x900), now ink words; the activity ribbon's green outcome
+key (`●`, 3.26 to 1 light, in `home` at 1000x700), now a drawn green dot with no character; and, in
+`home` in every combination, the outcomes card on the dashboard and its list, clipped while empty:
+the empty `Just landed` list fits its 60 px row now that it holds no 110 px floor, so the list holds
+60 px in 60 and the card 90 in 90.
+
+Lines in `TODAY`: 54.
 
 ### look-plans
 
@@ -325,11 +328,8 @@ Both states are measured over the whole page.
   its time, at the same ratios. In `home`, its dismiss button, 4.19 to 1 dark and 3.65 to 1 light.
 - **Contrast, the session panel**, in `session`, light theme: the message box's send button,
   disabled while the box is empty, 3.74 to 1.
-- **Contrast, the green of the outcomes, light theme, in every view and both sizes**: in both states,
-  each outcome's arrow in Just landed (`button.dashboard-outcome::after`), 3.26 to 1, the ribbon's
-  outcome key, 3.26 to 1, and its outcome marks, 3.35 to 1.
 
-With an outcome listed, Just landed is not clipped as it is on Home.
+With an outcome listed, Just landed is not clipped.
 
 Gone with the depth step: a tab's name in the tab strip at 1000x700, dark, in every view and both
 states (4.25 to 1), now that the sidebar stands on the page ground and its current tab is the lifted
@@ -346,7 +346,12 @@ its own .65 fade for a solid grey step, but it sits under the answered row's dim
 still fails with other ratios: 3.21 and 3.85 to 1 dark (from 3.87 and 4.18), 2.78 and 3.01 to 1
 light (from 2.83 and 2.91).
 
-Lines in `TODAY`: 112.
+Gone with the green step, in the light theme, in every view and both states: each outcome's arrow in
+Just landed (`button.dashboard-outcome::after`, 3.26 to 1), now a drawn green tick at the row's end;
+the ribbon's outcome key (3.26 to 1), now a drawn green dot; and its outcome marks (3.35 to 1), now
+drawn dots with no character. A guest finds nothing.
+
+Lines in `TODAY`: 76.
 
 ### look-cards
 
@@ -363,8 +368,7 @@ can set an agent up. A browser has no such bridge, so the button has no box to p
 checks the set-up pages by hand.
 
 - **Owner's views**: in `cards` and `agent`, nothing.
-- **Guest**: in `home`, what look-calm finds: the empty outcomes card and its list are clipped at
-  both sizes, and the ribbon's outcome key fails contrast in the light theme at both sizes, 3.26 to 1.
+- **Guest**: in `home`, nothing, as in look-calm.
 
 Gone with the depth step: a tab's name in the tab strip at 1000x700, dark (4.25 to 1), in every
 view, now that the sidebar stands on the page ground and its current tab is the lifted tile. On the
@@ -374,7 +378,11 @@ the same name, still failing, for a later step.
 Gone with the colour steps: the rail's quiet `garden` name at 1440x900 (3.1 to 1 dark, 2.26 to 1
 light), in every view, now a solid grey step in place of the .5 fade.
 
-Lines in `TODAY`: 10.
+Gone with the green step: the guest's `home`, where the empty outcomes card and its list were
+clipped at both sizes and the ribbon's outcome key failed contrast in the light theme (3.26 to 1):
+the list fits its row and the key is a drawn dot, as in look-calm.
+
+Lines in `TODAY`: 0.
 
 ### look-sheets
 
@@ -421,15 +429,12 @@ given garden only, has no archived project: the case counts neither the fold nor
   first ask, 1.3 to 1 dark and 1.21 to 1 light.
 - **Contrast, the archived projects at 1440x900**, in `archived`, light theme: the queue tools'
   filter buttons, left open since the Review queue (3.21 to 1: the disabled `Updates` filter, under
-  a disabled button's dim), and the `live` session name on the open card of the ask in front
-  (3.74 to 1).
+  a disabled button's dim).
 - **Clipping**: the deck's reply box in `review`, in every combination. At 1440x900, in
-  `archived` and in the guest's `home`, the outcomes card and its list, and the reply box of the ask
-  in front, whose card is open by itself at that size, as on Home.
-- **Guest**: the outcomes card and its list are clipped at 1000x700 too. In the light theme, at both
-  sizes, the queue tools' filter buttons, left open since the Review queue (3.21 to 1), fail
-  contrast, at 1440x900 the open card's `live` session name (3.74 to 1) and at 1000x700 the ribbon's
-  outcome key (3.26 to 1).
+  `archived` and in the guest's `home`, the reply box of the ask in front, whose card is open by
+  itself at that size, as on Home.
+- **Guest**: in the light theme, at both sizes, the queue tools' filter buttons, left open since the
+  Review queue (3.21 to 1), fail contrast.
 
 Gone with the depth step: in the dark theme, the fold's `1 muted` note (4.19 to 1) and its `Reopen`
 glyph (4.35 to 1), in this-mac and other-mac, now that the sidebar stands on the page ground; and
@@ -445,7 +450,14 @@ dark, 2.75 and 2.91 to 1 light), now a solid grey step in place of the .6 fade; 
 .7 and .5 fades; and the star of the ask in front (4.08 to 1 light, in `archived` and in the guest's
 `home`), now a grey step at full strength in place of amber at .75.
 
-Lines in `TODAY`: 54.
+Gone with the green step: the `live` session name on the open card of the ask in front (3.74 to 1
+light, in `archived` and in the guest's `home` at 1440x900), now ink words; the guest's ribbon
+outcome key at 1000x700 (3.26 to 1 light), now a drawn dot; and the outcomes card and its list,
+clipped while empty, in `archived` and the guest's `home` at 1440x900 and in the guest's `home` at
+1000x700: the empty `Just landed` list fits its 60 px row now that it holds no 110 px floor, so the
+list holds 60 px in 60 and the card 90 in 90.
+
+Lines in `TODAY`: 34.
 
 ### look-calm
 
@@ -453,9 +465,7 @@ A calm Home: two sessions at work, in garden and kitchen, and nothing that needs
 takes the `home` picture, sees the calm line (`.calm-panel`, "Nothing needs you") and counts no ask
 in Needs you (`#needsYouList .nrow`), then measures the whole page. The three views find the same.
 
-- **Clipping**: in `home`, the empty outcomes card on the dashboard and its list, in every
-  combination, as on Home.
-- **Contrast**: the ribbon's outcome key in the light theme at both sizes, 3.26 to 1.
+- **Clipping and contrast**: nothing.
 
 Gone with the depth step: a tab's name in the tab strip at 1000x700, dark (4.25 to 1), now that the
 sidebar stands on the page ground and its current tab is the lifted tile. On the page ground the
@@ -465,7 +475,12 @@ still failing, for a later step.
 Gone with the colour steps: the rail's quiet `garden` and `kitchen` names at 1440x900 (3.1 to 1
 dark, 2.26 to 1 light), now a solid grey step in place of the .5 fade.
 
-Lines in `TODAY`: 30.
+Gone with the green step: in `home`, in every combination, the empty outcomes card and its list,
+clipped: the empty `Just landed` list fits its 60 px row now that it holds no 110 px floor, so the
+list holds 60 px in 60 and the card 90 in 90; and the ribbon's outcome key in the light theme (3.26
+to 1), now a drawn green dot with no character.
+
+Lines in `TODAY`: 0.
 
 ### look-empty
 
@@ -473,14 +488,18 @@ Home on an empty store: no session, no ask and no plan, so the Mac's folder hold
 The case takes the `home` picture, counts no ask in Needs you and no session card on the dashboard
 (`#dashboard [data-session-card]`), then measures the whole page. The three views find the same.
 
-- **Clipping**: in `home`, the empty outcomes card and its list, in every combination, as on Home.
+- **Clipping**: nothing.
 - **Contrast**: nothing. With no project the rail holds no name, and with no outcome the ribbon has
   no key.
 
 Gone with the depth step: a tab's name in the tab strip at 1000x700, dark (4.25 to 1), now that the
 sidebar stands on the page ground and its current tab is the lifted tile.
 
-Lines in `TODAY`: 24.
+Gone with the green step: in `home`, in every combination, the empty outcomes card and its list,
+clipped: the empty `Just landed` list fits its 60 px row now that it holds no 110 px floor, so the
+list holds 60 px in 60 and the card 90 in 90.
+
+Lines in `TODAY`: 0.
 
 ### look-offline
 

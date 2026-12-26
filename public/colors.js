@@ -1,86 +1,84 @@
-// Deterministic per-project color (design §2). Zero-config: the hue is hashed
-// from the project name, then PERSISTED on first sight so a project keeps its
-// color for good; the human can pin a different palette hue. Lightness and
-// chroma are fixed per theme so every project is legible in light and dark.
-// Pure apart from the injected key-value store — no DOM, no global localStorage.
+// Each project keeps a colour slot (design section 5, "a hue a name"): six
+// slots by first sight, then stone. The stylesheet paints a slot through the
+// --app-p1 to --app-p6 and --app-p-stone tokens, so a slot holds in both themes
+// and this file writes no colour. Pure apart from the injected key-value store:
+// no DOM, no global localStorage.
 
-// The red/amber/orange band is reserved for STATE (blocked, urgency): a project
-// must never look like an alarm. Palette hues live strictly outside it.
-export const RESERVED_HUE = { start: 15, end: 95 }
+// one storage key holds the whole { project: { slot, seen } } map
+const SLOT_STORE_KEY = 'agent-inbox-project-slots'
+// an entry unseen for longer than this many days is dropped and its slot freed
+const SLOT_DAYS = 30
+const DAY_MS = 86_400_000
+const SLOTS = ['1', '2', '3', '4', '5', '6']
 
-export const PROJECT_HUES = [120, 145, 165, 185, 200, 220, 240, 260, 280, 300, 320, 340]
-
-// one storage key holds the whole { project: hue } map
-export const HUE_STORE_KEY = 'agent-inbox-hues'
-
-// one fixed L/C pair per theme per role — color identifies, it never signals
-const THEME = {
-  light: { dot: { l: 0.62, c: 0.15 }, wash: { l: 0.96, c: 0.03 } },
-  dark: { dot: { l: 0.72, c: 0.14 }, wash: { l: 0.28, c: 0.045 } },
+// M9: the first letter or digit, in lower case; with neither, the first
+// character (one code point, never half a pair); an empty name has none
+function letterOf(name) {
+  const found = name.match(/[\p{L}\p{N}]/u)
+  return found ? found[0].toLocaleLowerCase('en') : ([...name][0] ?? '')
 }
 
-// djb2-xor: stable across reloads and processes, unlike anything seeded
-function hash(name) {
-  const s = String(name ?? '')
-  let h = 5381
-  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0
-  return h
+function colorOf(slot, letter) {
+  return { slot, dot: slot === 'stone' ? 'var(--app-p-stone)' : `var(--app-p${slot})`, letter }
 }
 
-// the store is either localStorage-shaped (getItem/setItem) or a plain object;
-// corrupt or unreadable storage degrades to "no assignments yet", never throws
-function readMap(store) {
-  if (!store) return {}
+function isEntry(entry) {
+  return !!entry && typeof entry === 'object'
+    && (SLOTS.includes(entry.slot) || entry.slot === 'stone')
+    && Number.isFinite(entry.seen)
+}
+
+// The map as stored, less anything malformed and anything older than SLOT_DAYS.
+// Text that is not JSON, or JSON that is not a plain object, starts over.
+// Reading the store may throw; the caller answers stone then.
+function readSlots(store, today) {
+  const raw = typeof store.getItem === 'function' ? store.getItem(SLOT_STORE_KEY) : store[SLOT_STORE_KEY]
+  let parsed = null
   try {
-    const raw = typeof store.getItem === 'function' ? store.getItem(HUE_STORE_KEY) : store[HUE_STORE_KEY]
-    const parsed = raw ? JSON.parse(raw) : {}
-    return parsed && typeof parsed === 'object' ? parsed : {}
+    parsed = typeof raw === 'string' ? JSON.parse(raw) : null
   } catch {
-    return {}
+    parsed = null
   }
+  const map = Object.create(null)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return map
+  for (const [name, entry] of Object.entries(parsed)) {
+    if (!isEntry(entry)) continue
+    if (Math.round((today - entry.seen) / DAY_MS) > SLOT_DAYS) continue
+    map[name] = { slot: entry.slot, seen: entry.seen }
+  }
+  return map
 }
 
-function writeMap(store, map) {
-  if (!store) return
-  const json = JSON.stringify(map)
+function writeSlots(store, map) {
+  const text = JSON.stringify(map)
+  if (typeof store.setItem === 'function') store.setItem(SLOT_STORE_KEY, text)
+  else store[SLOT_STORE_KEY] = text
+}
+
+// A project's slot, kept in the store by first sight. An entry seen today is
+// returned with no write, so a render never writes storage twice in a day.
+// With no store, or a store that throws, the answer is stone for this call.
+export function projectColor(name, store, nowMs = Date.now()) {
+  const key = typeof name === 'string' ? name : ''
+  if (key === '') return colorOf('stone', '')
+  const letter = letterOf(key)
+  if (!store) return colorOf('stone', letter)
   try {
-    if (typeof store.setItem === 'function') store.setItem(HUE_STORE_KEY, json)
-    else store[HUE_STORE_KEY] = json
+    const today = new Date(nowMs).setHours(0, 0, 0, 0)
+    const map = readSlots(store, today)
+    const known = map[key]
+    if (known) {
+      if (known.seen === today) return colorOf(known.slot, letter)
+      known.seen = today
+    } else {
+      const taken = new Set(Object.values(map).map((entry) => entry.slot))
+      map[key] = { slot: SLOTS.find((slot) => !taken.has(slot)) ?? 'stone', seen: today }
+    }
+    writeSlots(store, map)
+    return colorOf(map[key].slot, letter)
   } catch {
-    /* storage full or blocked — the hash still gives a usable color */
+    return colorOf('stone', letter)
   }
-}
-
-export function projectHue(name) {
-  return PROJECT_HUES[hash(name) % PROJECT_HUES.length]
-}
-
-// first sight derives from the hash and writes it back, so a project's color
-// survives a palette reshuffle or a name-collision rehash
-export function assignedHue(name, store) {
-  const key = String(name ?? '')
-  const map = readMap(store)
-  if (PROJECT_HUES.includes(map[key])) return map[key]
-  const hue = projectHue(key)
-  map[key] = hue
-  writeMap(store, map)
-  return hue
-}
-
-// the human pins a project to a palette hue; it is just an assignment written
-// into the same map, so every later read (including projectColor) honours it
-export function overrideHue(name, hue, store) {
-  if (!PROJECT_HUES.includes(hue)) throw new Error(`hue ${hue} is not one of PROJECT_HUES`)
-  const map = readMap(store)
-  map[String(name ?? '')] = hue
-  writeMap(store, map)
-  return hue
-}
-
-export function projectColor(name, theme, store) {
-  const t = theme === 'dark' ? THEME.dark : THEME.light
-  const h = store ? assignedHue(name, store) : projectHue(name)
-  return { dot: `oklch(${t.dot.l} ${t.dot.c} ${h})`, wash: `oklch(${t.wash.l} ${t.wash.c} ${h})` }
 }
 
 // Color is never the only carrier (§2): the All view puts this label beside the

@@ -1,23 +1,15 @@
-export type Theme = 'light' | 'dark'
-
-/** localStorage in the browser; a plain object in tests */
-export type HueStore =
-  | { getItem(key: string): string | null; setItem(key: string, value: string): void }
-  | Record<string, string>
+export type ProjectSlot = '1' | '2' | '3' | '4' | '5' | '6' | 'stone'
 
 export interface ProjectColor {
-  /** OKLCH css color for the project dot */
-  dot: string
-  /** OKLCH css color for the selected-project background wash */
-  wash: string
+  slot: ProjectSlot
+  /** the slot's token, for a site that still sets an inline fill */
+  dot: `var(--app-p${'1' | '2' | '3' | '4' | '5' | '6'})` | 'var(--app-p-stone)'
+  /** the name's first letter or digit, in lower case; '' for an empty name */
+  letter: string
 }
 
-export const RESERVED_HUE: { start: number; end: number }
-export const PROJECT_HUES: readonly number[]
-export const HUE_STORE_KEY: string
+/** localStorage in the browser; a plain object in tests */
+export type SlotStore = { getItem(key: string): string | null; setItem(key: string, value: string): void } | Record<string, string>
 
-export function projectHue(name: string): number
-export function assignedHue(name: string, store: HueStore): number
-export function overrideHue(name: string, hue: number, store: HueStore): number
-export function projectColor(name: string, theme: Theme, store?: HueStore): ProjectColor
-export function projectMonogram(name: string): string
+export function projectColor(name: string, store?: SlotStore | null, nowMs?: number): ProjectColor
+export function projectMonogram(name: string): string // kept until Task 6

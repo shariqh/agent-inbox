@@ -1,205 +1,185 @@
 import { describe, it, expect } from 'vitest'
-import {
-  projectColor,
-  projectMonogram,
-  projectHue,
-  assignedHue,
-  overrideHue,
-  PROJECT_HUES,
-  RESERVED_HUE,
-  HUE_STORE_KEY,
-} from '../public/colors.js'
+import { projectColor, projectMonogram } from '../public/colors.js'
+import type { ProjectSlot } from '../public/colors.js'
 
-const OKLCH = /^oklch\((0|1|0\.\d+) (0|0\.\d+) (\d+(?:\.\d+)?)\)$/
+// The stored slot map's key. Not exported (test/dead-exports.test.ts), so the tests name it.
+const KEY = 'agent-inbox-project-slots'
+const DAY = 86_400_000
+const T0 = new Date(2026, 11, 1, 9, 0).getTime()
+const D0 = new Date(2026, 11, 1).getTime()
 
-function parts(css: string): { l: number; c: number; h: number } {
-  const m = OKLCH.exec(css)
-  expect(m, `not an oklch() triple: ${css}`).not.toBeNull()
-  return { l: Number(m![1]), c: Number(m![2]), h: Number(m![3]) }
+type Entry = { slot: ProjectSlot; seen: number }
+
+// a localStorage-shaped store that counts its writes
+function counting(initial: Record<string, string> = {}) {
+  const backing = new Map(Object.entries(initial))
+  let writes = 0
+  return {
+    getItem: (key: string) => backing.get(key) ?? null,
+    setItem: (key: string, value: string) => { writes++; backing.set(key, value) },
+    writes: () => writes,
+    raw: (key: string) => backing.get(key),
+    map: (): Record<string, Entry> => JSON.parse(backing.get(KEY) ?? '{}'),
+  }
 }
 
-// OKLCH → linear sRGB → WCAG relative luminance. Real math, no library: the
-// legibility claim has to be COMPUTED, not eyeballed. Out-of-gamut components
-// are clamped exactly as a browser clamps them.
-function linearRgb(l: number, c: number, hDeg: number): [number, number, number] {
-  const h = (hDeg * Math.PI) / 180
-  const a = c * Math.cos(h)
-  const b = c * Math.sin(h)
-  const lc = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3
-  const mc = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3
-  const sc = (l - 0.0894841775 * a - 1.291485548 * b) ** 3
-  const clamp = (x: number) => Math.min(1, Math.max(0, x))
-  return [
-    clamp(4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc),
-    clamp(-1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc),
-    clamp(-0.0041960863 * lc - 0.7034186147 * mc + 1.707614701 * sc),
-  ]
+function seeded(entries: Record<string, [ProjectSlot, number]>) {
+  const map = Object.fromEntries(Object.entries(entries).map(([name, [slot, seen]]) => [name, { slot, seen }]))
+  return counting({ [KEY]: JSON.stringify(map) })
 }
 
-function luminance(css: string): number {
-  const { l, c, h } = parts(css)
-  const [r, g, b] = linearRgb(l, c, h)
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
+const SIX = ['garden', 'kitchen', 'orchard', 'cellar', 'attic', 'porch']
+const held = (names: string[], seen: number, from = 1): Record<string, [ProjectSlot, number]> =>
+  Object.fromEntries(names.map((name, i) => [name, [String(from + i) as ProjectSlot, seen]]))
 
-function contrast(x: string, y: string): number {
-  const [hi, lo] = [luminance(x), luminance(y)].sort((p, q) => q - p)
-  return (hi! + 0.05) / (lo! + 0.05)
-}
+describe('the slot rule (M1 to M4)', () => {
+  it('hands out slots 1 to 6 in order of first sight', () => {
+    const store = counting()
+    expect(SIX.map((name) => projectColor(name, store, T0).slot)).toEqual(['1', '2', '3', '4', '5', '6'])
+    expect(store.map()).toEqual(Object.fromEntries(SIX.map((name, i) => [name, { slot: String(i + 1), seen: D0 }])))
+    expect(store.writes()).toBe(6)
+  })
 
-// what the page sits on in each theme, so "contrast" means something concrete
-const BG = { light: 'oklch(1 0 0)', dark: 'oklch(0.18 0 0)' } as const
-const MIN_HUE_STEP = 15 // adjacent palette entries must be this far apart
-// a hair under the WCAG 3:1 non-text floor: the dot is never the sole carrier
-// (the monogram is, §2) and gamut clamping costs a little on the greens
-const MIN_CONTRAST = 2.5
+  it('gives a seventh project stone', () => {
+    const store = seeded(held(SIX, D0))
+    expect(projectColor('workshop', store, T0).slot).toBe('stone')
+    expect(store.map().workshop).toEqual({ slot: 'stone', seen: D0 })
+    expect(Object.keys(store.map())).toHaveLength(7)
+    expect(store.writes()).toBe(1)
+  })
 
-describe('projectColor', () => {
-  it('returns oklch dot and wash strings', () => {
-    const c = projectColor('agent-inbox', 'light')
-    expect(c.dot).toMatch(OKLCH)
-    expect(c.wash).toMatch(OKLCH)
+  it('still holds a slot unseen for 30 days', () => {
+    const store = seeded({ garden: ['1', D0 - 30 * DAY], ...held(SIX.slice(1), D0, 2) })
+    expect(projectColor('workshop', store, T0).slot).toBe('stone')
+    expect(store.map().garden).toEqual({ slot: '1', seen: D0 - 30 * DAY })
+    expect(store.writes()).toBe(1)
   })
-  it('is deterministic — same name, same colors', () => {
-    expect(projectColor('agent-inbox', 'light')).toEqual(projectColor('agent-inbox', 'light'))
-    expect(projectColor('agent-inbox', 'dark')).toEqual(projectColor('agent-inbox', 'dark'))
+
+  it('drops an entry unseen for 31 days before it assigns, so no slot is held twice', () => {
+    const store = seeded({ garden: ['1', D0 - 31 * DAY], ...held(SIX.slice(1), D0, 2) })
+    expect(projectColor('workshop', store, T0).slot).toBe('1')
+    expect(store.map().garden, 'the first write kept the old entry').toBeUndefined()
+    expect(projectColor('garden', store, T0).slot).toBe('stone')
+    const slots = Object.values(store.map()).map((entry) => entry.slot).filter((slot) => slot !== 'stone')
+    expect(new Set(slots).size, 'a slot is held twice').toBe(slots.length)
+    expect(store.writes()).toBe(2)
   })
-  it('gives different names different hues (no global collapse)', () => {
-    const hues = new Set(['api', 'web', 'agent-inbox', 'solo', 'ubi', 'billing'].map(projectHue))
-    expect(hues.size).toBeGreaterThan(1)
+
+  it('keeps a stone project stone when a slot frees', () => {
+    const store = seeded({
+      workshop: ['stone', D0 - DAY],
+      kitchen: ['2', D0 - 31 * DAY],
+      garden: ['1', D0],
+      ...held(SIX.slice(2), D0, 3),
+    })
+    expect(projectColor('workshop', store, T0).slot, 'the freed slot is not its').toBe('stone')
+    expect(store.map().kitchen, 'the first write kept the old entry').toBeUndefined()
+    expect(projectColor('kitchen', store, T0).slot).toBe('2')
+    expect(store.map().kitchen).toEqual({ slot: '2', seen: D0 })
+    expect(store.writes()).toBe(2)
   })
-  it('keeps the same hue across themes but changes lightness/chroma', () => {
-    const light = parts(projectColor('agent-inbox', 'light').dot)
-    const dark = parts(projectColor('agent-inbox', 'dark').dot)
-    expect(dark.h).toBe(light.h)
-    expect(dark.l).not.toBe(light.l)
-    expect(projectColor('agent-inbox', 'dark')).not.toEqual(projectColor('agent-inbox', 'light'))
+
+  it('writes nothing on a second call the same local day', () => {
+    const store = seeded({ garden: ['1', D0] })
+    const before = store.raw(KEY)
+    expect(projectColor('garden', store, T0 + 5 * 3_600_000).slot).toBe('1')
+    expect(store.raw(KEY)).toBe(before)
+    expect(store.writes()).toBe(0)
   })
-  it('uses one fixed lightness/chroma per theme for every project', () => {
-    const a = parts(projectColor('api', 'light').dot)
-    const b = parts(projectColor('billing', 'light').dot)
-    expect(a.l).toBe(b.l)
-    expect(a.c).toBe(b.c)
+
+  it('moves seen to the next day and keeps the slot', () => {
+    const store = seeded({ garden: ['1', D0] })
+    expect(projectColor('garden', store, T0 + DAY).slot).toBe('1')
+    expect(store.map().garden).toEqual({ slot: '1', seen: D0 + DAY })
+    expect(store.writes()).toBe(1)
   })
-  it('the wash is far lighter than the dot in light theme and far darker in dark theme', () => {
-    expect(parts(projectColor('api', 'light').wash).l).toBeGreaterThan(parts(projectColor('api', 'light').dot).l)
-    expect(parts(projectColor('api', 'dark').wash).l).toBeLessThan(parts(projectColor('api', 'dark').dot).l)
+
+  it('keeps a closed project its slot', () => {
+    const store = seeded({ garden: ['1', D0 - 2 * DAY] })
+    expect(projectColor('garden', store, T0).slot).toBe('1')
+    expect(store.map().garden).toEqual({ slot: '1', seen: D0 })
+    expect(store.writes()).toBe(1)
   })
-  it('the dot and the wash share the project hue', () => {
-    const c = projectColor('agent-inbox', 'light')
-    expect(parts(c.wash).h).toBe(parts(c.dot).h)
-  })
-  it('NEVER generates a hue in the reserved red/amber/orange band', () => {
-    for (const h of PROJECT_HUES) {
-      expect(h < RESERVED_HUE.start || h > RESERVED_HUE.end, `palette hue ${h} is in the reserved band`).toBe(true)
+
+  it('gives an empty name stone with no letter, and touches nothing', () => {
+    const store = seeded(held(SIX, D0))
+    const before = store.raw(KEY)
+    for (const name of ['', undefined, null, 42]) {
+      expect(projectColor(name as string, store, T0), String(name)).toEqual({ slot: 'stone', dot: 'var(--app-p-stone)', letter: '' })
     }
-    for (let i = 0; i < 500; i++) {
-      for (const theme of ['light', 'dark'] as const) {
-        const c = projectColor(`project-${i}`, theme)
-        for (const css of [c.dot, c.wash]) {
-          const { h } = parts(css)
-          expect(h < RESERVED_HUE.start || h > RESERVED_HUE.end, `${css} is in the reserved band`).toBe(true)
-        }
-      }
-    }
-  })
-  it('spreads names across the whole palette', () => {
-    const used = new Set<number>()
-    for (let i = 0; i < 500; i++) used.add(projectHue(`project-${i}`))
-    expect(used.size).toBe(PROJECT_HUES.length)
-  })
-  it('falls back to the light theme for an unknown theme string', () => {
-    // @ts-expect-error deliberately passing an invalid theme
-    expect(projectColor('api', 'sepia')).toEqual(projectColor('api', 'light'))
+    expect(store.raw(KEY)).toBe(before)
+    expect(store.writes()).toBe(0)
   })
 })
 
-describe('assignedHue / overrideHue', () => {
-  it('assigns the hashed hue on first sight and persists it', () => {
-    const store: Record<string, string> = {}
-    const first = assignedHue('agent-inbox', store)
-    expect(first).toBe(projectHue('agent-inbox'))
-    expect(store[HUE_STORE_KEY], 'nothing was written back').toBeDefined()
-    expect(JSON.parse(store[HUE_STORE_KEY]!)['agent-inbox']).toBe(first)
-    expect(assignedHue('agent-inbox', store)).toBe(first)
-  })
-  it('a stored assignment beats the hash, so a project never changes color', () => {
-    const other = PROJECT_HUES.find((h) => h !== projectHue('api'))!
-    const store: Record<string, string> = { [HUE_STORE_KEY]: JSON.stringify({ api: other }) }
-    expect(assignedHue('api', store)).toBe(other)
-  })
-  it('an override wins over both the hash and an earlier assignment', () => {
-    const store: Record<string, string> = {}
-    assignedHue('api', store)
-    const pinned = PROJECT_HUES.find((h) => h !== projectHue('api'))!
-    expect(overrideHue('api', pinned, store)).toBe(pinned)
-    expect(assignedHue('api', store)).toBe(pinned)
-    expect(parts(projectColor('api', 'light', store).dot).h).toBe(pinned)
-    expect(parts(projectColor('api', 'dark', store).wash).h).toBe(pinned)
-  })
-  it('rejects a hue outside the palette — the reserved band stays state-only', () => {
-    expect(() => overrideHue('api', 40, {})).toThrow(/PROJECT_HUES/)
-  })
-  it('a cleared store re-derives from the hash', () => {
-    const store: Record<string, string> = {}
-    overrideHue('api', PROJECT_HUES.find((h) => h !== projectHue('api'))!, store)
-    delete store[HUE_STORE_KEY]
-    expect(assignedHue('api', store)).toBe(projectHue('api'))
-  })
-  it('works with a localStorage-shaped store', () => {
-    const backing = new Map<string, string>()
-    const store = {
-      getItem: (k: string) => backing.get(k) ?? null,
-      setItem: (k: string, v: string) => { backing.set(k, v) },
+describe('storage (M5, M6)', () => {
+  it('answers stone when the store throws, and starts over from junk', () => {
+    const stone = { slot: 'stone', dot: 'var(--app-p-stone)', letter: 'g' }
+    const readThrows = { getItem: () => { throw new Error('blocked') }, setItem: () => {} }
+    expect(projectColor('garden', readThrows, T0)).toEqual(stone)
+    const writeThrows = { getItem: () => null, setItem: () => { throw new Error('full') } }
+    expect(projectColor('garden', writeThrows, T0)).toEqual(stone)
+
+    for (const junk of ['not json', '[1,2]', '{"garden":{"slot":"9","seen":0}}']) {
+      const store = counting({ [KEY]: junk })
+      expect(projectColor('garden', store, T0).slot, junk).toBe('1')
+      expect(store.map(), junk).toEqual({ garden: { slot: '1', seen: D0 } })
+      expect(store.writes(), junk).toBe(1)
     }
-    const h = assignedHue('web', store)
-    expect(h).toBe(projectHue('web'))
-    expect(JSON.parse(backing.get(HUE_STORE_KEY)!).web).toBe(h)
-    expect(assignedHue('web', store)).toBe(h)
   })
-  it('survives corrupt storage by falling back to the hash', () => {
-    const store: Record<string, string> = { [HUE_STORE_KEY]: '{not json' }
-    expect(assignedHue('api', store)).toBe(projectHue('api'))
+
+  it('answers stone with the letter when there is no store, and touches nothing', () => {
+    expect(projectColor('garden', undefined, T0)).toEqual({ slot: 'stone', dot: 'var(--app-p-stone)', letter: 'g' })
+    expect(projectColor('garden', null, T0)).toEqual({ slot: 'stone', dot: 'var(--app-p-stone)', letter: 'g' })
+    expect(projectColor('garden')).toEqual({ slot: 'stone', dot: 'var(--app-p-stone)', letter: 'g' })
   })
-  it('ignores a stored hue that is no longer in the palette', () => {
-    const store: Record<string, string> = { [HUE_STORE_KEY]: JSON.stringify({ api: 7 }) }
-    expect(assignedHue('api', store)).toBe(projectHue('api'))
+
+  it('neither reads nor writes the old hue map', () => {
+    const old = '{"garden":200}'
+    const store = counting({ 'agent-inbox-hues': old })
+    expect(projectColor('garden', store, T0).slot).toBe('1')
+    expect(store.raw('agent-inbox-hues')).toBe(old)
+    expect(store.writes()).toBe(1)
   })
-  it('projectColor without a store never touches persistence', () => {
+
+  it('keeps the map in a plain object store', () => {
     const store: Record<string, string> = {}
-    projectColor('api', 'light')
-    expect(store[HUE_STORE_KEY]).toBeUndefined()
+    expect(projectColor('garden', store, T0).slot).toBe('1')
+    expect(JSON.parse(store[KEY]!)).toEqual({ garden: { slot: '1', seen: D0 } })
   })
 })
 
-describe('palette legibility', () => {
-  it('separates adjacent palette entries by at least 15° of hue', () => {
-    for (let i = 1; i < PROJECT_HUES.length; i++) {
-      const step = PROJECT_HUES[i]! - PROJECT_HUES[i - 1]!
-      expect(step, `hues ${PROJECT_HUES[i - 1]} and ${PROJECT_HUES[i]} are too close`).toBeGreaterThanOrEqual(MIN_HUE_STEP)
-    }
+describe('the letter (M9)', () => {
+  it.each([
+    ['garden', 'g'],
+    ['Kitchen', 'k'],
+    ['2026-notes', '2'],
+    ['_attic', 'a'],
+    ['--', '-'],
+    ['Éclair', 'é'],
+    ['日本', '日'],
+    ['🍎orchard', 'o'],
+    ['🍎', '🍎'],
+    ['', ''],
+  ])('%j has the letter %j', (name, letter) => {
+    expect(projectColor(name).letter).toBe(letter)
   })
-  it('holds lightness and chroma constant per theme, so hue is the only variable', () => {
-    for (const theme of ['light', 'dark'] as const) {
-      const store: Record<string, string> = {}
-      const dots = PROJECT_HUES.map((hue) => {
-        overrideHue('probe', hue, store)
-        return parts(projectColor('probe', theme, store).dot)
-      })
-      expect(new Set(dots.map((d) => d.l)).size, `${theme} dots vary in lightness`).toBe(1)
-      expect(new Set(dots.map((d) => d.c)).size, `${theme} dots vary in chroma`).toBe(1)
+})
+
+describe('the module', () => {
+  it('names every slot by its token', () => {
+    const store = counting()
+    const seen = new Set<string>()
+    for (const name of [...SIX, 'workshop']) {
+      const { slot, dot } = projectColor(name, store, T0)
+      expect(dot, name).toBe(slot === 'stone' ? 'var(--app-p-stone)' : `var(--app-p${slot})`)
+      seen.add(slot)
     }
+    expect([...seen].sort()).toEqual(['1', '2', '3', '4', '5', '6', 'stone'])
   })
-  it('clears the contrast floor for dot vs wash AND dot vs page in both themes', () => {
-    for (const theme of ['light', 'dark'] as const) {
-      const store: Record<string, string> = {}
-      for (const hue of PROJECT_HUES) {
-        overrideHue('probe', hue, store)
-        const c = projectColor('probe', theme, store)
-        expect(contrast(c.dot, c.wash), `${theme} hue ${hue}: dot on wash`).toBeGreaterThanOrEqual(MIN_CONTRAST)
-        expect(contrast(c.dot, BG[theme]), `${theme} hue ${hue}: dot on page`).toBeGreaterThanOrEqual(MIN_CONTRAST)
-      }
-    }
+
+  it('exports only projectColor and projectMonogram', async () => {
+    expect(Object.keys(await import('../public/colors.js')).sort()).toEqual(['projectColor', 'projectMonogram'])
   })
 })
 

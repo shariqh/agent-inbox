@@ -4734,7 +4734,7 @@ function listInputs() {
     ...lastData.reads, JSON.stringify(lastData.closed), navigationKey(), openRowId,
     focusSession, outsideChanges, liveVersion, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(),
     triageHeld,
-    // project colours are inline styles picked for the theme
+    // a theme switch repaints the page: the sidebar's signature holds the theme too
     renderedTheme,
     // an ask held back while the lanes were in use comes forward on the tick after they no longer are
     frontWaitsOnLanes && (lanesHoldFocus() || lanesUnderPointer()),
@@ -7161,11 +7161,10 @@ const dashboardClosedProjects = () => (lastData.closed ?? []).filter((key) => !p
 const dashboardClosedSet = () => new Set(dashboardClosedProjects())
 const themeName = () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
 
-// spec §2: color persistence. Every caller that paints a project dot/wash goes
-// through THIS, never projectColor() directly — passing localStorage is what
-// lets assignedHue() persist a hue across reloads and nudge a collision once,
-// instead of re-hashing (and potentially re-colliding) on every render.
-const pcolor = (name) => projectColor(name, themeName(), localStorage)
+// One colour slot per project key, kept in this view's storage and painted by
+// the stylesheet, so the theme no longer changes the answer. The letter is that
+// of the name a person reads: the connector key shown as "Duet" has the letter d.
+const pcolor = (name) => ({ ...projectColor(name, localStorage), letter: projectColor(displayProject(name)).letter })
 
 // typed rail filter; only rendered when the rail is long enough to need it
 let railQuery = ''
@@ -7987,6 +7986,7 @@ function renderRail() {
     closedFoldOpen
     || (!!forcedOpenKey && (!tablet || tabletDismissedOpenKey !== forcedOpenKey))
   )
+  // the theme stays in the signature, so a theme switch an idle page held back still rebuilds it (#298)
   const th = themeName()
   const sig = JSON.stringify([closedEntries, tablet ? null : foldOpen,
     entries,

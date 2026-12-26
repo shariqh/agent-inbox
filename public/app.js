@@ -13337,11 +13337,12 @@ async function submitItemReply(
 }
 
 // One option's pill. The compact surface (the session panel's asks, #454)
-// marks the recommendation with ★ and keeps the word for assistive technology.
+// drops the recommendation's word from sight (the tile itself is the brighter one) and keeps it
+// for assistive technology.
 function optionPillHtml(option, surface = null) {
   if (!option.recommended) return esc(option.label)
   return surface
-    ? `<span class="rec-star" aria-hidden="true">★</span>${esc(option.label)}<span class="rec-tag visually-hidden">recommended</span>`
+    ? `${esc(option.label)}<span class="rec-tag visually-hidden">recommended</span>`
     : `${esc(option.label)}<span class="rec-tag">recommended</span>`
 }
 

@@ -504,10 +504,8 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .option { min-width: 0; max-width: 100%; }
 .options.comparing .option { padding: 0; border: 0; width: 100%; }
 .options.comparing .opt-pill { width: 100%; }
-.opt-pill { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: var(--fs-meta); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-tile); border: 1px solid transparent; background: transparent; cursor: pointer; }
-.opt-pill:hover { border-color: var(--app-text-soft); color: var(--app-text); background: var(--app-inset); }
-.opt-pill.rec { border-color: var(--app-text); color: var(--app-text); }
-.rec-tag { font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: .04em; color: var(--app-text-soft); margin-left: var(--sp-1); }
+.opt-pill { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: var(--fs-meta); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-tile); border: 1px solid transparent; cursor: pointer; }
+.rec-tag { font-size: var(--fs-meta); color: var(--app-muted); margin-left: var(--sp-1); }
 .opt-detail { display: none; max-width: 100%; overflow-wrap: anywhere; font-size: var(--fs-meta); color: var(--app-text-soft); margin-top: var(--sp-1); white-space: pre-wrap; }
 .options.comparing .opt-detail { display: block; }
 .reply-row { display: flex; flex-wrap: wrap; gap: var(--sp-1); flex-basis: 100%; width: 100%; margin-top: var(--sp-1); align-items: center; }
@@ -1648,10 +1646,8 @@ body.ask-front .inspector-resizer { display: block; }
 .nrow-card-compose > .options,
 .nrow-card-compose > .row-answer { margin-top: 0; }
 .nrow-card-compose .actions { margin-top: var(--sp-2); gap: var(--sp-1); }
-.nrow-card-compose .opt-pill { font-weight: 600; background: var(--app-inset); }
-.nrow-card-compose .opt-pill.rec { border-color: var(--app-text); background: var(--app-text); color: var(--app-on-primary); }
 /* quiet pills step to the quiet hover fill; a destructive one keeps its fill and changes only its edge */
-.nrow-card-compose .opt-pill:not(.rec):hover, :is(.lb-card, .lb-row-card, .row-panel) .opt-pill:not(.rec):hover, .msg-actions button:hover:not(:disabled), .launch-action:hover:not(:disabled, .primary, .danger), .dash-focus-go:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
+.msg-actions button:hover:not(:disabled), .launch-action:hover:not(:disabled, .primary, .danger), .dash-focus-go:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
 .nrow-card-close { display: grid; flex: 0 0 auto; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font-size: var(--fs-field); line-height: 1; cursor: pointer; }
 .nrow-card:focus { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 /* The open ask in a wide window is one scroll area: the card. It hugs its content up to --card-max, and past
@@ -1719,16 +1715,18 @@ a.link-file-action { text-decoration: none; }
 .reply-block, .outcome-block { border-radius: var(--radius-control); background: var(--app-inset); color: var(--app-text); }
 .lifecycle-step { border-radius: var(--radius-control); background: var(--app-inset); }
 .options { gap: var(--sp-2); }
-.opt-pill { border-color: transparent; border-radius: var(--radius-tile); background: var(--app-surface); color: var(--app-text); }
+.opt-pill { border-color: transparent; border-radius: var(--radius-tile); background: var(--app-tile); color: var(--app-text); font-weight: 600; }
 .reply-row button, .compare-toggle, .actions button, .undo-btn, .copy-btn {
   border-color: transparent;
   border-radius: var(--radius-pill);
   background: var(--app-quiet);
   color: var(--app-text);
 }
-.opt-pill:hover, .reply-row button:hover, .compare-toggle:hover, .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
+.reply-row button:hover, .compare-toggle:hover, .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
 .disposition-btn.decline:hover, .actions button.confirm:hover, .sp-actions .launch-action.danger:hover, .relay-settings button.connect-danger:hover, .connect-settings button.connect-danger:hover, .archive-stalled.confirm:hover { border-color: var(--app-danger); color: var(--app-danger); }
-.opt-pill.rec { border-color: var(--app-text); color: var(--app-text); font-weight: 600; }
+.opt-pill.rec { border-color: transparent; background: var(--app-tile-rec); box-shadow: var(--app-tile-rec-shadow); color: var(--app-text); font-weight: 600; }
+.opt-pill:not(.rec):hover { border-color: var(--app-tile-edge); background: var(--app-tile-hover); }
+.opt-pill.rec:hover { border-color: var(--app-tile-rec-edge); background: var(--app-tile-rec-hover); }
 .reply-input { min-height: 44px; padding: var(--sp-2) var(--sp-2); border-color: var(--app-field-edge); border-radius: var(--radius-reply); background: var(--app-field); color: var(--app-text); }
 .reply-input:focus { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .calm-panel { border-color: var(--app-border); border-radius: var(--radius-panel); background: var(--app-surface); }
@@ -2261,7 +2259,6 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sp-ask .row-options { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .sp-ask .option { display: contents; }
 .sp-ask .options.comparing .opt-pill, .sp-ask .opt-pill { width: auto; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); }
-.sp-ask .rec-star { margin-right: var(--sp-1); }
 /* the compact surface opens with the options alone; Compare stacks each option over its tradeoff */
 .sp-ask .opt-detail { display: none; }
 .sp-ask .options.comparing { display: grid; gap: var(--sp-2); }
@@ -3884,9 +3881,7 @@ body.hub-reconnecting #status { display: none; }
    More. app.js builds them in that order, so Tab follows what is drawn. */
 :is(.nrow-card-compose, .lb-row-card, .row-panel) > .row-answer { display: flex; flex-direction: column; }
 /* The recommended answer is the filled one wherever an ask is answered, not only in the Inbox. */
-:is(.lb-card, .lb-row-card, .row-panel) .opt-pill { background: var(--app-inset); }
-:is(.lb-card, .lb-row-card, .row-panel) .opt-pill.rec { border-color: var(--app-text); background: var(--app-text); color: var(--app-on-primary); }
-:is(.nrow-card-compose, .lb-card, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag { color: inherit; }
+:is(.nrow-card-compose, .lb-card, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag { color: var(--app-muted); }
 /* In Plans the row above the panel already carries the headline, so the panel's own title stays smaller. */
 .row-panel > .card-title { font-size: var(--fs-title); }
 

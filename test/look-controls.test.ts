@@ -234,3 +234,22 @@ describe('hovers, destructive buttons and the empty Send (S28, K43)', () => {
     expect(rule(flat, ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .reply-row > .reply-input:placeholder-shown ~ button:not(.handled-btn)')).toBe('color: var(--app-muted);')
   })
 })
+
+describe('answer tiles (S26, S41)', () => {
+  it('draws the plain tile and the recommended tile with no hairline at rest', () => {
+    expect(rule(flat, '.opt-pill')).toBe('border-color: transparent; border-radius: var(--radius-tile); background: var(--app-tile); color: var(--app-text); font-weight: 600;')
+    expect(rule(flat, '.opt-pill.rec')).toBe('border-color: transparent; background: var(--app-tile-rec); box-shadow: var(--app-tile-rec-shadow); color: var(--app-text); font-weight: 600;')
+  })
+  it('turns a tile one grey step up with its edge on hover', () => {
+    expect(rule(flat, '.opt-pill:not(.rec):hover')).toBe('border-color: var(--app-tile-edge); background: var(--app-tile-hover);')
+    expect(rule(flat, '.opt-pill.rec:hover')).toBe('border-color: var(--app-tile-rec-edge); background: var(--app-tile-rec-hover);')
+  })
+  it('fills no answer tile with ink, the inset or the card any more', () => {
+    for (const r of allRules(css).filter((r) => /\.opt-pill/.test(r.selector) && !/data-press/.test(r.selector))) {
+      expect(r.body, r.selector).not.toMatch(/background: var\(--app-(?:text|inset|surface)\)/)
+    }
+  })
+  it('writes the recommended word as plain ink2 meta', () => {
+    expect(rule(flat, '.rec-tag')).toBe('font-size: var(--fs-meta); color: var(--app-muted); margin-left: var(--sp-1);')
+  })
+})

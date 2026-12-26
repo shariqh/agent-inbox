@@ -1842,6 +1842,11 @@ a.link-file-action { text-decoration: none; }
 .settings-switch-row > input[type="checkbox"]:checked { background: radial-gradient(circle at 28px 12px, var(--app-on-primary) 8px, transparent 8.5px), var(--app-primary); box-shadow: none; }
 .settings-switch-row > input[type="checkbox"]:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 .settings-switch-row > input[type="checkbox"]:disabled { opacity: .55; cursor: default; }
+/* Forced colours (a contrast theme) paint box-shadow and a gradient background-image as none, which
+   would leave the drawn switch empty: there it goes back to the native checkbox the system draws. */
+@media (forced-colors: active) {
+  .settings-switch-row > input[type="checkbox"] { appearance: auto; width: 18px; height: 18px; }
+}
 .settings-row select { flex: none; min-width: 180px; max-width: 100%; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .settings-segmented { display: inline-flex; flex: none; border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); overflow: hidden; }

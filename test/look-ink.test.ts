@@ -4,7 +4,7 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { allRules, lookBlocks, readRepo, rule, stripComments, topLevel } from './look-css.js'
+import { allRules, blockBody, collapse, lookBlocks, readRepo, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
@@ -164,6 +164,9 @@ describe('the Settings switch and selection (S17, S18)', () => {
   })
   it('fills the switch with primary and moves the knob 16 px when on', () => {
     expect(rule(flat, `${sw}:checked`)).toBe('background: radial-gradient(circle at 28px 12px, var(--app-on-primary) 8px, transparent 8.5px), var(--app-primary); box-shadow: none;')
+  })
+  it('goes back to the native checkbox in forced colours, which paint the drawn switch as none', () => {
+    expect(collapse(blockBody(css, '@media (forced-colors: active)'))).toBe(`${sw} { appearance: auto; width: 18px; height: 18px; }`)
   })
   it('rings the switch on focus', () => {
     expect(rule(flat, `${sw}:focus-visible`)).toContain('outline: 2px solid var(--app-focus);')

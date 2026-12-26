@@ -9777,7 +9777,6 @@ function needsRowEl(m, entry, nowMs) {
       </div>
     </div>
     ${l2}`
-  el.style.setProperty('--wash', color.wash)
   const boardBtn = el.querySelector('.nrow-glyph')
   // the plan wherever it sits (past the page, closed, in the Stalled fold), this step open, the lens kept
   if (boardBtn) boardBtn.addEventListener('click', (ev) => { ev.stopPropagation(); focusItem(m.boardId, { rowId: m.id, keepLens: true }) })

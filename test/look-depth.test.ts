@@ -164,3 +164,10 @@ describe('edges (K7, K8, K43)', () => {
     expect(css.match(/var\(--app-border-strong\)/g)).toHaveLength(BORDER_STRONG_LEFT)
   })
 })
+
+describe('the dead wash (M12)', () => {
+  it('reads no --wash', () => {
+    expect(css).not.toMatch(/--wash\b/)
+    expect(readFileSync(join(root, 'public', 'app.js'), 'utf8')).not.toMatch(/'--wash'/)
+  })
+})

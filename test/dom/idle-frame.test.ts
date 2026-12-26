@@ -213,8 +213,8 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     click(document.querySelector('input[name="theme-preference"][value="system"]'))
     click(document.getElementById('gear'))
     await settle()
-    const wash = () => row(id)?.style.getPropertyValue('--wash')
-    const light = wash()
+    const dot = () => (row(id)?.querySelector('.pdot') as HTMLElement | null)?.style.background
+    const light = dot()
     expect(light).toBeTruthy()
     await repaint()
     await pollTick()
@@ -222,12 +222,13 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     // (Focus in Home's lanes no longer holds one: the list of asks is on the same page.)
     document.getElementById('needsYouTitle')!.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }))
     setSystemDark(true)
-    expect(wash()).toBe(light)
+    expect(dot()).toBe(light)
     // The press ends; the next tick reads only 304s.
     window.dispatchEvent(new window.PointerEvent('pointerup', { bubbles: true }))
     await pollTick()
-    expect(wash()).toBeTruthy()
-    expect(wash(), 'rows kept the old theme’s project colours').not.toBe(light)
+    expect(dot()).toBeTruthy()
+    expect(dot(), 'rows kept the old theme’s project colours').not.toBe(light)
+    expect(row(id)?.style.getPropertyValue('--wash')).toBe('')
   })
 
   it('takes back a staged dismiss whose send failed', async () => {

@@ -151,13 +151,12 @@ describe('Home still rebuilds for what it shows (#747)', () => {
     await pollTick()
     await pollTick()
     const dot = () => (row(id)?.querySelector('.pdot') as HTMLElement | null)?.style.background
-    const wash = () => row(id)?.style.getPropertyValue('--wash')
-    const light = [dot(), wash()]
-    expect(light[0]).toBeTruthy()
-    expect(light[1]).toBeTruthy()
+    const light = dot()
+    expect(light).toBeTruthy()
     setSystemDark(true)
     await settle()
     expect(document.documentElement.dataset.theme).toBe('dark')
-    expect([dot(), wash()], 'rows kept the old theme’s project colours').not.toEqual(light)
+    expect(dot(), 'rows kept the old theme’s project colours').not.toBe(light)
+    expect(row(id)?.style.getPropertyValue('--wash')).toBe('')
   })
 })

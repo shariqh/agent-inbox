@@ -743,7 +743,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .closed-reopen { font: inherit; font-size: var(--fs-tag); padding: 1px var(--sp-2); border-radius: var(--radius-control); border: 1px solid var(--app-outline); background: transparent; color: inherit; cursor: pointer; }
 #pauseHint { font-size: var(--fs-meta); opacity: .5; font-style: italic; white-space: nowrap; }
 
-.nrow { display: flex; flex-direction: column; gap: 1px; padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-card); border: 1px solid color-mix(in srgb, var(--app-text) 10%, transparent); margin-bottom: var(--sp-1); background: var(--wash, transparent); cursor: pointer; }
+.nrow { display: flex; flex-direction: column; gap: 1px; padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-card); border: 1px solid color-mix(in srgb, var(--app-text) 10%, transparent); margin-bottom: var(--sp-1); cursor: pointer; }
 .nrow:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .nrow.answered { opacity: .55; }
 .nrow.staged { opacity: .45; }

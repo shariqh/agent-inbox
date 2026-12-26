@@ -241,8 +241,10 @@ Lines in `TODAY`: 81.
 ### look-agents
 
 The agents home with seven projects at work, one session each, across Claude Code, Copilot and
-OpenCode, in the order the case seeds them. Three of the sessions are moved back 15 to 25 minutes,
-three done notes landed with an outcome (the agent resolved each one), and two asks were answered.
+OpenCode, in the order the case seeds them. Three done notes landed with an outcome (the agent
+resolved each one), and two asks were answered. The three sessions that wrote the notes are moved
+back 25, 20 and 15 minutes after their notes (a later call would set the last call back to now), so
+their cards read `last call 25m ago`, `20m ago` and `15m ago`.
 The case waits one poll, for the history that Just landed and the ribbon read. It counts seven
 session cards for the owner and one for a guest, given garden only. Then it sees the activity total,
 the ribbon and `Beds dug` in Just landed shown, not only built, before the `home` picture. Then it

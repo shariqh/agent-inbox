@@ -24,10 +24,17 @@ const OUT = '/tmp/look-proof-cli-out'
 
 afterEach(removeScratchDirs)
 
+// A path that holds no program. Every `run` below names it as Chrome, so a refusal that stopped refusing would
+// fail at once for want of a browser, not start a real run whose Chrome a timeout would leave behind.
+const NO_CHROME = join(REPO, 'no-such-chrome')
+
 // asynchronous, as launch-locale-probe.test.ts runs its command
 function runIn(env: NodeJS.ProcessEnv | undefined, ...args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  // `run` always carries a Chrome that does not exist, whatever the test asks; the surfaces command and a bare call do not start one
+  const argv = args[0] === 'run' && !args.includes('--chrome') ? [...args, '--chrome', NO_CHROME] : args
+  expect(existsSync(NO_CHROME)).toBe(false)
   return new Promise((done) => {
-    execFile(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 30_000, env }, (error, stdout, stderr) => {
+    execFile(process.execPath, [SCRIPT, ...argv], { encoding: 'utf8', timeout: 30_000, env }, (error, stdout, stderr) => {
       done({ status: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr })
     })
   })
@@ -136,6 +143,21 @@ describe('the run command refuses bad arguments', () => {
     expect(tmp.stderr).toMatch(/^look-proof: the temporary folder .* lies inside .*\.agent-inbox\n$/)
     expect(readdirSync(inside)).toEqual([])
     expect(existsSync(join(root, 'out'))).toBe(false)
+  })
+
+  it('fails at once, without a browser, when a run that nothing refuses has no Chrome to start', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const out = join(root, 'out')
+    const started = Date.now()
+    const result = await runIn({ PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }, 'run', '--out', out,
+      '--view', 'this-mac', '--theme', 'dark', '--size', '1440x900')
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(`look-proof: Chrome on `)
+    expect(result.stderr).toContain(`did not start: spawn ${NO_CHROME} ENOENT`)
+    expect(result.stdout).toMatch(/^run folder: /)
+    expect(Date.now() - started).toBeLessThan(10_000)
   })
 
   it('refuses an unknown option and a missing command', async () => {

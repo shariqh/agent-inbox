@@ -412,9 +412,11 @@ describe('colour meaning', () => {
     expect(isNeutral([42, 42, 48])).toBe(false)
   })
 
-  it('paletteOf takes hex values and skips the pending light bands', () => {
-    expect(light.project).toHaveLength(10)
+  it('paletteOf takes hex values and skips a value that is not a hex colour', () => {
+    expect(light.project).toHaveLength(14)
     expect(dark.project).toHaveLength(14)
+    const tokens = { ...fixture.tokens, slot4Band: { light: 'var(--app-inset)', dark: '#443C24', vars: [] } }
+    expect(paletteOf({ tokens }, 'light').project).toHaveLength(13)
     expect(light.pink).toEqual([
       [208, 80, 127, 1],
       [252, 223, 233, 1],

@@ -150,10 +150,10 @@ describe('Home still rebuilds for what it shows (#747)', () => {
     await showInbox()
     await pollTick()
     await pollTick()
-    const dot = () => (row(id)?.querySelector('.pdot') as HTMLElement | null)?.style.background
+    const dot = () => { const d = row(id)?.querySelector<HTMLElement>('.pdot'); return d ? `${d.dataset.slot} ${d.textContent} ${d.style.background}` : undefined }
     const sig = () => document.getElementById('rail')!.dataset.sig
     const light = dot()
-    expect(light).toMatch(/^var\(--app-p(?:[1-6]|-stone)\)$/)
+    expect(light).toMatch(/^(?:[1-6]|stone) a $/)
     const before = sig()
     setSystemDark(true)
     await settle()

@@ -213,10 +213,10 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     click(document.querySelector('input[name="theme-preference"][value="system"]'))
     click(document.getElementById('gear'))
     await settle()
-    const dot = () => (row(id)?.querySelector('.pdot') as HTMLElement | null)?.style.background
+    const dot = () => { const d = row(id)?.querySelector<HTMLElement>('.pdot'); return d ? `${d.dataset.slot} ${d.textContent} ${d.style.background}` : undefined }
     const sig = () => document.getElementById('rail')!.dataset.sig
     const light = dot()
-    expect(light).toMatch(/^var\(--app-p(?:[1-6]|-stone)\)$/)
+    expect(light).toMatch(/^(?:[1-6]|stone) a $/)
     const before = sig()
     await repaint()
     await pollTick()

@@ -251,8 +251,9 @@ describe.each([768, 1024])('tablet project management at %ipx', (width) => {
     expect(archivedPopover()).toBeTruthy()
     expect(archivedPopover()?.querySelector('[data-project="beta-project"] .closed-project-name')?.textContent)
       .toBe('beta project')
-    expect(archivedPopover()?.querySelector('[data-project="beta-project"] .rail-dot')?.getAttribute('style'))
-      .toContain('background')
+    const peekDot = archivedPopover()?.querySelector('[data-project="beta-project"] .rail-dot')
+    expect(peekDot?.classList.contains('project-disc')).toBe(true)
+    expect(peekDot?.textContent).toBe('b')
 
     const reopen = archivedPopover()?.querySelector<HTMLButtonElement>('[aria-label="Reopen project beta-project"]')
     expect(reopen?.textContent).toBe('Reopen')

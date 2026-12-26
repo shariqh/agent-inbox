@@ -774,7 +774,6 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
   transition: opacity var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .nrow-asked:hover::after, .nrow-asked:focus-visible::after { opacity: 1; transform: translateY(0); }
-.pdot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
 .nrow-glyph { border: none; background: transparent; cursor: pointer; font-size: var(--fs-body); padding: 0; }
 .nrow-caret { color: var(--app-muted); font-size: var(--fs-meta); opacity: 1; }
 .nrow[data-open="1"] .nrow-caret { transform: rotate(90deg); }
@@ -932,7 +931,6 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .relay-btn:hover { opacity: 1; }
 
 /* ── Boards tab: the matrix (spec §9) ── */
-.proj-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: var(--sp-2); vertical-align: baseline; }
 .prog-primary { font-variant-numeric: tabular-nums; }
 .prog-secondary { color: var(--app-text-soft); margin-left: var(--sp-1); font-size: var(--fs-meta); }
 .board-table.matrix .row-glyph { width: 1%; text-align: center; font-size: var(--fs-title); line-height: 1.2; padding-right: var(--sp-2); }
@@ -4126,7 +4124,6 @@ body.hub-reconnecting #status { display: none; }
 .find-project { display: flex; flex: none; align-items: center; gap: var(--sp-2); width: var(--find-project); margin-left: auto; min-width: 0; color: var(--app-muted); font-size: var(--fs-body); }
 /* a chip or a bar already takes the free space on its left: the project then sits right beside it */
 .find-extra:not(:empty) + .find-project { margin-left: 0; }
-.find-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .find-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* #787 All: a Mac chip comes after the name, so the cell grows to hold both instead of squeezing the
    name to its first letter; a long name still gives way at the wider cap */

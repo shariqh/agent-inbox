@@ -70,6 +70,9 @@ describe('connector questions read as Duet, with their project label', () => {
     expect(tab?.querySelector('.rail-name')?.textContent).toBe('Duet')
     expect(tab?.title).toBe('Duet')
     expect(tab?.getAttribute('aria-label')).toBe('Duet')
+    // the disc carries the letter of the name a person reads, not of the key
+    expect(tab?.querySelector<HTMLElement>('.rail-dot')?.textContent).toBe('d')
+    expect(tab?.querySelector<HTMLElement>('.rail-dot')?.dataset.slot).toMatch(/^(?:[1-6]|stone)$/)
     expect(railTab('orchard')?.querySelector('.rail-name')?.textContent).toBe('orchard')
     expect(readable().filter((text) => text.includes('@relay'))).toEqual([])
   })
@@ -86,6 +89,9 @@ describe('connector questions read as Duet, with their project label', () => {
     expect(row(garden)?.querySelector('.pdot')?.getAttribute('title')).toBe('garden · Duet')
     expect(row(plain)?.querySelector('.pdot')?.getAttribute('title')).toBe('Duet')
     expect(row(orchard)?.querySelector('.pdot')?.getAttribute('title')).toBe('orchard')
+    expect(row(garden)?.querySelector('.pdot')?.textContent).toBe('d')
+    expect(row(plain)?.querySelector('.pdot')?.textContent).toBe('d')
+    expect(row(orchard)?.querySelector('.pdot')?.textContent).toBe('o')
     // the row's own label is what a screen reader says, so the chip's label is in it
     expect(row(garden)?.getAttribute('aria-label')).toMatch(/^Water the beds\?\. garden\. /)
     expect(row(plain)?.getAttribute('aria-label')).not.toMatch(/garden|kitchen/)

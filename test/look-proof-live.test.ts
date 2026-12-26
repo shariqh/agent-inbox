@@ -23,12 +23,14 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rea
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
+import type { Step } from '../scripts/look-proof/cases.mjs'
 import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
   boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
   offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
 import { hoverStep, pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
+import { findingsOf, heldOf, otherProblems, statesOf } from './look-proof-findings.js'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -38,20 +40,11 @@ const REPO = resolve(import.meta.dirname, '..')
 const SCRIPT = join(REPO, 'scripts', 'look-proof', 'proof.mjs')
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const COMBO_MS = 120_000
-const CASE = JSON.parse(readFileSync(join(REPO, 'scripts', 'look-proof', 'cases', 'home-today.json'), 'utf8')) as {
-  steps: Array<{ do: string; selectors?: string[]; name?: string }>
-}
+const CASE = JSON.parse(readFileSync(join(REPO, 'scripts', 'look-proof', 'cases', 'home-today.json'), 'utf8')) as { steps: Step[] }
 // the still step's selectors as the case writes them, so a moved box is named without its random card id
-const HELD = CASE.steps.find((s) => s.do === 'still')!.selectors!
+const HELD = heldOf(CASE.steps)
 // each measure step's state: the name of the picture taken just before it (home, details, more)
-const STATES: string[] = []
-{
-  let shown = ''
-  for (const step of CASE.steps) {
-    if (step.do === 'picture') shown = step.name!
-    if (step.do === 'measure') STATES.push(shown)
-  }
-}
+const STATES = statesOf(CASE.steps)
 
 // what today's app fails, by combination; each entry is `<state>: contrast <ratio> at <path>`, `<state>: clip <path>`,
 // `<state>: overlap <a> and <b>`, `<state>: mark <ratio> at <path>` or `moved <selector as the case writes it>`
@@ -102,49 +95,6 @@ const OWN_SEES: Record<View, Array<{ selector: string; text?: string }>> = {
   'this-mac': [KITCHEN],
   'other-mac': [KITCHEN, { selector: '.brand-copy small', text: 'studio\u2019s Inbox' }],
   guest: [{ selector: 'html[data-guest]' }],
-}
-
-type Failures = {
-  contrast?: Array<{ path: string; ratio: number }>
-  clip?: Array<{ path: string }>
-  overlap?: Array<{ a: string; b: string }>
-  marks?: Array<{ path: string; ratio: number }>
-}
-
-/** A combination's measure and still findings in TODAY's terms, sorted, without repeats. */
-function findingsOf(steps: StepResult[]): string[] {
-  const measures = steps.filter((s) => s.do === 'measure')
-  expect(measures).toHaveLength(STATES.length)
-  const still = steps.find((s) => s.do === 'still')!
-  const selectors = still.selectors as string[]
-  const moved = still.moved as Array<{ selector: string }>
-  return [...new Set([
-    ...measures.flatMap((measure, i) => {
-      const failures = measure.failures as Failures
-      const at = STATES[i]
-      return [
-        ...(failures.contrast ?? []).map((f) => `${at}: contrast ${f.ratio} at ${f.path}`),
-        ...(failures.clip ?? []).map((f) => `${at}: clip ${f.path}`),
-        ...(failures.overlap ?? []).map((f) => `${at}: overlap ${f.a} and ${f.b}`),
-        ...(failures.marks ?? []).map((f) => `${at}: mark ${f.ratio} at ${f.path}`),
-      ]
-    }),
-    ...moved.map((m) => `moved ${HELD[selectors.indexOf(m.selector)]}`),
-  ])].sort()
-}
-
-/** Every problem that is not one of findingsOf's: a press, a count, a poll, an empty measure, an error. */
-function otherProblems(steps: StepResult[], at = ''): string[] {
-  return steps.flatMap((s) => {
-    let own = s.problems
-    if (s.do === 'measure') {
-      const f = s.failures as Failures
-      // a measure step's own problems come first (emptyMeasure), then one per failure
-      own = own.slice(0, own.length - (f.contrast?.length ?? 0) - (f.clip?.length ?? 0) - (f.overlap?.length ?? 0) - (f.marks?.length ?? 0))
-    }
-    if (s.do === 'still') own = own.slice(0, own.length - (s.moved as unknown[]).length - (s.during ?? []).filter((d) => !d.ok).length)
-    return [...own.map((p) => `${at}step ${s.index} ${s.do}: ${p}`), ...otherProblems(s.during ?? [], `${at}step ${s.index} during, `)]
-  })
 }
 
 const off = process.env.AGENT_INBOX_LOOK_PROOF !== '1' || !existsSync(CHROME)
@@ -243,7 +193,7 @@ async function proveView(view: View): Promise<void> {
   expect(report.combos.map((c) => c.id).sort()).toEqual(['dark-1000x700', 'dark-1440x900', 'light-1000x700', 'light-1440x900']
     .map((look) => `home-today-${view}-${look}`))
   expect(report.combos.flatMap((c) => [...(c.error ? [`${c.id}: ${c.error}`] : []), ...otherProblems(c.steps, `${c.id}: `)])).toEqual([])
-  expect(Object.fromEntries(report.combos.map((c) => [c.id, findingsOf(c.steps)])))
+  expect(Object.fromEntries(report.combos.map((c) => [c.id, findingsOf(c.steps, STATES, HELD)])))
     .toEqual(Object.fromEntries(Object.entries(today).map(([id, list]) => [id, [...new Set(list)].sort()])))
   // the tool still fails the run while today's findings stand
   const failing = Object.values(today).some((list) => list.length > 0)

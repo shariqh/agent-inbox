@@ -86,3 +86,15 @@ describe('menus, tips and the two search fields (K20, K21, S23)', () => {
     expect(cornersOf(selector)).toEqual([PANEL])
   })
 })
+
+describe('rows and controls at 12, hint keys at 7 (K20, K21, S27)', () => {
+  it.each([
+    ['.closed-banner', [CONTROL]], ['.nrow', [CONTROL, CONTROL]], ['.sessions-indicator', [CONTROL, PILL]],
+    ['.find-row', [CONTROL]], ['.find-row-main', [CONTROL]],
+  ] as const)('%s stays on the row corner', (selector, want) => {
+    expect(cornersOf(selector)).toEqual(want)
+  })
+  it.each(['.lb-shortcuts kbd', '.floating-search-key', '[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.hub-strip-switch button'])('%s takes the hint corner', (selector) => {
+    expect(cornersOf(selector)).toEqual([HINT])
+  })
+})

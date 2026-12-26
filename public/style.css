@@ -385,7 +385,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .lb-row-card .reply-row { margin-top: var(--sp-3); }
 .lb-clear { text-align: center; padding: var(--sp-6) 0; font-size: var(--fs-lead); color: var(--app-text); }
 .lb-shortcuts { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--app-text) 9%, transparent); color: var(--app-text-soft); font-size: var(--fs-meta); text-align: center; }
-.lb-shortcuts kbd { padding: 1px var(--sp-1); border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-text) 5%, transparent); font: inherit; font-size: var(--fs-small); }
+.lb-shortcuts kbd { padding: 1px var(--sp-1); border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: var(--radius-hint); background: color-mix(in srgb, var(--app-text) 5%, transparent); font: inherit; font-size: var(--fs-small); }
 .lb-nav { display: flex; justify-content: space-between; margin-top: var(--sp-2); }
 .lb-nav button { font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-control); border: 1px solid var(--app-outline); background: transparent; cursor: pointer; }
 .lb-nav button:disabled { opacity: .3; cursor: default; }
@@ -723,11 +723,11 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 /* never var(--app-danger): a project the badge is deliberately ignoring must not alarm */
 .closed-fold .rail-badge { background: var(--app-count); color: inherit; font-weight: 400; }
 .closed-muted { margin-left: var(--sp-1); font-size: var(--fs-meta); color: var(--app-muted); font-variant-numeric: tabular-nums; }
-.closed-banner { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--app-muted); padding: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); }
+.closed-banner { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--app-muted); padding: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); border: 0; border-radius: var(--radius-control); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .closed-reopen { font: inherit; font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-control); border: 1px solid var(--app-outline); background: transparent; color: inherit; cursor: pointer; }
 #pauseHint { font-size: var(--fs-meta); opacity: .5; font-style: italic; white-space: nowrap; }
 
-.nrow { display: flex; flex-direction: column; gap: 1px; padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-card); border: 1px solid color-mix(in srgb, var(--app-text) 10%, transparent); margin-bottom: var(--sp-1); cursor: pointer; }
+.nrow { display: flex; flex-direction: column; gap: 1px; padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-control); border: 1px solid color-mix(in srgb, var(--app-text) 10%, transparent); margin-bottom: var(--sp-1); cursor: pointer; }
 .nrow:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .nrow.answered { opacity: .55; }
 .nrow.staged { opacity: .45; }
@@ -1316,7 +1316,7 @@ body.sidebar-collapsed #agentSelect:not(:has(option[value=""]:checked)) {
 /* #454: the Sessions indicator, where the Live strip's label was: presence
    only, in the sidebar on every tab; collapsed, the dot alone (its title says
    the rest). */
-.sessions-indicator { display: grid; width: 100%; grid-template-columns: 10px minmax(0, 1fr); align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-card); background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer; }
+.sessions-indicator { display: grid; width: 100%; grid-template-columns: 10px minmax(0, 1fr); align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer; }
 .sessions-indicator:hover { background: var(--app-inset); }
 .si-dot { align-self: start; width: 8px; height: 8px; margin-top: var(--sp-1); border-radius: 50%; background: color-mix(in srgb, var(--app-text) 30%, transparent); }
 .sessions-indicator[data-tone="fresh"] .si-dot { background: var(--app-text); }
@@ -1518,7 +1518,7 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
   min-width: 34px;
   padding: var(--sp-1) var(--sp-1);
   border: 1px solid var(--app-border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-hint);
   background: var(--app-inset);
   color: var(--app-text-soft);
   font: 600 var(--fs-small)/1.2 Consolas, "Courier New", Courier, monospace;
@@ -1576,7 +1576,7 @@ body.ask-front .inspector-resizer { display: block; }
   margin: 0;
   padding: var(--sp-3) var(--sp-3);
   border: 1px solid transparent;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   background: transparent;
   box-shadow: none;
 }
@@ -2831,7 +2831,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   padding: 1px var(--sp-1);
   border: 1px solid var(--app-border-strong);
   border-bottom-width: 2px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-hint);
   background: var(--app-inset);
   color: var(--app-muted);
   font: 500 var(--fs-small)/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -2930,7 +2930,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
   padding: var(--sp-1) var(--sp-1);
   border: 1px solid var(--app-border-strong);
   border-bottom-width: 2px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-hint);
   background: var(--app-text);
   color: var(--app-bg);
   font: 700 var(--fs-small)/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -4063,8 +4063,8 @@ body.hub-reconnecting #status { display: none; }
 .find-status { margin: 0; padding: 0 var(--sp-4); color: var(--app-muted); font-size: var(--fs-body); }
 .find-status[hidden] { display: none; }
 .find-list { display: flex; flex-direction: column; outline: 0; }
-.find-row { position: relative; border-radius: var(--radius-card); }
-.find-row-main { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--find-row); padding: 0 var(--sp-4); border: 0; border-radius: var(--radius-card); background: none; color: var(--app-text); font: inherit; text-align: left; cursor: pointer; }
+.find-row { position: relative; border-radius: var(--radius-control); }
+.find-row-main { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--find-row); padding: 0 var(--sp-4); border: 0; border-radius: var(--radius-control); background: none; color: var(--app-text); font: inherit; text-align: left; cursor: pointer; }
 .find-row-main:focus-visible { outline: 2px solid var(--app-focus); outline-offset: -2px; }
 .find-icon { display: inline-flex; flex: none; width: var(--find-icon); height: var(--find-icon); color: var(--app-muted); }
 .find-icon svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }

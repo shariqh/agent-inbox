@@ -810,6 +810,35 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(overlappingPairs(controls)).toHaveLength(1)
   }, 60_000)
 
+  it('skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each other', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:3000px">
+<header id="top" style="position:sticky;top:0;height:60px;background:#fff;z-index:20">
+<button id="keys" style="margin:10px 0 0 300px;width:100px;height:40px">Keyboard</button><button id="mine" style="margin:10px 0 0 -20px;width:80px;height:40px">Show keys</button></header>
+<button id="tuck" style="display:block;margin:-20px 0 0 310px;width:60px;height:30px">Tuck</button>
+<nav id="side" style="position:fixed;top:0;left:500px;width:150px;height:60px;background:#fff;z-index:30"><button id="menu" style="width:120px;height:40px">Menu</button></nav>
+<div id="strip" style="position:fixed;left:0;top:200px;width:120px;height:60px;z-index:40"></div>
+<div style="height:400px"></div>
+<div style="position:relative;height:60px"><button id="open" style="position:absolute;left:310px;top:0;width:60px;height:30px">Open</button>
+<button id="pick" style="position:absolute;left:510px;top:0;width:60px;height:30px">Pick</button></div>
+<div style="position:relative;height:40px"><button id="soil" style="position:absolute;left:40px;top:0;width:80px;height:30px">Soil</button>
+<button id="count" style="position:absolute;left:100px;top:-6px;width:30px;height:20px">3</button></div>
+<div style="position:relative;height:200px"><button id="a1" style="position:absolute;left:20px;top:70px;width:60px;height:30px">Beds</button>
+<button id="a2" style="position:absolute;left:70px;top:70px;width:30px;height:30px">2</button>
+<button id="row" style="position:absolute;left:200px;top:70px;width:80px;height:30px">Row</button></div>
+<button id="fab" style="position:fixed;left:250px;top:200px;width:40px;height:30px">+</button></body>`)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    // at rest nothing scrolled: Tuck, pulled under the sticky bar by a negative margin, overlaps Keyboard
+    expect(named(overlappingPairs(await page.evaluate(collectControls, 'body', [])))).toContain('button#keys and button#tuck')
+    // scrolled so Open lies under Keyboard in the sticky bar and Pick under Menu in the fixed bar; Beds and 2 cross
+    // inside the transparent fixed strip, and Row under the fixed + button
+    await page.evaluate((win) => win.scrollTo(0, 440))
+    const controls = await page.evaluate(collectControls, 'body', [])
+    expect(named(overlappingPairs(controls.map((c) => ({ ...c, covered: [] }))))).toEqual(['button#a1 and button#a2', 'button#keys and button#mine',
+      'button#keys and button#open', 'button#menu and button#pick', 'button#row and button#fab', 'button#soil and button#count'])
+    expect(named(overlappingPairs(controls))).toEqual(['button#a1 and button#a2', 'button#keys and button#mine', 'button#row and button#fab',
+      'button#soil and button#count'])
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]

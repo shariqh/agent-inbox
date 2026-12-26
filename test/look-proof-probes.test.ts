@@ -760,6 +760,102 @@ describe('collectClips: how far content passes the edge', () => {
   })
 })
 
+describe('collectControls: what a sticky or fixed bar covers', () => {
+  // jsdom has no layout and no elementFromPoint: a rect per element id, a scroll offset on the root (and on main where
+  // a test says so) and a stub elementFromPoint that returns one element stand in. jsdom's window is 1024 by 768.
+  type Place = { left: number; top: number; right: number; bottom: number; width: number; height: number; x: number; y: number }
+  const place = (left: number, top: number, width: number, height: number): Place =>
+    ({ left, top, right: left + width, bottom: top + height, width, height, x: left, y: top })
+  const NOTHING = place(0, 0, 0, 0)
+  const PLACES: Record<string, Place> = {
+    bar: place(0, 0, 400, 60), key: place(300, 10, 100, 40), open: place(310, 20, 60, 30), away: place(290, 0, 120, 60),
+    side: place(0, 90, 100, 60), menu: place(0, 140, 40, 10), free: place(10, 100, 60, 30), low: place(500, 300, 60, 30),
+    glass: place(480, 290, 100, 60), veil: place(480, 290, 100, 60), fab: place(520, 310, 20, 20),
+  }
+  const page = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null }
+  const scroll = (el: Element, top: number) => Object.defineProperty(el, 'scrollTop', { value: top, configurable: true })
+  // the stub elementFromPoint: whatever the point, the element with this id is on top
+  const onTop = (id: string) => {
+    const stub = vi.fn((_x: number, _y: number) => document.getElementById(id))
+    page.elementFromPoint = stub
+    return stub
+  }
+  const samples = () => controls(window, 'body', []) as Array<{ path: string; covered: unknown }>
+  const coveredOf = (id: string) => samples().find((c) => c.path.endsWith('button#' + id))?.covered
+
+  beforeEach(() => {
+    document.body.innerHTML = `<header id="bar" style="position: sticky; background-color: rgb(255, 255, 255)"><button id="key">Keyboard</button></header>
+<main><button id="open">Open</button><button id="free">Free</button><button id="low">Low</button></main>
+<nav id="away" style="position: fixed; display: none"><button>Menu</button></nav>
+<nav id="side" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="menu">Menu</button></nav>
+<div id="glass" style="position: fixed"></div><div id="veil" style="position: fixed; background-color: rgb(0, 0, 0); opacity: 0"></div>
+<button id="fab" style="position: fixed; background-color: rgb(0, 0, 0)">+</button>`
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (PLACES[this.id] ?? NOTHING) as unknown as DOMRect
+    })
+    scroll(document.documentElement, 440)
+    // the press tests above leave their stand-in on the document: start from jsdom's own, which has none
+    delete page.elementFromPoint
+  })
+  afterEach(() => {
+    delete (document.documentElement as unknown as { scrollTop?: number }).scrollTop
+    const main = document.querySelector('main')
+    if (main) delete (main as unknown as { scrollTop?: number }).scrollTop
+    delete page.elementFromPoint
+  })
+
+  it('covers nothing where the page has no elementFromPoint, as in jsdom', () => {
+    expect(page.elementFromPoint).toBeUndefined()
+    const all = samples()
+    expect(all.length).toBeGreaterThan(0)
+    for (const sample of all) expect(sample.covered).toEqual([])
+  })
+
+  it('records the part of a control a sticky bar draws over, by what is on top at its centre', () => {
+    const stub = onTop('key')
+    expect(coveredOf('open')).toEqual([{ x: 310, y: 20, width: 60, height: 30 }])
+    expect(stub).toHaveBeenCalledWith(340, 35)
+  })
+
+  it('records the part of a control a fixed bar draws over', () => {
+    const stub = onTop('side')
+    expect(coveredOf('free')).toEqual([{ x: 10, y: 100, width: 60, height: 30 }])
+    expect(stub).toHaveBeenCalledWith(40, 115)
+  })
+
+  it('records nothing where the control itself is on top', () => {
+    onTop('open')
+    expect(coveredOf('open')).toEqual([])
+  })
+
+  it('never takes a bar that holds the control, nor one not displayed', () => {
+    const stub = onTop('key')
+    expect(coveredOf('key')).toEqual([])
+    // the centre of #key, which #bar holds and the undisplayed #away would cover
+    expect(stub).not.toHaveBeenCalledWith(350, 30)
+  })
+
+  it('takes no bar that paints nothing, nor one that is a control', () => {
+    // transparent, then opacity: 0, then a fixed button
+    for (const id of ['glass', 'veil', 'fab']) {
+      onTop(id)
+      expect(coveredOf('low')).toEqual([])
+    }
+  })
+
+  it('takes no bar on a page nothing scrolled, and a sticky bar only when what scrolled holds it', () => {
+    scroll(document.documentElement, 0)
+    const stub = onTop('key')
+    expect(coveredOf('open')).toEqual([])
+    expect(stub).not.toHaveBeenCalledWith(340, 35)
+    // main scrolled, the root still not: main does not hold the sticky #bar, but a fixed bar needs only some scrolled ancestor
+    scroll(document.querySelector('main') as Element, 50)
+    expect(coveredOf('open')).toEqual([])
+    onTop('side')
+    expect(coveredOf('free')).toEqual([{ x: 10, y: 100, width: 60, height: 30 }])
+  })
+})
+
 describe('a gradient on the way up', () => {
   const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
   const GRADIENT = 'linear-gradient(rgb(255, 255, 255), rgb(239, 239, 239))'

@@ -23,6 +23,7 @@ import {
   pairsTooClose,
   paletteOf,
   simulate,
+  type Box,
   type ColourSample,
   type RGBA,
   type TextSample,
@@ -240,11 +241,12 @@ describe('markFailures', () => {
 })
 
 describe('overlappingPairs', () => {
-  const ctl = (path: string, x: number, y: number, over: { within?: number[]; excepted?: boolean } = {}) => ({
+  const ctl = (path: string, x: number, y: number, over: { within?: number[]; excepted?: boolean; covered?: Box[] } = {}) => ({
     path,
     box: { x, y, width: 20, height: 20 },
     within: over.within ?? [],
     excepted: over.excepted ?? false,
+    covered: over.covered ?? [],
   })
 
   it('finds two 20 by 20 boxes offset 10 px', () => {
@@ -273,6 +275,27 @@ describe('overlappingPairs', () => {
   it('reports each pair once', () => {
     const pairs = overlappingPairs([ctl('a', 0, 0), ctl('b', 5, 5), ctl('c', 8, 8)])
     expect(pairs.map((p) => `${p.a}/${p.b}`)).toEqual(['a/b', 'a/c', 'b/c'])
+  })
+
+  it('skips a pair whose crossing lies under a bar drawn over one of the two', () => {
+    // b's part under the bar holds the whole crossing (10..20 by 10..20)
+    expect(overlappingPairs([ctl('a', 0, 0), ctl('b', 10, 10, { covered: [{ x: 10, y: 10, width: 20, height: 10 }] })])).toEqual([])
+    // and the same when the covered control comes first
+    expect(overlappingPairs([ctl('b', 10, 10, { covered: [{ x: 10, y: 10, width: 20, height: 10 }] }), ctl('a', 0, 0)])).toEqual([])
+  })
+  it('skips the Keyboard button over a step\'s open button scrolled under the top bar', () => {
+    const keyboard = { path: 'header#topbar > button#keyboardHelp', box: { x: 1300, y: 20, width: 80, height: 30 }, within: [], excepted: false, covered: [] }
+    const open = { path: 'td.row-action > button.row-expand', box: { x: 1366.734375, y: 31.5, width: 24, height: 20 }, within: [], excepted: false,
+      covered: [{ x: 1366.734375, y: 31.5, width: 24, height: 20 }] }
+    expect(overlappingPairs([keyboard, open])).toEqual([])
+    expect(overlappingPairs([keyboard, { ...open, covered: [] }])).toEqual([{ a: keyboard.path, b: open.path, width: 13.265625, height: 18.5 }])
+  })
+  it('still reports the pair when the bar covers only part of the crossing', () => {
+    expect(overlappingPairs([ctl('a', 0, 0), ctl('b', 10, 10, { covered: [{ x: 10, y: 10, width: 20, height: 5 }] })])).toHaveLength(1)
+  })
+  it('still reports two controls drawn over each other in the same layer or the same bar', () => {
+    // neither has a covered part: a negative margin, a positioned badge, or both inside one sticky bar
+    expect(overlappingPairs([ctl('badge', 15, 0), ctl('button', 0, 0)])).toHaveLength(1)
   })
 })
 

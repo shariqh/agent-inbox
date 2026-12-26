@@ -352,9 +352,14 @@ export function pairsTooClose(rows, exceptions = [], theme) {
   return failures
 }
 
-/** Pairs of controls (`i < j`) whose boxes cross by more than `tol` both ways, unless one holds the other. */
+/**
+ * Pairs of controls (`i < j`) whose boxes cross by more than `tol` both ways, unless one holds the other, or a sticky
+ * or fixed bar is drawn over one of them across the whole crossing (scrolled out of view, not overlapped).
+ */
 export function overlappingPairs(controls, tol = 0.5) {
   const out = []
+  const holds = (r, c) => r.x <= c.x + tol && r.y <= c.y + tol
+    && r.x + r.width >= c.x + c.width - tol && r.y + r.height >= c.y + c.height - tol
   for (let i = 0; i < controls.length; i++) {
     for (let j = i + 1; j < controls.length; j++) {
       const a = controls[i]
@@ -362,7 +367,10 @@ export function overlappingPairs(controls, tol = 0.5) {
       if (a.excepted || b.excepted || a.within.includes(j) || b.within.includes(i)) continue
       const width = Math.min(a.box.x + a.box.width, b.box.x + b.box.width) - Math.max(a.box.x, b.box.x)
       const height = Math.min(a.box.y + a.box.height, b.box.y + b.box.height) - Math.max(a.box.y, b.box.y)
-      if (width > tol && height > tol) out.push({ a: a.path, b: b.path, width, height })
+      if (!(width > tol && height > tol)) continue
+      const crossing = { x: Math.max(a.box.x, b.box.x), y: Math.max(a.box.y, b.box.y), width, height }
+      if ([...(a.covered ?? []), ...(b.covered ?? [])].some((r) => holds(r, crossing))) continue
+      out.push({ a: a.path, b: b.path, width, height })
     }
   }
   return out
@@ -1130,6 +1138,9 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
 /**
  * The controls under `scope` that are rendered, shown and inside the viewport, with their boxes (viewport
  * pixels), `within` (the indices of the other controls that contain each one) and `excepted`.
+ * `covered`: the parts of its box that a sticky or fixed bar draws over once something under it scrolled (by
+ * `elementFromPoint` at each part's centre); a bar is not a control, holds no part of it, and paints; none where the
+ * page has no `elementFromPoint`.
  */
 export function collectControls(win, scope, exceptions) {
   const doc = win.document
@@ -1150,6 +1161,43 @@ export function collectControls(win, scope, exceptions) {
   }
   const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const controls = 'button, a[href], input, textarea, select, [role=tab], [role=button]'
+  const CLEAR = /^transparent$|^rgba\(.*,\s*0\)$|\/\s*0\)$/
+  // sticky and fixed elements that could hide a control: shown, rendered, with a box, and not controls themselves
+  const bars = typeof doc.elementFromPoint !== 'function' ? [] : [...doc.body.querySelectorAll('*')].filter((b) => {
+    const cs = win.getComputedStyle(b)
+    if (!/^(sticky|fixed)$/.test(cs.position) || cs.display === 'none' || cs.visibility === 'hidden') return false
+    if (b.matches(controls) || !rendered(b)) return false
+    const q = b.getBoundingClientRect()
+    return q.width > 0 && q.height > 0
+  })
+  // something under the bar scrolled: an ancestor of the control with a scroll offset, which for a sticky bar holds it
+  const scrolledUnder = (el, bar) => {
+    const sticky = win.getComputedStyle(bar).position === 'sticky'
+    for (let e = el.parentElement; e; e = e.parentElement) if ((e.scrollTop > 0 || e.scrollLeft > 0) && (!sticky || e.contains(bar))) return true
+    return false
+  }
+  // from what was hit up to the bar, nothing is invisible and something paints a background
+  const paints = (hit, bar) => {
+    let painted = false
+    for (let e = hit; e; e = e.parentElement) {
+      const cs = win.getComputedStyle(e)
+      if (Number(cs.opacity) === 0) return false
+      if (!CLEAR.test(cs.backgroundColor) || cs.backgroundImage !== 'none') painted = true
+      if (e === bar) return painted
+    }
+    return false
+  }
+  const coveredOf = (el, r) => bars.flatMap((bar) => {
+    if (bar.contains(el) || el.contains(bar)) return []
+    const q = bar.getBoundingClientRect()
+    const left = Math.max(r.left, q.left, 0)
+    const top = Math.max(r.top, q.top, 0)
+    const right = Math.min(r.right, q.right, win.innerWidth)
+    const bottom = Math.min(r.bottom, q.bottom, win.innerHeight)
+    if (!(right > left && bottom > top) || !scrolledUnder(el, bar)) return []
+    const hit = doc.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+    return hit && bar.contains(hit) && paints(hit, bar) ? [{ x: left, y: top, width: right - left, height: bottom - top }] : []
+  })
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>
     selectors.some((s) => {
@@ -1176,6 +1224,7 @@ export function collectControls(win, scope, exceptions) {
   }
   const els = []
   const boxes = []
+  const rects = []
   for (const el of found) {
     if (el.tagName === 'INPUT' && el.type === 'hidden') continue
     const cs = win.getComputedStyle(el)
@@ -1187,12 +1236,14 @@ export function collectControls(win, scope, exceptions) {
     if (!(opacity > 0)) continue
     els.push(el)
     boxes.push({ x: r.left, y: r.top, width: r.width, height: r.height })
+    rects.push(r)
   }
   return els.map((el, i) => ({
     path: pathOf(el),
     box: boxes[i],
     within: els.flatMap((other, j) => (j !== i && other.contains(el) ? [j] : [])),
     excepted: excepted(el),
+    covered: coveredOf(el, rects[i]),
   }))
 }
 

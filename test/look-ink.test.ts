@@ -84,7 +84,9 @@ describe('counts and needs-you marks (S13, S14, M33)', () => {
   })
   it('draws the Home count as the rail badge', () => {
     const body = rule(flat, '.tab[data-tab="dashboard"] .tab-count')
-    expect(body).toContain('background: var(--app-badge-shine), var(--app-accent-mark);')
+    // the shine is its own background-image: a two-layer background shorthand computes a second image layer of
+    // `none`, which the proof tool reads as an image it cannot measure the figure over
+    expect(body).toContain('background: var(--app-accent-mark); background-image: var(--app-badge-shine);')
     expect(body).toContain('color: var(--app-on-mark);')
     expect(body).toContain('box-shadow: var(--app-badge-shadow);')
   })

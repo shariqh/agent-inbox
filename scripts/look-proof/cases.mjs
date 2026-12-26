@@ -105,6 +105,7 @@ function seedProblems(op, state) {
         if (op.ref !== undefined) needText('ref')
         if (op.options !== undefined) out.push('flag options are only for a question')
       }
+      if (op.outcome !== undefined && (kind !== 'done' || !isText(op.outcome))) out.push('flag outcome is text, and only for a done flag')
       needSession()
       needOpen()
       if (op.next_step !== undefined && !isText(op.next_step)) out.push('flag next_step must be text')

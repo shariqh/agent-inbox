@@ -1,12 +1,12 @@
 // scripts/look-proof/seed.mjs: fills a run's store through the same doors an agent and the owner use.
 // Claims, asks and blocked rows go through real MCP servers (src/mcp-server.ts over stdio), one per
 // seeded session, each fixed to its project by --project and started in a plain folder that is not a
-// git checkout. The ops: `status` (a claim), `flag` (an ask, a done note, a note or a handoff), `row`
-// and `archive` (plan rows and an archived plan), `reply` and `close` (through the viewer's own
-// routes, as the owner's page sends them), `mesh` (writes the Mac's mesh.json, the one file the
-// mesh switch reads, and waits for the viewer to read it) and `age`. The one direct SQL write is
-// `age`, because the server clock cannot be set: it moves a claim's start back so the page shows it
-// as running for a while.
+// git checkout. The ops: `status` (a claim), `flag` (an ask, a done note, one that landed with an
+// outcome, a note or a handoff), `row` and `archive` (plan rows and an archived plan), `reply` and
+// `close` (through the viewer's own routes, as the owner's page sends them), `mesh` (writes the Mac's
+// mesh.json, the one file the mesh switch reads, and waits for the viewer to read it) and `age`. The
+// one direct SQL write is `age`, because the server clock cannot be set: it moves a claim's start
+// back so the page shows it as running for a while.
 //
 // The caller's guard runs before each server starts, before `age` opens the database and before
 // `mesh` makes its folder, so nothing starts or writes where the guard refuses; `mesh` also writes
@@ -232,8 +232,13 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
               }
             // the tool needs a next step; a done flag whose next step is not "No action" is a handoff
             : { kind, title: op.title, detail: SEEDED.detail, next_step: op.next_step ?? NO_ACTION }
-          const text = await call(op.session, session, 'flag', args)
-          if (op.ref !== undefined) refs[op.ref] = JSON.parse(text).id
+          const id = JSON.parse(await call(op.session, session, 'flag', args)).id
+          if (op.ref !== undefined) refs[op.ref] = id
+          // a done flag that landed: its agent resolves it with what came of it, which Just landed lists
+          if (op.outcome !== undefined) {
+            const resolved = JSON.parse(await call(op.session, session, 'resolve', { id, outcome: op.outcome }))
+            if (resolved.ok !== true) throw new Error(`resolve of ${op.title} was refused: ${resolved.reason}`)
+          }
           return
         }
         case 'row': {

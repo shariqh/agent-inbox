@@ -324,7 +324,8 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `question`, the default, is an ask with 2 to 4 options, named by `ref`, with its own `next_step`,
   which the page shows as the row's headline, "Choose one option." when it has none; a `done` or
   `note` flag takes no options, its `ref` is optional, and its `next_step` is "No action" when it
-  has none, so a `done` flag with its own next step is a handoff), `row` (a plan row: `status` is `done`,
+  has none, so a `done` flag with its own next step is a handoff; a `done` flag with an `outcome` is
+  resolved with it by its agent, so it has landed and Just landed lists it), `row` (a plan row: `status` is `done`,
   `partial`, `missing`, `tracked`, `na` or `blocked`, which is the default; `waits_on` lists labels
   of earlier rows of the same plan; a blocked row takes 2 to 4 `options` and an `action_owner` of
   `decision` or `approval`, and no other row takes either), `archive` (archives a plan an earlier

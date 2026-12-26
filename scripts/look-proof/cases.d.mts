@@ -15,9 +15,10 @@ export type SeedOp =
   /**
    * `kind` defaults to question, which needs `ref` and 2 to 4 `options`; its `next_step`, which the page shows as the
    * row's headline, defaults to "Choose one option." A done or note flag takes no options, its `ref` is optional, and
-   * its `next_step` defaults to "No action"; a done flag with any other next step is a handoff.
+   * its `next_step` defaults to "No action"; a done flag with any other next step is a handoff. A done flag with an
+   * `outcome` is resolved with it by its agent, so it has landed and Just landed lists it.
    */
-  | { op: 'flag'; session: string; kind?: 'question' | 'done' | 'note'; ref?: string; title: string; options?: string[]; next_step?: string }
+  | { op: 'flag'; session: string; kind?: 'question' | 'done' | 'note'; ref?: string; title: string; options?: string[]; next_step?: string; outcome?: string }
   /** `status` defaults to blocked; only a blocked row takes `options` (2 to 4) and `action_owner`; `waits_on` names earlier rows of the board */
   | {
       op: 'row'

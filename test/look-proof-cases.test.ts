@@ -239,6 +239,16 @@ describe('validateCase', () => {
       expect(validateCase(c)).toEqual(['seed 2: flag options are only for a question'])
     })
 
+    it('accepts an outcome on a done flag, and refuses one on a question or a note, or one that is not text', () => {
+      expect(validateCase(withSeed({ op: 'flag', session: 'g1', kind: 'done', title: 'Beds dug', outcome: 'All four beds are dug.' }))).toEqual([])
+      expect(validateCase(withSeed({ op: 'flag', session: 'g1', kind: 'note', title: 'Frost tonight', outcome: 'Covered.' })))
+        .toEqual(['seed 2: flag outcome is text, and only for a done flag'])
+      expect(validateCase(withSeed({ op: 'flag', session: 'g1', ref: 'beds', title: 'Dig the beds?', options: ['Yes', 'No'], outcome: 'Dug.' })))
+        .toEqual(['seed 2: flag outcome is text, and only for a done flag'])
+      expect(validateCase(withSeed({ op: 'flag', session: 'g1', kind: 'done', title: 'Beds dug', outcome: ' ' })))
+        .toEqual(['seed 2: flag outcome is text, and only for a done flag'])
+    })
+
     it('still needs a ref and options for a question', () => {
       const c = withSeed({ op: 'flag', session: 'g1', kind: 'question', title: 'Which soil?' })
       expect(validateCase(c)).toEqual(['seed 2: flag needs ref', 'seed 2: flag needs 2 to 4 options'])

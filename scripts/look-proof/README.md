@@ -268,8 +268,7 @@ the guest view the owner's approval step, `Approve the budget`, is someone else'
 
 - **Contrast**: nothing.
 - **Clipping**: the open panel's reply box (`textarea.reply-input`) in `step`, `answers` and
-  `archived`. In the guest view at 1000x700, each step's note, which names whose step it is
-  (`td.row-note.has-who`), in every state but `answer-hover` and `flow`.
+  `archived`.
 
 Measured alone, Plan flow overlaps nothing.
 
@@ -287,7 +286,11 @@ step in place of the .4 fade; the archived plan's count (4.01 to 1 dark, 2.88 to
 (2.03 to 1 dark, 1.76 to 1 light), now a solid grey step in place of the .4 fade; and the rail's
 escalated count (4 to 1 dark), now the pink mark with its own figures.
 
-Lines in `TODAY`: 66.
+Gone with the type step: in the guest view at 1000x700, each step's note, which names whose step it
+is (`td.row-note.has-who`), in every state but `answer-hover` and `flow` (15 lines in each theme),
+now that the guest's who column is 12em under 1280 px and holds the name.
+
+Lines in `TODAY`: 36.
 
 ### look-find
 

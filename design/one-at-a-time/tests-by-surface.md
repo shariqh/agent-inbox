@@ -33,6 +33,7 @@ Other tests:
 - `test/look-shape.test.ts`: `look-`
 - `test/look-stray.test.ts`: `look-`
 - `test/look-tokens.test.ts`: `look-`
+- `test/look-type.test.ts`: `look-`
 - `test/plans-bars.test.ts`: `plans-bars.`
 - `test/remote-offline.test.ts`: `remote-offline.`
 - `test/theme.test.ts`: `theme.`
@@ -203,6 +204,7 @@ Other tests:
 - `test/issue-31-followups.test.ts`: `#pauseHint`
 - `test/look-depth.test.ts`: `#tabs`
 - `test/look-ink.test.ts`: `.tab[data-tab=`
+- `test/look-shape.test.ts`: `#tabs`
 - `test/shell.test.ts`: `#pauseHint`
 
 ## Home's asks
@@ -512,6 +514,7 @@ Other tests:
 - `test/hub-view.test.ts`: `#boards`
 - `test/look-depth.test.ts`: `#boards`
 - `test/look-ink.test.ts`: `.row-panel`
+- `test/look-type.test.ts`: `.row-panel`
 
 ## Agents and sessions
 
@@ -569,6 +572,7 @@ Other tests:
 - `test/dashboard-tokens.test.ts`: `.dash-ribbon`
 - `test/editorial-shell.test.ts`: `.sc-doing`, `.dashboard-outcome-list`
 - `test/look-green.test.ts`: `.agents-result`
+- `test/look-type.test.ts`: `.dashboard-outcome-list`, `.dashboard-activity-total`
 
 ## Agent cards
 
@@ -792,6 +796,7 @@ Other tests:
 
 - `test/find-style.test.ts`: `.mac-chip`
 - `test/guide-sheet-css.test.ts`: `.hub-strip`
+- `test/look-type.test.ts`: `.mac-chip`
 
 ## Keys
 

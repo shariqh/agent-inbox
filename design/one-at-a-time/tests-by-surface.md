@@ -27,6 +27,7 @@ Other tests:
 - `test/dead-exports.test.ts`: `dead-exports.`
 - `test/electron-theme.test.ts`: `electron-theme.`
 - `test/look-depth.test.ts`: `look-`
+- `test/look-green.test.ts`: `look-`
 - `test/look-ink.test.ts`: `look-`
 - `test/look-landing.test.ts`: `look-`
 - `test/look-shape.test.ts`: `look-`
@@ -355,6 +356,7 @@ Other tests:
 - `test/key-hints.test.ts`: `.nrow-card`, `data-card-id`
 - `test/keys.test.ts`: `.nrow`
 - `test/look-depth.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
+- `test/look-green.test.ts`: `.calm-panel`
 - `test/look-ink.test.ts`: `.nrow`, `.nrow-dismiss`
 - `test/poll.test.ts`: `.nrow`
 - `test/theme.test.ts`: `.nrow`, `.nrow-title`
@@ -566,6 +568,7 @@ Other tests:
 
 - `test/dashboard-tokens.test.ts`: `.dash-ribbon`
 - `test/editorial-shell.test.ts`: `.sc-doing`, `.dashboard-outcome-list`
+- `test/look-green.test.ts`: `.agents-result`
 
 ## Agent cards
 
@@ -763,6 +766,7 @@ Other tests:
 
 - `test/editorial-shell.test.ts`: `.triage-btn`, `.relay-btn`
 - `test/look-depth.test.ts`: `.launch-dialog`, `.closed-fold`
+- `test/look-green.test.ts`: `.relay-btn`
 - `test/look-ink.test.ts`: `.closed-fold`
 - `test/shell.test.ts`: `.closed-fold`
 

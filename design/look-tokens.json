@@ -111,8 +111,6 @@
     "half": {"appOnly": true, "light": "linear-gradient(90deg, var(--app-success) 50%, transparent 50%)", "dark": "linear-gradient(90deg, var(--app-success) 50%, transparent 50%)", "vars": ["app-half"]},
     "missingDots": {"appOnly": true, "light": "radial-gradient(circle, var(--app-danger) 1.1px, transparent 1.2px) 0 50% / 4px 4px repeat-x", "dark": "radial-gradient(circle, var(--app-danger) 1.1px, transparent 1.2px) 0 50% / 4px 4px repeat-x", "vars": ["app-missing-dots"]},
     "naLine": {"appOnly": true, "light": "linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat", "dark": "linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat", "vars": ["app-na-line"]},
-    "elevated": {"appOnly": true, "leaving": "look/1-cards", "light": "#F2F2F2", "dark": "#2A2A2A", "vars": ["app-elevated"]},
-    "soft": {"appOnly": true, "leaving": "look/1-cards", "light": "#F2F2F2", "dark": "#2A2A2A", "vars": ["app-soft"]},
     "codeBorder": {"appOnly": true, "leaving": "look/1-cards", "light": "#858585", "dark": "#77777A", "vars": ["app-code-border"]},
     "borderStrong": {"appOnly": true, "leaving": "look/1-plan-marks", "light": "#858585", "dark": "#77777A", "vars": ["app-border-strong"]},
     "outcome": {"appOnly": true, "leaving": "look/1-green", "light": "#4D9351", "dark": "#7BC27E", "vars": ["app-outcome"]},

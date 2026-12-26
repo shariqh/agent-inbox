@@ -121,3 +121,26 @@ describe('hover and state fills (K4)', () => {
     expect(bad).toEqual([])
   })
 })
+
+describe('insets, chips, counts and the page (K4)', () => {
+  it('reads no leaving surface name anywhere in public/', () => {
+    for (const file of ['style.css', 'app.js', 'index.html']) {
+      expect(readFileSync(join(root, 'public', file), 'utf8'), file).not.toMatch(/--app-(elevated|soft)\b/)
+    }
+  })
+  it.each(['.lb-owner, .relay-owner', '.nrow-owner', '.chip-neutral', '.action-owner', '.sp-child-state', '.sp-answered-tag', '.ma-badge, .map-badge', '.find-chip'])('%s is a chip on the raise step', (s) => {
+    expect(rule(flat, s)).toMatch(/background: var\(--app-raise\);/)
+  })
+  it.each(['.rail-badge', '.project-disclosure-count'])('%s is a count', (s) => expect(rule(flat, s)).toMatch(/background: var\(--app-count\);/))
+  it('puts the sidebar on the page ground and drops the tabs\' scroll shades', () => {
+    expect(rule(flat, '.sidebar-shell')).toMatch(/background: var\(--app-bg\);/)
+    expect(rule(flat, '.sidebar-shell')).toMatch(/border-right: 1px solid var\(--app-border\)/)
+    expect(rule(narrow, '#tabs')).not.toMatch(/gradient/)
+  })
+  it.each(['.structured-code', '.sp-transcript-box', '.rs-confirm, .rs-made', '.connect-confirm', '.mac-approval', '.ma-json-text', '.mar-command'])('%s is an inset', (s) => {
+    expect(rule(flat, s)).toMatch(/background: var\(--app-inset\);/)
+  })
+  it.each(['.ma-json-text', '.rs-confirm, .rs-made', '.connect-confirm', '.mac-approval'])('%s is an inset with no hairline', (s) => {
+    expect(rule(flat, s)).toMatch(/(?:^|;)\s*border: 0;/)
+  })
+})

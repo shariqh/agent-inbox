@@ -338,7 +338,8 @@ describe('early theme bootstrap and palette', () => {
 
     expect(start).toBeGreaterThanOrEqual(0)
     expect(end).toBeGreaterThan(start)
-    expect(rules).toContain('var(--app-soft)')
+    expect(rules).toContain('var(--app-inset)')
+    expect(rules).not.toContain('var(--app-soft)')
     expect(rules).toContain('var(--app-surface)')
     expect(rules).toContain('var(--app-text)')
     expect(rules).toContain('var(--app-code-border)')

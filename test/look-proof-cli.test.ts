@@ -487,6 +487,81 @@ describe('STEPS', () => {
     expect(next.hovering).toBeNull()
   })
 
+  // the failing text of the test below, and a measure step's page with nothing else to read
+  const planText = { path: 'main > p', text: 'Plan', color: [119, 119, 119, 1], opacity: 1, backgrounds: [[238, 238, 238, 1]], image: false, excepted: false }
+  const pairsOf = [
+    { a: '.p1', b: '.pink', normal: 12, simulated: 6 },
+    { a: '.p2', b: '.gone', normal: 12, simulated: 6 },
+  ]
+  const hexFill = (h: string): RGBA => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 1]
+  const markAt = (h: string) => [{ path: 'i', fill: hexFill(h), backgrounds: [[0, 0, 0, 1]], image: false }]
+  const markPage = () =>
+    fakePage({
+      countOf: () => 1,
+      collectControls: () => [],
+      collectClips: () => [],
+      collectTexts: () => [planText],
+      collectMarks: (selectors: unknown) => {
+        const [sel] = selectors as string[]
+        return sel === '.p1' || sel === '.p2' ? markAt('#2CC5C5') : sel === '.pink' ? markAt('#EB84BB') : []
+      },
+    })
+
+  it('STEPS.measure puts pair problems before the cvd failures', async () => {
+    const { page } = markPage()
+    const ctx = { page, refs: {}, hovering: null, combo: { theme: 'dark', case: { pairs: pairsOf } } }
+    const r = await STEPS.measure!({ do: 'measure', scope: 'main', checks: ['cvd'] }, ctx as never)
+    expect(r.problems).toEqual(['cvd pair 2: nothing matches .gone', 'cvd .p1 and .pink 2.1 deutan, under 6'])
+    expect(r.pairs).toBe(1)
+    expect(r.atRest).toBe(true)
+  })
+
+  it('STEPS.measure reads a pair whose colour it cannot read as a problem', async () => {
+    const { page } = fakePage({
+      countOf: () => 1,
+      collectControls: () => [],
+      collectClips: () => [],
+      collectTexts: () => [planText],
+      collectMarks: () => [{ path: 'i', fill: null, backgrounds: [[0, 0, 0, 1]], image: false }],
+    })
+    const ctx = { page, refs: {}, hovering: null, combo: { theme: 'dark', case: { pairs: [pairsOf[0]] } } }
+    const r = await STEPS.measure!({ do: 'measure', scope: 'main', checks: ['cvd'] }, ctx as never)
+    expect(r.problems).toEqual(['cvd pair 1: cannot read the colour of .p1', 'cvd pair 1: cannot read the colour of .pink'])
+    expect(r.pairs).toBe(0)
+  })
+
+  it('STEPS.measure after a hover still judges contrast but no marks or pairs', async () => {
+    const { page, calls } = markPage()
+    const ctx = { page, refs: {}, hovering: '#h', combo: { theme: 'dark', case: { marks: ['.dot'], pairs: pairsOf } } }
+    const r = await STEPS.measure!({ do: 'measure', scope: 'main', checks: ['contrast', 'cvd'] }, ctx as never)
+    expect(calls).not.toContain('collectMarks')
+    expect(r.atRest).toBe(false)
+    expect('marks' in r).toBe(false)
+    expect('pairs' in r).toBe(false)
+    expect((r.failures as { contrast: unknown[] }).contrast).toHaveLength(1)
+    expect(r.problems).toEqual(['contrast 3.86 to 1 for "Plan" at main > p'])
+  })
+
+  it('STEPS.picture resets the vision even when the capture fails', async () => {
+    const visions: string[] = []
+    const page = {
+      picture: async () => { throw new Error('capture failed') },
+      vision: async (type: string) => { visions.push(type) },
+    } as unknown as Page
+    const ctx = { page, combo: { id: 'small-this-mac-dark-1440x900' }, out: '/private/tmp/look-proof-cli-out' }
+    await expect(STEPS.picture!({ do: 'picture', name: 'start', vision: 'deuteranopia' }, ctx as never)).rejects.toThrow('capture failed')
+    expect(visions).toEqual(['deuteranopia', 'none'])
+  })
+
+  it('STEPS.picture sends no vision change for an ordinary picture', async () => {
+    const visions: string[] = []
+    const page = { picture: async () => {}, vision: async (type: string) => { visions.push(type) } } as unknown as Page
+    const ctx = { page, combo: { id: 'small-this-mac-dark-1440x900' }, out: '/private/tmp/look-proof-cli-out' }
+    const r = await STEPS.picture!({ do: 'picture', name: 'start' }, ctx as never)
+    expect(r.problems).toEqual([])
+    expect(visions).toEqual([])
+  })
+
   it('STEPS.measure puts its own problems first, then contrast, then colours', async () => {
     const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
     const WHITE: RGBA = [255, 255, 255, 1]

@@ -225,7 +225,7 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   row's headline; "Choose one option." when it has none), `row` (a board row waiting), `reply` and
   `age`.
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `key`, `type`, `blur`, `wait` (for polls), `picture`,
-  `measure` (`overlap`, `clip`, `contrast`, `colours` within a scope), `still` (boxes that must not move
+  `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
   outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes),
@@ -234,6 +234,9 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `project`, read from `design/look-tokens.json` for the theme), on an element inside a selector
   the case's `allow` gives that family; anything else fails as `colour <family or rgb(r, g, b)> at
   <path> (<properties>)`.
+  `cvd` measures the case's `pairs` as colour-blind eyes see them (below). A `picture` step may take a
+  `vision` of `protanopia` or `deuteranopia`: the browser then paints the page as that vision sees it
+  for the capture only, and the step puts the normal view back even when the capture fails.
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
   check that could measure no text (or no declared mark), a colours check that read no colour, or
   an overlap check with no control.
@@ -246,6 +249,23 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `home-today` sees the kitchen session's card in this-mac and other-mac and counts none in guest.
 - `exceptions`: selectors a check skips (`contrast`, `clip`, `overlap`, `colours`), each with its
   `reason`. `marks`: selectors measured at 3 to 1.
+- `pairs`: for the `cvd` check, `[{ "a": selector, "b": selector, "normal": n, "simulated": n }]`. The
+  tool reads the fill of the first match of each selector (a translucent fill as it shows over what
+  lies under it; a fill over an image or a gradient cannot be told, and fails as `cannot read the
+  colour of <selector>`). It then measures the two colours' OKLab distance (times 100) as they are,
+  and as a protanope and as a deuteranope see them (Machado, Oliveira and Fernandes 2009, severity 1,
+  on linear sRGB, in `CVD` of `measure.mjs`). The distance must be at least `normal` in normal vision
+  and at least `simulated` under each simulation, or the step fails as `cvd <a> and <b> <distance>
+  <normal|protan|deutan>, under <target>`. The design's targets are 10 between project colours, 6
+  under each simulation, and 12 from pink, green and red. A selector that matches nothing is its own
+  problem (`cvd pair N: nothing matches <selector>`). A pair the design accepts is listed in
+  `exceptions.cvd` as `{ "a": selector, "b": selector, "reason": "...", "themes": ["dark"] }`: it
+  matches the two selectors in either order, and `themes` (dark, light or both) limits it, all
+  themes when left out.
+- Marks and pairs are read at rest. After a `hover` step the pointer still stands on its element,
+  which may restyle a mark, so a `measure` step then reads no marks and no pairs (its result says
+  `atRest: false`); contrast, colours, overlap and clip are still judged. A `press` puts the
+  pointer back at rest.
 - `allow`: for the `colours` check, the selectors where each family's colours may be painted, as
   `{ "pink": [selectors], "green": [...], "red": [...], "project": [...] }`. A colour is allowed on
   an element that a selector matches, or that lies inside one.

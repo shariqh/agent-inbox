@@ -224,6 +224,56 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['exceptions.colours 1: a reason is required'])
   })
 
+  it('accepts cvd with pairs and a cvd exception', () => {
+    const c = base()
+    c.pairs = [{ a: '.p1', b: '.pink', normal: 12, simulated: 6 }]
+    c.exceptions = { cvd: [{ a: '.p1', b: '.pink', reason: 'Carried by letters and dots.', themes: ['dark'] }, { a: '.a', b: '.b', reason: 'Both themes.' }] }
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('refuses a cvd check in a case with no pairs', () => {
+    const c = base()
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(c)).toEqual(['step 4: cvd needs pairs in the case'])
+    c.pairs = []
+    expect(validateCase(c)).toEqual(['step 4: cvd needs pairs in the case'])
+  })
+
+  it('refuses pairs that are not a list, or a pair that is incomplete', () => {
+    const c = base()
+    c.pairs = { a: '.p1' }
+    expect(validateCase(c)).toEqual(['pairs: expected a list'])
+    c.pairs = [{ a: '.p1', normal: 12, simulated: 6 }]
+    expect(validateCase(c)).toEqual(['pairs 1: a and b are required'])
+    c.pairs = [{ a: '.p1', b: ' ', normal: 12, simulated: 6 }]
+    expect(validateCase(c)).toEqual(['pairs 1: a and b are required'])
+    c.pairs = [{ a: '.p1', b: '.p2', normal: 12, simulated: 0 }]
+    expect(validateCase(c)).toEqual(['pairs 1: normal and simulated must be numbers above 0'])
+    c.pairs = [{ a: '.p1', b: '.p2', normal: '12', simulated: 6 }]
+    expect(validateCase(c)).toEqual(['pairs 1: normal and simulated must be numbers above 0'])
+  })
+
+  it('refuses a cvd exception without both selectors, a reason, or known themes', () => {
+    const c = base()
+    c.exceptions = { cvd: [{ a: '.p1', reason: 'x' }] }
+    expect(validateCase(c)).toEqual(['exceptions.cvd 1: a and b are required'])
+    c.exceptions = { cvd: [{ a: '.p1', b: '.p2' }] }
+    expect(validateCase(c)).toEqual(['exceptions.cvd 1: a reason is required'])
+    c.exceptions = { cvd: [{ a: '.p1', b: '.p2', reason: 'x', themes: ['dim'] }] }
+    expect(validateCase(c)).toEqual(['exceptions.cvd 1: themes must name dark or light'])
+    c.exceptions = { cvd: [{ a: '.p1', b: '.p2', reason: 'x', themes: [] }] }
+    expect(validateCase(c)).toEqual(['exceptions.cvd 1: themes must name dark or light'])
+  })
+
+  it('accepts a picture vision and refuses one it does not know', () => {
+    const c = base()
+    c.steps.push({ do: 'picture', name: 'deutan', vision: 'deuteranopia' }, { do: 'picture', name: 'protan', vision: 'protanopia' })
+    expect(validateCase(c)).toEqual([])
+    c.steps.push({ do: 'picture', name: 'tri', vision: 'tritanopia' })
+    expect(validateCase(c)).toEqual(['step 6: picture vision must be protanopia or deuteranopia'])
+  })
+
   it('refuses something that is not an object, and an unknown key', () => {
     expect(validateCase(null)).toEqual(['a case must be an object'])
     const c = base()

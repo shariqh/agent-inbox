@@ -32,7 +32,7 @@ import {
 } from './env.mjs'
 import {
   USED_METHODS, aimHover, aimPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts,
-  contrastFailures, installRecorder, isHovered, markFailures, markPress, missingMethods, movedBoxes, offMeaning, overlappingPairs, paletteOf,
+  contrastFailures, cvdColour, installRecorder, isHovered, markFailures, markPress, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
   pressResult,
 } from './measure.mjs'
 import { createSeeder } from './seed.mjs'
@@ -457,7 +457,17 @@ export const STEPS = {
   },
   async picture(step, ctx) {
     const file = join(ctx.out, `${ctx.combo.id}-${step.name}.png`)
-    await ctx.page.picture(file)
+    if (!step.vision) {
+      await ctx.page.picture(file)
+      return { problems: [], file }
+    }
+    // the emulated vision is the page's until changed, so it ends here whatever the capture does
+    await ctx.page.vision(step.vision)
+    try {
+      await ctx.page.picture(file)
+    } finally {
+      await ctx.page.vision('none')
+    }
     return { problems: [], file }
   },
   async measure(step, ctx) {
@@ -473,13 +483,16 @@ export const STEPS = {
     const unmeasured = []
     const counts = { texts: texts.length, controls: controls.length, clips: clips.length }
     const empty = { scope, checks: step.checks, scoped, texts: texts.length, unmeasuredTexts: 0, controls: controls.length }
+    // marks and pairs are read at rest (P6): after a hover the pointer is still on its element, which may restyle a mark
+    const atRest = ctx.hovering === null
+    const pairProblems = []
     if (step.checks.includes('contrast')) {
       const text = contrastFailures(texts)
       failures.contrast = text.failures
       unmeasured.push(...text.unmeasured)
       empty.unmeasuredTexts = text.unmeasured.length
       for (const f of text.failures) problems.push(`contrast ${f.ratio} to 1 for "${f.text}" at ${f.path}`)
-      if (combo.case.marks?.length) {
+      if (atRest && combo.case.marks?.length) {
         const samples = await page.evaluate(collectMarks, combo.case.marks)
         const marks = markFailures(samples)
         counts.marks = samples.length
@@ -502,8 +515,28 @@ export const STEPS = {
       empty.colours = samples.length
       for (const f of colours.failures) problems.push(`colour ${f.colour} at ${f.path} (${f.properties.join(', ')})`)
     }
-    // the step's own problems come first, then one per failure: contrast, marks, colours, overlap, clip
-    problems.unshift(...emptyMeasure(empty))
+    if (step.checks.includes('cvd') && atRest) {
+      const rows = []
+      for (const [i, pair] of (combo.case.pairs ?? []).entries()) {
+        const a = fill(pair.a, ctx.refs)
+        const b = fill(pair.b, ctx.refs)
+        const colours = []
+        for (const selector of [a, b]) {
+          const [first] = await page.evaluate(collectMarks, [selector])
+          const colour = first ? cvdColour(first) : null
+          if (!first) pairProblems.push(`cvd pair ${i + 1}: nothing matches ${selector}`)
+          else if (!colour) pairProblems.push(`cvd pair ${i + 1}: cannot read the colour of ${selector}`)
+          colours.push(colour)
+        }
+        if (colours[0] && colours[1]) rows.push({ a, b, normal: pair.normal, simulated: pair.simulated, colourA: colours[0], colourB: colours[1] })
+      }
+      const named = (exceptions.cvd ?? []).map((e) => ({ ...e, a: fill(e.a, ctx.refs), b: fill(e.b, ctx.refs) }))
+      counts.pairs = rows.length
+      failures.cvd = pairsTooClose(rows, named, combo.theme)
+      for (const f of failures.cvd) problems.push(`cvd ${f.a} and ${f.b} ${f.distance} ${f.vision}, under ${f.target}`)
+    }
+    // the step's own problems come first, then one per failure: contrast, marks, colours, cvd, overlap, clip
+    problems.unshift(...emptyMeasure(empty), ...pairProblems)
     if (step.checks.includes('overlap')) {
       failures.overlap = overlappingPairs(controls)
       for (const p of failures.overlap) problems.push(`${p.a} overlaps ${p.b} by ${round(p.width)} x ${round(p.height)} px`)
@@ -512,7 +545,7 @@ export const STEPS = {
       failures.clip = clippedText(clips)
       for (const c of failures.clip) problems.push(`${c.path} is clipped (${c.axes.join(' and ')})`)
     }
-    return { problems, scope, ...counts, failures, unmeasured }
+    return { problems, scope, atRest, ...counts, failures, unmeasured }
   },
   async still(step, ctx) {
     const { page } = ctx

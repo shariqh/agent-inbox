@@ -18,6 +18,8 @@ export type Page = {
   type(text: string): Promise<void>
   picture(file: string): Promise<void>
   size(width: number, height: number): Promise<void>
+  /** Emulates a colour-vision deficiency in the page (`none` ends it); it stays until changed. */
+  vision(type: 'none' | 'protanopia' | 'deuteranopia'): Promise<void>
   /** Closes only the connection; the tab stays. */
   detach(): void
   close(): Promise<void>

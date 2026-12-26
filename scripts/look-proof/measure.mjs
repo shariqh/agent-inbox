@@ -17,6 +17,7 @@ export const USED_METHODS = Object.freeze([
   'Input.dispatchKeyEvent',
   'Emulation.setDeviceMetricsOverride',
   'Emulation.setFocusEmulationEnabled',
+  'Emulation.setEmulatedVisionDeficiency',
 ])
 
 /** The methods in `used` that the browser's own /json/protocol document does not list. */
@@ -256,6 +257,98 @@ export function offMeaning(entries, allow, palette) {
     }
   }
   return { failures, unmeasured }
+}
+
+// Colour vision. Two colours the eye can tell apart may look alike to someone who is colour-blind, so a
+// pair is also measured as a protanope and a deuteranope would see it.
+
+/**
+ * How a protanope and a deuteranope see colour, as 3 x 3 matrices on linear sRGB. The source is Machado,
+ * Oliveira and Fernandes (2009), "A Physiologically-based Model for Simulation of Color Vision Deficiency",
+ * at severity 1 (full dichromacy). The values are the palette's own, and nothing here rounds them.
+ */
+export const CVD = Object.freeze({
+  protan: Object.freeze([
+    Object.freeze([0.152286, 1.052583, -0.204868]),
+    Object.freeze([0.114503, 0.786281, 0.099216]),
+    Object.freeze([-0.003882, -0.048116, 1.051998]),
+  ]),
+  deutan: Object.freeze([
+    Object.freeze([0.367322, 0.860646, -0.227968]),
+    Object.freeze([0.280085, 0.672501, 0.047413]),
+    Object.freeze([-0.01182, 0.04294, 0.968881]),
+  ]),
+})
+
+const toLinear = (c) => {
+  const s = c / 255
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+}
+const fromLinear = (v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)
+const clip01 = (v) => Math.min(1, Math.max(0, v))
+
+/** The colour as `matrix` makes it look: linear sRGB times the matrix, clipped to 0..1, back to 0-255 sRGB; alpha is kept. */
+export function simulate(rgb, matrix) {
+  const lin = [toLinear(rgb[0]), toLinear(rgb[1]), toLinear(rgb[2])]
+  const [r, g, b] = matrix.map((row) => fromLinear(clip01(row[0] * lin[0] + row[1] * lin[1] + row[2] * lin[2])))
+  return [r, g, b, rgb[3]]
+}
+
+/** A colour in OKLab (Ottosson's published matrices, sRGB, D65): lightness, then the two colour axes. */
+export function oklab(rgb) {
+  const r = toLinear(rgb[0])
+  const g = toLinear(rgb[1])
+  const b = toLinear(rgb[2])
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ]
+}
+
+/** The OKLab distance of two colours times 100; with `matrix`, of the two as that vision sees them. */
+export function oklabDistance(x, y, matrix) {
+  const [l1, a1, b1] = oklab(matrix ? simulate(x, matrix) : x)
+  const [l2, a2, b2] = oklab(matrix ? simulate(y, matrix) : y)
+  return 100 * Math.hypot(l1 - l2, a1 - a2, b1 - b2)
+}
+
+/** What a mark looks like for a pair: an opaque fill as itself, a translucent one over what settles under it; null when it cannot be told. */
+export function cvdColour(sample) {
+  if (!sample.fill || sample.image === true || sample.gradient) return null
+  if (sample.fill[3] >= OPAQUE) return [...sample.fill]
+  const under = settle(sample.backgrounds)
+  return under ? composite(sample.fill, under) : null
+}
+
+/**
+ * The pairs whose colours are too close: in normal vision by the row's `normal` target, as a protanope and as
+ * a deuteranope by its `simulated` target, each judged on the unrounded distance. A row an exception names (the
+ * same two selectors in either order, for every theme or for `theme` when the exception lists some) is skipped.
+ */
+export function pairsTooClose(rows, exceptions = [], theme) {
+  const failures = []
+  for (const row of rows) {
+    const excepted = exceptions.some(
+      (e) =>
+        ((e.a === row.a && e.b === row.b) || (e.a === row.b && e.b === row.a)) &&
+        (!e.themes || (theme !== undefined && e.themes.includes(theme))),
+    )
+    if (excepted) continue
+    const tries = [
+      ['normal', undefined, row.normal],
+      ['protan', CVD.protan, row.simulated],
+      ['deutan', CVD.deutan, row.simulated],
+    ]
+    for (const [vision, matrix, target] of tries) {
+      const distance = oklabDistance(row.colourA, row.colourB, matrix)
+      if (distance < target) failures.push({ a: row.a, b: row.b, vision, distance: Math.round(distance * 10) / 10, target })
+    }
+  }
+  return failures
 }
 
 /** Pairs of controls (`i < j`) whose boxes cross by more than `tol` both ways, unless one holds the other. */

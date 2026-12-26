@@ -12,9 +12,10 @@ export const SIZES = Object.freeze([Object.freeze([1440, 900]), Object.freeze([1
 export const VIEWS = Object.freeze(['this-mac', 'other-mac', 'guest'])
 
 const NAME = /^[a-z0-9-]{1,40}$/
-const CHECKS = ['overlap', 'clip', 'contrast', 'colours']
-const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap', 'colours']
-const CASE_KEYS = ['name', 'about', 'views', 'storage', 'exceptions', 'marks', 'allow', 'seed', 'steps']
+const CHECKS = ['overlap', 'clip', 'contrast', 'colours', 'cvd']
+const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap', 'colours', 'cvd']
+const CASE_KEYS = ['name', 'about', 'views', 'storage', 'exceptions', 'marks', 'allow', 'pairs', 'seed', 'steps']
+const VISIONS = ['protanopia', 'deuteranopia']
 // the colour families a case may allow, by the names measure.mjs gives them
 const FAMILY_NAMES = Object.keys(FAMILIES)
 const AGENTS = ['claude-code', 'copilot']
@@ -113,12 +114,13 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
       break
     case 'picture':
       if (!NAME.test(step.name ?? '')) bad('picture needs a name of 1 to 40 of a-z, 0-9 and -')
+      if (step.vision !== undefined && !VISIONS.includes(step.vision)) bad('picture vision must be protanopia or deuteranopia')
       break
     case 'measure':
       if (!isText(step.scope)) bad('measure needs a scope')
       if (!Array.isArray(step.checks) || step.checks.length === 0 || !step.checks.every((c) => CHECKS.includes(c))) {
         bad(`measure needs checks from ${CHECKS.join(', ')}`)
-      }
+      } else if (step.checks.includes('cvd') && !state.pairs) bad('cvd needs pairs in the case')
       break
     case 'see':
       needSelector()
@@ -193,13 +195,31 @@ export function validateCase(json) {
       }
     }
   }
+  if (json.pairs !== undefined) {
+    if (Array.isArray(json.pairs)) {
+      json.pairs.forEach((p, i) => {
+        if (!isObject(p) || !isText(p.a) || !isText(p.b)) out.push(`pairs ${i + 1}: a and b are required`)
+        else if (!(p.normal > 0) || !(p.simulated > 0) || typeof p.normal !== 'number' || typeof p.simulated !== 'number') {
+          out.push(`pairs ${i + 1}: normal and simulated must be numbers above 0`)
+        }
+      })
+    } else out.push('pairs: expected a list')
+  }
   if (json.exceptions !== undefined) {
     if (!isObject(json.exceptions)) out.push('exceptions: expected an object')
     else {
       for (const [kind, list] of Object.entries(json.exceptions)) {
         if (!EXCEPTION_KINDS.includes(kind)) out.push(`exceptions: unknown kind ${JSON.stringify(kind)}`)
         else if (!Array.isArray(list)) out.push(`exceptions.${kind}: expected a list`)
-        else {
+        else if (kind === 'cvd') {
+          list.forEach((e, i) => {
+            if (!isObject(e) || !isText(e.a) || !isText(e.b)) out.push(`exceptions.cvd ${i + 1}: a and b are required`)
+            if (!isObject(e) || !isText(e.reason)) out.push(`exceptions.cvd ${i + 1}: a reason is required`)
+            if (isObject(e) && e.themes !== undefined && !(Array.isArray(e.themes) && e.themes.length > 0 && e.themes.every((t) => THEMES.includes(t)))) {
+              out.push(`exceptions.cvd ${i + 1}: themes must name dark or light`)
+            }
+          })
+        } else {
           list.forEach((e, i) => {
             if (!isObject(e) || !isText(e.selector)) out.push(`exceptions.${kind} ${i + 1}: a selector is required`)
             if (!isObject(e) || !isText(e.reason)) out.push(`exceptions.${kind} ${i + 1}: a reason is required`)
@@ -209,7 +229,8 @@ export function validateCase(json) {
     }
   }
 
-  const state = { sessions: new Set(), refs: new Set(), checked: [] }
+  // `pairs` is whether the case lists pairs, which a cvd check needs
+  const state = { sessions: new Set(), refs: new Set(), checked: [], pairs: Array.isArray(json.pairs) && json.pairs.length > 0 }
   if (!Array.isArray(json.seed)) out.push('seed: expected a list')
   else json.seed.forEach((op, i) => out.push(...seedProblems(op, state).map((m) => `seed ${i + 1}: ${m}`)))
   if (!Array.isArray(json.steps) || json.steps.length === 0) out.push('steps: at least one step is required')

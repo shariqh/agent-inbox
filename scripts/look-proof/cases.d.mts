@@ -1,4 +1,4 @@
-import type { Allow } from './measure.mjs'
+import type { Allow, Pair, PairException } from './measure.mjs'
 
 export type Theme = 'dark' | 'light'
 export type Size = readonly [number, number]
@@ -16,7 +16,7 @@ export type SeedOp =
   | { op: 'reply'; ref: string; text: string }
   | { op: 'age'; session: string; minutes: number }
 
-export type Check = 'overlap' | 'clip' | 'contrast' | 'colours'
+export type Check = 'overlap' | 'clip' | 'contrast' | 'colours' | 'cvd'
 
 type Limited = { views?: View[] }
 
@@ -28,7 +28,7 @@ export type Step = Limited &
     | { do: 'type'; text: string }
     | { do: 'blur' }
     | { do: 'wait'; polls: number }
-    | { do: 'picture'; name: string }
+    | { do: 'picture'; name: string; vision?: 'protanopia' | 'deuteranopia' }
     | { do: 'measure'; scope: string; checks: Check[] }
     | { do: 'still'; selectors: string[]; polls: number; during: Step[] }
     | { do: 'see'; selector: string; text?: string; exact?: boolean }
@@ -44,10 +44,12 @@ export type Case = {
   about: string
   views?: View[]
   storage?: Record<string, string>
-  exceptions?: { contrast?: Exception[]; clip?: Exception[]; overlap?: Exception[]; colours?: Exception[] }
+  exceptions?: { contrast?: Exception[]; clip?: Exception[]; overlap?: Exception[]; colours?: Exception[]; cvd?: PairException[] }
   marks?: string[]
   /** For the colours check: the selectors where each family's colours may be painted, matched by closest. */
   allow?: Allow
+  /** For the cvd check: the pairs of marks whose colours must stay apart in normal vision (`normal`) and under each simulation (`simulated`). */
+  pairs?: Pair[]
   seed: SeedOp[]
   steps: Step[]
 }

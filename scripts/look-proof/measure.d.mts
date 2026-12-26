@@ -58,6 +58,22 @@ export function offMeaning(
   palette: Palette,
 ): { failures: ColourFailure[]; unmeasured: Array<{ path: string; reason: string }> }
 
+export type Matrix = readonly (readonly number[])[]
+/** How a protanope and a deuteranope see colour, as matrices on linear sRGB (Machado, Oliveira and Fernandes 2009, severity 1). */
+export const CVD: Readonly<{ protan: Matrix; deutan: Matrix }>
+/** Linear sRGB times `matrix`, clipped to 0..1, back to 0-255 sRGB, not rounded; alpha kept. */
+export function simulate(rgb: RGBA, matrix: Matrix): RGBA
+export function oklab(rgb: RGBA): [number, number, number]
+/** OKLab distance times 100; with `matrix`, of both colours as that vision sees them. */
+export function oklabDistance(x: RGBA, y: RGBA, matrix?: Matrix): number
+/** An opaque fill as itself, a translucent one over its settled backgrounds; null when it cannot be told (no fill, an image, a gradient, backgrounds never opaque). */
+export function cvdColour(sample: MarkSample): RGBA | null
+/** `normal` is the least distance in normal vision, `simulated` under each simulation. */
+export type Pair = { a: string; b: string; normal: number; simulated: number }
+export type PairException = { a: string; b: string; reason: string; themes?: Theme[] }
+export type CvdFailure = { a: string; b: string; vision: 'normal' | 'protan' | 'deutan'; distance: number; target: number }
+export function pairsTooClose(rows: Array<Pair & { colourA: RGBA; colourB: RGBA }>, exceptions?: PairException[], theme?: Theme): CvdFailure[]
+
 export type ControlSample = { path: string; box: Box; within: number[]; excepted: boolean }
 export function overlappingPairs(controls: ControlSample[], tol?: number): Array<{ a: string; b: string; width: number; height: number }>
 

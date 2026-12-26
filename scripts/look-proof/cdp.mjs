@@ -171,6 +171,9 @@ export async function attachPage(target) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' })
       writeFileSync(file, Buffer.from(data, 'base64'))
     },
+    async vision(type) {
+      await send('Emulation.setEmulatedVisionDeficiency', { type })
+    },
     async size(width, height) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     },

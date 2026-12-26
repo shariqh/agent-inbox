@@ -3,20 +3,26 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  CVD,
   FAMILIES,
   USED_METHODS,
   clippedText,
   composite,
   contrastFailures,
   contrastRatio,
+  cvdColour,
   gradientStops,
   isNeutral,
   markFailures,
   missingMethods,
   movedBoxes,
   offMeaning,
+  oklab,
+  oklabDistance,
   overlappingPairs,
+  pairsTooClose,
   paletteOf,
+  simulate,
   type ColourSample,
   type RGBA,
   type TextSample,
@@ -359,6 +365,7 @@ describe('missingMethods', () => {
       'Input.dispatchKeyEvent',
       'Emulation.setDeviceMetricsOverride',
       'Emulation.setFocusEmulationEnabled',
+      'Emulation.setEmulatedVisionDeficiency',
     ])
   })
 })
@@ -507,5 +514,77 @@ describe('colour meaning', () => {
       light,
     )
     expect(result).toEqual({ failures: [], unmeasured: [] })
+  })
+})
+
+describe('colour vision', () => {
+  const hex = (h: string): RGBA => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 1]
+  const row = (a: string, b: string, targets = { normal: 12, simulated: 6 }) => ({
+    a: '.p1',
+    b: '.pink',
+    ...targets,
+    colourA: hex(a),
+    colourB: hex(b),
+  })
+
+  it("simulate gives the palette's deuteranopia of the dark pink mark", () => {
+    const deutan = simulate(hex('#EB84BB'), CVD.deutan)
+    ;[167.784, 171.789, 184.385].forEach((v, i) => expect(deutan[i]).toBeCloseTo(v, 2))
+    expect(deutan[3]).toBe(1)
+    const protan = simulate(hex('#EB84BB'), CVD.protan)
+    ;[141.297, 154.586, 188.927].forEach((v, i) => expect(protan[i]).toBeCloseTo(v, 2))
+  })
+
+  it('freezes the two matrices', () => {
+    expect(Object.isFrozen(CVD)).toBe(true)
+    expect(CVD.deutan).toHaveLength(3)
+    expect(CVD.protan).toHaveLength(3)
+  })
+
+  it('oklab of the dark pink mark', () => {
+    const lab = oklab(hex('#EB84BB'))
+    ;[0.74107, 0.13794, -0.02972].forEach((v, i) => expect(lab[i]).toBeCloseTo(v, 4))
+  })
+
+  it('oklabDistance between teal and pink', () => {
+    const teal = hex('#2CC5C5')
+    const pink = hex('#EB84BB')
+    expect(oklabDistance(teal, pink)).toBeCloseTo(25.38, 2)
+    expect(oklabDistance(teal, pink, CVD.protan)).toBeCloseTo(10.98, 2)
+    expect(oklabDistance(teal, pink, CVD.deutan)).toBeCloseTo(2.12, 2)
+    expect(oklabDistance(hex('#FFFFFF'), hex('#000000'))).toBeCloseTo(100, 2)
+  })
+
+  it('pairsTooClose fails teal and pink under deuteranopia only', () => {
+    expect(pairsTooClose([row('#2CC5C5', '#EB84BB')])).toEqual([{ a: '.p1', b: '.pink', vision: 'deutan', distance: 2.1, target: 6 }])
+  })
+
+  it('pairsTooClose passes dark teal and blue', () => {
+    expect(pairsTooClose([row('#2CC5C5', '#79B1F9', { normal: 10, simulated: 6 })])).toEqual([])
+  })
+
+  it('pairsTooClose fails green and teal against the status target', () => {
+    expect(pairsTooClose([row('#7BC27E', '#2CC5C5')])).toEqual([{ a: '.p1', b: '.pink', vision: 'normal', distance: 10.1, target: 12 }])
+  })
+
+  it('an exception names the pair in either order and only its themes', () => {
+    const rows = [row('#2CC5C5', '#EB84BB')]
+    const exceptions = [{ a: '.pink', b: '.p1', reason: 'approved, carried by letters and dots', themes: ['dark' as const] }]
+    expect(pairsTooClose(rows, exceptions, 'dark')).toEqual([])
+    expect(pairsTooClose(rows, exceptions, 'light')).toHaveLength(1)
+    // no themes: every theme, and the same order as the pair
+    expect(pairsTooClose(rows, [{ a: '.p1', b: '.pink', reason: 'approved' }], 'light')).toEqual([])
+    // a theme-less call keeps a themed exception from skipping the row
+    expect(pairsTooClose(rows, exceptions)).toHaveLength(1)
+  })
+
+  it('cvdColour composites the fill and refuses what it cannot read', () => {
+    const mark = (over: Record<string, unknown>) => ({ path: 'i', fill: [208, 80, 127, 0.5] as RGBA, backgrounds: [WHITE], ...over })
+    expect(cvdColour(mark({}))).toEqual([231.5, 167.5, 191, 1])
+    expect(cvdColour(mark({ fill: [1, 2, 3, 1] }))).toEqual([1, 2, 3, 1])
+    expect(cvdColour(mark({ fill: null }))).toBeNull()
+    expect(cvdColour(mark({ image: true }))).toBeNull()
+    expect(cvdColour(mark({ gradient: { at: 0, stops: [WHITE] } }))).toBeNull()
+    expect(cvdColour(mark({ backgrounds: [[0, 0, 0, 0.5]] }))).toBeNull()
   })
 })

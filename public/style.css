@@ -4064,6 +4064,7 @@ body.hub-reconnecting #status { display: none; }
 .find-row-main:focus-visible { outline: 2px solid var(--app-focus); outline-offset: -2px; }
 .find-icon { display: inline-flex; flex: none; width: var(--find-icon); height: var(--find-icon); color: var(--app-muted); }
 .find-icon svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.find-icon .ok-tick { width: 16px; height: 16px; margin: auto; stroke-width: 2.2; }
 .find-title { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: var(--fs-lead); text-overflow: ellipsis; white-space: nowrap; }
 /* the New mark keeps its space on every note row, shown or not, so a mark never moves a row */
 .find-new { flex: none; width: 3em; color: var(--app-text); font-size: var(--fs-meta); font-weight: 650; }

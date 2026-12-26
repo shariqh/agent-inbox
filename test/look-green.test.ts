@@ -120,3 +120,10 @@ describe('Just landed and the ribbon (M22, M23, S35, C12, K13)', () => {
     expect(readRepo('design/look-tokens.json')).not.toMatch(/"outcome"/)
   })
 })
+
+describe("Find's answer tick (M24)", () => {
+  it('draws it 16 px in the 20 px icon box, at the tick stroke', () => {
+    expect(rule(flat, '.find-icon .ok-tick')).toMatch(/width: 16px;[^}]*height: 16px;[^}]*margin: auto;[^}]*stroke-width: 2\.2;/)
+    expect(readRepo('public/app.js')).not.toMatch(/^\s*answer: '<circle/m)
+  })
+})

@@ -10131,7 +10131,6 @@ let findEntryTouch = false     // the last press on the tab strip was a touch
 let findPointerIn = false      // the pointer rests on the list: a poll then keeps the painted order
 
 const FIND_ICONS = {
-  answer: '<circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.6a2.4 2.4 0 1 1 3.6 2.1c-.8.5-1.2 1-1.2 1.9"></path><path d="M12 17h.01"></path>',
   note: '<circle cx="12" cy="12" r="9"></circle><path d="M12 11v5.5"></path><path d="M12 7.5h.01"></path>',
   plan: '<path d="M4 7h7"></path><path d="M14 7h6"></path><path d="M4 12h4"></path><path d="M11 12h9"></path><path d="M4 17h10"></path><path d="M17 17h3"></path>',
   finished: '<circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.5l2.5 2.5 4.5-5"></path>',
@@ -10350,8 +10349,13 @@ function fillFindMain(main, row, nowMs, mac = null, lastRead = null) {
   icon.setAttribute('role', 'img')
   // a chat's icon tells Claude Code from Copilot, and says so
   icon.setAttribute('aria-label', chat ? `${row.label} chat` : row.label)
-  const glyph = chat ? FIND_ICONS[row.tool === 'copilot' ? 'chat-copilot' : 'chat-claude'] : FIND_ICONS[row.type]
-  icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${glyph ?? FIND_ICONS.finished}</svg>`
+  if (row.type === 'answer') {
+    // an answer is done work: the drawn green tick, not a glyph in the 24 box
+    icon.innerHTML = OK_TICK_SVG
+  } else {
+    const glyph = chat ? FIND_ICONS[row.tool === 'copilot' ? 'chat-copilot' : 'chat-claude'] : FIND_ICONS[row.type]
+    icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${glyph ?? FIND_ICONS.finished}</svg>`
+  }
   const title = document.createElement('span')
   title.className = 'find-title'
   title.textContent = row.title

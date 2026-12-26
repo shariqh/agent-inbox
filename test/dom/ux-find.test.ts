@@ -279,6 +279,11 @@ describe('A3, A4 · the chips and what the list holds', () => {
     expect(findRowEl(`item:${ids.milestone}`)?.querySelector('.find-extra')?.textContent).toBe('Completed')
     expect(findRows().map((el) => el.querySelector('.find-icon')?.getAttribute('aria-label')))
       .toEqual(['Note', 'Answer', 'Finished', 'Note', 'Answer'])
+    for (const row of findRows()) {
+      const icon = row.querySelector('.find-icon')!
+      expect(icon.querySelector(':scope > svg.ok-tick') !== null, icon.getAttribute('aria-label') ?? '').toBe(icon.getAttribute('data-type') === 'answer')
+    }
+    expect(findRows().filter((row) => row.querySelector('.find-icon > svg.ok-tick')).length).toBeGreaterThan(0)
 
     await pressChip('answers')
     expect(chip('answers')?.getAttribute('aria-pressed')).toBe('true')

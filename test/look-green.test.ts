@@ -1,7 +1,10 @@
 // The green check: green is only a mark for done or landed. Every green word turns to ink; where it
 // means done it gets a drawn green tick. jsdom never resolves var() and never matches @media, so these
 // tests read the rules of public/style.css as text, through the reader in look-css.ts.
+import { writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { validateCase } from '../scripts/look-proof/cases.mjs'
 import { allRules, lookBlocks, readRepo, readersOf, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
@@ -157,5 +160,55 @@ describe('green only in marks, and every move listed (S20, P15)', () => {
       expect(now!.startsWith('deleted') || names.length > 0, row).toBe(true)
       for (const name of names) expect(Object.keys(declared), row).toContain(name)
     }
+  })
+})
+
+const CASE_NAMES = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline']
+const FAMILY_TOKENS: Record<string, string[]> = {
+  pink: ['--app-accent-mark', '--app-accent-soft', '--app-needs-dot'],
+  green: ['--app-success', '--app-success-soft', '--app-partly', '--app-half'],
+  red: ['--app-danger', '--app-missing-dots'],
+}
+const caseFile = (name: string): string => `scripts/look-proof/cases/${name}.json`
+
+// The text of a case's "allow" member: one family per line, in the case files' own layout.
+function allowText(): string {
+  const lines = Object.entries(FAMILY_TOKENS).map(([family, names]) => `    ${JSON.stringify(family)}: [${readersOf(css, names).map((one) => JSON.stringify(one)).join(', ')}]`)
+  return `  "allow": {\n${lines.join(',\n')}\n  },`
+}
+
+// LOOK_ALLOW_WRITE=1 rewrites the "allow" member of each case from the stylesheet, and no other line.
+function writeAllowTables(): void {
+  for (const name of CASE_NAMES) {
+    const lines = readRepo(caseFile(name)).split('\n')
+    const start = lines.findIndex((line) => line.startsWith('  "allow": {'))
+    if (start >= 0) {
+      const end = lines.findIndex((line, i) => i >= start && line === '  },')
+      lines.splice(start, end - start + 1, ...allowText().split('\n'))
+    } else {
+      const views = lines.findIndex((line) => line.startsWith('  "views":'))
+      lines.splice(views + 1, 0, ...allowText().split('\n'))
+    }
+    writeFileSync(resolve(import.meta.dirname, '..', caseFile(name)), lines.join('\n'))
+  }
+}
+
+describe('the allow tables (P14)', () => {
+  if (process.env.LOOK_ALLOW_WRITE === '1') writeAllowTables()
+  it.each(CASE_NAMES)('%s allows each family at the selectors that read its tokens', (name) => {
+    const json = JSON.parse(readRepo(caseFile(name)))
+    expect(json.allow).toEqual(Object.fromEntries(Object.entries(FAMILY_TOKENS).map(([family, names]) => [family, readersOf(css, names)])))
+    expect(validateCase(json)).toEqual([])
+  })
+  it('measures the green marks of Just landed and the ribbon in look-agents only', () => {
+    const marks = (name: string) => JSON.parse(readRepo(caseFile(name))).marks
+    expect(marks('look-agents')).toEqual(['.dashboard-outcome .ok-tick', '.landed-count .ok-tick', '.dash-ribbon-mark.outcome', '.dash-ribbon-key-outcome'])
+    for (const name of CASE_NAMES.filter((n) => n !== 'look-agents')) expect(marks(name), name).toBeUndefined()
+  })
+  it('sees each new green mark before it is measured', () => {
+    const sees = (name: string) => JSON.parse(readRepo(caseFile(name))).steps
+      .filter((step: { do: string }) => step.do === 'see').map((step: { selector: string }) => step.selector)
+    expect(sees('look-agents')).toEqual(expect.arrayContaining(['.landed-count:not([hidden])', '.dashboard-outcome > .ok-tick', '.dash-ribbon-mark.outcome']))
+    expect(sees('look-find')).toContain('.find-icon[data-type="answer"] > .ok-tick')
   })
 })

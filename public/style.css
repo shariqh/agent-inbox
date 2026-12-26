@@ -522,7 +522,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .disposition-menu[open] > summary { color: var(--app-text); }
 .disposition-btn { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); border: 1px solid transparent; background: var(--app-quiet); color: var(--app-muted); cursor: pointer; }
 .disposition-btn:not(.decline):hover { background: var(--app-quiet-hover); color: var(--app-text); }
-.disposition-btn.decline { color: var(--app-danger); }
+.disposition-btn.decline { border-color: transparent; color: var(--app-danger); }
 /* issue #217 — what the human told the asking agent's watcher. An explanation
    like .handled-refusal, not an error. */
 .wait-stop-note { margin-top: var(--sp-2); font-size: var(--fs-meta); color: var(--app-muted); white-space: normal; overflow-wrap: anywhere; }
@@ -593,7 +593,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .annotation { min-width: 0; max-width: 100%; overflow-wrap: anywhere; margin-top: var(--sp-1); color: var(--app-muted); }
 .actions { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .actions button { font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); border: 1px solid transparent; background: var(--app-quiet); color: var(--app-text); cursor: pointer; }
-.actions button.confirm { border-color: var(--app-danger); color: var(--app-danger); }
+.actions button.confirm { border-color: transparent; color: var(--app-danger); }
 .refusal-msg { font-size: var(--fs-meta); color: var(--app-muted); }
 /* a failed write's reason, parked beside its Send until the next attempt — the
    #status line auto-clears on the next successful poll, this must not (C3) */
@@ -1092,7 +1092,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   background: transparent;
   color: var(--app-muted);
 }
-.sidebar-collapse:hover { border-color: var(--app-border-strong); background: var(--app-rail-hover); color: var(--app-text); }
+.sidebar-collapse:hover { background: var(--app-rail-hover); color: var(--app-text); }
 .sidebar-collapse svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.25; }
 .sidebar-section-label {
   display: flex;
@@ -1121,7 +1121,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   box-shadow: none;
   cursor: pointer;
 }
-.project-disclosure-toggle:hover { border-color: var(--app-border-strong); }
+.project-disclosure-toggle:hover { background: var(--app-inset); color: var(--app-text); }
 .project-disclosure-toggle:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .project-disclosure-kicker { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 .project-disclosure-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); font-weight: 600; }
@@ -1543,7 +1543,7 @@ body.ask-front .inspector-resizer { display: block; }
 .queue-count { color: var(--app-on-mark); font-size: var(--fs-body); font-weight: 600; font-variant-numeric: tabular-nums; background: var(--app-accent-mark); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
 .queue-count[hidden] { display: none; }
 .queue-tools-toggle { margin-left: auto; padding: var(--sp-1) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
-.queue-tools-toggle:hover, .queue-tools-toggle[aria-expanded="true"] { border-color: var(--app-border-strong); color: var(--app-text); background: var(--app-inset); }
+.queue-tools-toggle:hover, .queue-tools-toggle[aria-expanded="true"] { background: var(--app-inset); color: var(--app-text); }
 .queue-tools { display: contents; }
 .queue-tools[hidden] { display: none; }
 /* #407: why the Review queue did not open. Out of sight but still in the
@@ -1561,7 +1561,7 @@ body.ask-front .inspector-resizer { display: block; }
   opacity: 1;
   white-space: nowrap;
 }
-.header-toggle:hover, .relay-btn:hover { border-color: var(--app-border-strong); color: var(--app-text); background: var(--app-inset); }
+.header-toggle:hover, .relay-btn:hover { background: var(--app-inset); color: var(--app-text); }
 .header-toggle.active { border-color: var(--app-edge); background: var(--app-inset); color: var(--app-text); }
 .queue-sort { margin-left: 0; color: var(--app-muted); opacity: 1; }
 .queue-sort select { min-height: 40px; border-color: var(--app-field-edge); background: var(--app-field); color: var(--app-text); }
@@ -1699,7 +1699,7 @@ a.link-file-action { text-decoration: none; }
    the same shape and size, a neutral border, dashed so that it differs by more than colour (the same 1px);
    a press says why it stays on the other Mac */
 .card-links .src-chip.hub-file-plain { color: var(--app-text-soft); border-color: var(--app-border); border-style: dashed; }
-.card-links .src-chip.hub-file-plain:hover { border-color: var(--app-border-strong); }
+.card-links .src-chip.hub-file-plain:hover { border-color: var(--app-edge); }
 .card-links .src-chip.hub-file-plain:hover .link-label { text-decoration: none; }
 .hub-file-plain + .link-file-action { border-color: var(--app-border); border-style: dashed; }
 .link-action-icon { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -1727,6 +1727,7 @@ a.link-file-action { text-decoration: none; }
   color: var(--app-text);
 }
 .opt-pill:hover, .reply-row button:hover, .compare-toggle:hover, .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
+.disposition-btn.decline:hover, .actions button.confirm:hover, .sp-actions .launch-action.danger:hover, .relay-settings button.connect-danger:hover, .connect-settings button.connect-danger:hover, .archive-stalled.confirm:hover { border-color: var(--app-danger); color: var(--app-danger); }
 .opt-pill.rec { border-color: var(--app-text); color: var(--app-text); font-weight: 600; }
 .reply-input { min-height: 44px; padding: var(--sp-2) var(--sp-2); border-color: var(--app-field-edge); border-radius: var(--radius-reply); background: var(--app-field); color: var(--app-text); }
 .reply-input:focus { outline: 2px solid var(--app-focus); outline-offset: 1px; }
@@ -2187,7 +2188,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sp-hint { color: var(--app-text); font-size: var(--fs-meta); }
 .sp-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--app-border); background: var(--app-inset); }
 .sp-actions .launch-action { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); background: var(--app-surface); font-size: var(--fs-meta); font-weight: 600; }
-.sp-actions .launch-action.danger { border-color: color-mix(in srgb, var(--app-danger) 55%, transparent); color: var(--app-danger); }
+.sp-actions .launch-action.danger { border-color: transparent; color: var(--app-danger); }
 .sp-actions .launch-action.sp-end { margin-left: auto; }
 .sp-actions-hint { align-self: center; color: var(--app-muted); font-size: var(--fs-meta); }
 .sp-note { padding: var(--sp-1) var(--sp-4); color: var(--app-text); font-size: var(--fs-meta); }
@@ -3078,7 +3079,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 }
 .relay-settings button.connect-primary { min-height: 40px; padding: 0 calc(var(--sp-4) + var(--sp-1)); font-weight: 600; border-radius: var(--radius-pill); border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 .relay-settings button.connect-primary:hover { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
-.relay-settings button.connect-danger { border-color: var(--app-danger); color: var(--app-danger); }
+.relay-settings button.connect-danger { border-color: transparent; color: var(--app-danger); }
 .relay-settings button:disabled, .relay-settings input:disabled { opacity: .55; cursor: default; }
 .rs-on, .rs-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-3); }
 .rs-where, .rs-state, .rs-said { font-size: var(--fs-body); overflow-wrap: anywhere; }
@@ -3759,7 +3760,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
 }
 .connect-settings button.connect-primary { min-height: 40px; padding: 0 calc(var(--sp-4) + var(--sp-1)); font-weight: 600; border-radius: var(--radius-pill); border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 .connect-settings button.connect-primary:hover { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
-.connect-settings button.connect-danger { border-color: var(--app-danger); color: var(--app-danger); }
+.connect-settings button.connect-danger { border-color: transparent; color: var(--app-danger); }
 .connect-settings button:disabled, .connect-settings input:disabled { opacity: .55; cursor: default; }
 .connect-hub p, .connect-confirm p { margin: 0 0 var(--sp-1); }
 .connect-hub-name { font-weight: 600; }
@@ -3831,9 +3832,9 @@ body.hub-reconnecting #status { display: none; }
 .reply-row > .handled-btn:not(.undo-btn) { min-height: 44px; padding: 0 var(--sp-22px); font-weight: 600; border-radius: var(--radius-pill); border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 .reply-row > .handled-btn:not(.undo-btn):hover { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 /* Resolve, Dismiss, Note and Change answer stay, quieter. A hand-off's Acknowledge (beside its menu) keeps its weight. */
-:is(.lb-card > .card, .nrow-card-compose) > .actions button { border-color: transparent; background: transparent; color: var(--app-muted); }
-:is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button { border-color: var(--app-border); background: var(--app-surface); color: var(--app-text); }
-:is(.lb-card > .card, .nrow-card-compose) > .actions button:hover { border-color: var(--app-border); color: var(--app-text); }
+:is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm) { border-color: transparent; background: transparent; color: var(--app-muted); }
+:is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button { border-color: transparent; background: var(--app-quiet); color: var(--app-text); }
+:is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-inset); color: var(--app-text); }
 /* The Inbox list row at rest is one line: the project dot, the title, the change marker, a chip that says
    something other than "waiting on you", and the short age. The rest is in the open card, and every part
    stays in the DOM. Scoped to the row's own lines: the open card under it and the session panel reuse
@@ -3875,7 +3876,7 @@ body.hub-reconnecting #status { display: none; }
 /* Each answer and its detail read as a pair, with more room between pairs than inside one. */
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .option + .option { margin-top: var(--sp-1); }
 /* Send waits quietly until there is something to send. */
-:is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .reply-row > .reply-input:placeholder-shown ~ button:not(.handled-btn) { opacity: .6; }
+:is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .reply-row > .reply-input:placeholder-shown ~ button:not(.handled-btn) { color: var(--app-muted); }
 /* In the open ask, Details is a quiet line under the question's one line; the only rule left is the one
    above the answers. */
 .nrow-card-scroll .card-context { margin-top: var(--sp-1); border-top: 0; }
@@ -3926,7 +3927,7 @@ body.hub-reconnecting #status { display: none; }
 .boards > .plans-header { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 .plans-head { display: flex; min-width: 0; align-items: baseline; gap: var(--sp-2); }
 .plans-view-toggle { margin-left: auto; padding: var(--sp-1) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
-.plans-view-toggle:hover, .plans-view-toggle[aria-expanded="true"] { border-color: var(--app-border-strong); color: var(--app-text); }
+.plans-view-toggle:hover, .plans-view-toggle[aria-expanded="true"] { background: var(--app-inset); color: var(--app-text); }
 .plans-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
 .plans-tools[hidden] { display: none; }
 .plans-notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin: 0; color: var(--app-text-soft); font-size: var(--fs-body); }
@@ -4010,7 +4011,7 @@ body.hub-reconnecting #status { display: none; }
 .stalled-fold[open] > summary::after { content: "Hide"; }
 .stalled-actions { display: flex; justify-content: flex-end; padding-bottom: var(--sp-2); }
 .archive-stalled { min-width: 14em; padding: var(--sp-2) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-body); text-align: center; cursor: pointer; }
-.archive-stalled.confirm { border-color: var(--app-danger); color: var(--app-danger); }
+.archive-stalled.confirm { border-color: transparent; color: var(--app-danger); }
 .archive-stalled[aria-disabled="true"] { color: var(--app-text-soft); cursor: default; }
 #boards .stalled-fold > .board { padding-inline: 0; }
 #boards .stalled-fold > .board[open] { padding-inline: var(--sp-4); }

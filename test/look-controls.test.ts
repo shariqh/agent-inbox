@@ -205,3 +205,32 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
     expect(rule(flat, ':is(.relay-card, .mission-node) .structured-code-copy:hover')).toBe('background: var(--app-quiet-hover);')
   })
 })
+
+/** The destructive buttons at rest: a quiet pill with red words and no visible edge. */
+export const DESTRUCTIVE: readonly string[] = [
+  '.disposition-btn.decline', '.actions button.confirm', '.sp-actions .launch-action.danger',
+  '.relay-settings button.connect-danger', '.connect-settings button.connect-danger', '.archive-stalled.confirm',
+]
+/** Their hover: the edge turns red and nothing else moves, so red words never sit on a raised grey. */
+export const DESTRUCTIVE_HOVER = '.disposition-btn.decline:hover, .actions button.confirm:hover, .sp-actions .launch-action.danger:hover, .relay-settings button.connect-danger:hover, .connect-settings button.connect-danger:hover, .archive-stalled.confirm:hover'
+
+describe('hovers, destructive buttons and the empty Send (S28, K43)', () => {
+  it.each(DESTRUCTIVE)('keeps red words on a destructive button\'s hover and changes only its edge: %s', (selector) => {
+    expect(rule(flat, selector)).toBe('border-color: transparent; color: var(--app-danger);')
+    expect(DESTRUCTIVE_HOVER.split(', ')).toContain(`${selector}:hover`)
+  })
+  it('draws the destructive hover after the shared hover group', () => {
+    expect(rule(flat, DESTRUCTIVE_HOVER)).toBe('border-color: var(--app-danger); color: var(--app-danger);')
+    expect(flat.indexOf(`${DESTRUCTIVE_HOVER} {`)).toBeGreaterThan(flat.indexOf('.reply-row button:hover, .compare-toggle:hover'))
+  })
+  it('leaves a confirming button red on Home\'s card', () => {
+    expect(rule(flat, ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm)')).toBe('border-color: transparent; background: transparent; color: var(--app-muted);')
+    expect(rule(flat, ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover')).toBe('border-color: transparent; background: var(--app-inset); color: var(--app-text);')
+  })
+  it.each(['.queue-tools-toggle:hover, .queue-tools-toggle[aria-expanded="true"]', '.header-toggle:hover, .relay-btn:hover', '.plans-view-toggle:hover, .plans-view-toggle[aria-expanded="true"]', '.project-disclosure-toggle:hover'])('%s hovers to the inset with ink words and no edge', (selector) => {
+    expect(rule(flat, selector)).toBe('background: var(--app-inset); color: var(--app-text);')
+  })
+  it('dims the empty Send by ink2 words, not opacity', () => {
+    expect(rule(flat, ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .reply-row > .reply-input:placeholder-shown ~ button:not(.handled-btn)')).toBe('color: var(--app-muted);')
+  })
+})

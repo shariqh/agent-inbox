@@ -321,7 +321,7 @@ describe('the answer area (UX ask, point 3)', () => {
     const actions = row(id)!.querySelector('.nrow-card-compose > .actions')!
     expect([...actions.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Resolve', 'Dismiss', 'Note'])
     expect(actions.querySelector('[data-shortcut-id="resolve"]')).not.toBeNull()
-    expect(rule(':is(.lb-card > .card, .nrow-card-compose) > .actions button')).toMatch(/border-color:\s*transparent/)
+    expect(rule(':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm)')).toMatch(/border-color:\s*transparent/)
   })
 })
 

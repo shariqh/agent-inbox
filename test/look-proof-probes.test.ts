@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  aimHover, armPress, boxesOf, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered,
+  aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered,
   offMeaning, paletteOf, pressResult,
 } from '../scripts/look-proof/measure.mjs'
-import type { ColourSample } from '../scripts/look-proof/measure.mjs'
+import type { ClipSample, ColourSample } from '../scripts/look-proof/measure.mjs'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fn = (...args: any[]) => any
@@ -654,6 +654,243 @@ describe('what is clipped away entirely', () => {
   it('boxesOf gives no box for what is clipped away, nor for what is inside it', () => {
     const found = boxes(window, ids.map((id) => `#${id}`)) as Record<string, unknown>
     expect(Object.entries(found).filter(([, b]) => b !== null).map(([s]) => s.slice(1)).sort()).toEqual(MEASURED)
+  })
+})
+
+describe('collectClips: how far content passes the edge', () => {
+  // jsdom has no layout: a rect per element id, a rect per text by its parent's id, and the sizes of #box stand in.
+  // jsdom 29.1.1 has no Range.getClientRects and no checkVisibility, so the describe assigns both and deletes them.
+  type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number; x: number; y: number }
+  const at = (right: number, bottom = 16, left = 0, top = 0): Rect =>
+    ({ left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top })
+  const EMPTY = at(0, 0)
+  let boxRects: Record<string, Rect> = {}
+  let textRects: Record<string, Rect> = {}
+  const range = window.Range.prototype as unknown as { getClientRects?: () => Rect[] }
+  const element = Element.prototype as unknown as { checkVisibility?: () => boolean }
+  const define = (id: string, sizes: Record<string, number>) => {
+    const el = document.getElementById(id) as HTMLElement
+    for (const [name, value] of Object.entries(sizes)) Object.defineProperty(el, name, { value, configurable: true })
+  }
+  const spill = (id: string) => {
+    const sample = (clips(window, 'main', []) as Array<{ path: string; spillX?: number | null; spillY?: number | null }>)
+      .find((c) => c.path.endsWith('#' + id))
+    return { spillX: sample?.spillX, spillY: sample?.spillY }
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = `<main><div id="box">Beds<span id="handle" style="position: absolute"></span><div id="kid">Loam</div>
+  <span id="badge" style="position: absolute">12</span><span id="gone" style="display: none">Gone</span>
+  <span id="toast" style="position: fixed">Saved</span>
+  <div id="cut" style="overflow-x: hidden; overflow-y: hidden"><span id="long">A long note</span></div>
+  <svg id="pic"></svg><span id="sr" class="vh" style="position: absolute; clip-path: inset(50%)">for screen readers</span>
+  <span id="wrap" style="display: contents"><span id="inner">Rows</span></span>
+  <div id="icon"><span id="iconsr" style="position: absolute; clip-path: inset(50%)">Close</span></div></div>
+<div id="hid" style="overflow-x: hidden; overflow-y: hidden">x</div><textarea id="ta">Soil</textarea></main>`
+    boxRects = { box: at(100, 20) }
+    textRects = {}
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (boxRects[this.id] ?? EMPTY) as unknown as DOMRect
+    })
+    range.getClientRects = function (this: Range) {
+      const id = this.startContainer.parentElement?.id
+      return id && textRects[id] ? [textRects[id]] : []
+    }
+    // CSSOM View, checkVisibility step 1: an element with no box (display: contents) gives false
+    element.checkVisibility = function (this: Element) {
+      return getComputedStyle(this).display !== 'contents'
+    }
+    define('box', { clientWidth: 100, clientHeight: 20, scrollWidth: 140, scrollHeight: 40 })
+  })
+  afterEach(() => {
+    delete range.getClientRects
+    delete element.checkVisibility
+  })
+
+  it('gives 0, not -Infinity, for a box whose only overflow is decoration', () => {
+    boxRects = { ...boxRects, handle: at(140), toast: at(300), gone: at(300) }
+    textRects = { toast: at(300), gone: at(300), sr: at(300) }
+    expect(spill('box')).toEqual({ spillX: 0, spillY: 0 })
+  })
+
+  it('counts the box\'s own text, a descendant\'s text, and a positioned descendant\'s text', () => {
+    textRects = { box: at(112) }
+    expect(spill('box').spillX).toBe(12)
+    textRects = { badge: at(130) }
+    expect(spill('box').spillX).toBe(30)
+    textRects = {}
+    boxRects = { ...boxRects, badge: at(130) }
+    expect(spill('box').spillX).toBe(0)
+  })
+
+  it('counts an in-flow descendant that holds text, and an svg', () => {
+    boxRects = { ...boxRects, kid: at(50, 35) }
+    textRects = { kid: at(50, 16) }
+    expect(spill('box')).toEqual({ spillX: 0, spillY: 15 })
+    boxRects = { box: at(100, 20), pic: at(125, 10) }
+    textRects = {}
+    expect(spill('box')).toEqual({ spillX: 25, spillY: 0 })
+  })
+
+  it('cuts text at the edge of a child that hides its overflow', () => {
+    textRects = { long: at(160) }
+    boxRects = { ...boxRects, cut: at(0, 20) }
+    define('cut', { clientWidth: 100, clientHeight: 20 })
+    expect(spill('box').spillX).toBe(0)
+    define('cut', { clientWidth: 110, clientHeight: 20 })
+    expect(spill('box').spillX).toBe(10)
+  })
+
+  it('walks through a display: contents wrapper', () => {
+    textRects = { inner: at(130) }
+    expect(spill('box').spillX).toBe(30)
+  })
+
+  it('does not take an in-flow element whose only text is for screen readers', () => {
+    boxRects = { ...boxRects, icon: at(150) }
+    textRects = { iconsr: at(150) }
+    expect(spill('box').spillX).toBe(0)
+  })
+
+  it('measures no spill for a box that is itself a form control or an image, or on an axis that is cut', () => {
+    define('hid', { scrollWidth: 50 })
+    define('ta', { scrollWidth: 50 })
+    expect(spill('hid').spillX).toBeNull()
+    expect(spill('ta')).toEqual({ spillX: null, spillY: null })
+  })
+
+  // the box as clippedText judges it: its path and the axes it flags
+  const judged = (id: string) => clippedText(clips(window, 'main', []) as ClipSample[])
+    .filter((c) => c.path.endsWith('#' + id)).map((c) => c.axes)
+
+  it('counts content that passes the top edge of a box that cuts nothing', () => {
+    boxRects = { box: at(100, 130, 0, 100), kid: at(50, 116, 0, 96) }
+    textRects = { kid: at(50, 116, 0, 96) }
+    define('box', { clientTop: 0, clientHeight: 30, scrollHeight: 40, scrollWidth: 100 })
+    expect(spill('box').spillY).toBe(4)
+    expect(judged('box')).toEqual([['y']])
+  })
+
+  it('counts content that passes the left edge', () => {
+    boxRects = { box: at(150, 20, 50) }
+    textRects = { box: at(90, 16, 44) }
+    define('box', { clientLeft: 0, clientWidth: 100, scrollWidth: 150, scrollHeight: 20 })
+    expect(spill('box').spillX).toBe(6)
+    expect(judged('box')).toEqual([['x']])
+  })
+
+  it('takes the larger of the two edges of an axis', () => {
+    boxRects = { box: at(100, 130, 0, 100) }
+    define('box', { clientHeight: 30 })
+    // 2 px past the top and 5 px past the bottom, then the other way round
+    textRects = { box: at(90, 135, 0, 98) }
+    expect(spill('box').spillY).toBe(5)
+    textRects = { box: at(90, 132, 0, 95) }
+    expect(spill('box').spillY).toBe(5)
+  })
+
+  it('cuts text at a cutting descendant\'s left edge too', () => {
+    boxRects = { box: at(150, 20, 50), cut: at(150, 20, 50) }
+    define('box', { clientWidth: 100 })
+    define('cut', { clientWidth: 100, clientHeight: 20 })
+    textRects = { long: at(100, 16, 30) }
+    expect(spill('box').spillX).toBe(0)
+  })
+})
+
+describe('collectControls: what a sticky or fixed bar covers', () => {
+  // jsdom has no layout and no elementFromPoint: a rect per element id, a scroll offset on the root (and on main where
+  // a test says so) and a stub elementFromPoint that returns one element stand in. jsdom's window is 1024 by 768.
+  type Place = { left: number; top: number; right: number; bottom: number; width: number; height: number; x: number; y: number }
+  const place = (left: number, top: number, width: number, height: number): Place =>
+    ({ left, top, right: left + width, bottom: top + height, width, height, x: left, y: top })
+  const NOTHING = place(0, 0, 0, 0)
+  const PLACES: Record<string, Place> = {
+    bar: place(0, 0, 400, 60), key: place(300, 10, 100, 40), open: place(310, 20, 60, 30), away: place(290, 0, 120, 60),
+    side: place(0, 90, 100, 60), menu: place(0, 140, 40, 10), free: place(10, 100, 60, 30), low: place(500, 300, 60, 30),
+    glass: place(480, 290, 100, 60), veil: place(480, 290, 100, 60), fab: place(520, 310, 20, 20),
+  }
+  const page = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null }
+  const scroll = (el: Element, top: number) => Object.defineProperty(el, 'scrollTop', { value: top, configurable: true })
+  // the stub elementFromPoint: whatever the point, the element with this id is on top
+  const onTop = (id: string) => {
+    const stub = vi.fn((_x: number, _y: number) => document.getElementById(id))
+    page.elementFromPoint = stub
+    return stub
+  }
+  const samples = () => controls(window, 'body', []) as Array<{ path: string; covered: unknown }>
+  const coveredOf = (id: string) => samples().find((c) => c.path.endsWith('button#' + id))?.covered
+
+  beforeEach(() => {
+    document.body.innerHTML = `<header id="bar" style="position: sticky; background-color: rgb(255, 255, 255)"><button id="key">Keyboard</button></header>
+<main><button id="open">Open</button><button id="free">Free</button><button id="low">Low</button></main>
+<nav id="away" style="position: fixed; display: none"><button>Menu</button></nav>
+<nav id="side" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="menu">Menu</button></nav>
+<div id="glass" style="position: fixed"></div><div id="veil" style="position: fixed; background-color: rgb(0, 0, 0); opacity: 0"></div>
+<button id="fab" style="position: fixed; background-color: rgb(0, 0, 0)">+</button>`
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (PLACES[this.id] ?? NOTHING) as unknown as DOMRect
+    })
+    scroll(document.documentElement, 440)
+    // the press tests above leave their stand-in on the document: start from jsdom's own, which has none
+    delete page.elementFromPoint
+  })
+  afterEach(() => {
+    delete (document.documentElement as unknown as { scrollTop?: number }).scrollTop
+    const main = document.querySelector('main')
+    if (main) delete (main as unknown as { scrollTop?: number }).scrollTop
+    delete page.elementFromPoint
+  })
+
+  it('covers nothing where the page has no elementFromPoint, as in jsdom', () => {
+    expect(page.elementFromPoint).toBeUndefined()
+    const all = samples()
+    expect(all.length).toBeGreaterThan(0)
+    for (const sample of all) expect(sample.covered).toEqual([])
+  })
+
+  it('records the part of a control a sticky bar draws over, by what is on top at its centre', () => {
+    const stub = onTop('key')
+    expect(coveredOf('open')).toEqual([{ x: 310, y: 20, width: 60, height: 30 }])
+    expect(stub).toHaveBeenCalledWith(340, 35)
+  })
+
+  it('records the part of a control a fixed bar draws over', () => {
+    const stub = onTop('side')
+    expect(coveredOf('free')).toEqual([{ x: 10, y: 100, width: 60, height: 30 }])
+    expect(stub).toHaveBeenCalledWith(40, 115)
+  })
+
+  it('records nothing where the control itself is on top', () => {
+    onTop('open')
+    expect(coveredOf('open')).toEqual([])
+  })
+
+  it('never takes a bar that holds the control, nor one not displayed', () => {
+    const stub = onTop('key')
+    expect(coveredOf('key')).toEqual([])
+    // the centre of #key, which #bar holds and the undisplayed #away would cover
+    expect(stub).not.toHaveBeenCalledWith(350, 30)
+  })
+
+  it('takes no bar that paints nothing, nor one that is a control', () => {
+    // transparent, then opacity: 0, then a fixed button
+    for (const id of ['glass', 'veil', 'fab']) {
+      onTop(id)
+      expect(coveredOf('low')).toEqual([])
+    }
+  })
+
+  it('takes no bar on a page nothing scrolled, and a sticky bar only when what scrolled holds it', () => {
+    scroll(document.documentElement, 0)
+    const stub = onTop('key')
+    expect(coveredOf('open')).toEqual([])
+    expect(stub).not.toHaveBeenCalledWith(340, 35)
+    // main scrolled, the root still not: main does not hold the sticky #bar, but a fixed bar needs only some scrolled ancestor
+    scroll(document.querySelector('main') as Element, 50)
+    expect(coveredOf('open')).toEqual([])
+    onTop('side')
+    expect(coveredOf('free')).toEqual([{ x: 10, y: 100, width: 60, height: 30 }])
   })
 })
 

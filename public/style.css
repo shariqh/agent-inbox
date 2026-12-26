@@ -684,10 +684,19 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .rail-tab:hover { background: color-mix(in srgb, var(--app-text) 6%, transparent); }
 .rail-tab.quiet { color: var(--app-text-soft); }
 .rail-tab[aria-selected="true"] { opacity: 1; font-weight: 600; }
-.rail-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: color-mix(in srgb, var(--app-text) 35%, transparent); }
+.rail-dot:not(.project-disc) { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: color-mix(in srgb, var(--app-text) 35%, transparent); }
 .rail-dot.all { background: var(--app-edge); }
 .rail-tab.unknown .rail-dot { background: color-mix(in srgb, var(--app-text) 28%, transparent); }
 .rail-tab.unknown .rail-name { font-style: italic; color: var(--app-muted); }
+/* A project's mark: a 14 px disc with its letter, coloured by the slot the element (or an ancestor) carries. The 9 px letter is drawn, outside the 11 px type floor (test/look-shape.test.ts). */
+.project-disc { display: inline-grid; place-items: center; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--slot, var(--app-p-stone)); color: var(--slot-letter, var(--app-p-stone-letter)); font-size: 9px; font-weight: 700; font-style: normal; line-height: 1; letter-spacing: normal; text-transform: none; vertical-align: middle; }
+[data-slot="1"] { --slot: var(--app-p1); --slot-letter: var(--app-p1-letter); --slot-band: var(--app-p1-band); }
+[data-slot="2"] { --slot: var(--app-p2); --slot-letter: var(--app-p2-letter); --slot-band: var(--app-p2-band); }
+[data-slot="3"] { --slot: var(--app-p3); --slot-letter: var(--app-p3-letter); --slot-band: var(--app-p3-band); }
+[data-slot="4"] { --slot: var(--app-p4); --slot-letter: var(--app-p4-letter); --slot-band: var(--app-p4-band); }
+[data-slot="5"] { --slot: var(--app-p5); --slot-letter: var(--app-p5-letter); --slot-band: var(--app-p5-band); }
+[data-slot="6"] { --slot: var(--app-p6); --slot-letter: var(--app-p6-letter); --slot-band: var(--app-p6-band); }
+[data-slot="stone"] { --slot: var(--app-p-stone); --slot-letter: var(--app-p-stone-letter); --slot-band: var(--app-p-stone-band); }
 .rail-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail-badge { font-size: var(--fs-small); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 12%, transparent); }
 .rail-badge.escalated { background: color-mix(in srgb, var(--app-danger) 18%, transparent); color: color-mix(in srgb, var(--app-danger) 80%, var(--app-text)); font-weight: 600; }
@@ -1212,7 +1221,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .rail-tab { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); color: var(--app-muted); font-size: var(--fs-meta); }
 .rail-tab:hover { background: var(--app-rail-hover); color: var(--app-text); }
 .rail-tab[aria-selected="true"] { background: var(--app-rail-current); color: var(--app-text); box-shadow: var(--app-rail-current-shadow); }
-.rail-dot { width: 7px; height: 7px; }
+.rail-dot:not(.project-disc) { width: 6px; height: 6px; margin-inline: var(--sp-1); }
 .rail-badge { background: var(--app-count); color: var(--app-muted); font-size: var(--fs-small); }
 .rail-badge.escalated { background: var(--app-accent-mark); color: var(--app-on-mark); font-weight: 600; }
 #rail .rail-badge:not(.escalated) { background: var(--app-bg); }
@@ -1274,7 +1283,7 @@ body.sidebar-collapsed #rail .rail-badge {
 }
 body.sidebar-collapsed #rail .rail-row { justify-content: center; }
 body.sidebar-collapsed #rail .rail-tab { position: relative; min-height: 34px; justify-content: center; padding: var(--sp-2); }
-body.sidebar-collapsed #rail .rail-dot { width: 9px; height: 9px; }
+body.sidebar-collapsed #rail .rail-dot:not(.project-disc) { width: 9px; height: 9px; }
 body.sidebar-collapsed .agent-pick {
   position: relative;
   display: grid;

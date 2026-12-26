@@ -2,7 +2,7 @@
 // means done it gets a drawn green tick. jsdom never resolves var() and never matches @media, so these
 // tests read the rules of public/style.css as text, through the reader in look-css.ts.
 import { describe, expect, it } from 'vitest'
-import { allRules, readRepo, rule, stripComments, topLevel } from './look-css.js'
+import { allRules, lookBlocks, readRepo, readersOf, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
@@ -125,5 +125,37 @@ describe("Find's answer tick (M24)", () => {
   it('draws it 16 px in the 20 px icon box, at the tick stroke', () => {
     expect(rule(flat, '.find-icon .ok-tick')).toMatch(/width: 16px;[^}]*height: 16px;[^}]*margin: auto;[^}]*stroke-width: 2\.2;/)
     expect(readRepo('public/app.js')).not.toMatch(/^\s*answer: '<circle/m)
+  })
+})
+
+const GREEN_MARKS = [
+  '.bar-fill', '.board.complete .bar-fill', '.dash-ribbon-key-outcome', '.dash-ribbon-mark.outcome', '.landed-count',
+  '.mission-node.mission-done', '.mission-result.outcome > span:first-child::before', '.ok-tick', '.outcome-label::before',
+  '.pickup.picked::before', '.pl-bar > i', '.relay-dot.outcome', '.sc-bar [data-seg="done"]',
+  '.structured-code-status[data-state="success"]::before',
+]
+
+describe('green only in marks, and every move listed (S20, P15)', () => {
+  it('reads a green token only in the drawn marks', () => {
+    expect(readersOf(css, ['--app-success', '--app-success-soft', '--app-partly', '--app-half'])).toEqual([...GREEN_MARKS].sort())
+  })
+  it('lists each green move once, at the base of look/1-green', () => {
+    const declared = lookBlocks(css).light
+    const text = readRepo('design/one-at-a-time/release-1-colour-moves.md')
+    expect(text.split('\n')[0]).toBe('# Release 1: the colour moves of the ink and green steps')
+    const at = text.indexOf('\n## look/1-green')
+    expect(at).toBeGreaterThan(0)
+    const rows = text.slice(at).split('\n').filter((line) => /^\| \d+ \|/.test(line))
+    expect(rows).toHaveLength(35)
+    expect(new Set(rows.map((row) => row.split('|')[1]!.trim())).size).toBe(35)
+    for (const row of rows) {
+      const [, , selector, meaning, was, now] = row.split('|').map((cell) => cell.trim())
+      expect(selector, row).toMatch(/^`[^`]+`$/)
+      expect(meaning, row).not.toBe('')
+      expect(was, row).toBe('green')
+      const names = [...now!.matchAll(/var\(--(app-[a-z0-9-]+)\)/g)].map((m) => `--${m[1]}`)
+      expect(now!.startsWith('deleted') || names.length > 0, row).toBe(true)
+      for (const name of names) expect(Object.keys(declared), row).toContain(name)
+    }
   })
 })

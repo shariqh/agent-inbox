@@ -240,6 +240,15 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('look-cards', (view) => (view === 'guest' ? GUEST_CARDS : CARDS)),
 }
 
+/** Each combination's list in TODAY; a combination with none fails here, before its run starts. */
+function todayOf(ids: string[]): Record<string, string[]> {
+  const missing = ids.filter((id) => !Object.hasOwn(TODAY, id))
+  if (missing.length > 0) {
+    throw new Error(`TODAY has no list for ${missing.join(', ')}: add one (empty until a run finds something) before running its case`)
+  }
+  return Object.fromEntries(ids.map((id) => [id, TODAY[id]!]))
+}
+
 // home-today's own checks
 // the Mac whose folder each view's combinations use
 const MAC: Record<View, string> = { 'this-mac': 'laptop', 'other-mac': 'studio', guest: 'studio' }
@@ -376,7 +385,7 @@ async function proveCase(name: string, view: View): Promise<void> {
   const c = LOADED[name]!
   const isPage = c.page !== undefined
   const combos = expandCase(c, { views: [view] })
-  const today = Object.fromEntries(combos.map((x) => [x.id, TODAY[x.id]!]))
+  const today = todayOf(combos.map((x) => x.id))
   // each combination's steps, as the tool runs them at its size
   const stepsOf = Object.fromEntries(combos.map((x) => [x.id, stepsFor(c, view, `${x.width}x${x.height}` as SizeName)]))
   const tmp = scratchDir('look-proof-live-')
@@ -720,6 +729,14 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
 describe('TODAY', () => {
   it('names every combination of every case, and nothing else', () => {
     expect(Object.keys(TODAY).sort()).toEqual(CASES.flatMap((name) => expandCase(LOADED[name]!).map((x) => x.id)).sort())
+  })
+
+  it('refuses a combination with no list before a run starts, and gives each other its own', () => {
+    const id = 'home-today-this-mac-dark-1440x900'
+    expect(todayOf([id])).toEqual({ [id]: TODAY[id] })
+    expect(() => todayOf([id, 'look-attic-this-mac-dark-1440x900', 'look-attic-guest-dark-1440x900'])).toThrow(
+      'TODAY has no list for look-attic-this-mac-dark-1440x900, look-attic-guest-dark-1440x900: add one (empty until a run finds something) before running its case',
+    )
   })
 
   it('the README states how many lines each case has in TODAY', () => {

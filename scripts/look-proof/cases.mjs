@@ -249,7 +249,7 @@ export function validateCase(json) {
     if (Array.isArray(json.pairs)) {
       json.pairs.forEach((p, i) => {
         if (!isObject(p) || !isText(p.a) || !isText(p.b)) out.push(`pairs ${i + 1}: a and b are required`)
-        else if (!(p.normal > 0) || !(p.simulated > 0) || typeof p.normal !== 'number' || typeof p.simulated !== 'number') {
+        else if (!(Number.isFinite(p.normal) && p.normal > 0) || !(Number.isFinite(p.simulated) && p.simulated > 0)) {
           out.push(`pairs ${i + 1}: normal and simulated must be numbers above 0`)
         }
         if (isObject(p) && isText(p.a) && isText(p.b)) {

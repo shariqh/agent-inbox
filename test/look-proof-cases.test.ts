@@ -329,6 +329,10 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['pairs 1: normal and simulated must be numbers above 0'])
     c.pairs = [{ a: '.p1', b: '.p2', normal: '12', simulated: 6 }]
     expect(validateCase(c)).toEqual(['pairs 1: normal and simulated must be numbers above 0'])
+    c.pairs = [{ a: '.p1', b: '.p2', normal: Infinity, simulated: 6 }]
+    expect(validateCase(c)).toEqual(['pairs 1: normal and simulated must be numbers above 0'])
+    c.pairs = [{ a: '.p1', b: '.p2', normal: 12, simulated: Infinity }]
+    expect(validateCase(c)).toEqual(['pairs 1: normal and simulated must be numbers above 0'])
   })
 
   it('refuses a cvd exception without both selectors, a reason, or known themes', () => {

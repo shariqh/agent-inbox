@@ -2,6 +2,9 @@
 export type RGBA = [number, number, number, number]
 export type Box = { x: number; y: number; width: number; height: number }
 
+/** The colour stops of the first gradient on the way up; `at` is how many entries of `backgrounds` lie nearer than it. */
+export type GradientSample = { at: number; stops: RGBA[] }
+
 export type TextSample = {
   path: string
   text: string
@@ -10,9 +13,10 @@ export type TextSample = {
   /** nearest first */
   backgrounds: RGBA[]
   image: boolean
+  gradient?: GradientSample | null
   excepted: boolean
 }
-export type MarkSample = { path: string; fill: RGBA | null; backgrounds: RGBA[]; image?: boolean }
+export type MarkSample = { path: string; fill: RGBA | null; backgrounds: RGBA[]; image?: boolean; gradient?: GradientSample | null }
 
 export type ContrastFailure = { path: string; text: string; ratio: number }
 export type MarkFailure = { path: string; ratio: number }
@@ -22,6 +26,8 @@ export type UnmeasuredMark = { path: string; reason: string }
 export const USED_METHODS: readonly string[]
 export function missingMethods(protocol: { domains?: Array<{ domain: string; commands?: Array<{ name: string }> }> }, used: readonly string[]): string[]
 
+/** The colour tokens of a computed `background-image` made of linear gradients; `[]` for none, null for anything else. */
+export function gradientStops(css: string): string[] | null
 export function composite(top: RGBA, bottom: RGBA): RGBA
 export function contrastRatio(fg: RGBA, bg: RGBA): number
 export function contrastFailures(texts: TextSample[], floor?: number): { failures: ContrastFailure[]; unmeasured: UnmeasuredText[] }

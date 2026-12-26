@@ -63,14 +63,64 @@ function settle(backgrounds) {
   return under && under[3] >= OPAQUE ? under : null
 }
 
-/** Why a sample cannot be measured, or the ratio of its fill over its backgrounds. */
-function judge(fill, opacity, backgrounds, image) {
+// A colour token in a computed gradient; the page functions carry their own copy of this pattern.
+const COLOUR_TOKEN = /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-fA-F]{3,8}\b|\btransparent\b/g
+
+/**
+ * Every colour token of every layer of a computed `background-image`, in order, when each layer is a
+ * linear or repeating-linear gradient; `[]` for `none`; null when a layer is anything else or has no colour.
+ */
+export function gradientStops(css) {
+  const text = String(css ?? '').trim()
+  if (text === '' || text === 'none') return []
+  const layers = []
+  let depth = 0
+  let start = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '(') depth++
+    else if (text[i] === ')') depth--
+    else if (text[i] === ',' && depth === 0) {
+      layers.push(text.slice(start, i))
+      start = i + 1
+    }
+  }
+  layers.push(text.slice(start))
+  const stops = []
+  for (const layer of layers) {
+    const body = layer.trim()
+    if (!/^(?:repeating-)?linear-gradient\(/.test(body)) return null
+    const tokens = body.match(COLOUR_TOKEN)
+    if (!tokens) return null
+    stops.push(...tokens)
+  }
+  return stops
+}
+
+/**
+ * Why a sample cannot be measured, or the ratio of its fill over its backgrounds. Over a gradient the
+ * ratio is the lowest of the stops, each laid in at `gradient.at` among the backgrounds.
+ */
+function judge(fill, opacity, backgrounds, image, gradient) {
   if (image) return { reason: 'over an image or gradient' }
   if (!fill) return { reason: 'no colour to measure' }
-  const under = settle(backgrounds)
-  if (!under) return { reason: 'backgrounds never become opaque' }
+  if (!gradient) {
+    const under = settle(backgrounds)
+    if (!under) return { reason: 'backgrounds never become opaque' }
+    return { ratio: ratioOver(fill, opacity, under) }
+  }
+  if (gradient.stops.length === 0) return { reason: 'over an image or gradient' }
+  let lowest = Infinity
+  for (const stop of gradient.stops) {
+    const under = settle([...backgrounds.slice(0, gradient.at), stop, ...backgrounds.slice(gradient.at)])
+    if (!under) return { reason: 'backgrounds never become opaque' }
+    lowest = Math.min(lowest, ratioOver(fill, opacity, under))
+  }
+  return { ratio: lowest }
+}
+
+function ratioOver(fill, opacity, under) {
   const shown = composite([fill[0], fill[1], fill[2], fill[3] * opacity], under)
-  return { ratio: contrastRatio(shown, under) }
+  return contrastRatio(shown, under)
 }
 
 /**
@@ -82,7 +132,7 @@ export function contrastFailures(texts, floor = 4.5) {
   const unmeasured = []
   for (const t of texts) {
     if (t.excepted) continue
-    const r = judge(t.color, t.opacity, t.backgrounds, t.image)
+    const r = judge(t.color, t.opacity, t.backgrounds, t.image, t.gradient)
     if (r.reason) unmeasured.push({ path: t.path, text: t.text, reason: r.reason })
     else if (r.ratio < floor) failures.push({ path: t.path, text: t.text, ratio: twoPlaces(r.ratio) })
   }
@@ -94,7 +144,7 @@ export function markFailures(marks, floor = 3) {
   const failures = []
   const unmeasured = []
   for (const m of marks) {
-    const r = judge(m.fill, 1, m.backgrounds, m.image === true)
+    const r = judge(m.fill, 1, m.backgrounds, m.image === true, m.gradient)
     if (r.reason) unmeasured.push({ path: m.path, reason: r.reason })
     else if (r.ratio < floor) failures.push({ path: m.path, ratio: twoPlaces(r.ratio) })
   }
@@ -249,7 +299,9 @@ export function pressResult(win) {
 /**
  * Every rendered, visible piece of text under `scope`, one sample per element that holds it: the colour as bytes
  * (text fill, alpha included), the opacity of the element and its ancestors, and the backgrounds from
- * the element up to the first opaque one. `image` is set when an image or gradient is met on the way.
+ * the element up to the first opaque one. The first gradient met on the way is `gradient` (its colour stops, and `at`,
+ * how many backgrounds lie nearer); `image` is set when a second gradient, or an image or a gradient that cannot
+ * be read, is met.
  * `exceptions` are `{ selector }` objects or plain selectors; text inside a match is `excepted`.
  */
 export function collectTexts(win, scope, exceptions) {
@@ -272,6 +324,30 @@ export function collectTexts(win, scope, exceptions) {
     ctx.fillRect(0, 0, 1, 1)
     const d = ctx.getImageData(0, 0, 1, 1).data
     return [d[0], d[1], d[2], d[3] / 255]
+  }
+  // the colour tokens of a computed gradient (this copy repeats gradientStops): null unless every layer is linear
+  const stopsOf = (css) => {
+    const layers = []
+    let depth = 0
+    let start = 0
+    for (let i = 0; i < css.length; i++) {
+      if (css[i] === '(') depth++
+      else if (css[i] === ')') depth--
+      else if (css[i] === ',' && depth === 0) {
+        layers.push(css.slice(start, i))
+        start = i + 1
+      }
+    }
+    layers.push(css.slice(start))
+    const found = []
+    for (const layer of layers) {
+      const body = layer.trim()
+      if (!/^(?:repeating-)?linear-gradient\(/.test(body)) return null
+      const tokens = body.match(/(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-fA-F]{3,8}\b|\btransparent\b/g)
+      if (!tokens) return null
+      found.push(...tokens)
+    }
+    return found
   }
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>
@@ -312,11 +388,18 @@ export function collectTexts(win, scope, exceptions) {
     if (!(opacity > 0)) continue
     const backgrounds = []
     let image = false
+    let gradient = null
     for (let e = el; e; e = e.parentElement) {
       const s = win.getComputedStyle(e)
       if (s.backgroundImage && s.backgroundImage !== 'none') {
-        image = true
-        break
+        // the first gradient is measured at its stops; a second one, or one that cannot be read, is an image
+        const tokens = gradient ? null : stopsOf(s.backgroundImage)
+        const stops = tokens && tokens.length ? tokens.map(bytes) : null
+        if (!stops || stops.includes(null)) {
+          image = true
+          break
+        }
+        gradient = { at: backgrounds.length, stops }
       }
       const bg = bytes(s.backgroundColor)
       if (bg && bg[3] > 0) backgrounds.push(bg)
@@ -329,6 +412,7 @@ export function collectTexts(win, scope, exceptions) {
       opacity,
       backgrounds,
       image,
+      gradient,
       excepted: excepted(el),
     })
   }
@@ -357,6 +441,30 @@ export function collectMarks(win, selectors) {
     ctx.fillRect(0, 0, 1, 1)
     const d = ctx.getImageData(0, 0, 1, 1).data
     return [d[0], d[1], d[2], d[3] / 255]
+  }
+  // the colour tokens of a computed gradient (this copy repeats gradientStops): null unless every layer is linear
+  const stopsOf = (css) => {
+    const layers = []
+    let depth = 0
+    let start = 0
+    for (let i = 0; i < css.length; i++) {
+      if (css[i] === '(') depth++
+      else if (css[i] === ')') depth--
+      else if (css[i] === ',' && depth === 0) {
+        layers.push(css.slice(start, i))
+        start = i + 1
+      }
+    }
+    layers.push(css.slice(start))
+    const found = []
+    for (const layer of layers) {
+      const body = layer.trim()
+      if (!/^(?:repeating-)?linear-gradient\(/.test(body)) return null
+      const tokens = body.match(/(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-fA-F]{3,8}\b|\btransparent\b/g)
+      if (!tokens) return null
+      found.push(...tokens)
+    }
+    return found
   }
   const segment = (el) => {
     const raw = el.className && typeof el.className === 'object' ? el.className.baseVal : el.className
@@ -394,17 +502,23 @@ export function collectMarks(win, selectors) {
       if (fill) fill = [fill[0], fill[1], fill[2], fill[3] * opacity]
       const backgrounds = []
       let image = false
+      let gradient = null
       for (let e = el.parentElement; e; e = e.parentElement) {
         const s = win.getComputedStyle(e)
         if (s.backgroundImage && s.backgroundImage !== 'none') {
-          image = true
-          break
+          const tokens = gradient ? null : stopsOf(s.backgroundImage)
+          const stops = tokens && tokens.length ? tokens.map(bytes) : null
+          if (!stops || stops.includes(null)) {
+            image = true
+            break
+          }
+          gradient = { at: backgrounds.length, stops }
         }
         const bg = bytes(s.backgroundColor)
         if (bg && bg[3] > 0) backgrounds.push(bg)
         if (bg && bg[3] >= 1) break
       }
-      out.push({ path: pathOf(el), fill, backgrounds, image })
+      out.push({ path: pathOf(el), fill, backgrounds, image, gradient })
     }
   }
   return out

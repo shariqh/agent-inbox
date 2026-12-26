@@ -14,6 +14,24 @@ type Fn = (...args: any[]) => any
 const send = (fn: Fn) => (w: unknown, a?: unknown, b?: unknown) =>
   new Function('w', 'a', 'b', 'return (' + fn.toString() + ')(w, a, b)')(w, a, b)
 
+// A canvas whose pixel is the last colour set (rgb or rgba; anything else, an empty string included, is clear),
+// so a walk that reads backgrounds sees what jsdom computes. Other probe tests reuse it.
+function parsingCanvas() {
+  let fill = ''
+  const ctx = {
+    clearRect() {},
+    fillRect() {},
+    get fillStyle() { return fill },
+    set fillStyle(v: string) { fill = v },
+    getImageData: () => {
+      const m = /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\s*\)$/.exec(fill)
+      if (!m) return { data: [0, 0, 0, 0] }
+      return { data: [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 255 : Math.round(Number(m[4]) * 255)] }
+    },
+  }
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+}
+
 const install = send(installRecorder)
 const mark = send(markPress)
 const aim = send(aimPress)
@@ -344,5 +362,55 @@ describe('what is not rendered', () => {
   it('takes every element with a box as rendered where checkVisibility is missing, as in jsdom', () => {
     expect(proto.checkVisibility).toBeUndefined()
     expect(measured().texts).toEqual(['Clipped', 'Clipped inside', 'Decline', 'Details', 'Hidden', 'Seen', 'Shown'])
+  })
+})
+
+describe('a gradient on the way up', () => {
+  const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
+  const GRADIENT = 'linear-gradient(rgb(255, 255, 255), rgb(239, 239, 239))'
+  type Sample = { gradient: { at: number; stops: number[][] } | null; image: boolean; backgrounds: number[][] }
+
+  // jsdom computes no background-image, so the chosen elements are given one
+  function giveGradients(ids: string[]) {
+    const real = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
+      const style = real(el, pseudo)
+      if (!ids.includes(el.id) && !(el === document.body && ids.includes('body'))) return style
+      return new Proxy(style, {
+        get: (target, key) => {
+          if (key === 'backgroundImage') return GRADIENT
+          const value = Reflect.get(target, key) as unknown
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+    })
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="g"><span id="t">Key</span></div>'
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(BOX)
+    parsingCanvas()
+  })
+
+  it('collectTexts records the first gradient and where it sits', () => {
+    giveGradients(['g'])
+    const [key] = texts(window, '#g', []) as Sample[]
+    expect(key?.gradient?.at).toBe(0)
+    expect(key?.gradient?.stops).toHaveLength(2)
+    expect(key?.image).toBe(false)
+  })
+
+  it('collectTexts takes a second gradient as an image', () => {
+    giveGradients(['g', 'body'])
+    const [key] = texts(window, '#g', []) as Sample[]
+    expect(key?.image).toBe(true)
+  })
+
+  it('collectMarks records the first gradient above the mark', () => {
+    giveGradients(['g'])
+    const [mark] = marks(window, ['#t']) as Sample[]
+    expect(mark?.gradient?.at).toBe(0)
+    expect(mark?.gradient?.stops).toHaveLength(2)
+    expect(mark?.image).toBe(false)
   })
 })

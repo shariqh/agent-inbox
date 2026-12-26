@@ -7,6 +7,7 @@ import {
   composite,
   contrastFailures,
   contrastRatio,
+  gradientStops,
   markFailures,
   missingMethods,
   movedBoxes,
@@ -116,6 +117,81 @@ describe('contrastFailures', () => {
   it('takes another floor', () => {
     const s = sample({ color: [0x77, 0x77, 0x77, 1] })
     expect(contrastFailures([s], 4).failures).toEqual([])
+  })
+})
+
+describe('gradientStops', () => {
+  it('reads linear and repeating-linear layers', () => {
+    expect(gradientStops('linear-gradient(rgb(255, 255, 255) 0%, rgb(239, 239, 239) 100%)')).toEqual(['rgb(255, 255, 255)', 'rgb(239, 239, 239)'])
+    expect(gradientStops('linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.09) 48%)')).toEqual([
+      'rgba(255, 255, 255, 0.2)',
+      'rgba(255, 255, 255, 0.09)',
+    ])
+    expect(gradientStops('repeating-linear-gradient(-45deg, color(srgb 0.6 0.6 0.6 / 0.4) 0px 1.5px, rgba(0, 0, 0, 0) 1.5px 5px)')).toEqual([
+      'color(srgb 0.6 0.6 0.6 / 0.4)',
+      'rgba(0, 0, 0, 0)',
+    ])
+    expect(gradientStops('linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6)), linear-gradient(rgb(7, 8, 9), rgb(10, 11, 12))')).toEqual([
+      'rgb(1, 2, 3)',
+      'rgb(4, 5, 6)',
+      'rgb(7, 8, 9)',
+      'rgb(10, 11, 12)',
+    ])
+    expect(gradientStops('none')).toEqual([])
+  })
+
+  it('refuses what is not a linear gradient', () => {
+    expect(gradientStops('url("x.png")')).toBeNull()
+    expect(gradientStops('radial-gradient(circle, rgb(0, 0, 0) 1px, rgba(0, 0, 0, 0) 2px)')).toBeNull()
+    expect(gradientStops('linear-gradient(rgb(0, 0, 0), rgb(255, 255, 255)), url("x.png")')).toBeNull()
+  })
+})
+
+describe('text and marks over a gradient', () => {
+  it('measures text over a gradient at its weakest stop', () => {
+    const s = sample({ color: [119, 119, 119, 1], backgrounds: [WHITE], gradient: { at: 0, stops: [WHITE, [238, 238, 238, 1]] } })
+    const { failures, unmeasured } = contrastFailures([s])
+    expect(failures.map((f) => f.ratio)).toEqual([3.86])
+    expect(unmeasured).toEqual([])
+  })
+
+  it('passes ink2 on the light key cap gradient', () => {
+    const s = sample({
+      color: [0x52, 0x52, 0x52, 1],
+      backgrounds: [WHITE],
+      gradient: { at: 0, stops: [[0xff, 0xff, 0xff, 1], [0xfb, 0xfb, 0xfb, 1], [0xef, 0xef, 0xef, 1]] },
+    })
+    expect(contrastFailures([s])).toEqual({ failures: [], unmeasured: [] })
+  })
+
+  it("lays a translucent gradient over the element's own background", () => {
+    const s = sample({
+      color: [208, 208, 208, 1],
+      backgrounds: [[42, 42, 42, 1]],
+      gradient: { at: 0, stops: [[255, 255, 255, 0.14], [255, 255, 255, 0.06]] },
+    })
+    expect(contrastFailures([s]).failures).toEqual([])
+    expect(contrastFailures([s], 6).failures[0]?.ratio).toBe(5.95)
+  })
+
+  it('keeps nearer translucent backgrounds above the gradient', () => {
+    const s = sample({ color: WHITE, backgrounds: [[0, 0, 0, 0.5], WHITE], gradient: { at: 1, stops: [WHITE] } })
+    expect(contrastFailures([s]).failures[0]?.ratio).toBe(3.98)
+  })
+
+  it('puts a gradient with no stops in unmeasured', () => {
+    const { failures, unmeasured } = contrastFailures([sample({ gradient: { at: 0, stops: [] } })])
+    expect(failures).toEqual([])
+    expect(unmeasured).toHaveLength(1)
+    expect(unmeasured[0]?.reason).toMatch(/image/)
+  })
+
+  it('measures a mark over a gradient at its weakest stop', () => {
+    const { failures, unmeasured } = markFailures([
+      { path: 'dot', fill: BLACK, backgrounds: [WHITE], gradient: { at: 0, stops: [WHITE, [80, 80, 80, 1]] } },
+    ])
+    expect(unmeasured).toEqual([])
+    expect(failures[0]?.ratio).toBe(2.6)
   })
 })
 

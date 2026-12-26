@@ -126,7 +126,7 @@ describe('chosen states and links in ink (K11, S16)', () => {
     const readers = allRules(css).filter((r) => r.selector !== ':root' && r.selector !== ':root[data-theme="dark"]' && /var\(--app-accent-soft\)/.test(r.body)).map((r) => r.selector)
     expect(readers.filter((selector) => !SOFT.includes(selector))).toEqual([])
   })
-  it.each(['.settings-tab[aria-selected="true"]', '.settings-segment input:checked + span', '.header-toggle.active', '.sp-option.rec'])('%s is ink words on the inset fill', (selector) => {
+  it.each(['.settings-tab[aria-selected="true"]', '.header-toggle.active', '.sp-option.rec'])('%s is ink words on the inset fill', (selector) => {
     expect(rule(flat, selector)).toMatch(/background: var\(--app-inset\);[^}]*color: var\(--app-text\);/)
   })
   it('underlines the Settings links in ink, and Remove is red', () => {

@@ -286,3 +286,19 @@ describe('key caps (S26 changed by C2, S27)', () => {
     expect(rule(flat, '.triage-btn[data-shortcut]::after')).toBe('background: var(--app-hint), var(--app-inset);')
   })
 })
+
+describe('counts and the segmented control (S14, S29)', () => {
+  it.each(['.queue-count', '.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a 12 px count pill', (selector) => {
+    expect(rule(flat, selector)).toContain('font-size: var(--fs-small);')
+  })
+  it.each(['.tab:is(:hover, [aria-selected="true"]) .tab-count', '#rail .rail-badge:not(.escalated)', '.project-disclosure-toggle .project-disclosure-count'])('gives every sidebar count a fill its ground does not have: %s', (selector) => {
+    expect(rule(flat, selector)).toBe('background: var(--app-bg);')
+  })
+  it('keeps the Home badge pink over the current tile', () => {
+    expect(flat.indexOf('.tab:is(:hover, [aria-selected="true"]) .tab-count {')).toBeLessThan(flat.indexOf('.tab[data-tab="dashboard"] .tab-count {'))
+  })
+  it('draws the segmented control as the in-card scope switch', () => {
+    expect(rule(flat, '.settings-segmented')).toMatch(/border: 1px solid transparent;[^}]*background: var\(--app-inset\);/)
+    expect(rule(flat, '.settings-segment input:checked + span')).toBe('background: var(--app-switch-chosen-card); color: var(--app-text); box-shadow: var(--app-switch-chosen-shadow);')
+  })
+})

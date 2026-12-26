@@ -1135,6 +1135,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   text-align: center;
 }
 .project-disclosure-count[hidden] { display: none; }
+.project-disclosure-toggle .project-disclosure-count { background: var(--app-bg); }
 .project-disclosure-caret { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; transition: transform var(--motion-base) var(--motion-ease); }
 .project-disclosure[data-open="true"] .project-disclosure-toggle { border-color: var(--app-edge); }
 .project-disclosure[data-open="true"] .project-disclosure-caret { transform: rotate(180deg); }
@@ -1174,6 +1175,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   line-height: 19px;
   text-align: center;
 }
+.tab:is(:hover, [aria-selected="true"]) .tab-count { background: var(--app-bg); }
 .tab[data-tab="dashboard"] .tab-count { background: var(--app-badge-shine), var(--app-accent-mark); color: var(--app-on-mark); box-shadow: var(--app-badge-shadow); font-weight: 600; }
 #rail {
   position: static;
@@ -1213,6 +1215,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .rail-dot { width: 7px; height: 7px; }
 .rail-badge { background: var(--app-count); color: var(--app-muted); font-size: var(--fs-small); }
 .rail-badge.escalated { background: var(--app-accent-mark); color: var(--app-on-mark); font-weight: 600; }
+#rail .rail-badge:not(.escalated) { background: var(--app-bg); }
 .closed-fold > summary { border-top: 1px solid var(--app-border); color: var(--app-muted); opacity: 1; }
 .gear {
   display: flex;
@@ -1539,7 +1542,7 @@ body.ask-front .inspector-resizer { display: block; }
    its two groups while shown. Shown and hidden by state (app.js), never by focus. */
 .queue-head { grid-column: 1 / -1; display: flex; min-width: 0; align-items: baseline; gap: var(--sp-2); }
 .queue-title { margin: 0; color: var(--app-text); font-size: var(--fs-title); font-weight: 600; line-height: 1.3; }
-.queue-count { color: var(--app-on-mark); font-size: var(--fs-body); font-weight: 600; font-variant-numeric: tabular-nums; background: var(--app-accent-mark); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
+.queue-count { color: var(--app-on-mark); font-size: var(--fs-small); font-weight: 600; font-variant-numeric: tabular-nums; background: var(--app-accent-mark); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
 .queue-count[hidden] { display: none; }
 .queue-tools-toggle { margin-left: auto; padding: var(--sp-1) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .queue-tools-toggle:hover, .queue-tools-toggle[aria-expanded="true"] { background: var(--app-inset); color: var(--app-text); }
@@ -1846,13 +1849,13 @@ a.link-file-action { text-decoration: none; }
 }
 .settings-row select { flex: none; min-width: 180px; max-width: 100%; min-height: 40px; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); border: 1px solid var(--app-field-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
-.settings-segmented { display: inline-flex; flex: none; border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); overflow: hidden; }
+.settings-segmented { display: inline-flex; flex: none; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--app-inset); overflow: hidden; }
 .settings-segment { position: relative; display: block; cursor: pointer; }
-.settings-segment + .settings-segment { border-left: 1px solid var(--app-border); }
+.settings-segment + .settings-segment { border-left: 1px solid transparent; }
 .settings-segment input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
 .settings-segment span { display: block; padding: var(--sp-2) var(--sp-4); color: var(--app-text); font-size: var(--fs-body); }
-.settings-segment:hover span { background: var(--app-inset); }
-.settings-segment input:checked + span { background: var(--app-inset); color: var(--app-text); box-shadow: inset 0 0 0 1px var(--app-text); }
+.settings-segment:hover span { background: var(--app-quiet-hover); }
+.settings-segment input:checked + span { background: var(--app-switch-chosen-card); color: var(--app-text); box-shadow: var(--app-switch-chosen-shadow); }
 .settings-segment input:focus-visible + span { outline: 2px solid var(--app-focus); outline-offset: -3px; }
 .settings-segment input:disabled + span { opacity: .55; cursor: default; }
 .settings-link-line { margin: var(--sp-3) 0 0; }
@@ -2193,7 +2196,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sp-note { padding: var(--sp-1) var(--sp-4); color: var(--app-text); font-size: var(--fs-meta); }
 .sp-body { display: grid; min-height: 0; flex: 1; align-content: start; gap: var(--sp-2); overflow: auto; overscroll-behavior: contain; padding: var(--sp-3) var(--sp-4); }
 .sp-approval { border-top: 0; padding-top: 0; }
-.sp-approval-count { padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-mark); color: var(--app-on-mark); letter-spacing: .04em; }
+.sp-approval-count { font-size: var(--fs-small); padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-mark); color: var(--app-on-mark); letter-spacing: .04em; }
 .sp-approval-count:empty { display: none; }
 .sp-appr { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); font-size: var(--fs-meta); }
 .sp-appr + .sp-appr { margin-top: var(--sp-1); }
@@ -2247,7 +2250,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .dash-focus-plan-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* #454 A.2: the panel's Asking you section, one block per ask with the Inbox's own controls (the rail's compact surface) */
 .dash-focus-asks { display: grid; gap: var(--sp-2); }
-.sp-asks-count { padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-mark); color: var(--app-on-mark); letter-spacing: .04em; }
+.sp-asks-count { font-size: var(--fs-small); padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-mark); color: var(--app-on-mark); letter-spacing: .04em; }
 .sp-asks-count:empty { display: none; }
 .sp-ask { display: grid; min-width: 0; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); font-size: var(--fs-meta); }
 .sp-ask:focus { outline: none; }
@@ -3941,7 +3944,7 @@ body.hub-reconnecting #status { display: none; }
 .plans-notice-dismiss { padding: 0 var(--sp-1); border: 0; background: none; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); text-decoration: underline; cursor: pointer; }
 .plan-section-head { margin: var(--sp-5) 0 var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-body); font-weight: 600; line-height: 1.3; }
 .plans-head > .plan-section-head { margin: 0; }
-.plan-section-count { color: var(--app-on-mark); font-variant-numeric: tabular-nums; background: var(--app-accent-mark); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
+.plan-section-count { color: var(--app-on-mark); font-size: var(--fs-small); font-variant-numeric: tabular-nums; background: var(--app-accent-mark); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
 #boards .board { margin: 0; padding: 0 var(--sp-5); border: 0; border-top: 1px solid var(--app-border); border-radius: 0; background: none; box-shadow: none; }
 /* collapsed (closed, or brief with its asks showing) a plan sits on the page; expanded it sits on a card.
    The summary keeps its place either way: no margin changes between the two. */

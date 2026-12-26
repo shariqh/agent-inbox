@@ -406,21 +406,27 @@ given garden only, has no archived project: the case counts neither the fold nor
 - **Contrast, the Review queue**, in `review`, in every view: its `Back` button, disabled on the
   first ask, 1.3 to 1 dark and 1.21 to 1 light.
 - **Contrast, the archived projects at 1440x900**, in `archived`: the closed `cellar` name and its
-  count in the fold, 3.48 and 2.87 to 1 dark, 2.78 and 2.55 to 1 light; the fold's `1 muted` note,
-  4.19 to 1 dark and 3.43 to 1 light; its `Reopen` glyph, 4.35 to 1 dark and 3.23 to 1 light; in the
-  light theme also the queue tools' filter buttons, left open since the Review queue (3.21 to 1), an
-  ask's star (3.55 to 1) and the `live` session name on the open card of the ask in front (3.74 to
-  1).
+  count in the fold, 4 and 3.39 to 1 dark, 2.75 and 2.91 to 1 light; in the light theme also the
+  fold's `1 muted` note (3.38 to 1), its `Reopen` glyph (3.21 to 1), the queue tools' filter
+  buttons, left open since the Review queue (3.21 to 1), the star of the ask in front (4.08 to 1)
+  and the `live` session name on its open card (3.74 to 1).
 - **Clipping**: the deck's reply box in `review`, in every combination. At 1440x900, in
   `archived` and in the guest's `home`, the outcomes card and its list, and the reply box of the ask
   in front, whose card is open by itself at that size, as on Home.
 - **Guest**: the outcomes card and its list are clipped at 1000x700 too. In the light theme, at both
-  sizes, an ask's star (3.55 to 1) and the queue tools' filter buttons, left open since the Review
-  queue (3.21 to 1), fail contrast, at 1440x900 the open card's `live` session name (3.74 to 1) and
-  at 1000x700 the ribbon's outcome key (3.26 to 1). In the dark theme at 1000x700, a tab's name in
-  the tab strip, 4.25 to 1.
+  sizes, the star of the ask in front (4.08 to 1) and the queue tools' filter buttons, left open
+  since the Review queue (3.21 to 1), fail contrast, at 1440x900 the open card's `live` session name
+  (3.74 to 1) and at 1000x700 the ribbon's outcome key (3.26 to 1).
 
-Lines in `TODAY`: 75.
+Gone with the depth step: in the dark theme, the fold's `1 muted` note (4.19 to 1) and its `Reopen`
+glyph (4.35 to 1), in this-mac and other-mac, now that the sidebar stands on the page ground; and
+the guest's tab name in the tab strip at 1000x700, dark (4.25 to 1), now that the current tab is
+the lifted tile. On the new grounds the same texts still fail with other ratios, for later steps:
+the closed `cellar` name and count (from 3.48 and 2.87 dark, 2.78 and 2.55 light), the light fold
+note (from 3.43) and `Reopen` glyph (from 3.23), and the star of the ask in front, now on the
+selected-row tile (from 3.55 light).
+
+Lines in `TODAY`: 70.
 
 ### look-calm
 

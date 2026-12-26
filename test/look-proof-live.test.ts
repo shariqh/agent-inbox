@@ -61,8 +61,9 @@ const inStates = (states: readonly string[], ...findings: string[]): string[] =>
 
 // what every page around the cases shares, without its state
 // the tab strip at 1000x700: in the dark theme a tab's name (4.25 to 1), and where a tab shows a count ("1"), the
-// count, 3.54 to 1 dark and 4.41 to 1 light. Since the sidebar stands on the page ground, home-today's, look-plans'
-// and look-agents' runs find neither; the other cases keep these lines until a run of theirs shows them gone
+// count, 3.54 to 1 dark and 4.41 to 1 light. Since the sidebar stands on the page ground, home-today's, look-plans',
+// look-agents' and a guest's look-dialogs' runs find neither; the other cases keep these lines until a run of theirs
+// shows them gone
 const TAB_COUNT = 'aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-count'
 const TAB_NAME = 'contrast 4.25 at aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-name'
 const TABS: Record<'dark' | 'light', string[]> = { dark: [`contrast 3.54 at ${TAB_COUNT}`, TAB_NAME], light: [`contrast 4.41 at ${TAB_COUNT}`] }
@@ -258,7 +259,9 @@ const SHEETS: Record<string, string[]> = {
 // the project menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing, and a guest's deck
 // finds what the owner's does. A guest has no archived project and measures Home (home), where the ask in front's
 // card is open by itself at 1440x900, as the board row's card is in home-today, and the queue's filter buttons,
-// left open since the Review queue, fail contrast in the light theme at both sizes
+// left open since the Review queue, fail contrast in the light theme at both sizes. With the sidebar on the page
+// ground and the ask in front on the selected-row tile, the fold's closed row and that ask's star fail with new
+// ratios, and in the dark theme the fold's note and its Reopen glyph pass
 const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
 const DECK_REPLY = 'div.card.card-question > div.options > div.reply-row > textarea.reply-input'
 const ASK_REPLY = 'div.nrow-card-compose > div.options > div.reply-row > textarea.reply-input'
@@ -276,30 +279,28 @@ const DIALOGS: Record<string, string[]> = {
   'dark-1440x900': [
     ...REVIEW.dark,
     ...HOME_WIDE('archived'),
-    `archived: contrast 2.87 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
-    `archived: contrast 3.48 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
-    `archived: contrast 4.19 at ${CLOSED_MUTED}`,
-    `archived: contrast 4.35 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
+    `archived: contrast 3.39 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
+    `archived: contrast 4 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
   ],
   'dark-1000x700': REVIEW.dark,
   'light-1440x900': [
     ...REVIEW.light,
     ...HOME_WIDE('archived'),
-    `archived: contrast 2.55 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
-    `archived: contrast 2.78 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
+    `archived: contrast 2.75 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
+    `archived: contrast 2.91 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
     `archived: contrast 3.21 at ${FILTERS}`,
-    `archived: contrast 3.23 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
-    `archived: contrast 3.43 at ${CLOSED_MUTED}`,
-    `archived: contrast 3.55 at ${STAR}`,
+    `archived: contrast 3.21 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
+    `archived: contrast 3.38 at ${CLOSED_MUTED}`,
+    `archived: contrast 4.08 at ${STAR}`,
     `archived: ${LIVE}`,
   ],
   'light-1000x700': REVIEW.light,
 }
 const GUEST_DIALOGS: Record<string, string[]> = {
   'dark-1440x900': [...REVIEW.dark, ...HOME_WIDE('home')],
-  'dark-1000x700': [...REVIEW.dark, ...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
-  'light-1440x900': [...REVIEW.light, ...HOME_WIDE('home'), `home: contrast 3.21 at ${FILTERS}`, `home: contrast 3.55 at ${STAR}`, `home: ${LIVE}`],
-  'light-1000x700': [...REVIEW.light, ...OUTCOMES_CLIPPED, `home: contrast 3.21 at ${FILTERS}`, `home: contrast 3.55 at ${STAR}`, `home: ${RIBBON_KEY}`],
+  'dark-1000x700': [...REVIEW.dark, ...OUTCOMES_CLIPPED],
+  'light-1440x900': [...REVIEW.light, ...HOME_WIDE('home'), `home: contrast 3.21 at ${FILTERS}`, `home: contrast 4.08 at ${STAR}`, `home: ${LIVE}`],
+  'light-1000x700': [...REVIEW.light, ...OUTCOMES_CLIPPED, `home: contrast 3.21 at ${FILTERS}`, `home: contrast 4.08 at ${STAR}`, `home: ${RIBBON_KEY}`],
 }
 
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view

@@ -109,6 +109,9 @@ describe('cards (S3, S40)', () => {
   it('keeps Home\'s lanes as plain headings on the page, with no ring', () => {
     expect(rule(flat, '.dashboard .dashboard-card')).toMatch(/box-shadow: none;/)
   })
+  it.each(['.ms-review .ms-card', '#boards .stalled-fold > .board[data-form="full"]'])('draws %s, a card inside a card, as an inset', (selector) => {
+    expect(rule(flat, selector)).toBe('background: var(--app-inset); box-shadow: none;')
+  })
 })
 
 describe('hover and state fills (K4)', () => {

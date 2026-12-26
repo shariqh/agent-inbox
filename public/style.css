@@ -2496,6 +2496,8 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
    checked card's summary, whose card text wraps anywhere */
 .ms-add-agent { border-color: var(--app-outline); color: var(--app-text); }
 .ms-card { margin: 0 0 var(--sp-2); padding: var(--sp-3) var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); overflow-wrap: anywhere; }
+/* the checked card sits inside the review card, so it takes the second step: an inset, not a second card */
+.ms-review .ms-card { background: var(--app-inset); box-shadow: none; }
 .ms-card-title { margin: 0 0 var(--sp-2); font-weight: 600; }
 .ms-facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--sp-1) var(--sp-4); margin: 0 0 var(--sp-2); }
 .ms-facts dt { color: var(--app-muted); }
@@ -3970,6 +3972,9 @@ body.hub-reconnecting #status { display: none; }
 .archive-stalled[aria-disabled="true"] { color: var(--app-text-soft); cursor: default; }
 #boards .stalled-fold > .board { padding-inline: 0; }
 #boards .stalled-fold > .board[open] { padding-inline: var(--sp-4); }
+/* the Stalled fold is a card, so an expanded plan in it takes the second step: an inset, which also marks
+   where it ends now that the rules on either side of it are transparent */
+#boards .stalled-fold > .board[data-form="full"] { background: var(--app-inset); box-shadow: none; }
 @container (max-width: 560px) {
   .plan-line { gap: var(--sp-2); }
   .plan-line .board-title { min-width: 6em; flex: 1 1 0; }

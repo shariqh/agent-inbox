@@ -512,9 +512,24 @@ export function pressResult(win) {
  */
 export function collectTexts(win, scope, exceptions) {
   const doc = win.document
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
   // Chrome gives the content of a closed <details> a box but does not render it; checkVisibility() says so
   // (false under content-visibility: hidden). A page without it (jsdom) has no layout to skip.
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const ctx = (() => {
     const c = doc.createElement('canvas')
     c.width = 1
@@ -704,7 +719,22 @@ export function collectTexts(win, scope, exceptions) {
  */
 export function collectMarks(win, selectors) {
   const doc = win.document
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const ctx = (() => {
     const c = doc.createElement('canvas')
     c.width = 1
@@ -884,7 +914,22 @@ export function collectMarks(win, selectors) {
  */
 export function collectColours(win, scope, allowSelectors, exceptions) {
   const doc = win.document
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const ctx = (() => {
     const c = doc.createElement('canvas')
     c.width = 1
@@ -1075,7 +1120,22 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
  */
 export function collectControls(win, scope, exceptions) {
   const doc = win.document
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const controls = 'button, a[href], input, textarea, select, [role=tab], [role=button]'
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>
@@ -1129,7 +1189,22 @@ export function collectControls(win, scope, exceptions) {
  */
 export function collectClips(win, scope, exceptions) {
   const doc = win.document
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>
     selectors.some((s) => {
@@ -1176,7 +1251,22 @@ export function collectClips(win, scope, exceptions) {
 
 /** The box of the first match of each selector: `null` when nothing matches or it is not rendered. */
 export function boxesOf(win, selectors) {
-  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  // what is clipped away entirely paints nothing (the screen-reader-only pattern, .visually-hidden): a clip-path
+  // inset() of 50% or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the
+  // element or an ancestor. Chrome 159 writes them `inset(50%)` and `rect(0px, 0px, 0px, 0px)`
+  const away = new Map()
+  const clippedAway = (el) => {
+    if (!el) return false
+    if (!away.has(el)) {
+      const cs = win.getComputedStyle(el)
+      const inset = /^inset\(([\d.]+%(?: [\d.]+%){0,3})(?: round [^)]*)?\)$/.exec(cs.clipPath || '')
+      away.set(el, (inset !== null && inset[1].split(' ').every((side) => parseFloat(side) >= 50))
+        || (/^(absolute|fixed)$/.test(cs.position) && String(cs.clip || '').replace(/\s/g, '') === 'rect(0px,0px,0px,0px)')
+        || clippedAway(el.parentElement))
+    }
+    return away.get(el)
+  }
+  const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
   const out = {}
   for (const selector of selectors) {
     const el = win.document.querySelector(selector)

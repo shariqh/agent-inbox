@@ -382,6 +382,83 @@ describe('what is not rendered', () => {
   })
 })
 
+describe('what is clipped away entirely', () => {
+  // The screen-reader-only pattern (.visually-hidden in public/style.css) paints nothing: a clip-path inset() of 50%
+  // or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the element or an
+  // ancestor. jsdom computes both from a style attribute in the forms Chrome writes (`inset(50%)`,
+  // `rect(0px, 0px, 0px, 0px)`); a box, a canvas and scroll sizes stand in for layout.
+  const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
+  const PAINT = 'background: rgb(1, 2, 3); color: rgb(250, 250, 250)'
+  const AWAY: Record<string, string> = {
+    vh: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap',
+    inset: 'clip-path: inset(50%)',
+    insetMore: 'clip-path: inset(60% 50%)',
+    rect: 'position: absolute; clip: rect(0, 0, 0, 0)',
+    fixed: 'position: fixed; clip: rect(0, 0, 0, 0)',
+  }
+  // still painted: a smaller inset, an inset short of 50% on one side, the legacy clip on a box it does not apply
+  // to or with an area left, and no clip at all
+  const SHOWN: Record<string, string> = {
+    ten: 'clip-path: inset(10%)',
+    side: 'clip-path: inset(50% 50% 50% 40%)',
+    static: 'clip: rect(0, 0, 0, 0)',
+    some: 'position: absolute; clip: rect(0, 10px, 10px, 0)',
+    none: 'clip-path: none',
+  }
+  const ids = [...Object.keys(AWAY), 'wrap', 'child', ...Object.keys(SHOWN)]
+  const MEASURED = Object.keys(SHOWN).sort()
+  const idsIn = (paths: string[]) => [...new Set(paths.map((p) => /#(\w+)(?:::\w+)?$/.exec(p)?.[1]).filter((id): id is string => !!id && ids.includes(id)))].sort()
+
+  beforeEach(() => {
+    const button = (id: string, style: string) => `<button id="${id}" style="${style}; ${PAINT}">Text ${id}</button>`
+    document.body.innerHTML = '<main>'
+      + Object.entries(AWAY).map(([id, style]) => button(id, style)).join('')
+      + `<div id="wrap" style="${AWAY.vh}; ${PAINT}">Wrap ${button('child', '')}</div>`
+      + Object.entries(SHOWN).map(([id, style]) => button(id, style)).join('')
+      + '</main>'
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(BOX)
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([BOX] as unknown as DOMRectList)
+    parsingCanvas()
+    for (const id of ids) {
+      const el = document.getElementById(id) as HTMLElement
+      Object.defineProperty(el, 'scrollHeight', { value: 40 })
+      Object.defineProperty(el, 'clientHeight', { value: 20 })
+      Object.defineProperty(el, 'clientWidth', { value: 50 })
+    }
+  })
+
+  it('jsdom computes the forms the rule reads', () => {
+    const style = (id: string) => window.getComputedStyle(document.getElementById(id) as Element)
+    expect([style('vh').clipPath, style('vh').clip, style('vh').position]).toEqual(['inset(50%)', 'rect(0px, 0px, 0px, 0px)', 'absolute'])
+    expect(style('child').clipPath).toBe('none')
+  })
+
+  it('collectTexts measures no text clipped away, nor text inside it', () => {
+    expect(idsIn((texts(window, 'main', []) as Array<{ path: string }>).map((t) => t.path))).toEqual(MEASURED)
+  })
+
+  it('collectControls takes no control clipped away, nor one inside it', () => {
+    expect(idsIn((controls(window, 'main', []) as Array<{ path: string }>).map((c) => c.path))).toEqual(MEASURED)
+  })
+
+  it('collectClips reports nothing clipped away as clipped, nor anything inside it', () => {
+    expect(idsIn((clips(window, 'main', []) as Array<{ path: string }>).map((c) => c.path))).toEqual(MEASURED)
+  })
+
+  it('collectMarks reads no mark clipped away, nor one inside it', () => {
+    expect(idsIn((marks(window, ids.map((id) => `#${id}`)) as Array<{ path: string }>).map((m) => m.path))).toEqual(MEASURED)
+  })
+
+  it('collectColours reads no colour clipped away, nor one inside it', () => {
+    expect(idsIn((colours(window, 'main', [], []) as ColourSample[]).map((s) => s.path))).toEqual(MEASURED)
+  })
+
+  it('boxesOf gives no box for what is clipped away, nor for what is inside it', () => {
+    const found = boxes(window, ids.map((id) => `#${id}`)) as Record<string, unknown>
+    expect(Object.entries(found).filter(([, b]) => b !== null).map(([s]) => s.slice(1)).sort()).toEqual(MEASURED)
+  })
+})
+
 describe('a gradient on the way up', () => {
   const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
   const GRADIENT = 'linear-gradient(rgb(255, 255, 255), rgb(239, 239, 239))'

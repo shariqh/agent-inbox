@@ -693,6 +693,28 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(controls).toHaveLength(2)
     expect(overlappingPairs(controls)).toHaveLength(1)
   }, 60_000)
+
+  it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
+    // the app's own .visually-hidden rule, as public/style.css writes it
+    const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
+    expect(rule).toMatch(/clip-path: inset\(50%\)/)
+    // pale text on white (#bbb, 1.92 to 1), hidden the app's way, beside pale text clipped by a box that does not scroll
+    const page = await chromeWith(`<!doctype html><body style="margin:0;background:#fff;color:#000"><style>${rule}</style>
+<h1 style="margin:0;font-size:16px">Plans <span id="vh" class="visually-hidden" style="color:#bbb">in garden</span></h1>
+<div id="clip" style="height:10px;overflow:hidden;color:#bbb">two<br>lines</div>
+<button>Plan</button></body>`)
+    // how Chrome writes the two clips, which the rule reads; and the span's content is larger than its box, so the
+    // clip check would read it, and it has a box Chrome takes as visible
+    expect(await page.evaluate((win) => {
+      const el = win.document.getElementById('vh')!
+      const cs = win.getComputedStyle(el)
+      return [cs.clipPath, cs.clip, cs.position, el.scrollWidth > el.clientWidth, el.checkVisibility()]
+    })).toEqual(['inset(50%)', 'rect(0px, 0px, 0px, 0px)', 'absolute', true, true])
+    const texts = await page.evaluate(collectTexts, 'body', [])
+    expect(texts.map((t) => t.text)).not.toContain('in garden')
+    expect(contrastFailures(texts).failures.map((f) => f.text)).toEqual(['two lines'])
+    expect(clippedText(await page.evaluate(collectClips, 'body', [])).map((c) => c.path)).toEqual(['div#clip'])
+  }, 60_000)
 })
 
 describe('TODAY', () => {

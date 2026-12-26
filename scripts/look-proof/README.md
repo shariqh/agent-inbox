@@ -18,8 +18,8 @@ the browser from real input: a press whose click landed but was not trusted (a p
 picture alone would miss:
 
 - text contrast of at least 4.5 to 1, and 3 to 1 for the marks a case declares;
-- controls whose boxes overlap;
-- text clipped by a box that does not scroll;
+- controls whose boxes overlap where both can be hit;
+- text clipped by a box that does not scroll, and content that passes the edge of a box that cuts nothing;
 - boxes that must hold still through an answer and the polls after it.
 
 ## Only what is rendered
@@ -39,6 +39,38 @@ for screen readers only (`.visually-hidden`) has (the live test `skips text the 
 screen readers only, ...` checks it). To measure what a disclosure holds, a case opens it with a
 real press and measures it open, with a picture of that state. The live test checks this on a
 small page (`measures nothing in a closed details, ...`).
+
+## What the clip and overlap checks count
+
+The clip check looks at each box whose content is larger than the box on an axis that does not
+scroll, and reports it only when something is really cut or really passes the edge. When an axis
+cuts (`overflow` is `hidden` or `clip`), its size alone counts: content larger than the box is cut.
+When the axis is `visible`, nothing is cut, so the box counts only if content passes a padding edge
+of that axis by more than 1 px: left or right for x, top or bottom for y. A line of text taller than
+its glyphs adds to the scroll size and paints nothing past the edge, so it is not a finding on its
+own. What counts as content is text (by the rects of its lines), an image, svg, canvas, video or
+form control (a button included, by its box), and an in-flow element that holds one of these (by
+its box). What does not count is a positioned descendant with no text of its own, such as the
+sidebar's resize handle; an in-flow element with no text, image or control in it, such as a dot, a
+bar or a rule, even when it paints a colour or a border past the edge; a pseudo-element, such as
+Plan flow's connector line and any words drawn by `::before` or `::after`; and a fixed descendant.
+A descendant that cuts cuts what it holds at its own edge, so text it hides does not pass the outer
+box. A box that is itself a form control or an image is judged by size alone, because its content
+lies in the browser's own tree. Text the app hides for screen readers does not make an element hold
+text, and a `display: contents` wrapper, which has no box, is passed through. The report gives
+`spillX` and `spillY` for each finding: how far content passes a padding edge of that axis
+(left or right for `spillX`, top or bottom for `spillY`), whichever content passes farther, `null`
+when that axis was judged by size alone.
+
+The overlap check reports two controls only when both can be hit across the place where their boxes
+cross. A control that a sticky or fixed bar is drawn over there is hidden, not overlapped, but only
+once something under the bar has scrolled: a sticky bar at rest on a page nothing scrolled, a layer
+that paints nothing (transparent or `opacity: 0`) and a fixed control such as a floating button do
+not count as a bar. Two controls drawn over each other in one layer or one bar still overlap, and
+so does a control that a bar covers only in part, where the crossing is not wholly under the bar.
+The live tests `skips a control scrolled under a sticky or a fixed bar, and still reports two
+controls drawn over each other` and `counts a clip where content passes the edge of a box that cuts
+nothing, and not a handle or a drawn line` check these rules on small pages.
 
 ## A press on a label
 
@@ -168,6 +200,15 @@ combination of the case, in every view, the number of different findings in each
 test checks that number. A finding is one line per path and ratio in a state, so elements that
 share a path and a ratio make one line, and a count of lines is not a count of distinct defects.
 
+Three shapes are not findings: a positioned handle or a drawn line that reaches past its box cuts
+nothing (the sidebar's resize handle, Plan flow's connector); a control scrolled under a sticky bar
+is hidden, not overlapped (under the top bar at 1440x900 and the compact masthead at 1000x700 in
+look-plans' `archived`); and a line of text that is taller than its glyphs adds to a box's scroll
+size without painting anything past its edge (the close button of an open card: its line is 32 px
+in a 30 px box, its glyph's rect passes the edge by 1 px, and its ink ends 9 px inside). A person
+looks at the first two (items 14 and 15 of "What only a person can check"), and at tight labels
+with item 16.
+
 ### home-today
 
 The findings below hold in all three views, except the rail's `kitchen`, which a guest's rail does
@@ -193,15 +234,13 @@ and More closed again before the hover.
   and 2.28 to 1 light, in this-mac and other-mac (a guest, given garden only, has no kitchen in the
   rail); in the dark theme, in every view, the count of a project with an escalated ask (`4`), 4 to 1.
 - **Clipping**: in `home`, the outcomes card on the dashboard and its list, in every combination.
-  The sidebar (`aside.sidebar-shell`), 225 px of content across in 219 px, at 1440x900 in both
-  themes.
   The board row's card, wherever it is open: its reply box (`textarea.reply-input`), 36 px of content
-  in 34 px, and its close button (`button.nrow-card-close`), 32 px in 30 px, in `details` and `more`
-  at both sizes, and in `home` at 1440x900, where that card is open by itself.
+  in 34 px, in `details` and `more` at both sizes, and in `home` at 1440x900, where that card is open
+  by itself.
 - **Holding still**: the fence and tomatoes asks move up 0.9 px when the soil ask opens, and stay
   there through the three polls, in every combination (between the `home` and `open` pictures).
 
-Lines in `TODAY`: 184.
+Lines in `TODAY`: 148.
 
 ### look-plans
 
@@ -230,17 +269,12 @@ the guest view the owner's approval step, `Approve the budget`, is someone else'
 - **Contrast, the rail** at 1440x900, dark, in every state but `flow`: the count of a project with an
   escalated ask, 4 to 1.
 - **Clipping**: the open panel's reply box (`textarea.reply-input`) in `step`, `answers` and
-  `archived`. Plan flow's root column (`div.mission-root-column`) in `flow`. The sidebar at
-  1440x900, as on Home, in every state but `answer-hover` and `flow`. In the guest view at 1000x700,
-  each step's note, which names whose step it is (`td.row-note.has-who`), in every state but
-  `answer-hover` and `flow`.
-- **Overlap at 1440x900**: the `Keyboard` button over a step's open button in `archived`.
-- **Overlap at 1000x700**: in `archived`, the sidebar's sessions button, project disclosure and
-  agent picker over the open panel's reply box and the button beside it.
+  `archived`. In the guest view at 1000x700, each step's note, which names whose step it is
+  (`td.row-note.has-who`), in every state but `answer-hover` and `flow`.
 
 Measured alone, Plan flow overlaps nothing.
 
-Lines in `TODAY`: 390.
+Lines in `TODAY`: 324.
 
 ### look-find
 
@@ -250,12 +284,11 @@ Find with an answered ask, a done note and a plan in garden, searched three time
 three views. Find's page title is text for screen readers only (`h1#pageTitle.visually-hidden`),
 which paints nothing and is not measured.
 
-- **Clipping**: the sidebar at 1440x900, as on Home.
 - **Contrast**: the quiet `garden` project's name in the rail at 1440x900, 2.86 to 1 dark and 2.28
   to 1 light. In the tab strip at 1000x700, a tab's count, 3.54 to 1 dark and 4.41 to 1 light, and
   in the dark theme a tab's name, 4.25 to 1.
 
-Lines in `TODAY`: 63.
+Lines in `TODAY`: 45.
 
 ### look-agents
 
@@ -281,16 +314,15 @@ Both states are measured over the whole page.
   each outcome's arrow in Just landed (`button.dashboard-outcome::after`), 3.26 to 1, the ribbon's
   outcome key, 3.26 to 1, and its outcome marks, 3.35 to 1. In `session`, the panel's `Working`
   state, 3.13 to 1.
-- **At 1440x900, in every view**: the sidebar is clipped, as on Home, and the quiet project names in
-  the rail fail contrast, 2.86 to 1 dark and 2.28 to 1 light. In each state that one line stands for
-  every quiet project name in the rail, not only `garden`: the names share its path and ratio (a
-  run listed all seven of the owner's projects at both ratios), and a guest's rail holds `garden`
-  alone.
+- **At 1440x900, in every view**: the quiet project names in the rail fail contrast, 2.86 to 1 dark
+  and 2.28 to 1 light. In each state that one line stands for every quiet project name in the rail,
+  not only `garden`: the names share its path and ratio (a run listed all seven of the owner's
+  projects at both ratios), and a guest's rail holds `garden` alone.
 - **At 1000x700, dark, in every view**: a tab's name in the tab strip, 4.25 to 1, in both states.
 
 With an outcome listed, Just landed is not clipped as it is on Home.
 
-Lines in `TODAY`: 164.
+Lines in `TODAY`: 152.
 
 ### look-cards
 
@@ -306,14 +338,14 @@ page, show only when the desktop app's mesh bridge (`window.agentInboxMesh`) ans
 can set an agent up. A browser has no such bridge, so the button has no box to press. A person
 checks the set-up pages by hand.
 
-- **Owner's views**: in `cards` and `agent`, at 1440x900, the sidebar is clipped, as on Home, and the
-  quiet `garden` name in the rail fails contrast, 2.86 to 1 dark and 2.28 to 1 light; at 1000x700, in
-  the dark theme, a tab's name in the tab strip, 4.25 to 1. Nothing in the light theme at 1000x700.
+- **Owner's views**: in `cards` and `agent`, at 1440x900, the quiet `garden` name in the rail fails
+  contrast, 2.86 to 1 dark and 2.28 to 1 light; at 1000x700, in the dark theme, a tab's name in the
+  tab strip, 4.25 to 1. Nothing in the light theme at 1000x700.
 - **Guest**: in `home`, what look-calm finds: the empty outcomes card and its list are clipped at
-  both sizes; at 1440x900 the sidebar and the rail's `garden` too, as above; the ribbon's outcome key
+  both sizes; at 1440x900 the rail's `garden` fails contrast too, as above; the ribbon's outcome key
   in the light theme at both sizes, 3.26 to 1; and a tab's name, dark at 1000x700, 4.25 to 1.
 
-Lines in `TODAY`: 35.
+Lines in `TODAY`: 25.
 
 ### look-sheets
 
@@ -364,15 +396,15 @@ given garden only, has no archived project: the case counts neither the fold nor
   ask's star (3.55 to 1) and the `live` session name on the open card of the ask in front (3.74 to
   1).
 - **Clipping**: the deck's reply box in `review`, in every combination. At 1440x900, in
-  `archived` and in the guest's `home`, the sidebar, the outcomes card and its list, and the reply
-  box and close button of the ask in front, whose card is open by itself at that size, as on Home.
+  `archived` and in the guest's `home`, the outcomes card and its list, and the reply box of the ask
+  in front, whose card is open by itself at that size, as on Home.
 - **Guest**: the outcomes card and its list are clipped at 1000x700 too. In the light theme, at both
   sizes, an ask's star (3.55 to 1) and the queue tools' filter buttons, left open since the Review
   queue (3.21 to 1), fail contrast, at 1440x900 the open card's `live` session name (3.74 to 1) and
   at 1000x700 the ribbon's outcome key (3.26 to 1). In the dark theme at 1000x700, a tab's name in
   the tab strip, 4.25 to 1.
 
-Lines in `TODAY`: 87.
+Lines in `TODAY`: 75.
 
 ### look-calm
 
@@ -381,14 +413,14 @@ takes the `home` picture, sees the calm line (`.calm-panel`, "Nothing needs you"
 in Needs you (`#needsYouList .nrow`), then measures the whole page. The three views find the same.
 
 - **Clipping**: in `home`, the empty outcomes card on the dashboard and its list, in every
-  combination, as on Home; at 1440x900 the sidebar too.
+  combination, as on Home.
 - **Contrast, the rail**: at 1440x900 the quiet project names in the rail, 2.86 to 1 dark and 2.28
   to 1 light. One line stands for `garden` and `kitchen` in the owner's views, and for `garden`
   alone in a guest's, given garden only.
 - **Contrast, elsewhere**: the ribbon's outcome key in the light theme at both sizes, 3.26 to 1, and
   a tab's name in the tab strip, dark at 1000x700, 4.25 to 1.
 
-Lines in `TODAY`: 45.
+Lines in `TODAY`: 39.
 
 ### look-empty
 
@@ -396,12 +428,11 @@ Home on an empty store: no session, no ask and no plan, so the Mac's folder hold
 The case takes the `home` picture, counts no ask in Needs you and no session card on the dashboard
 (`#dashboard [data-session-card]`), then measures the whole page. The three views find the same.
 
-- **Clipping**: in `home`, the empty outcomes card and its list, in every combination, as on Home;
-  at 1440x900 the sidebar too.
+- **Clipping**: in `home`, the empty outcomes card and its list, in every combination, as on Home.
 - **Contrast**: a tab's name in the tab strip, dark at 1000x700, 4.25 to 1. With no project the rail
   holds no name, and with no outcome the ribbon has no key.
 
-Lines in `TODAY`: 33.
+Lines in `TODAY`: 27.
 
 ### look-offline
 
@@ -416,7 +447,7 @@ Lines in `TODAY`: 0.
 ## What only a person can check
 
 The cases above prove what the tool can reach: the page, in a real browser, with real input. These
-thirteen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
+sixteen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
 app and with the pictures of the build under test (pictures stay out of the repository). Each says
 what to look at and why the tool cannot.
 
@@ -470,6 +501,26 @@ what to look at and why the tool cannot.
     themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
     kept on purpose, so its low contrast is a judgement of the picture, not a finding, and
     `look-sheets` measures Settings without the dimmed page.
+14. **A handle, a drawn line, a dot, a bar or a rule that leaves its box**: the sidebar's resize
+    handle at 1440x900 (6 px past its right edge) and Plan flow's connector lines, in both themes,
+    any word drawn by `::before` or `::after` near a box's edge, and the dots, bars and rules that
+    hold no text (status dots, swatches, a divider, a fill whose track does not cut it). Look that
+    each sits where it should and covers nothing a person reads or presses. Why not the tool: a
+    positioned element with no text, an in-flow element with no text, image or control in it, and a
+    pseudo-element are decoration to the clip check, so it no longer reports them.
+15. **What sits under a sticky bar or a fixed panel when the page scrolls**: scroll Plans with the
+    archived plans open at both sizes, and look at the rows passing under the top bar at 1440x900 and
+    under the compact masthead at 1000x700, in both themes: the bar is opaque, nothing under it shows
+    through, and nothing under it can be pressed through it. Look the same way at fixed panels, which
+    never scroll clear: the ask in front at 1440x900 and the guide sheet, that no control of the page
+    lies under them where a person cannot scroll it free. Why not the tool: a control under a sticky
+    or fixed bar, once the page scrolled, is hidden, so the overlap check no longer reports it.
+16. **Content that passes only the top or the left edge of a box, and ink outside its text's
+    rect**: a person looks at tight buttons, tags and counts with capitals, accents and italics. Why
+    not the tool: a box's scroll size does not count what lies above or to the left of it, so a box
+    that overflows only there is never measured; and a rect is the font's ascent and descent, not
+    the glyph's ink, so an accent above a capital or an italic's overhang can leave a box that
+    measures as fitting.
 
 The archived-projects surfaces (the fold in the rail at 1440x900, the popover at 1000x700) are not
 on this list: `look-dialogs` reaches both.

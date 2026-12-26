@@ -12,7 +12,7 @@
 // its state, so a parked or ended launch keeps its card. Every other presence
 // row (a terminal Claude Code or Copilot session, another driver's session) is
 // a card of its own.
-import { callTrace, hostState, isWorking, linkedPlan, planBar } from './lanes.js'
+import { callTrace, hostState, isWorking, linkedPlan, planBar, planStepStates } from './lanes.js'
 import { DORMANT_MS, activitySynopsis, isDormant } from './livebar.js'
 import { launchSessions, launchStatus } from './launches.js'
 import { relMs, rowPickup } from './rowview.js'
@@ -354,7 +354,9 @@ function attributeAsks(cards, { asks, boards, working, nowMs, viewer = null }) {
     const shown = card.base === 'working' && card.row && !card.unreported ? linkedPlan(card.row, boards, working) : null
     const plan = shown && planOwner.get(shown.id) === card ? shown
       : own.reduce((best, board) => (!best || String(board.updated_at ?? '') > String(best.updated_at ?? '') ? board : best), null)
-    card.plan = plan ? planBar(plan, nowMs, viewer) : null
+    // M16: the bar draws the plan's steps in step order (`states`); `planBar`'s
+    // counts stay for the bar's words
+    card.plan = plan ? { ...planBar(plan, nowMs, viewer), states: planStepStates(plan, nowMs, viewer).states } : null
   }
   for (const entry of asks) {
     const owner = entry.kind === 'item' ? bySession.get(entry.item?.session) : planOwner.get(entry.board?.id)

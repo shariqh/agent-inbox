@@ -104,8 +104,8 @@ describe('counts and needs-you marks (S13, S14, M33)', () => {
     expect(flat.indexOf('.nrow.answered .chip-hot {')).toBeGreaterThan(flat.indexOf('.chip-hot {'))
   })
   it('gives the waiting segment the pink mark and the others segment the to-do look', () => {
-    expect(rule(flat, ':is(.plan-seg, .pl-bar > i)[data-state="needs"], .sc-bar [data-seg="waiting"]')).toContain('background: var(--app-accent-mark);')
-    expect(rule(flat, ':is(.plan-seg, .pl-bar > i)[data-state="others"], .sc-bar [data-seg="others"]')).toContain('background: var(--app-border);')
+    expect(rule(flat, ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="needs"]')).toContain('background: var(--app-accent-mark);')
+    expect(rule(flat, ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="others"]')).toContain('background: var(--app-border);')
   })
 })
 

@@ -19,7 +19,7 @@
 import { groupCards, laneCounts, laneOf, messageHint, sessionCards, splitLanes } from './sessions.js'
 import { deliveryState } from './messages.js'
 import { forgettable } from './launches.js'
-import { pinLaneOrder, tracePath } from './lanes.js'
+import { pinLaneOrder, planSegments, tracePath } from './lanes.js'
 import { placeLine } from './place.js'
 import { guideLink } from './guide-sheet.js'
 
@@ -36,6 +36,8 @@ export const WORKING_EMPTY = 'No session in this view is working.'
 export const QUIET_EMPTY = 'No session in this view is quiet.'
 export const READING = 'Reading sessions…'
 const LANES = [['working', 'Working'], ['quiet', 'Quiet']]
+// the session card's plan bar, 74 px: one segment per step up to this many counted steps, then runs (M18)
+const SESSION_BAR_STEPS = 12
 // the Quiet table's columns (§3.4); the last is the row's actions
 const COLUMNS = ['State', 'Session', 'Branch', 'Last caption', 'Since', '']
 
@@ -476,18 +478,20 @@ export function installAgentsHome(deps) {
       }
       if (card.worktree) parts.push(make('span', 'sc-worktree', card.worktree))
       if (busy && card.plan) {
-        const { segments, done, countable, title } = card.plan
+        const { segments, states, done, countable, title } = card.plan
         const plan = make('span', 'sc-meta sc-plan')
         const bar = make('span', 'sc-bar')
         bar.setAttribute('role', 'img')
         // #701: steps another person sees to are named only when there are some
         const others = segments.others ? `, ${segments.others} waiting on someone else` : ''
         bar.setAttribute('aria-label', `${title}: ${done} done, ${segments.partial} in progress, ${segments.waiting} waiting on you${others}, ${segments.todo} to do`)
-        for (const [name, value] of Object.entries(segments)) {
-          if (!value) continue
+        // M16: the plan's steps in step order, at most SESSION_BAR_STEPS segments, else runs
+        const drawn = planSegments(states, SESSION_BAR_STEPS)
+        bar.classList.toggle('runs', drawn.runs)
+        for (const { state, grow } of drawn.segments) {
           const segment = make('span')
-          segment.dataset.seg = name
-          segment.style.flexGrow = String(value)
+          segment.dataset.state = state
+          segment.style.flexGrow = String(grow)
           bar.append(segment)
         }
         const planText = make('span', 'sc-plan-text', `${done}/${countable} ${title}`)

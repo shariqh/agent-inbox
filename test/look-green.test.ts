@@ -90,7 +90,7 @@ describe('no green washes (S20, S22)', () => {
     expect(rule(flat, '.relay-dot.outcome')).toBe('background: var(--app-success);')
   })
   it('fills done session segments with the green mark', () => {
-    expect(rule(flat, '.sc-bar [data-seg="done"]')).toBe('background: var(--app-success);')
+    expect(css).not.toMatch(/data-seg/)
   })
 })
 
@@ -134,7 +134,7 @@ describe("Find's answer tick (M24)", () => {
 const GREEN_MARKS = [
   '.bar-fill', '.board.complete .bar-fill', '.dash-ribbon-key-outcome', '.dash-ribbon-mark.outcome', '.landed-count',
   '.mission-node.mission-done', '.mission-result.outcome > span:first-child::before', '.ok-tick', '.outcome-label::before',
-  '.pickup.picked::before', '.pl-bar > i', '.relay-dot.outcome', '.sc-bar [data-seg="done"]',
+  '.pickup.picked::before', '.pl-bar > i', '.relay-dot.outcome',
   '.structured-code-status[data-state="success"]::before',
 ]
 

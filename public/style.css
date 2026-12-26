@@ -2694,8 +2694,6 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sc-sub.sel { color: var(--app-text); font-weight: 600; }
 .sc-plan-text { overflow: hidden; text-overflow: ellipsis; }
 .sc-bar { display: inline-flex; width: 74px; height: 6px; flex: none; overflow: hidden; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 10%, transparent); }
-.sc-bar [data-seg="done"] { background: var(--app-success); }
-.sc-bar [data-seg="waiting"] { background: var(--app-accent-mark); }
 .sc-spark { width: 60px; height: 14px; flex: none; }
 .sc-spark path { fill: var(--app-text-soft); }
 .sc-action { flex: none; padding: var(--sp-1) 0; border: 0; background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; cursor: pointer; text-decoration: underline; }
@@ -3981,12 +3979,12 @@ body.hub-reconnecting #status { display: none; }
 .plan-chevron { width: 7px; height: 7px; flex: none; margin: 0 var(--sp-1); border-right: 2px solid var(--app-text-soft); border-bottom: 2px solid var(--app-text-soft); transform: rotate(-45deg); }
 #boards .board[data-form="full"] > .plan-line .plan-chevron { transform: rotate(45deg); }
 /* the four states, one set of colours wherever a plan's bar is drawn (the Working card's included) */
-:is(.plan-seg, .pl-bar > i)[data-state="done"], .sc-bar [data-seg="done"] { background: var(--app-border-strong); }
-:is(.plan-seg, .pl-bar > i)[data-state="progress"], .sc-bar [data-seg="partial"] { background: var(--app-text); }
-:is(.plan-seg, .pl-bar > i)[data-state="needs"], .sc-bar [data-seg="waiting"] { min-width: 3px; background: var(--app-accent-mark); }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="done"] { background: var(--app-border-strong); }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="progress"] { background: var(--app-text); }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="needs"] { min-width: 3px; background: var(--app-accent-mark); }
 :is(.plan-seg, .pl-bar > i)[data-state="todo"] { background: var(--app-border); }
 /* #701: a step another person sees to: theirs, not the reader's, so a quiet tint of the ask colour */
-:is(.plan-seg, .pl-bar > i)[data-state="others"], .sc-bar [data-seg="others"] { min-width: 3px; background: var(--app-border); }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="others"] { min-width: 3px; background: var(--app-border); }
 .sc-bar { background: var(--app-border); }
 .pl-bar { display: flex; gap: var(--sp-1); background: none; }
 .pl-bar:empty, .pl-bar.runs { background: var(--app-border); }

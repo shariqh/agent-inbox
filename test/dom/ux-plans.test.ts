@@ -1474,7 +1474,7 @@ describe('the stylesheet (CSS)', () => {
     expect(slice).toMatch(/\[data-state="progress"\][^{]*\{[^}]*background: var\(--app-text\)/)
     expect(slice).toMatch(/\[data-state="needs"\][^{]*\{[^}]*min-width: 3px;[^}]*background: var\(--app-accent-mark\)/)
     expect(slice).toMatch(/\[data-state="todo"\][^{]*\{[^}]*background: var\(--app-border\)/)
-    expect(slice).toMatch(/\.sc-bar \[data-seg="done"\] \{ background: var\(--app-border-strong\)/)
+    expect(slice).toMatch(/:is\(\.plan-seg, \.pl-bar > i, \.sc-bar > span\)\[data-state="done"\] \{ background: var\(--app-border-strong\)/)
   })
   it('never hides the number cell (a hidden cell shifts every cell a column left under 1280 px)', () => {
     expect(css).not.toMatch(/\.row-num[^{]*\{[^}]*display:\s*none/)

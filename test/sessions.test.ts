@@ -155,6 +155,15 @@ describe('sessionCards: one card per session', () => {
     expect(idle).toMatchObject({ plan: null, children: [], trace: null })
   })
 
+  it('gives a working card its plan’s steps in step order (M16)', () => {
+    const board = { id: 'b2', project: 'alpha', stream: 'main', agent: 'copilot', title: 'Order', updated_at: at(1000),
+      progress: { done: 1, partial: 1, missing: 1, countable: 4 },
+      rows: [{ status: 'done' }, { status: 'partial' }, { status: 'missing' }, { status: 'na' }, { status: 'tracked' }] }
+    const [work] = sessionCards({ activity: [row({ session: 'w', project: 'alpha', doing: 'Writing', last_call_at: at(1000) })], boards: [board as never], nowMs: NOW })
+    expect(work!.plan!.states).toEqual(['done', 'progress', 'missing', 'na', 'todo'])
+    expect(work!.plan).toMatchObject({ done: 1, countable: 4 })
+  })
+
   it('joins a launch with its live driven session into one card, which a Message reaches', () => {
     const cards = sessionCards({
       activity: [driven('mcp-1', 1, { doing: 'Fixing the test', last_call_at: at(2000) }), driven('other', 9, { doing: 'Elsewhere', last_call_at: at(2000) })],

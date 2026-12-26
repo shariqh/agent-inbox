@@ -1498,7 +1498,7 @@ describe('the stylesheet (CSS)', () => {
     expect(slice).toMatch(/\.row-panel \.opt-pill \.rec-tag \{ grid-column: 1; grid-row: 2; justify-self: start; margin: 0; \}/)
   })
   it('draws a plan on a card only when it is expanded, and turns the chevron from the form', () => {
-    expect(slice).toMatch(/#boards \.board\[data-form="full"\] \{[^}]*background: var\(--app-elevated\);/)
+    expect(slice).toMatch(/#boards \.board\[data-form="full"\] \{[^}]*background: var\(--app-surface\);[^}]*box-shadow: var\(--app-card-ring\)/)
     expect(slice).toMatch(/#boards \.board\[data-form="full"\] > \.plan-line \.plan-chevron \{ transform: rotate\(45deg\); \}/)
     expect(slice).not.toMatch(/#boards \.board\[open\] \{[^}]*margin:/)
   })

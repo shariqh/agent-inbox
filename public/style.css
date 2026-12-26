@@ -742,7 +742,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 /* never var(--app-danger): a project the badge is deliberately ignoring must not alarm */
 .closed-fold .rail-badge { background: color-mix(in srgb, var(--app-text) 10%, transparent); color: inherit; font-weight: 400; }
 .closed-muted { margin-left: var(--sp-1); font-size: var(--fs-tag); opacity: .7; font-variant-numeric: tabular-nums; }
-.closed-banner { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); opacity: .75; padding: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); border-radius: var(--radius-card); background: color-mix(in srgb, var(--app-text) 6%, transparent); }
+.closed-banner { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); opacity: .75; padding: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .closed-reopen { font: inherit; font-size: var(--fs-tag); padding: 1px var(--sp-2); border-radius: var(--radius-control); border: 1px solid var(--app-outline); background: transparent; color: inherit; cursor: pointer; }
 #pauseHint { font-size: var(--fs-meta); opacity: .5; font-style: italic; white-space: nowrap; }
 
@@ -1642,10 +1642,7 @@ body.ask-front .inspector-resizer { display: block; }
   margin: 0;
   overflow: hidden;
   padding: var(--sp-4);
-  border: 1px solid var(--app-border);
   border-radius: var(--radius-card);
-  background: var(--app-surface);
-  box-shadow: var(--app-shadow);
 }
 .nrow-card-head { display: flex; flex: 0 0 auto; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); padding-bottom: var(--sp-2); }
 .nrow-card-head > div { display: grid; min-width: 0; gap: var(--sp-1); }
@@ -1673,7 +1670,7 @@ body.ask-front .inspector-resizer { display: block; }
    scrolling on its own. The head (title, project, close) stays pinned and capped; the scrollbar lies in the
    card's own padding. The one responsive block below has to come after this: it lays the card out again
    for tablet and phone. */
-.nrow-card { --card-max: calc(100dvh - 144px - var(--hub-strip-h, 0px)); bottom: auto; max-height: var(--card-max); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--sp-5) var(--sp-5); }
+.nrow-card { --card-max: calc(100dvh - 144px - var(--hub-strip-h, 0px)); bottom: auto; max-height: var(--card-max); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--sp-5) var(--sp-5); border: 0; background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .nrow-card-head { position: sticky; top: 0; z-index: 3; max-height: calc(var(--card-max) * .3); overflow-y: auto; overscroll-behavior: contain; padding-top: var(--sp-5); background: var(--app-surface); }
 .nrow-card-compose { margin-top: var(--sp-4); padding-top: var(--sp-4); }
 /* More and an item's own actions share one quiet line while More is closed and ends the answer area */
@@ -1688,7 +1685,7 @@ body.ask-front .inspector-resizer { display: block; }
    A file chip is a button (no href); main decides whether it opens. */
 .card-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: calc(-1 * var(--sp-1)) 0 var(--sp-2); font-size: var(--fs-tag); }
 .card-links-label { color: var(--app-text-soft); font-size: var(--fs-tag); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.card-links .src-chip { display: inline-flex; align-items: baseline; gap: var(--sp-1); max-width: 100%; padding: 1px var(--sp-2); background: transparent; color: var(--app-text); border-color: var(--app-border); font-family: inherit; font-size: var(--fs-tag); line-height: 1.5; opacity: 1; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.card-links .src-chip { display: inline-flex; align-items: baseline; gap: var(--sp-1); max-width: 100%; padding: 1px var(--sp-2); background: transparent; color: var(--app-text); border-color: transparent; font-family: inherit; font-size: var(--fs-tag); line-height: 1.5; opacity: 1; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .card-links .src-chip:hover { border-color: var(--app-outline); text-decoration: none; }
 .card-links .src-chip:hover .link-label { text-decoration: underline; }
 .card-links .src-chip:focus-visible, .card-links-more > summary:focus-visible, .file-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
@@ -1722,7 +1719,7 @@ a.link-file-action { text-decoration: none; }
 .file-link:hover { text-decoration-style: solid; }
 .card-meta { flex-wrap: wrap; color: var(--app-text-soft); opacity: 1; overflow-wrap: anywhere; }
 .card-tldr, .card-impact, .card-after { margin: var(--sp-2) 0; padding: 0; border: 0; background: transparent; overflow-wrap: anywhere; }
-.card-context { margin: var(--sp-3) 0 0; padding: 0; border: 0; border-top: 1px solid var(--app-border); border-radius: 0; background: transparent; overflow-wrap: anywhere; }
+.card-context { margin: var(--sp-3) 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow-wrap: anywhere; }
 .card-tracking-label { display: block; margin-top: var(--sp-2); font-size: var(--fs-tag); color: var(--app-text-soft); }
 .card-original-title { font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
 .action-owner { border-radius: var(--radius-pill); background: var(--app-soft); color: var(--app-muted); }
@@ -1746,10 +1743,10 @@ a.link-file-action { text-decoration: none; }
 .calm-panel { border-color: color-mix(in srgb, var(--app-success) 18%, transparent); border-radius: var(--radius-card); background: color-mix(in srgb, var(--app-success) 5%, transparent); }
 .notes-chip { border-color: var(--app-border); border-radius: var(--radius-pill); }
 .item, .board, #setup {
-  border-color: var(--app-border);
+  border: 0;
   border-radius: var(--radius-card);
   background: var(--app-surface);
-  box-shadow: var(--app-shadow);
+  box-shadow: var(--app-card-ring);
 }
 .item { padding: var(--sp-3) var(--sp-4); }
 .board { padding: var(--sp-4); }
@@ -2034,9 +2031,10 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .dashboard-card {
   min-width: 0;
   padding: var(--sp-5);
-  border: 1px solid var(--app-border);
+  border: 0;
   border-radius: var(--radius-card);
   background: var(--app-surface);
+  box-shadow: var(--app-card-ring);
 }
 .dashboard-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-5); }
 /* never narrower than its text, so it never runs under the controls beside it:
@@ -2145,9 +2143,10 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   max-height: calc(100vh - 116px - var(--hub-strip-h, 0px) - var(--sp-4));
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--app-border-strong);
+  border: 0;
   border-radius: var(--radius-card);
   background: var(--app-surface);
+  box-shadow: var(--app-card-ring);
   animation: dash-focus-in var(--motion-moderate) var(--motion-ease-out) 1;
 }
 .dash-focus[hidden], .dash-focus [hidden] { display: none; }
@@ -2410,9 +2409,10 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   gap: var(--sp-2);
   padding: var(--sp-4) var(--sp-4);
   overflow: hidden;
-  border: 1px solid var(--app-border);
+  border: 0;
   border-radius: var(--radius-card);
   background: var(--app-surface);
+  box-shadow: var(--app-card-ring);
   color: var(--app-text);
   font: inherit;
   font-size: var(--fs-body);
@@ -2470,7 +2470,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .ms-offer.ms-openable { cursor: pointer; }
 .ms-needs { color: var(--app-text-soft); }
 .ms-terminal { min-width: 0; color: var(--app-muted); white-space: normal; }
-.ms-rows { margin: var(--sp-3) 0 0; padding: 0; overflow: hidden; border: 1px solid var(--app-border); border-radius: var(--radius-card); background: var(--app-surface); list-style: none; }
+.ms-rows { margin: var(--sp-3) 0 0; padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); list-style: none; }
 .ms-row { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--app-border); }
 .ms-row:first-child { border-top: 0; }
 .ms-row-main, .ms-row-actions, .ms-actions, .ms-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
@@ -2491,7 +2491,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .ms-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .ms-file-name { min-width: 0; overflow-wrap: anywhere; }
 .ms-message { margin: 0; color: var(--app-warning); overflow-wrap: anywhere; }
-.ms-review { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--app-border); border-radius: var(--radius-card); background: var(--app-surface); }
+.ms-review { padding: var(--sp-3) var(--sp-4); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .ms-review-title { margin: 0 0 var(--sp-1); font-size: var(--fs-body); font-weight: 600; }
 .ms-steps { margin: 0 0 var(--sp-2); padding-left: var(--sp-4); overflow-wrap: anywhere; }
 .ms-refused { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
@@ -2502,7 +2502,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 /* add an agent by its card address: the Marketplace's button in the selected tab's accent, and the
    checked card's summary, whose card text wraps anywhere */
 .ms-add-agent { border-color: var(--app-outline); color: var(--app-text); }
-.ms-card { margin: 0 0 var(--sp-2); padding: var(--sp-3) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-card); overflow-wrap: anywhere; }
+.ms-card { margin: 0 0 var(--sp-2); padding: var(--sp-3) var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); overflow-wrap: anywhere; }
 .ms-card-title { margin: 0 0 var(--sp-2); font-weight: 600; }
 .ms-facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--sp-1) var(--sp-4); margin: 0 0 var(--sp-2); }
 .ms-facts dt { color: var(--app-muted); }
@@ -2571,7 +2571,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
    per source with its label in a fixed column; or, with counting off, the line that says so */
 /* #787 All: the panel is one block per Mac, each a card of its own (This Mac's first); the host only stacks them */
 .chats-usage { display: flex; flex-direction: column; gap: var(--sp-2); }
-.chats-usage-block { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-card); background: var(--app-surface); font-size: var(--fs-meta); }
+.chats-usage-block { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); font-size: var(--fs-meta); }
 .chats-usage[hidden], .chats-usage-block > [hidden] { display: none; }
 /* a block with no Refresh keeps its room (visibility, not hidden) so its read time lines up with the first block's */
 .chats-usage-spacer { visibility: hidden; }
@@ -2601,7 +2601,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 /* the session card */
 /* #454 A.3 V1–V5: one quiet meta line, what it is doing leading, pink only for
    asks and green only for the working dot, one visible action as a text button */
-.sc { position: relative; display: flex; min-width: 0; flex-direction: column; gap: var(--sp-1); overflow: hidden; padding: var(--sp-3) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-card); background: var(--app-surface); font-size: var(--fs-meta); cursor: default; }
+.sc { position: relative; display: flex; min-width: 0; flex-direction: column; gap: var(--sp-1); overflow: hidden; padding: var(--sp-3) var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); font-size: var(--fs-meta); cursor: default; }
 .sc.sel { outline: 2px solid var(--app-focus); outline-offset: -1px; }
 .sc:focus { outline: none; }
 .sc:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
@@ -3903,11 +3903,11 @@ body.hub-reconnecting #status { display: none; }
 .plan-section-head { margin: var(--sp-5) 0 var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-body); font-weight: 650; line-height: 1.3; }
 .plans-head > .plan-section-head { margin: 0; }
 .plan-section-count { color: var(--app-on-primary); font-variant-numeric: tabular-nums; background: var(--app-accent); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
-#boards .board { margin: 0; padding: 0 var(--sp-5); border: 0; border-top: 1px solid var(--app-soft); border-radius: 0; background: none; box-shadow: none; }
+#boards .board { margin: 0; padding: 0 var(--sp-5); border: 0; border-top: 1px solid var(--app-border); border-radius: 0; background: none; box-shadow: none; }
 /* collapsed (closed, or brief with its asks showing) a plan sits on the page; expanded it sits on a card.
    The summary keeps its place either way: no margin changes between the two. */
 #boards .board[open] { padding-bottom: var(--sp-2); }
-#boards .board[data-form="full"] { padding-bottom: var(--sp-4); border-top-color: transparent; border-radius: var(--radius-card); background: var(--app-elevated); }
+#boards .board[data-form="full"] { padding-bottom: var(--sp-4); border-top-color: transparent; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 #boards .board[data-form="full"] + .board { border-top-color: transparent; }
 /* grouped by parent issue: a member keeps its indent and the group's rule */
 #boards .board.in-group { margin-left: var(--sp-3); border-left: 3px solid var(--app-border-strong); }
@@ -3971,7 +3971,7 @@ body.hub-reconnecting #status { display: none; }
    between the press and its release. */
 .row-panel .opt-pill { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); align-items: start; }
 .row-panel .opt-pill .rec-tag { grid-column: 1; grid-row: 2; justify-self: start; margin: 0; }
-.stalled-fold { margin-top: var(--sp-5); padding: 0 var(--sp-5); border: 1px solid var(--app-soft); border-radius: var(--radius-card); }
+.stalled-fold { margin-top: var(--sp-5); padding: 0 var(--sp-5); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .stalled-fold > summary { display: flex; min-height: 52px; align-items: center; gap: var(--sp-2); cursor: pointer; }
 .stalled-title { margin: 0; color: var(--app-muted); font-size: var(--fs-body); font-weight: 650; }
 .stalled-count { color: var(--app-text-soft); font-size: var(--fs-body); }

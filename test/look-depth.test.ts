@@ -1,0 +1,109 @@
+// The depth check: cards and lists sit one step above the page with no outer hairline (a 4.5% ring
+// in light), insets a second step, and floating things take one deep shadow with a rim. jsdom never
+// resolves var() and never matches @media, so these tests read the rules of public/style.css as text.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const root = join(import.meta.dirname, '..')
+
+/** public/style.css with every comment replaced by spaces, so offsets and line breaks stay where they were. */
+const css = readFileSync(join(root, 'public', 'style.css'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '))
+
+const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+/** The index of the `}` that closes the `{` at `open`. */
+function closeOf(source: string, open: number): number {
+  let depth = 0
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === '{') depth++
+    else if (source[i] === '}' && --depth === 0) return i
+  }
+  throw new Error(`no closing brace for the one at ${open}`)
+}
+
+type Block = { head: string; body: string; start: number; end: number }
+
+/** The blocks found directly in `source` (rules and at-rule blocks, not what they hold), in order. */
+function blocks(source: string): Block[] {
+  const out: Block[] = []
+  let at = 0
+  for (let open = source.indexOf('{', at); open >= 0; open = source.indexOf('{', at)) {
+    // a statement before the brace (an `@import ...;`) is not part of the head
+    let start = Math.max(at, source.lastIndexOf(';', open) + 1)
+    while (start < open && /\s/.test(source[start]!)) start++
+    const close = closeOf(source, open)
+    out.push({ head: collapse(source.slice(start, open)), body: source.slice(open + 1, close), start, end: close + 1 })
+    at = close + 1
+  }
+  return out
+}
+
+/** The text inside the first at-rule block, at any depth, whose head, whitespace collapsed, equals `head`. */
+function blockBody(source: string, head: string): string {
+  for (const block of blocks(source)) {
+    if (!block.head.startsWith('@')) continue
+    if (block.head === head) return block.body
+    const inner = blockBody(block.body, head)
+    if (inner) return inner
+  }
+  return ''
+}
+
+/** `css` with every @media and @container block cut out: the top-level rules only. */
+const flat = blocks(css)
+  .filter((block) => /^@(media|container)\b/.test(block.head))
+  .reverse()
+  .reduce((sheet, block) => sheet.slice(0, block.start) + sheet.slice(block.end), css)
+
+/** The narrow layout's block. It still holds nested at-rules (a second `#projectDisclosure #rail`, for one). */
+const narrow = blockBody(css, '@media (max-width: 1279px)')
+
+/** The body, trimmed, of the last rule directly in `sheet` (not inside a nested at-rule) whose selector list is `selector`; '' when none. */
+function rule(sheet: string, selector: string): string {
+  const found = blocks(sheet).filter((block) => block.head === collapse(selector))
+  return found.at(-1)?.body.trim() ?? ''
+}
+
+/** Every rule at any depth, with its selector list whitespace collapsed and its body trimmed. */
+function allRules(source: string): { selector: string; body: string }[] {
+  return blocks(source).flatMap((block) => (block.head.startsWith('@')
+    ? allRules(block.body)
+    : [{ selector: block.head, body: block.body.trim() }]))
+}
+
+describe('the rule reader', () => {
+  it('reads the last top-level rule, skips nested at-rules and keeps the narrow block whole', () => {
+    const sample = '.a { color: red; }\n@media (x) { .a { color: blue; } }\n.a,\n  .b { margin: 0; }\n.a { color: green; }\n'
+    expect(rule(sample, '.a')).toBe('color: green;')
+    expect(rule(sample, '.a, .b')).toBe('margin: 0;')
+    expect(rule(sample, '.c')).toBe('')
+    expect(allRules(sample).map((r) => r.selector)).toEqual(['.a', '.a', '.a, .b', '.a'])
+    expect(blockBody(sample, '@media (x)').trim()).toBe('.a { color: blue; }')
+    expect(narrow).toMatch(/@container compact-masthead \(max-width: 620px\)/)
+    expect(flat).not.toMatch(/@(media|container)\b/)
+  })
+})
+
+const CARDS = ['.item, .board, #setup', '.nrow-card', '.dashboard-card', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc', '.closed-banner', '.stalled-fold']
+
+describe('cards (S3, S40)', () => {
+  it.each(CARDS)('draws %s as a card: no outer hairline, the card fill, the ring', (selector) => {
+    const body = rule(flat, selector)
+    expect(body, selector).toMatch(/(?:^|;)\s*border: 0;/)
+    expect(body, selector).toMatch(/background: var\(--app-surface\);/)
+    expect(body, selector).toMatch(/box-shadow: var\(--app-card-ring\);/)
+  })
+  it('draws an expanded plan as a card, and a collapsed one on the page under a hairline', () => {
+    expect(rule(flat, '#boards .board')).toMatch(/border-top: 1px solid var\(--app-border\);/)
+    expect(rule(flat, '#boards .board')).toMatch(/box-shadow: none;/)
+    const full = rule(flat, '#boards .board[data-form="full"]')
+    expect(full).toMatch(/background: var\(--app-surface\);/)
+    expect(full).toMatch(/box-shadow: var\(--app-card-ring\);/)
+  })
+  it('drops the Details group\'s rule and the opener chip\'s edge, keeping its width', () => {
+    expect(rule(flat, '.card-context')).not.toMatch(/border-top:/)
+    expect(rule(flat, '.card-links .src-chip')).toMatch(/border-color: transparent;/)
+  })
+})

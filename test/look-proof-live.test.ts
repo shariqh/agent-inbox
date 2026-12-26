@@ -962,6 +962,15 @@ describe('TODAY', () => {
   })
 })
 
+describe('README', () => {
+  it('numbers fifteen things only a person can check, and says fifteen', () => {
+    const start = README.indexOf('## What only a person can check')
+    const part = README.slice(start, README.indexOf('\n## ', start + 1))
+    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 15 }, (_, i) => i + 1))
+    expect(part).toMatch(/These\s+fifteen\s+things/)
+  })
+})
+
 describe('runEveryStage', () => {
   it('runs every stage in order, and returns when none failed', async () => {
     const ran: string[] = []

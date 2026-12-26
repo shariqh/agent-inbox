@@ -18,8 +18,8 @@ the browser from real input: a press whose click landed but was not trusted (a p
 picture alone would miss:
 
 - text contrast of at least 4.5 to 1, and 3 to 1 for the marks a case declares;
-- controls whose boxes overlap;
-- text clipped by a box that does not scroll;
+- controls whose boxes overlap where both can be hit;
+- text clipped by a box that does not scroll, and content that passes the edge of a box that cuts nothing;
 - boxes that must hold still through an answer and the polls after it.
 
 ## Only what is rendered
@@ -39,6 +39,34 @@ for screen readers only (`.visually-hidden`) has (the live test `skips text the 
 screen readers only, ...` checks it). To measure what a disclosure holds, a case opens it with a
 real press and measures it open, with a picture of that state. The live test checks this on a
 small page (`measures nothing in a closed details, ...`).
+
+## What the clip and overlap checks count
+
+The clip check looks at each box whose content is larger than the box on an axis that does not
+scroll, and reports it only when something is really cut or really passes the edge. When an axis
+cuts (`overflow` is `hidden` or `clip`), its size alone counts: content larger than the box is cut.
+When the axis is `visible`, nothing is cut, so the box counts only if content passes its right or
+bottom padding edge by more than 1 px. What counts as content is text (by the rects of its
+lines), an image, svg, canvas, video or form control (a button included, by its box), and an
+in-flow element that holds one of these (by its box). What does not count is a positioned
+descendant with no text of its own, such as the sidebar's resize handle; a pseudo-element, such as
+Plan flow's connector line and any words drawn by `::before` or `::after`; and a fixed descendant.
+A descendant that cuts cuts what it holds at its own edge, so text it hides does not pass the outer
+box. A box that is itself a form control or an image is judged by size alone, because its content
+lies in the browser's own tree. Text the app hides for screen readers does not make an element hold
+text, and a `display: contents` wrapper, which has no box, is passed through. The report gives
+`spillX` and `spillY` for each finding: how far the farthest content passes the right and bottom
+edges, `null` when that axis was judged by size alone.
+
+The overlap check reports two controls only when both can be hit across the place where their boxes
+cross. A control that a sticky or fixed bar is drawn over there is hidden, not overlapped, but only
+once something under the bar has scrolled: a sticky bar at rest on a page nothing scrolled, a layer
+that paints nothing (transparent or `opacity: 0`) and a fixed control such as a floating button do
+not count as a bar. Two controls drawn over each other in one layer or one bar still overlap, and
+so does a control that a bar covers only in part, where the crossing is not wholly under the bar.
+The live tests `skips a control scrolled under a sticky or a fixed bar, and still reports two
+controls drawn over each other` and `counts a clip where content passes the edge of a box that cuts
+nothing, and not a handle or a drawn line` check these rules on small pages.
 
 ## A press on a label
 
@@ -416,7 +444,7 @@ Lines in `TODAY`: 0.
 ## What only a person can check
 
 The cases above prove what the tool can reach: the page, in a real browser, with real input. These
-thirteen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
+fifteen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
 app and with the pictures of the build under test (pictures stay out of the repository). Each says
 what to look at and why the tool cannot.
 
@@ -470,6 +498,18 @@ what to look at and why the tool cannot.
     themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
     kept on purpose, so its low contrast is a judgement of the picture, not a finding, and
     `look-sheets` measures Settings without the dimmed page.
+14. **A handle or a drawn line that leaves its box**: the sidebar's resize handle at 1440x900
+    (6 px past its right edge) and Plan flow's connector lines, in both themes, and any word drawn by
+    `::before` or `::after` near a box's edge. Look that each sits where it should and covers nothing
+    a person reads or presses. Why not the tool: a positioned element with no text and a
+    pseudo-element are decoration to the clip check, so it no longer reports them.
+15. **What sits under a sticky bar or a fixed panel when the page scrolls**: scroll Plans with the
+    archived plans open at both sizes, and look at the rows passing under the top bar at 1440x900 and
+    under the compact masthead at 1000x700, in both themes: the bar is opaque, nothing under it shows
+    through, and nothing under it can be pressed through it. Look the same way at fixed panels, which
+    never scroll clear: the ask in front at 1440x900 and the guide sheet, that no control of the page
+    lies under them where a person cannot scroll it free. Why not the tool: a control under a sticky
+    or fixed bar, once the page scrolled, is hidden, so the overlap check no longer reports it.
 
 The archived-projects surfaces (the fold in the rail at 1440x900, the popover at 1000x700) are not
 on this list: `look-dialogs` reaches both.

@@ -541,8 +541,9 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
    un-marking cannot un-tell them. Not var(--app-danger): nothing failed and nothing was
    lost — this is an explanation, not the .write-error slot beside it. */
 .handled-refusal { font-size: var(--fs-meta); color: var(--app-muted); white-space: normal; overflow-wrap: anywhere; }
-/* the mark's own block in the card, beside the annotation's. Green, because it is
-   the human reporting a thing DONE, where 📝 is them reporting words said. */
+/* the mark's own block in the card, beside the annotation's. Its words are ink; the
+   drawn green tick before them is the done mark, because it is the human reporting a
+   thing DONE, where 📝 is them reporting words said. */
 .handled-mark { color: var(--app-text); }
 .reply-block { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); background: var(--app-inset); }
 .outcome-block { font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-control); background: var(--app-inset); color: var(--app-text); }

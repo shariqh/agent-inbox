@@ -4,7 +4,7 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { readRepo, rule, stripComments, topLevel } from './look-css.js'
+import { lookBlocks, readRepo, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
@@ -54,5 +54,23 @@ describe('agent teal out (S12)', () => {
   })
   it('draws "Started here" as a raise chip with no edge', () => {
     expect(rule(flat, '.sc-here')).toMatch(/border: 1px solid transparent;[^}]*background: var\(--app-raise\);/)
+  })
+})
+
+describe('the colour-moves list (P15)', () => {
+  it('lists every amber, teal and green move once, with its meaning and what it reads now', () => {
+    const declared = lookBlocks(css).light
+    const rows = readRepo('design/one-at-a-time/release-1-colour-moves.md').split('\n').filter((line) => /^\| \d+ \|/.test(line))
+    expect(rows).toHaveLength(45)
+    expect(new Set(rows.map((row) => row.split('|')[1]!.trim())).size).toBe(45)
+    for (const row of rows) {
+      const [, , selector, meaning, was, now] = row.split('|').map((cell) => cell.trim())
+      expect(selector, row).toMatch(/^`[^`]+`$/)
+      expect(meaning, row).not.toBe('')
+      expect(['amber', 'teal', 'green'], row).toContain(was)
+      const names = [...now!.matchAll(/var\(--(app-[a-z0-9-]+)\)/g)].map((m) => `--${m[1]}`)
+      expect(now!.startsWith('deleted') || names.length > 0, row).toBe(true)
+      for (const name of names) expect(Object.keys(declared), row).toContain(name)
+    }
   })
 })

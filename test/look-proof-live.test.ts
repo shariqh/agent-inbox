@@ -894,6 +894,20 @@ describe('README', () => {
     expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 16 }, (_, i) => i + 1))
     expect(part).toMatch(/These\s+sixteen\s+things/)
   })
+  it('names the live tests of the clip and overlap rules, and leaves dots and bars to the tool', () => {
+    const start = README.indexOf('## What the clip and overlap checks count')
+    const part = README.slice(start, README.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ')
+    for (const name of [
+      'skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each other',
+      'counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line',
+      'reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself',
+    ]) expect(part).toContain(name)
+    expect(part).toContain('spillByX')
+    expect(part).toContain('an absolutely positioned descendant with no text')
+    expect(part).not.toContain('an in-flow element with no text, image or control in it')
+    const item = README.slice(README.indexOf('\n14. **'), README.indexOf('\n15. **')).replace(/\s+/g, ' ')
+    expect(item).not.toMatch(/a dot, a bar or a rule/)
+  })
 })
 
 describe('runEveryStage', () => {

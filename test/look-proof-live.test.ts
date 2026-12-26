@@ -51,8 +51,10 @@ const CASES: readonly string[] = [
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
 
-// what today's app fails, by combination id; each entry is `<state>: contrast <ratio> at <path>`, `<state>: clip <path>`,
-// `<state>: overlap <a> and <b>`, `<state>: mark <ratio> at <path>` or `moved <selector as the case writes it>`
+// what today's app fails, by combination id; each entry takes one of the forms findingsOf writes
+// (test/look-proof-findings.ts): `<state>: contrast <ratio> at <path>`, `<state>: clip <path>`,
+// `<state>: overlap <a> and <b>`, `<state>: mark <ratio> at <path>`, `<state>: colour <family or rgb(r, g, b)> at <path>`,
+// `<state>: cvd <a> and <b> <distance> <normal|protan|deutan>` or `moved <selector as the case writes it>`
 
 // home-today: the still step's selectors as the case writes them, so a moved box is named without its random card id
 const HOME_HELD = heldOf(LOADED['home-today']!.steps)

@@ -104,53 +104,38 @@ const inStates = (states: readonly string[], ...findings: string[]): string[] =>
 
 // look-plans: the plan full (plans), a step's detail open (step), a waiting step's answers open too (answers), the
 // pointer on its plain answer (answer-hover, contrast only), the archived plans open (archived), and Plan flow (flow).
-// Every measure is of the whole page, and a panel once open stays open, so most findings repeat from state to state.
-const PLAN_ALL = ['plans', 'step', 'answers', 'answer-hover', 'archived', 'flow']
-const PLAN_FULL = ['plans', 'step', 'answers', 'archived', 'flow'] // the states measured for overlap and clip too
-const PLAN_OPEN = ['step', 'answers', 'archived', 'flow'] // a step's panel is open
-const PLAN_OPEN_ALL = ['step', 'answers', 'answer-hover', 'archived', 'flow']
-const PLAN_FOLD = ['archived', 'flow'] // the archived plans are open
+// Every state but flow is measured over the whole page, and a panel once open stays open, so most findings repeat from
+// state to state; flow measures Plan flow alone (#missionbox), which covers the page with a scrim
+const PLAN_ALL = ['plans', 'step', 'answers', 'answer-hover', 'archived'] // the states measured over the whole page
+const PLAN_FULL = ['plans', 'step', 'answers', 'archived'] // of those, the ones measured for overlap and clip too
+const PLAN_OPEN = ['step', 'answers', 'archived'] // a step's panel is open
+const PLAN_OPEN_ALL = ['step', 'answers', 'answer-hover', 'archived']
 const ROW_EXPAND = 'table.board-table.matrix > tr.board-row > td.row-action > button.row-expand'
 const ROW_EXPAND_OPEN = 'table.board-table.matrix > tr.board-row.open > td.row-action > button.row-expand'
-const PLAN_HEAD_HIDDEN = 'div.tab-header.plans-header > div.plans-head > h3.plan-section-head > span.visually-hidden'
 const PANEL_REPLY = 'div.row-panel > div.row-answer > div.reply-row > textarea.reply-input'
 const PANEL_SEND = 'div.row-panel > div.row-answer > div.reply-row > button'
-const PANEL_PILL = 'div.row-answer > div.options.row-options > div.option > button.opt-pill'
 const ARCHIVED_SUMMARY = 'details.archived-fold > details.board.complete > summary.card-summary.plan-line'
 const FLOW_ROOT = 'div#missionbox > div.mission-panel > div.mission-graph > div.mission-root-column'
 const FLOW_RESULT = 'div.mission-graph > div.mission-paths > div.mission-path > div.mission-result.empty'
-const FLOW_CLOSE = 'div#missionbox > div.mission-panel > div.mission-head > button.mission-close'
-const FLOW_NODE = (state: string) => `div.mission-paths > div.mission-path > article.mission-node.mission-${state} > button.mission-node-open`
-const FLOW_STEP_LINK = 'div.mission-edge-waits.mission-edge-unblocks > ul.mission-edge-list > li > button.mission-step-link'
 const SESSIONS = 'div.app-shell > aside.sidebar-shell > button#sessionsIndicator.sessions-indicator'
 const PROJECTS_TOGGLE = 'div.app-shell > aside.sidebar-shell > div#projectDisclosure.project-disclosure.tablet-projects > button#projectDisclosureToggle.project-disclosure-toggle'
 const AGENT_SELECT = 'div.app-shell > aside.sidebar-shell > label.agent-pick > select#agentSelect'
 const KEYBOARD_HELP = 'div.workspace-shell.content > header#topbar > div#keyboardTools.keyboard-tools > button#keyboardHelp'
 // a step's note beside whose step it is, which only a guest's rows carry (a guest sees the owner named)
 const ROW_NOTE = (row: string) => `details.board > table.board-table.matrix > tr.${row} > td.row-note.has-who`
-const PLANS_EVERY = [
-  ...inStates(PLAN_FULL, `clip ${PLAN_HEAD_HIDDEN}`), ...inStates(PLAN_OPEN, `clip ${PANEL_REPLY}`),
-  ...inStates(['flow'], `clip ${FLOW_ROOT}`, `overlap ${PANEL_PILL} and ${FLOW_STEP_LINK}`),
-]
-const PLANS_WIDE = [
-  ...inStates(PLAN_FULL, `clip ${SIDEBAR}`), ...inStates(PLAN_FOLD, `overlap ${KEYBOARD_HELP} and ${ROW_EXPAND}`),
-  ...inStates(['flow'], `overlap ${PANEL_REPLY} and ${FLOW_NODE('blocked')}`, `overlap ${PANEL_REPLY} and ${FLOW_NODE('done')}`),
-]
-const PLANS_NARROW = [
-  ...inStates(PLAN_FOLD, `overlap ${SESSIONS} and ${PANEL_SEND}`, `overlap ${SESSIONS} and ${PANEL_REPLY}`,
-    `overlap ${PROJECTS_TOGGLE} and ${PANEL_REPLY}`, `overlap ${AGENT_SELECT} and ${PANEL_REPLY}`),
-  ...inStates(['flow'], `overlap ${SESSIONS} and ${FLOW_CLOSE}`, `overlap ${PANEL_PILL} and ${FLOW_NODE('partial')}`,
-    `overlap ${PANEL_SEND} and ${FLOW_CLOSE}`, `overlap ${PANEL_REPLY} and ${FLOW_NODE('partial')}`),
-]
+const PLANS_EVERY = [...inStates(PLAN_OPEN, `clip ${PANEL_REPLY}`), ...inStates(['flow'], `clip ${FLOW_ROOT}`)]
+const PLANS_WIDE = [...inStates(PLAN_FULL, `clip ${SIDEBAR}`), ...inStates(['archived'], `overlap ${KEYBOARD_HELP} and ${ROW_EXPAND}`)]
+const PLANS_NARROW = inStates(['archived'], `overlap ${SESSIONS} and ${PANEL_SEND}`, `overlap ${SESSIONS} and ${PANEL_REPLY}`,
+  `overlap ${PROJECTS_TOGGLE} and ${PANEL_REPLY}`, `overlap ${AGENT_SELECT} and ${PANEL_REPLY}`)
 const PLANS_DARK = [
   ...inStates(PLAN_ALL, `contrast 2.54 at ${ROW_EXPAND}`, `contrast 3.47 at ${ROW_EXPAND}`),
-  ...inStates(PLAN_OPEN_ALL, `contrast 3.47 at ${ROW_EXPAND_OPEN}`), ...inStates(PLAN_FOLD, `contrast 3.81 at ${ARCHIVED_SUMMARY} > span.plan-count`),
+  ...inStates(PLAN_OPEN_ALL, `contrast 3.47 at ${ROW_EXPAND_OPEN}`), ...inStates(['archived'], `contrast 3.81 at ${ARCHIVED_SUMMARY} > span.plan-count`),
   ...inStates(['flow'], `contrast 2 at ${FLOW_RESULT}`),
 ]
 const PLANS_LIGHT = [
   ...inStates(PLAN_ALL, `contrast 2.13 at ${ROW_EXPAND}`, `contrast 2.47 at ${ROW_EXPAND}`),
   ...inStates(PLAN_OPEN_ALL, `contrast 2.47 at ${ROW_EXPAND_OPEN}`),
-  ...inStates(PLAN_FOLD, `contrast 2.88 at ${ARCHIVED_SUMMARY} > span.plan-count`, `contrast 3.04 at ${ARCHIVED_SUMMARY} > span.complete-badge`),
+  ...inStates(['archived'], `contrast 2.88 at ${ARCHIVED_SUMMARY} > span.plan-count`, `contrast 3.04 at ${ARCHIVED_SUMMARY} > span.complete-badge`),
   ...inStates(['flow'], `contrast 1.73 at ${FLOW_RESULT}`),
 ]
 const PLANS: Record<string, string[]> = {
@@ -170,15 +155,14 @@ const GUEST_PLANS: Record<string, string[]> = {
   'light-1000x700': [...PLANS['light-1000x700']!, ...GUEST_NOTES],
 }
 
-// look-find: the three searches (answer, plan, done) find the same, in every view. Find's page title is visually
-// hidden, which the clip check reads as clipped text; the quiet project in the rail at 1440x900 is garden
+// look-find: the three searches (answer, plan, done) find the same, in every view; the quiet project in the rail at
+// 1440x900 is garden
 const FIND_STATES = ['answer', 'plan', 'done']
-const PAGE_TITLE = 'header#topbar > div.page-heading > div.page-title-row > h1#pageTitle.visually-hidden'
 const FIND: Record<string, string[]> = {
-  'dark-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, `clip ${PAGE_TITLE}`, `contrast 3.01 at ${RAIL_NAME}`),
-  'dark-1000x700': inStates(FIND_STATES, `clip ${PAGE_TITLE}`, `contrast 4 at ${TAB_COUNT}`),
-  'light-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, `clip ${PAGE_TITLE}`, `contrast 2.31 at ${RAIL_NAME}`),
-  'light-1000x700': inStates(FIND_STATES, `clip ${PAGE_TITLE}`),
+  'dark-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, `contrast 3.01 at ${RAIL_NAME}`),
+  'dark-1000x700': inStates(FIND_STATES, `contrast 4 at ${TAB_COUNT}`),
+  'light-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, `contrast 2.31 at ${RAIL_NAME}`),
+  'light-1000x700': [],
 }
 // look-agents: the home with seven sessions at work, Just landed and the ribbon (home), and the first session's panel
 // open beside its card (session). The two answered asks, in cellar and attic, are not a guest's, given garden only; at

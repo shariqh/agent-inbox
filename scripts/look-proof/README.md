@@ -192,51 +192,46 @@ answer, `Wait`, measured for contrast only), `archived` (the archived plans open
 flow open over the page). Every state but `flow` is measured over the whole page, and a step's
 panel stays open once opened, so most findings repeat from one state to the next. Plan flow covers
 the page with a scrim, so `flow` measures Plan flow alone (`#missionbox`, which holds its scrim, its
-dialog and its step detail): the page under it cannot be used, and the state before measured it.
-In the guest view the owner's
-approval step, `Approve the budget`, is someone else's (`tr.board-row.waits-other`); the owner's
-views count none.
+dialog and its step detail): the page under it cannot be used, and the state before measured it. In
+the guest view the owner's approval step, `Approve the budget`, is someone else's
+(`tr.board-row.waits-other`); the owner's views count none.
 
-- **Contrast, a step's open button** (`button.row-expand`), in every state: 2.54 and 3.47 to 1 in
-  the dark theme, 2.13 and 2.47 to 1 in the light theme (the ratio differs from step to step); on
-  the open step's own button from `step` on, 3.47 to 1 dark and 2.47 to 1 light.
-- **Contrast, the archived plan's summary**, in `archived` and `flow`: its count (`1 of 1`), 3.81 to
-  1 dark and 2.88 to 1 light, and its `complete` badge, 3.04 to 1 light.
+- **Contrast, a step's open button** (`button.row-expand`), in every state but `flow`: 2.54 and
+  3.47 to 1 in the dark theme, 2.13 and 2.47 to 1 in the light theme (the ratio differs from step to
+  step); on the open step's own button from `step` on, 3.47 to 1 dark and 2.47 to 1 light.
+- **Contrast, the archived plan's summary**, in `archived`: its count (`1 of 1`), 3.81 to 1 dark and
+  2.88 to 1 light, and its `complete` badge, 3.04 to 1 light.
 - **Contrast, Plan flow**: an empty result (`div.mission-result.empty`), 2 to 1 dark and 1.73 to 1
   light.
-- **Contrast, the tab strip**: a tab's count, 4 to 1, dark at 1000x700, in every state.
-- **Clipping**: the visually hidden text in the plans heading (`span.visually-hidden`), which the
-  clip check reads as clipped, in every state but `answer-hover`. The open panel's reply box
-  (`textarea.reply-input`) from `step` on. Plan flow's root column (`div.mission-root-column`) in
-  `flow`. The sidebar at 1440x900, as on Home. In the guest view at 1000x700, each step's note,
-  which names whose step it is (`td.row-note.has-who`), in every state but `answer-hover`.
-- **Overlap at 1440x900**: the `Keyboard` button over a step's open button in `archived` and `flow`;
-  in `flow`, the reply box under the dialog over Plan flow's done and blocked steps.
-- **Overlap at 1000x700**: in `archived` and `flow`, the sidebar's sessions button, project
-  disclosure and agent picker over the open panel's reply box and the button beside it; in `flow`,
-  the sessions button and that button over Plan flow's close button, and the panel's
-  answers and reply box over its in-progress step.
-- **Overlap in every combination**: in `flow`, the panel's answer buttons under the dialog over Plan
-  flow's link to a step (`button.mission-step-link`).
+- **Contrast, the tab strip**: a tab's count, 4 to 1, dark at 1000x700, in every state but `flow`.
+- **Clipping**: the open panel's reply box (`textarea.reply-input`) in `step`, `answers` and
+  `archived`. Plan flow's root column (`div.mission-root-column`) in `flow`. The sidebar at
+  1440x900, as on Home, in every state but `answer-hover` and `flow`. In the guest view at 1000x700,
+  each step's note, which names whose step it is (`td.row-note.has-who`), in every state but
+  `answer-hover` and `flow`.
+- **Overlap at 1440x900**: the `Keyboard` button over a step's open button in `archived`.
+- **Overlap at 1000x700**: in `archived`, the sidebar's sessions button, project disclosure and
+  agent picker over the open panel's reply box and the button beside it.
 
-The overlaps in `flow` pair a control of the page under Plan flow with one of Plan flow itself: the
-overlap check measures every control in the page, covered or not.
+Measured alone, Plan flow overlaps nothing.
 
-Lines in `TODAY`: 566.
+Lines in `TODAY`: 345.
 
 ### look-find
 
 Find with an answered ask, a done note and a plan in garden, searched three times: `soil` (state
 `answer`), `Spring` (`plan`) and `Beds` (`done`). Each search waits for its own results before its
 `see`, and each is cleared with Backspace before the next. The three states find the same, in all
-three views.
+three views. Find's page title is text for screen readers only (`h1#pageTitle.visually-hidden`),
+which paints nothing and is not measured.
 
-- **Clipping**: Find's page title (`h1#pageTitle.visually-hidden`), which is visually hidden and
-  which the clip check reads as clipped, in every combination. The sidebar at 1440x900, as on Home.
+- **Clipping**: the sidebar at 1440x900, as on Home.
 - **Contrast**: the quiet `garden` project's name in the rail at 1440x900, 3.01 to 1 dark and 2.31
   to 1 light. A tab's count in the tab strip, 4 to 1, dark at 1000x700.
 
-Lines in `TODAY`: 81.
+Nothing in the light theme at 1000x700.
+
+Lines in `TODAY`: 45.
 
 ### look-agents
 

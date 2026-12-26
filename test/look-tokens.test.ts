@@ -106,7 +106,7 @@ const MATERIAL_VALUES: Record<string, { light: string; dark: string; vars: strin
   sheetShadow: { light: 'inset 1px 0 0 var(--app-border), -28px 0 64px -24px rgba(0,0,0,.22)', dark: 'inset 1px 0 0 var(--app-border), -28px 0 64px -24px rgba(0,0,0,.7)', vars: ['app-sheet-shadow'] },
   railCurrent: { light: '#FFFFFF', dark: '#2A2A2A', vars: ['app-rail-current'] },
   railCurrentShadow: { light: '0 3px 8px -3px rgba(0,0,0,.22)', dark: 'inset 0 1px 0 rgba(255,255,255,.07), 0 4px 10px -4px rgba(0,0,0,.8)', vars: ['app-rail-current-shadow'] },
-  railHover: { light: '#F6F6F6', dark: '#1A1A1A', vars: ['app-rail-hover'] },
+  railHover: { light: '#F6F6F6', dark: '#2D2D2D', vars: ['app-rail-hover'] },
   switchTrack: { light: '#DEDEDE', dark: '#1A1A1A', vars: ['app-switch-track'] },
   switchChosen: { light: '#FFFFFF', dark: '#2A2A2A', vars: ['app-switch-chosen'] },
   switchChosenCard: { light: '#FFFFFF', dark: '#3C3C3C', vars: ['app-switch-chosen-card'] },
@@ -131,7 +131,7 @@ const MATERIAL_VALUES: Record<string, { light: string; dark: string; vars: strin
   launcherTileShadow: { light: '0 8px 18px -12px rgba(0,0,0,.35)', dark: '0 10px 22px -12px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.05)', vars: ['app-launcher-tile-shadow'] },
   launcherChosenShadow: { light: '0 16px 30px -12px rgba(0,0,0,.32), 0 3px 8px -3px rgba(0,0,0,.12)', dark: '0 18px 34px -12px rgba(0,0,0,.9), 0 4px 10px -4px rgba(0,0,0,.6)', vars: ['app-launcher-chosen-shadow'] },
   resultIconShadow: { light: '0 0 0 1px rgba(0,0,0,.05), 0 3px 8px -4px rgba(0,0,0,.25)', dark: 'inset 0 1px 0 rgba(255,255,255,.07), 0 4px 10px -5px rgba(0,0,0,.8)', vars: ['app-result-icon-shadow'] },
-  launcherRowShadow: { light: '0 10px 22px -12px rgba(0,0,0,.3)', dark: '0 10px 22px -12px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.07)', vars: ['app-launcher-row-shadow'] },
+  launcherRowShadow: { light: '0 10px 22px -12px rgba(0,0,0,.3), 0 0 0 1px rgba(0,0,0,.04)', dark: 'inset 0 1px 0 rgba(255,255,255,.05), 0 10px 22px -12px rgba(0,0,0,.9)', vars: ['app-launcher-row-shadow'] },
   hatch: { light: 'repeating-linear-gradient(-45deg, color-mix(in srgb, var(--app-text-soft) 34%, transparent) 0 1.5px, transparent 1.5px 5px)', dark: 'repeating-linear-gradient(-45deg, color-mix(in srgb, var(--app-text-soft) 40%, transparent) 0 1.5px, transparent 1.5px 5px)', vars: ['app-hatch'] },
   needsDot: { light: 'radial-gradient(circle, var(--app-surface) 1.7px, transparent 1.8px) center / 100% 100% no-repeat', dark: 'radial-gradient(circle, var(--app-surface) 1.7px, transparent 1.8px) center / 100% 100% no-repeat', vars: ['app-needs-dot'] },
   partly: { light: 'repeating-linear-gradient(135deg, var(--app-success) 0 3px, color-mix(in srgb, var(--app-success) 22%, var(--app-surface)) 3px 6px)', dark: 'repeating-linear-gradient(135deg, var(--app-success) 0 3px, color-mix(in srgb, var(--app-success) 22%, var(--app-surface)) 3px 6px)', vars: ['app-partly'] },
@@ -157,6 +157,21 @@ const LEAVING: Record<string, string> = {
   'corners.window': 'look/1-corners',
   'type.tag': 'look/1-sizes',
   'type.lane': 'look/1-sizes',
+}
+
+/** Each leaving token's light and dark value and the --app-* names it drives, as they stand on this branch. */
+const LEAVING_VALUES: Record<string, { light: string; dark: string; vars: string[] }> = {
+  elevated: { light: '#F2F2F2', dark: '#2A2A2A', vars: ['app-elevated'] },
+  soft: { light: '#F2F2F2', dark: '#2A2A2A', vars: ['app-soft'] },
+  codeBorder: { light: '#858585', dark: '#77777A', vars: ['app-code-border'] },
+  borderStrong: { light: '#858585', dark: '#77777A', vars: ['app-border-strong'] },
+  outcome: { light: '#4D9351', dark: '#7BC27E', vars: ['app-outcome'] },
+  cellOutline: { light: '#A5A5A5', dark: '#888888', vars: ['app-outline'] },
+  amber: { light: '#8A5300', dark: '#F0B44C', vars: ['app-warning', 'app-plan'] },
+  agent: { light: '#07766A', dark: '#38D6C0', vars: ['app-agent'] },
+  shadow: { light: '0 1px 2px rgba(0,0,0,.12)', dark: '0 1px 2px rgba(0,0,0,.36)', vars: ['app-shadow'] },
+  shadowPopover: { light: '0 12px 30px rgba(0,0,0,.14)', dark: '0 12px 30px rgba(0,0,0,.40)', vars: ['app-shadow-popover'] },
+  shadowOverlay: { light: '0 24px 70px rgba(0,0,0,.30)', dark: '0 24px 70px rgba(0,0,0,.56)', vars: ['app-shadow-overlay'] },
 }
 
 /** The leaving names the light block writes as an alias of the role that replaces them; the dark block omits them. */
@@ -218,10 +233,28 @@ describe('design/look-tokens.json matches public/style.css', () => {
     }
   })
 
+  it('pins every leaving token to the value it has today', () => {
+    const names = Object.keys(LEAVING).filter((key) => key.startsWith('tokens.')).map((key) => key.slice('tokens.'.length))
+    expect(Object.keys(LEAVING_VALUES).sort()).toEqual(names.sort())
+    for (const [key, want] of Object.entries(LEAVING_VALUES)) {
+      expect({ light: look.tokens[key]?.light, dark: look.tokens[key]?.dark, vars: look.tokens[key]?.vars }, key).toEqual(want)
+    }
+  })
+
+  it('writes every hex colour in the two token blocks in lower case', () => {
+    for (const [selector, body] of [[LIGHT_SELECTOR, blocks.light], [DARK_SELECTOR, blocks.dark]] as const) {
+      for (const [name, value] of Object.entries(body)) {
+        for (const match of value.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) {
+          expect(match[0], `${name} in ${selector}`).toBe(match[0].toLowerCase())
+        }
+      }
+    }
+  })
+
   it('pins every token', () => {
     for (const key of Object.keys(look.tokens)) {
-      const known = key in ROLE_VALUES || key in MATERIAL_VALUES || `tokens.${key}` in LEAVING
-      expect(known, `${key} is not pinned in ROLE_VALUES, MATERIAL_VALUES or LEAVING`).toBe(true)
+      const known = key in ROLE_VALUES || key in MATERIAL_VALUES || key in LEAVING_VALUES
+      expect(known, `${key} is not pinned in ROLE_VALUES, MATERIAL_VALUES or LEAVING_VALUES`).toBe(true)
     }
   })
 

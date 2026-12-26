@@ -171,7 +171,7 @@
   --app-launcher-tile-shadow: 0 8px 18px -12px rgba(0,0,0,.35);
   --app-launcher-chosen-shadow: 0 16px 30px -12px rgba(0,0,0,.32), 0 3px 8px -3px rgba(0,0,0,.12);
   --app-result-icon-shadow: 0 0 0 1px rgba(0,0,0,.05), 0 3px 8px -4px rgba(0,0,0,.25);
-  --app-launcher-row-shadow: 0 10px 22px -12px rgba(0,0,0,.3);
+  --app-launcher-row-shadow: 0 10px 22px -12px rgba(0,0,0,.3), 0 0 0 1px rgba(0,0,0,.04);
   --app-hatch: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--app-text-soft) 34%, transparent) 0 1.5px, transparent 1.5px 5px);
   --app-needs-dot: radial-gradient(circle, var(--app-surface) 1.7px, transparent 1.8px) center / 100% 100% no-repeat;
   --app-partly: repeating-linear-gradient(135deg, var(--app-success) 0 3px, color-mix(in srgb, var(--app-success) 22%, var(--app-surface)) 3px 6px);
@@ -276,7 +276,7 @@
   --app-sheet-shadow: inset 1px 0 0 var(--app-border), -28px 0 64px -24px rgba(0,0,0,.7);
   --app-rail-current: #2a2a2a;
   --app-rail-current-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 4px 10px -4px rgba(0,0,0,.8);
-  --app-rail-hover: #1a1a1a;
+  --app-rail-hover: #2d2d2d;
   --app-switch-track: #1a1a1a;
   --app-switch-chosen: #2a2a2a;
   --app-switch-chosen-card: #3c3c3c;
@@ -298,7 +298,7 @@
   --app-launcher-tile-shadow: 0 10px 22px -12px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.05);
   --app-launcher-chosen-shadow: 0 18px 34px -12px rgba(0,0,0,.9), 0 4px 10px -4px rgba(0,0,0,.6);
   --app-result-icon-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 4px 10px -5px rgba(0,0,0,.8);
-  --app-launcher-row-shadow: 0 10px 22px -12px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.07);
+  --app-launcher-row-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 10px 22px -12px rgba(0,0,0,.9);
   --app-hatch: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--app-text-soft) 40%, transparent) 0 1.5px, transparent 1.5px 5px);
   --app-outline: #888888;
   --app-warning: #f0b44c;

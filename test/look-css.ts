@@ -1,6 +1,6 @@
 // Reads the look tokens the way the stylesheet declares them, for the token check and the
 // contrast checks: the light block (`:root`) and the dark block (`:root[data-theme="dark"]`),
-// with aliases such as `--app-link: var(--app-accent)` followed to the value they stand for.
+// with aliases such as `--app-link: var(--app-text)` followed to the value they stand for.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -13,16 +13,38 @@ export interface LookToken {
   dark: string
   vars: string[]
   appOnly?: boolean
+  /** The branch that deletes this token with its last use; until then it is an alias or keeps an earlier value. */
+  leaving?: string
+}
+
+/** The frozen set marketing/index.html follows: it does not change with the app's look. */
+export interface LandingPage {
+  about: string
+  colours: Record<string, string>
+  tokens: Record<string, { light: string; dark: string }>
+  displayType: Record<string, string>
+  corners: Record<string, number>
+  spacing: Record<string, number>
+  type: Record<string, number>
+}
+
+/** A scale section (corners, spacing, type): px numbers by name, an `about` line, and a `leaving` map of the names on their way out. */
+export type Scale = Record<string, number | string | Record<string, string>>
+
+/** The name and value of every step in a scale, leaving the `about` line and the `leaving` map out. */
+export function scaleEntries(section: Scale): [string, number | string][] {
+  return Object.entries(section).filter((entry): entry is [string, number | string] => entry[0] !== 'about' && entry[0] !== 'leaving')
 }
 
 export interface LookFile {
   tokens: Record<string, LookToken>
   windowColours: { electronBackground: string; offlinePage: Record<string, string> }
-  corners: Record<string, number | string>
-  spacing: Record<string, number | string>
-  type: Record<string, number | string>
+  corners: Scale
+  spacing: Scale
+  type: Scale
   motion: Record<string, number | string>
   layout: Record<string, number | string>
+  landingPage: LandingPage
 }
 
 export const readLookFile = (): LookFile => JSON.parse(readRepo('design/look-tokens.json')) as LookFile

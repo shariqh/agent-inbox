@@ -20,12 +20,21 @@ const ruleBody = (selector: string, from = 0): string => {
 const rootBlock = css.slice(css.indexOf(':root {'), css.indexOf('\n}', css.indexOf(':root {')))
 
 const TOKENS: Record<string, string> = {
-  '--fs-tag': '11px',
-  '--fs-meta': '12px',
-  '--fs-body': '13px',
+  '--fs-count': '11px',
+  '--fs-small': '12px',
+  '--fs-meta': '13px',
+  '--fs-body': '14px',
   '--fs-lead': '15px',
   '--fs-title': '17px',
-  '--fs-page': '22px',
+  '--fs-unit': '18px',
+  '--fs-ask': '19px',
+  '--fs-field': '20px',
+  '--fs-ask-title': '26px',
+  '--fs-page': '28px',
+  '--fs-queue': '34px',
+  '--fs-plan-figure': '44px',
+  '--fs-display': '46px',
+  '--fs-tag': '11px',
   '--fs-lane': '28px',
   '--sp-1': '4px',
   '--sp-2': '8px',
@@ -33,6 +42,26 @@ const TOKENS: Record<string, string> = {
   '--sp-4': '16px',
   '--sp-5': '24px',
   '--sp-6': '32px',
+  '--sp-6px': '6px',
+  '--sp-10px': '10px',
+  '--sp-14px': '14px',
+  '--sp-18px': '18px',
+  '--sp-22px': '22px',
+  '--radius-panel': '26px',
+  '--radius-tile': '18px',
+  '--radius-menu': '16px',
+  '--radius-result': '14px',
+  '--radius-control': '12px',
+  '--radius-key': '11px',
+  '--radius-small': '10px',
+  '--radius-hint': '7px',
+  '--radius-lane': '6px',
+  '--radius-seg': '3px',
+  '--radius-field': '20px',
+  '--radius-reply': '22px',
+  '--radius-pill': '999px',
+  '--radius-card': '12px',
+  '--radius-window': '16px',
   '--lane-gap': '56px',
 }
 
@@ -58,7 +87,7 @@ describe('the Dashboard region headers and gaps', () => {
     expect(h2).toMatch(/font-weight:\s*650;/)
   })
 
-  it('go compact under 900px: 22px headers (--fs-page) and a 40px lane gap', () => {
+  it('go compact under 900px: headers at --fs-page and a 40px lane gap', () => {
     const compact = css.slice(css.indexOf('@container operations-desk (max-width: 900px) {'))
     expect(compact.slice(0, compact.indexOf('\n}'))).toMatch(/\.dashboard-grid \{ --fs-lane: var\(--fs-page\); --lane-gap: 40px; \}/)
   })

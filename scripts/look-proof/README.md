@@ -179,26 +179,29 @@ open), `more` (the same card with its More open instead) and `hover` (the same c
 again and the pointer on its plain answer, `Wait`, measured for contrast). A measure of the card
 alone would pass with both closed, since the card's own text and controls are always shown, so the
 case sees each one `[open]` before its picture and counts Details closed again before it opens More,
-and More closed again before the hover. The `hover` state finds nothing today.
+and More closed again before the hover.
 
-- **Contrast, light theme**: in `home`, the `Plan` glyph on a board row, 4.26 to 1 (both sizes). In
-  `details`, the `Plan · Spring plan` line in Details, 3.86 to 1, and the board id beside it, 2.62
-  to 1 (both sizes). In `more`, the `Decline` button, 4.44 to 1 (both sizes).
-- **Contrast, dark theme**: in `details`, the board id, 3.2 to 1 (both sizes). In `home` at
-  1000x700, a tab's count (`1`) in the sidebar's tab strip, 4 to 1.
-- **Contrast, the rail**: in `home` at 1440x900, the quiet `kitchen` project's name in the rail,
-  3.01 to 1 in the dark theme and 2.31 to 1 in the light theme, in this-mac and other-mac (a guest,
-  given garden only, has no kitchen in the rail).
+- **Contrast, light theme**: in `details`, the `Plan · Spring plan` line in Details, 3.86 to 1, and
+  the board id beside it, 2.62 to 1 (both sizes). The card's `live` session name, 3.74 to 1, in
+  `details`, `more` and `hover` at both sizes, and in `home` at 1440x900, where that card is open by
+  itself. In `home` at 1000x700, the activity ribbon's green outcome key (`●`), 3.26 to 1.
+- **Contrast, dark theme**: in `home`, the `Plan` glyph on a board row, 4.38 to 1 (both sizes). In
+  `details`, the board id, 3.45 to 1, and in `more`, the `Decline` button, 4.25 to 1 (both sizes).
+- **Contrast, the sidebar's tab strip** at 1000x700, in `home`: a tab's count (`1`), 3.54 to 1 dark
+  and 4.41 to 1 light, and in the dark theme a tab's name (`Plans`, `Find`), 4.25 to 1.
+- **Contrast, the rail** at 1440x900, in `home`: the quiet `kitchen` project's name, 2.86 to 1 dark
+  and 2.28 to 1 light, in this-mac and other-mac (a guest, given garden only, has no kitchen in the
+  rail); in the dark theme, in every view, the count of a project with an escalated ask (`4`), 4 to 1.
 - **Clipping**: in `home`, the outcomes card on the dashboard and its list, in every combination.
   The sidebar (`aside.sidebar-shell`), 225 px of content across in 219 px, at 1440x900 in both
   themes.
-  The reply box (`textarea.reply-input`), 34 px of content in 32 px, wherever the board row's card
-  is open: in `details` and `more` at both sizes, and in `home` at 1440x900, where that card is open
-  by itself.
-- **Holding still**: the fence and tomatoes asks move up 2.3 px when the soil ask opens, and stay
+  The board row's card, wherever it is open: its reply box (`textarea.reply-input`), 36 px of content
+  in 34 px, and its close button (`button.nrow-card-close`), 32 px in 30 px, in `details` and `more`
+  at both sizes, and in `home` at 1440x900, where that card is open by itself.
+- **Holding still**: the fence and tomatoes asks move up 0.9 px when the soil ask opens, and stay
   there through the three polls, in every combination (between the `home` and `open` pictures).
 
-Lines in `TODAY`: 121.
+Lines in `TODAY`: 184.
 
 ### look-plans
 
@@ -215,14 +218,17 @@ dialog and its step detail): the page under it cannot be used, and the state bef
 the guest view the owner's approval step, `Approve the budget`, is someone else's
 (`tr.board-row.waits-other`); the owner's views count none.
 
-- **Contrast, a step's open button** (`button.row-expand`), in every state but `flow`: 2.54 and
-  3.47 to 1 in the dark theme, 2.13 and 2.47 to 1 in the light theme (the ratio differs from step to
-  step); on the open step's own button from `step` on, 3.47 to 1 dark and 2.47 to 1 light.
-- **Contrast, the archived plan's summary**, in `archived`: its count (`1 of 1`), 3.81 to 1 dark and
-  2.88 to 1 light, and its `complete` badge, 3.04 to 1 light.
-- **Contrast, Plan flow**: an empty result (`div.mission-result.empty`), 2 to 1 dark and 1.73 to 1
+- **Contrast, a step's open button** (`button.row-expand`), in every state but `flow`: 2.14 and
+  3.33 to 1 in the dark theme, 2.21 and 2.45 to 1 in the light theme (the ratio differs from step to
+  step); on the open step's own button from `step` on, 3.33 to 1 dark and 2.45 to 1 light.
+- **Contrast, the archived plan's summary**, in `archived`: its count (`1 of 1`), 4.01 to 1 dark and
+  2.88 to 1 light, and its `complete` badge, 2.26 to 1 light.
+- **Contrast, Plan flow**: an empty result (`div.mission-result.empty`), 1.92 to 1 dark and 1.71 to 1
   light.
-- **Contrast, the tab strip**: a tab's count, 4 to 1, dark at 1000x700, in every state but `flow`.
+- **Contrast, the sidebar's tab strip** at 1000x700, in every state but `flow`: a tab's count, 3.54
+  to 1 dark and 4.41 to 1 light, and in the dark theme a tab's name, 4.25 to 1.
+- **Contrast, the rail** at 1440x900, dark, in every state but `flow`: the count of a project with an
+  escalated ask, 4 to 1.
 - **Clipping**: the open panel's reply box (`textarea.reply-input`) in `step`, `answers` and
   `archived`. Plan flow's root column (`div.mission-root-column`) in `flow`. The sidebar at
   1440x900, as on Home, in every state but `answer-hover` and `flow`. In the guest view at 1000x700,
@@ -234,7 +240,7 @@ the guest view the owner's approval step, `Approve the budget`, is someone else'
 
 Measured alone, Plan flow overlaps nothing.
 
-Lines in `TODAY`: 345.
+Lines in `TODAY`: 390.
 
 ### look-find
 
@@ -245,12 +251,11 @@ three views. Find's page title is text for screen readers only (`h1#pageTitle.vi
 which paints nothing and is not measured.
 
 - **Clipping**: the sidebar at 1440x900, as on Home.
-- **Contrast**: the quiet `garden` project's name in the rail at 1440x900, 3.01 to 1 dark and 2.31
-  to 1 light. A tab's count in the tab strip, 4 to 1, dark at 1000x700.
+- **Contrast**: the quiet `garden` project's name in the rail at 1440x900, 2.86 to 1 dark and 2.28
+  to 1 light. In the tab strip at 1000x700, a tab's count, 3.54 to 1 dark and 4.41 to 1 light, and
+  in the dark theme a tab's name, 4.25 to 1.
 
-Nothing in the light theme at 1000x700.
-
-Lines in `TODAY`: 45.
+Lines in `TODAY`: 63.
 
 ### look-agents
 
@@ -266,22 +271,26 @@ presses the first session card and sees its panel (`#dashFocus`) shown before th
 Both states are measured over the whole page.
 
 - **Contrast, the answered asks** (in cellar and attic, so not a guest's), in both states: each
-  ask's muted chip, 3.08 and 3.26 to 1 dark, 2.56 and 3.01 to 1 light, and its time, 3.75 and 3.91
-  to 1 dark, 2.74 and 2.91 to 1 light. In `home`, its dismiss button, 4.02 to 1 dark and 3.13 to 1
+  ask's muted chip, 2.89 and 3.63 to 1 dark, 2.66 and 3.01 to 1 light, and its time, 3.56 and 4.16
+  to 1 dark, 2.78 and 2.91 to 1 light. In `home`, its dismiss button, 3.78 to 1 dark and 3.24 to 1
   light.
-- **Contrast, the session panel**, in `session`: the answered ask it lists, 3.82 to 1 dark and 3.67
-  to 1 light, and its `Answered` tag, 4.13 to 1 dark and 3.48 to 1 light. In the light theme, the
-  message box's send button, 3.78 to 1.
+- **Contrast, the session panel**, in `session`: the answered ask it lists, 4.33 to 1 dark and 3.67
+  to 1 light, and its `Answered` tag, 3.74 to 1 dark and 3.4 to 1 light. In the light theme, the
+  message box's send button, 3.74 to 1.
+- **Contrast, the green of the outcomes, light theme, in every view and both sizes**: in both states,
+  each outcome's arrow in Just landed (`button.dashboard-outcome::after`), 3.26 to 1, the ribbon's
+  outcome key, 3.26 to 1, and its outcome marks, 3.35 to 1. In `session`, the panel's `Working`
+  state, 3.13 to 1.
 - **At 1440x900, in every view**: the sidebar is clipped, as on Home, and the quiet project names in
-  the rail fail contrast, 3.01 to 1 dark and 2.31 to 1 light. In each state that one line stands for
+  the rail fail contrast, 2.86 to 1 dark and 2.28 to 1 light. In each state that one line stands for
   every quiet project name in the rail, not only `garden`: the names share its path and ratio (a
-  light run at 1440x900 listed all seven of the owner's projects at 2.31 to 1), and a guest's rail
-  holds `garden` alone.
+  run listed all seven of the owner's projects at both ratios), and a guest's rail holds `garden`
+  alone.
+- **At 1000x700, dark, in every view**: a tab's name in the tab strip, 4.25 to 1, in both states.
 
-With an outcome listed, Just landed is not clipped as it is on Home. A guest at 1000x700 finds
-nothing.
+With an outcome listed, Just landed is not clipped as it is on Home.
 
-Lines in `TODAY`: 116.
+Lines in `TODAY`: 164.
 
 ### look-cards
 
@@ -297,13 +306,14 @@ page, show only when the desktop app's mesh bridge (`window.agentInboxMesh`) ans
 can set an agent up. A browser has no such bridge, so the button has no box to press. A person
 checks the set-up pages by hand.
 
-- **Owner's views, at 1440x900**: in `cards` and `agent`, the sidebar is clipped, as on Home, and
-  the quiet `garden` name in the rail fails contrast, 3.01 to 1 dark and 2.31 to 1 light. Nothing
-  at 1000x700.
-- **Guest**: in `home`, the empty outcomes card and its list are clipped, as on Home, at both
-  sizes; at 1440x900 the sidebar and the rail's `garden` too, as above.
+- **Owner's views**: in `cards` and `agent`, at 1440x900, the sidebar is clipped, as on Home, and the
+  quiet `garden` name in the rail fails contrast, 2.86 to 1 dark and 2.28 to 1 light; at 1000x700, in
+  the dark theme, a tab's name in the tab strip, 4.25 to 1. Nothing in the light theme at 1000x700.
+- **Guest**: in `home`, what look-calm finds: the empty outcomes card and its list are clipped at
+  both sizes; at 1440x900 the sidebar and the rail's `garden` too, as above; the ribbon's outcome key
+  in the light theme at both sizes, 3.26 to 1; and a tab's name, dark at 1000x700, 4.25 to 1.
 
-Lines in `TODAY`: 28.
+Lines in `TODAY`: 35.
 
 ### look-sheets
 
@@ -325,7 +335,7 @@ them: the list hangs below the box, placed absolutely, so the clip rule would co
 though nothing in it is cut off. No press changes the theme. Settings, the guide sheet and the
 keyboard sheet find nothing.
 
-- **Contrast, the search results**, in `search`: a result's context line, 4.27 to 1, dark only.
+- **Contrast, the search results**, in `search`: a result's context line, 4.38 to 1, dark only.
 
 Lines in `TODAY`: 6.
 
@@ -346,19 +356,23 @@ given garden only, has no archived project: the case counts neither the fold nor
 `Archived` button, by the selector the owner's views see, and measures Home as `home`.
 
 - **Contrast, the Review queue**, in `review`, in every view: its `Back` button, disabled on the
-  first ask, 1.33 to 1 dark and 1.21 to 1 light; the shortcut keys under the card, 4.45 to 1 dark.
+  first ask, 1.3 to 1 dark and 1.21 to 1 light.
 - **Contrast, the archived projects at 1440x900**, in `archived`: the closed `cellar` name and its
-  count in the fold, 3.73 and 3.14 to 1 dark, 2.82 and 2.59 to 1 light; in the light theme also the
-  fold's `1 muted` note (3.5 to 1), its `Reopen` glyph (3.26 to 1), the queue tools' filter buttons,
-  left open since the Review queue (3.21 to 1), and an ask's star (3.42 to 1).
+  count in the fold, 3.48 and 2.87 to 1 dark, 2.78 and 2.55 to 1 light; the fold's `1 muted` note,
+  4.19 to 1 dark and 3.43 to 1 light; its `Reopen` glyph, 4.35 to 1 dark and 3.23 to 1 light; in the
+  light theme also the queue tools' filter buttons, left open since the Review queue (3.21 to 1), an
+  ask's star (3.55 to 1) and the `live` session name on the open card of the ask in front (3.74 to
+  1).
 - **Clipping**: the deck's reply box in `review`, in every combination. At 1440x900, in
   `archived` and in the guest's `home`, the sidebar, the outcomes card and its list, and the reply
-  box of the ask in front, which is open by itself at that size, as on Home.
-- **Guest**: the outcomes card and its list are clipped at 1000x700 too, and in the light theme, at
-  both sizes, an ask's star (3.42 to 1) and the queue tools' filter buttons, left open since the
-  Review queue (3.21 to 1), fail contrast.
+  box and close button of the ask in front, whose card is open by itself at that size, as on Home.
+- **Guest**: the outcomes card and its list are clipped at 1000x700 too. In the light theme, at both
+  sizes, an ask's star (3.55 to 1) and the queue tools' filter buttons, left open since the Review
+  queue (3.21 to 1), fail contrast, at 1440x900 the open card's `live` session name (3.74 to 1) and
+  at 1000x700 the ribbon's outcome key (3.26 to 1). In the dark theme at 1000x700, a tab's name in
+  the tab strip, 4.25 to 1.
 
-Lines in `TODAY`: 78.
+Lines in `TODAY`: 87.
 
 ### look-calm
 
@@ -368,11 +382,13 @@ in Needs you (`#needsYouList .nrow`), then measures the whole page. The three vi
 
 - **Clipping**: in `home`, the empty outcomes card on the dashboard and its list, in every
   combination, as on Home; at 1440x900 the sidebar too.
-- **Contrast, the rail**: at 1440x900 the quiet project names in the rail, 3.01 to 1 dark and 2.31
+- **Contrast, the rail**: at 1440x900 the quiet project names in the rail, 2.86 to 1 dark and 2.28
   to 1 light. One line stands for `garden` and `kitchen` in the owner's views, and for `garden`
   alone in a guest's, given garden only.
+- **Contrast, elsewhere**: the ribbon's outcome key in the light theme at both sizes, 3.26 to 1, and
+  a tab's name in the tab strip, dark at 1000x700, 4.25 to 1.
 
-Lines in `TODAY`: 36.
+Lines in `TODAY`: 45.
 
 ### look-empty
 
@@ -381,9 +397,11 @@ The case takes the `home` picture, counts no ask in Needs you and no session car
 (`#dashboard [data-session-card]`), then measures the whole page. The three views find the same.
 
 - **Clipping**: in `home`, the empty outcomes card and its list, in every combination, as on Home;
-  at 1440x900 the sidebar too. With no project the rail holds no name, so nothing fails contrast.
+  at 1440x900 the sidebar too.
+- **Contrast**: a tab's name in the tab strip, dark at 1000x700, 4.25 to 1. With no project the rail
+  holds no name, and with no outcome the ribbon has no key.
 
-Lines in `TODAY`: 30.
+Lines in `TODAY`: 33.
 
 ### look-offline
 

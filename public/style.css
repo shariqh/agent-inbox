@@ -3865,7 +3865,7 @@ body.hub-reconnecting #status { display: none; }
 /* one gap between sections at every width; set on the variable, so everything measured against the
    lane gap (the session panel's place under a narrow window's lanes) follows */
 .dashboard-grid { --lane-gap: var(--sp-6); }
-.dashboard .dashboard-card { padding: 0; border: 0; border-radius: 0; background: none; }
+.dashboard .dashboard-card { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .dashboard .dashboard-card-head { margin-bottom: var(--sp-3); }
 .dashboard .dashboard-card h2, .queue-title { color: var(--app-text-soft); font-size: var(--fs-body); font-weight: 650; letter-spacing: 0; line-height: 1.3; }
 #needsYouList > .tab-header { margin-bottom: var(--sp-3); padding-bottom: 0; border-bottom: 0; }

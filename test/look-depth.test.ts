@@ -106,4 +106,7 @@ describe('cards (S3, S40)', () => {
     expect(rule(flat, '.card-context')).not.toMatch(/border-top:/)
     expect(rule(flat, '.card-links .src-chip')).toMatch(/border-color: transparent;/)
   })
+  it('keeps Home\'s lanes as plain headings on the page, with no ring', () => {
+    expect(rule(flat, '.dashboard .dashboard-card')).toMatch(/box-shadow: none;/)
+  })
 })

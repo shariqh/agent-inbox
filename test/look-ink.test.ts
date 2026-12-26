@@ -131,3 +131,23 @@ describe('chosen states and links in ink (K11, S16)', () => {
     expect(rule(flat, ':where(input[type="checkbox"], input[type="radio"], progress)')).toBe('accent-color: var(--app-text);')
   })
 })
+
+describe('focus and links (S15, S16)', () => {
+  const focusRules = () => allRules(css).filter((r) => /:focus/.test(r.selector))
+  it('draws every focus outline as the 2 px ink ring', () => {
+    const odd = focusRules().filter((r) => /(?:^|[;\s])outline:/.test(r.body) && !/outline:\s*(?:none|0)\s*;/.test(r.body) && !/outline:\s*2px solid var\(--app-focus\);/.test(r.body))
+    expect(odd.map((r) => r.selector)).toEqual([])
+  })
+  it('changes no border colour to show focus', () => {
+    expect(focusRules().filter((r) => /border-color:\s*var\(--app-focus\)/.test(r.body)).map((r) => r.selector)).toEqual([])
+  })
+  it('rings the search and Find fields and every native control', () => {
+    expect(rule(flat, '.floating-search:focus-within')).toMatch(/outline: 2px solid var\(--app-focus\);\s*outline-offset: 1px;/)
+    expect(rule(flat, '.find-field:focus-within')).toMatch(/outline: 2px solid var\(--app-focus\);/)
+    expect(rule(flat, ':where(input, select, textarea, summary):where(:focus-visible)')).toBe('outline: 2px solid var(--app-focus); outline-offset: 2px;')
+  })
+  it.each(['.file-link', '.structured-link'])('%s is an ink link with an underline', (selector) => {
+    expect(rule(flat, selector)).toMatch(/color: var\(--app-link\);/)
+    expect(rule(flat, selector)).toMatch(/text-decoration: underline/)
+  })
+})

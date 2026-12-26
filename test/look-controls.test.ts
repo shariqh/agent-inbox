@@ -98,3 +98,20 @@ describe('fields (S23, K43)', () => {
     expect(rule(flat, 'body.sidebar-collapsed #agentSelect:not(:has(option[value=""]:checked))')).toBe('border-color: var(--app-edge);\n  background: var(--app-inset);')
   })
 })
+
+describe('the boxes around fields (S23, S40)', () => {
+  it('draws the composer with no hairline on the card fill', () => {
+    expect(rule(flat, '.msg-composer')).toMatch(/border: 1px solid transparent;[^}]*background: var\(--app-surface\);/)
+  })
+  it('draws the top search as a card-fill pill with the light ring and no hairline', () => {
+    const body = rule(flat, '.floating-search')
+    for (const d of ['border: 1px solid transparent;', 'border-radius: var(--radius-pill);', 'background: var(--app-surface);', 'box-shadow: var(--app-card-ring);']) expect(body).toContain(d)
+  })
+  it('draws Find as a 64 px field pill', () => {
+    expect(rule(flat, '.find-field')).toMatch(/height: var\(--find-field\);[^}]*border: 1px solid var\(--app-field-edge\);[^}]*border-radius: var\(--radius-pill\);[^}]*background: var\(--app-field\);/)
+  })
+  it('edges a field that sits on an inset with the edge colour, before the ask slice', () => {
+    expect(rule(flat, '.sp-ask .reply-input')).toBe('border-color: var(--app-edge);')
+    expect(css.indexOf('.sp-ask .reply-input {')).toBeLessThan(SLICE)
+  })
+})

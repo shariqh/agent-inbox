@@ -140,7 +140,7 @@ describe('shadows (S4, K9)', () => {
     expect(rule(flat, '.guide-sheet')).toMatch(/box-shadow: var\(--app-sheet-shadow\);/)
     expect(rule(flat, '.rail-tab[aria-selected="true"]')).toMatch(/box-shadow: var\(--app-rail-current-shadow\);/)
   })
-  it.each(['.project-disclosure-toggle', '.floating-search', '.key-hint'])('rests %s with no shadow', (s) => {
+  it.each(['.project-disclosure-toggle', '.key-hint'])('rests %s with no shadow', (s) => {
     expect(rule(flat, s)).toMatch(/box-shadow: none;/)
   })
 })

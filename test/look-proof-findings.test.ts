@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Case, Step } from '../scripts/look-proof/cases.mjs'
 import type { StepResult } from '../scripts/look-proof/proof.mjs'
-import { findingsOf, heldOf, macFolderOf, otherProblems, readmeCounts, statesOf } from './look-proof-findings.js'
+import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
 
 const step = (s: Record<string, unknown>) => s as unknown as Step
 const caseOf = (seed: Case['seed'], steps: Step[] = []): Case => ({ name: 'x', about: 'x', seed, steps })
@@ -98,6 +98,22 @@ describe('otherProblems', () => {
       during: [result({ index: 1, do: 'seed', ok: false, problems: [] })],
     })
     expect(otherProblems([measure, still])).toEqual([])
+  })
+})
+
+describe('pressesOf', () => {
+  it('counts the press steps, those during a still step included, and the rebuilt ones among them', () => {
+    const results = [
+      result({ index: 1, do: 'press', ok: true, problems: [], landed: true }),
+      result({ index: 2, do: 'see', ok: true, problems: [] }),
+      result({
+        index: 3, do: 'still', ok: true, problems: [],
+        during: [result({ index: 1, do: 'press', ok: true, problems: [], rebuilt: true }), result({ index: 2, do: 'seed', ok: true, problems: [] })],
+      }),
+      result({ index: 4, do: 'press', ok: true, problems: [], rebuilt: true }),
+    ]
+    expect(pressesOf(results)).toEqual({ presses: 3, rebuilt: 2 })
+    expect(pressesOf([])).toEqual({ presses: 0, rebuilt: 0 })
   })
 })
 

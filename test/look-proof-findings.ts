@@ -1,7 +1,7 @@
 // test/look-proof-findings.ts: what the live test (test/look-proof-live.test.ts) makes of a run's step results, as pure
 // helpers: the findings in TODAY's terms, the problems that are not findings, the states and held selectors a case
-// names, the folders a Mac's seeds make, and the counts the README states. Nothing here starts Chrome, so the fast test
-// (test/look-proof-findings.test.ts) covers it without the switch.
+// names, the presses a run made, the folders a Mac's seeds make, and the counts the README states. Nothing here
+// starts Chrome, so the fast test (test/look-proof-findings.test.ts) covers it without the switch.
 //
 // Deliberately NOT named *.test.ts: it is imported, never collected.
 import type { Case, Step } from '../scripts/look-proof/cases.mjs'
@@ -72,6 +72,22 @@ export function otherProblems(results: StepResult[], at = ''): string[] {
     if (s.do === 'still') own = own.slice(0, Math.max(0, own.length - ((s.moved ?? []) as unknown[]).length - (s.during ?? []).filter((d) => !d.ok).length))
     return [...own.map((p) => `${at}step ${s.index} ${s.do}: ${p}`), ...otherProblems(s.during ?? [], `${at}step ${s.index} during, `)]
   })
+}
+
+/** How many press steps a combination's run made, those inside a still step's `during` included, and how many of them landed on a control built again (`rebuilt: true`). */
+export function pressesOf(results: StepResult[]): { presses: number; rebuilt: number } {
+  let presses = 0
+  let rebuilt = 0
+  for (const s of results) {
+    if (s.do === 'press') {
+      presses += 1
+      if (s.rebuilt === true) rebuilt += 1
+    }
+    const inner = pressesOf(s.during ?? [])
+    presses += inner.presses
+    rebuilt += inner.rebuilt
+  }
+  return { presses, rebuilt }
 }
 
 /** The seed ops a case runs: its seed list, and any seed step, inside a still step's `during` too. */

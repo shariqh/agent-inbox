@@ -32,7 +32,7 @@ import {
   offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
 import { hoverStep, pressStep, type Report } from '../scripts/look-proof/proof.mjs'
-import { findingsOf, heldOf, macFolderOf, otherProblems, readmeCounts, statesOf } from './look-proof-findings.js'
+import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -466,6 +466,13 @@ async function chromeWith(html: string, ready = 'button'): Promise<Page> {
   const deadline = Date.now() + 10_000
   for (;;) {
     // the tab can still be on its first empty document, or swapping it, as the data page loads
+  // how many presses each combination made, and how many landed on a control the page built again (said, not judged)
+  for (const combo of combos) {
+    const ran = report.combos.find((x) => x.id === combo.id)
+    if (!ran) continue
+    const { presses, rebuilt } = pressesOf(ran.steps)
+    console.info(`${name} ${view} ${combo.theme} ${combo.width}x${combo.height}: ${presses} presses, ${rebuilt} rebuilt`)
+  }
     const loaded = await page.evaluate((win, selector) => win.document.readyState === 'complete' && win.document.querySelector(selector) !== null, ready)
       .catch(() => false)
     if (loaded) return page

@@ -99,6 +99,49 @@ const ROLE_VALUES: Record<string, { light: string; dark: string; vars: string[] 
   slotStoneBand: { light: '#EEEEEE', dark: '#232323', vars: ['app-p-stone-band'] },
 }
 
+/** Each material token (shadows, rims, key caps, shine and drawn marks): light and dark value and the --app-* names it drives. */
+const MATERIAL_VALUES: Record<string, { light: string; dark: string; vars: string[] }> = {
+  float: { light: '0 32px 80px -20px rgba(0,0,0,.30), 0 10px 24px -12px rgba(0,0,0,.16)', dark: '0 32px 80px -16px rgba(0,0,0,.85), 0 12px 28px -12px rgba(0,0,0,.6)', vars: ['app-float'] },
+  floatSm: { light: '0 16px 36px -12px rgba(0,0,0,.26)', dark: '0 18px 40px -12px rgba(0,0,0,.8)', vars: ['app-float-sm'] },
+  rim: { light: 'inset 0 0 0 1px rgba(0,0,0,.06)', dark: 'inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.06)', vars: ['app-rim'] },
+  cardRing: { light: 'inset 0 0 0 1px rgba(0,0,0,.045)', dark: 'none', vars: ['app-card-ring'] },
+  sheetShadow: { light: 'inset 1px 0 0 var(--app-border), -28px 0 64px -24px rgba(0,0,0,.22)', dark: 'inset 1px 0 0 var(--app-border), -28px 0 64px -24px rgba(0,0,0,.7)', vars: ['app-sheet-shadow'] },
+  railCurrent: { light: '#FFFFFF', dark: '#2A2A2A', vars: ['app-rail-current'] },
+  railCurrentShadow: { light: '0 3px 8px -3px rgba(0,0,0,.22)', dark: 'inset 0 1px 0 rgba(255,255,255,.07), 0 4px 10px -4px rgba(0,0,0,.8)', vars: ['app-rail-current-shadow'] },
+  railHover: { light: '#F6F6F6', dark: '#1A1A1A', vars: ['app-rail-hover'] },
+  switchTrack: { light: '#DEDEDE', dark: '#1A1A1A', vars: ['app-switch-track'] },
+  switchChosen: { light: '#FFFFFF', dark: '#2A2A2A', vars: ['app-switch-chosen'] },
+  switchChosenCard: { light: '#FFFFFF', dark: '#3C3C3C', vars: ['app-switch-chosen-card'] },
+  switchChosenShadow: { light: '0 2px 6px -2px rgba(0,0,0,.22)', dark: 'inset 0 1px 0 rgba(255,255,255,.07), 0 2px 6px -2px rgba(0,0,0,.6)', vars: ['app-switch-chosen-shadow'] },
+  rowSelected: { light: '#FFFFFF', dark: '#2A2A2A', vars: ['app-row-selected'] },
+  rowSelectedShadow: { light: '0 1px 2px rgba(0,0,0,.06)', dark: 'none', vars: ['app-row-selected-shadow'] },
+  rowHover: { light: '#F8F8F8', dark: '#1A1A1A', vars: ['app-row-hover'] },
+  logoShine: { light: 'linear-gradient(180deg, rgba(255,255,255,.34), rgba(255,255,255,.08) 50%, rgba(0,0,0,.06))', dark: 'linear-gradient(180deg, rgba(255,255,255,.34), rgba(255,255,255,.08) 50%, rgba(0,0,0,.06))', vars: ['app-logo-shine'] },
+  logoShadow: { light: 'inset 0 1px 0 rgba(255,255,255,.45), inset 0 -1px 0 rgba(0,0,0,.14), 0 1px 0 rgba(0,0,0,.1), 0 5px 10px -5px rgba(0,0,0,.35)', dark: 'inset 0 1px 0 rgba(255,255,255,.45), inset 0 -1px 0 rgba(0,0,0,.18), 0 2px 0 rgba(0,0,0,.35), 0 6px 14px -6px rgba(0,0,0,.7)', vars: ['app-logo-shadow'] },
+  badgeShine: { light: 'linear-gradient(180deg, rgba(255,255,255,.38), rgba(255,255,255,0) 70%)', dark: 'linear-gradient(180deg, rgba(255,255,255,.38), rgba(255,255,255,0) 70%)', vars: ['app-badge-shine'] },
+  badgeShadow: { light: '0 0 0 2px var(--app-bg), inset 0 1px 0 rgba(255,255,255,.45), 0 2px 4px rgba(0,0,0,.18)', dark: '0 0 0 2px var(--app-bg), inset 0 1px 0 rgba(255,255,255,.45), 0 3px 6px 1px rgba(0,0,0,.5)', vars: ['app-badge-shadow'] },
+  keyFill: { light: 'linear-gradient(180deg, #FFFFFF 0%, #FBFBFB 50%, #EFEFEF 100%)', dark: 'linear-gradient(180deg, rgba(255,255,255,.20) 0%, rgba(255,255,255,.09) 48%, rgba(255,255,255,.06) 100%)', vars: ['app-key'] },
+  keyShadow: { light: 'inset 0 1px 0 #FFFFFF, inset 0 0 0 1px rgba(0,0,0,.10), inset 0 -2px 0 rgba(0,0,0,.06), 0 2px 0 rgba(0,0,0,.07), 0 5px 10px -4px rgba(0,0,0,.22)', dark: 'inset 0 1px 0 rgba(255,255,255,.30), inset 0 0 0 1px rgba(255,255,255,.08), inset 0 -2px 0 rgba(0,0,0,.22), 0 2px 0 rgba(0,0,0,.55), 0 6px 12px -4px rgba(0,0,0,.7)', vars: ['app-key-shadow'] },
+  keyRecFill: { light: 'linear-gradient(180deg, #4A4A4A 0%, #262626 46%, #141414 100%)', dark: 'linear-gradient(180deg, #FFFFFF 0%, #F4F4F4 46%, #DCDCDC 100%)', vars: ['app-key-rec'] },
+  keyRecInk: { light: '#FFFFFF', dark: '#141414', vars: ['app-key-rec-ink'] },
+  keyRecShadow: { light: 'inset 0 1px 0 rgba(255,255,255,.28), inset 0 -2px 0 rgba(0,0,0,.3), 0 2px 0 rgba(0,0,0,.18), 0 8px 16px -6px rgba(0,0,0,.45)', dark: 'inset 0 1px 0 #FFFFFF, inset 0 -2px 0 rgba(0,0,0,.16), 0 2px 0 rgba(0,0,0,.6), 0 8px 18px -6px rgba(0,0,0,.85)', vars: ['app-key-rec-shadow'] },
+  hintFill: { light: 'linear-gradient(#FFFFFF, #F2F2F2)', dark: 'linear-gradient(rgba(255,255,255,.14), rgba(255,255,255,.06))', vars: ['app-hint'] },
+  hintInk: { light: '#525252', dark: '#D0D0D0', vars: ['app-hint-ink'] },
+  hintShadow: { light: 'inset 0 0 0 1px rgba(0,0,0,.10), inset 0 -1px 0 rgba(0,0,0,.06), 0 1px 0 rgba(0,0,0,.06), 0 3px 5px -2px rgba(0,0,0,.16)', dark: 'inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 1px rgba(255,255,255,.06), 0 1px 0 rgba(0,0,0,.7), 0 3px 6px -2px rgba(0,0,0,.6)', vars: ['app-hint-shadow'] },
+  tileRecShadow: { light: '0 0 0 1px rgba(0,0,0,.07), 0 6px 16px -8px rgba(0,0,0,.22)', dark: 'inset 0 1px 0 rgba(255,255,255,.06)', vars: ['app-tile-rec-shadow'] },
+  scrimFilter: { light: 'blur(18px) saturate(.25)', dark: 'blur(18px) saturate(.25)', vars: ['app-scrim-filter'] },
+  launcherTileShadow: { light: '0 8px 18px -12px rgba(0,0,0,.35)', dark: '0 10px 22px -12px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.05)', vars: ['app-launcher-tile-shadow'] },
+  launcherChosenShadow: { light: '0 16px 30px -12px rgba(0,0,0,.32), 0 3px 8px -3px rgba(0,0,0,.12)', dark: '0 18px 34px -12px rgba(0,0,0,.9), 0 4px 10px -4px rgba(0,0,0,.6)', vars: ['app-launcher-chosen-shadow'] },
+  resultIconShadow: { light: '0 0 0 1px rgba(0,0,0,.05), 0 3px 8px -4px rgba(0,0,0,.25)', dark: 'inset 0 1px 0 rgba(255,255,255,.07), 0 4px 10px -5px rgba(0,0,0,.8)', vars: ['app-result-icon-shadow'] },
+  launcherRowShadow: { light: '0 10px 22px -12px rgba(0,0,0,.3)', dark: '0 10px 22px -12px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.07)', vars: ['app-launcher-row-shadow'] },
+  hatch: { light: 'repeating-linear-gradient(-45deg, color-mix(in srgb, var(--app-text-soft) 34%, transparent) 0 1.5px, transparent 1.5px 5px)', dark: 'repeating-linear-gradient(-45deg, color-mix(in srgb, var(--app-text-soft) 40%, transparent) 0 1.5px, transparent 1.5px 5px)', vars: ['app-hatch'] },
+  needsDot: { light: 'radial-gradient(circle, var(--app-surface) 1.7px, transparent 1.8px) center / 100% 100% no-repeat', dark: 'radial-gradient(circle, var(--app-surface) 1.7px, transparent 1.8px) center / 100% 100% no-repeat', vars: ['app-needs-dot'] },
+  partly: { light: 'repeating-linear-gradient(135deg, var(--app-success) 0 3px, color-mix(in srgb, var(--app-success) 22%, var(--app-surface)) 3px 6px)', dark: 'repeating-linear-gradient(135deg, var(--app-success) 0 3px, color-mix(in srgb, var(--app-success) 22%, var(--app-surface)) 3px 6px)', vars: ['app-partly'] },
+  half: { light: 'linear-gradient(90deg, var(--app-success) 50%, transparent 50%)', dark: 'linear-gradient(90deg, var(--app-success) 50%, transparent 50%)', vars: ['app-half'] },
+  missingDots: { light: 'radial-gradient(circle, var(--app-danger) 1.1px, transparent 1.2px) 0 50% / 4px 4px repeat-x', dark: 'radial-gradient(circle, var(--app-danger) 1.1px, transparent 1.2px) 0 50% / 4px 4px repeat-x', vars: ['app-missing-dots'] },
+  naLine: { light: 'linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat', dark: 'linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat', vars: ['app-na-line'] },
+}
+
 /** Every name on its way out (`tokens.<key>`, later `<section>.<key>`), with the branch that deletes it. */
 const LEAVING: Record<string, string> = {
   'tokens.elevated': 'look/1-cards',
@@ -155,6 +198,21 @@ describe('design/look-tokens.json matches public/style.css', () => {
   it('pins every colour role to the design’s values', () => {
     for (const [key, want] of Object.entries(ROLE_VALUES)) {
       expect({ light: look.tokens[key]?.light, dark: look.tokens[key]?.dark, vars: look.tokens[key]?.vars }, key).toEqual(want)
+    }
+  })
+
+  it('pins every material to the specification', () => {
+    expect(Object.keys(MATERIAL_VALUES)).toHaveLength(39)
+    for (const [key, want] of Object.entries(MATERIAL_VALUES)) {
+      expect({ light: look.tokens[key]?.light, dark: look.tokens[key]?.dark, vars: look.tokens[key]?.vars }, key).toEqual(want)
+      expect(look.tokens[key]?.appOnly, key).toBe(true)
+    }
+  })
+
+  it('pins every token', () => {
+    for (const key of Object.keys(look.tokens)) {
+      const known = key in ROLE_VALUES || key in MATERIAL_VALUES || `tokens.${key}` in LEAVING
+      expect(known, `${key} is not pinned in ROLE_VALUES, MATERIAL_VALUES or LEAVING`).toBe(true)
     }
   })
 

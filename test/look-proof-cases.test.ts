@@ -1271,9 +1271,13 @@ describe('look-dialogs.json', () => {
     ])
   })
 
-  it('look-dialogs opens the Review queue, then Handoffs, each measured alone and closed with Escape', () => {
-    const steps = (stepsFor(loadCase(file), 'this-mac', '1440x900') as Loose[]).map(({ views: _v, sizes: _s, ...s }) => s)
-    expect(steps.slice(0, 13)).toEqual([
+  it('look-dialogs opens the Review queue, then Handoffs, in every view, each measured alone and closed with Escape', () => {
+    const c = loadCase(file)
+    const first = (view: 'this-mac' | 'other-mac' | 'guest') => (stepsFor(c, view, '1440x900') as Loose[]).slice(0, 13)
+    // a guest has the queue tools too (public/guest-view.js hides none of them), so its deck and Handoffs are measured
+    expect(first('guest')).toEqual(first('this-mac'))
+    expect(first('this-mac').every((s) => s.views === undefined && s.sizes === undefined)).toBe(true)
+    expect(first('this-mac')).toEqual([
       { do: 'press', selector: '.queue-tools-toggle' },
       { do: 'press', selector: '.triage-btn' },
       { do: 'see', selector: '#lightbox:not([hidden])' },
@@ -1296,7 +1300,7 @@ describe('look-dialogs.json', () => {
     for (const size of ['1440x900', '1000x700'] as const) {
       const owner = stepsFor(c, 'this-mac', size).filter((s) => (s.do === 'see' || s.do === 'count') && s.selector === ARCHIVED)
       expect(owner, size).toEqual([{ do: 'see', selector: ARCHIVED, views: OWNER }])
-      expect(stepsFor(c, 'guest', size), size).toEqual([
+      expect(stepsFor(c, 'guest', size).slice(13), size).toEqual([
         { do: 'count', selector: ARCHIVED, equals: 0, views: ['guest'] },
         { do: 'picture', name: 'home', views: ['guest'] },
         { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'], views: ['guest'] },

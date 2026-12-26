@@ -256,43 +256,50 @@ const SHEETS: Record<string, string[]> = {
   'light-1000x700': settingsNarrow(['1.51', '1.56'], '1.66', '2.03', '2.01'),
 }
 
-// look-dialogs: in the owner's views, the Review queue (review) and Handoffs (handoffs), each measured alone, then the
-// archived projects (archived): the rail's fold open at 1440x900, measured over the whole page, and the project
-// menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing. A guest has no archived project
-// and measures Home (home), where the ask in front's reply box is open by itself at 1440x900, as the board row's card
-// is in home-today
+// look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
+// owner's views, the archived projects (archived): the rail's fold open at 1440x900, measured over the whole page, and
+// the project menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing, and a guest's deck
+// finds what the owner's does. A guest has no archived project and measures Home (home), where the ask in front's
+// reply box is open by itself at 1440x900, as the board row's card is in home-today, and the queue's filter buttons,
+// left open since the Review queue, fail contrast in the light theme at both sizes
 const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
 const DECK_KEYS = 'div#lightbox > div.lb-panel > div.lb-shortcuts > kbd'
 const DECK_REPLY = 'div.card.card-question > div.options > div.reply-row > textarea.reply-input'
 const ASK_REPLY = 'div.nrow-card-compose > div.options > div.reply-row > textarea.reply-input'
 const CLOSED_ROW = 'details.closed-fold > div.rail-row'
 const STAR = 'div.nrow-l1 > div.nrow-meta > span.nrow-star > button.star-btn'
+const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
 const HOME_WIDE = (state: string) => [SIDEBAR, OUTCOMES, OUTCOME_LIST, ASK_REPLY].map((path) => `${state}: clip ${path}`)
+// the Review queue, the same in every view
+const REVIEW: Record<'dark' | 'light', string[]> = {
+  dark: [`review: clip ${DECK_REPLY}`, `review: contrast 1.33 at ${DECK_PREV}`, `review: contrast 4.45 at ${DECK_KEYS}`],
+  light: [`review: clip ${DECK_REPLY}`, `review: contrast 1.21 at ${DECK_PREV}`],
+}
 const DIALOGS: Record<string, string[]> = {
   'dark-1440x900': [
-    `review: clip ${DECK_REPLY}`, `review: contrast 1.33 at ${DECK_PREV}`, `review: contrast 4.45 at ${DECK_KEYS}`,
+    ...REVIEW.dark,
     ...HOME_WIDE('archived'),
     `archived: contrast 3.14 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
     `archived: contrast 3.73 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
   ],
-  'dark-1000x700': [`review: clip ${DECK_REPLY}`, `review: contrast 1.33 at ${DECK_PREV}`, `review: contrast 4.45 at ${DECK_KEYS}`],
+  'dark-1000x700': REVIEW.dark,
   'light-1440x900': [
-    `review: clip ${DECK_REPLY}`, `review: contrast 1.21 at ${DECK_PREV}`,
+    ...REVIEW.light,
     ...HOME_WIDE('archived'),
     `archived: contrast 2.59 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
     `archived: contrast 2.82 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
-    'archived: contrast 3.21 at div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle',
+    `archived: contrast 3.21 at ${FILTERS}`,
     `archived: contrast 3.26 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
     `archived: contrast 3.42 at ${STAR}`,
     'archived: contrast 3.5 at nav#rail > details.closed-fold > summary > span.closed-muted',
   ],
-  'light-1000x700': [`review: clip ${DECK_REPLY}`, `review: contrast 1.21 at ${DECK_PREV}`],
+  'light-1000x700': REVIEW.light,
 }
 const GUEST_DIALOGS: Record<string, string[]> = {
-  'dark-1440x900': HOME_WIDE('home'),
-  'dark-1000x700': OUTCOMES_CLIPPED,
-  'light-1440x900': [...HOME_WIDE('home'), `home: contrast 3.42 at ${STAR}`],
-  'light-1000x700': [...OUTCOMES_CLIPPED, `home: contrast 3.42 at ${STAR}`],
+  'dark-1440x900': [...REVIEW.dark, ...HOME_WIDE('home')],
+  'dark-1000x700': [...REVIEW.dark, ...OUTCOMES_CLIPPED],
+  'light-1440x900': [...REVIEW.light, ...HOME_WIDE('home'), `home: contrast 3.21 at ${FILTERS}`, `home: contrast 3.42 at ${STAR}`],
+  'light-1000x700': [...REVIEW.light, ...OUTCOMES_CLIPPED, `home: contrast 3.21 at ${FILTERS}`, `home: contrast 3.42 at ${STAR}`],
 }
 
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view: the

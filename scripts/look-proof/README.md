@@ -334,30 +334,33 @@ Lines in `TODAY`: 126.
 ### look-dialogs
 
 The dialogs over Home and the archived projects, with two asks and a handoff (`Gate hung`, a done
-note with a next step) in garden, and an ask in cellar, which the seed closes last. In this-mac and
-other-mac the case opens the queue's tools with `Filter`, presses `Review queue` and sees the deck
-before the `review` picture, closes it with Escape, then presses `Handoffs` and sees it before the
-`handoffs` picture, and closes it with Escape. Each dialog covers the page with a scrim, so each is
-measured alone (`#lightbox`, `#relaybox`). Then the archived projects (`archived`): at 1440x900 the
-case presses the rail's `Closed (1)` fold and sees it open, measured over the whole page; at 1000x700,
-where the rail sits behind the project menu, it opens the menu, presses `Archived (1)` and sees the
-popover, measured alone. Handoffs and the popover find nothing. A guest, given garden only, has no
-archived project: the case counts neither the fold nor the menu's `Archived` button, by the selector
-the owner's views see, and measures Home as `home`.
+note with a next step) in garden, and an ask in cellar, which the seed closes last. In every view
+the case opens the queue's tools with `Filter`, presses `Review queue` and sees the deck before the
+`review` picture, closes it with Escape, then presses `Handoffs` and sees it before the `handoffs`
+picture, and closes it with Escape. A guest has both: the guest view hides an ask's `Dismiss`, pin
+and snoozes (`public/guest-view.js`), but not the queue's tools, so the guest's deck is a surface of
+its own and is measured too. Each dialog covers the page with a scrim, so each is measured alone
+(`#lightbox`, `#relaybox`). Then, in this-mac and other-mac, the archived projects (`archived`): at
+1440x900 the case presses the rail's `Closed (1)` fold and sees it open, measured over the whole
+page; at 1000x700, where the rail sits behind the project menu, it opens the menu, presses
+`Archived (1)` and sees the popover, measured alone. Handoffs and the popover find nothing. A guest,
+given garden only, has no archived project: the case counts neither the fold nor the menu's
+`Archived` button, by the selector the owner's views see, and measures Home as `home`.
 
-- **Contrast, the Review queue**, in `review`: its `Back` button, disabled on the first ask, 1.33
-  to 1 dark and 1.21 to 1 light; the shortcut keys under the card, 4.45 to 1 dark.
+- **Contrast, the Review queue**, in `review`, in every view: its `Back` button, disabled on the
+  first ask, 1.33 to 1 dark and 1.21 to 1 light; the shortcut keys under the card, 4.45 to 1 dark.
 - **Contrast, the archived projects at 1440x900**, in `archived`: the closed `cellar` name and its
   count in the fold, 3.73 and 3.14 to 1 dark, 2.82 and 2.59 to 1 light; in the light theme also the
   fold's `1 muted` note (3.5 to 1), its `Reopen` glyph (3.26 to 1), the queue tools' filter buttons,
   left open since the Review queue (3.21 to 1), and an ask's star (3.42 to 1).
-- **Clipping**: the deck's reply box in `review`, in every owner combination. At 1440x900, in
+- **Clipping**: the deck's reply box in `review`, in every combination. At 1440x900, in
   `archived` and in the guest's `home`, the sidebar, the outcomes card and its list, and the reply
   box of the ask in front, which is open by itself at that size, as on Home.
-- **Guest**: the outcomes card and its list are clipped at 1000x700 too, and in the light theme an
-  ask's star fails contrast, 3.42 to 1.
+- **Guest**: the outcomes card and its list are clipped at 1000x700 too, and in the light theme, at
+  both sizes, an ask's star (3.42 to 1) and the queue tools' filter buttons, left open since the
+  Review queue (3.21 to 1), fail contrast.
 
-Lines in `TODAY`: 66.
+Lines in `TODAY`: 78.
 
 ### look-calm
 

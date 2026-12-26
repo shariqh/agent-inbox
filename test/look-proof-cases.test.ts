@@ -817,6 +817,7 @@ describe('home-today.json', () => {
     const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
     expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
       'press', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
+      'press', 'count', 'hover', 'picture hover', 'measure',
     ])
   })
 
@@ -831,9 +832,23 @@ describe('home-today.json', () => {
       { do: 'see', selector: `${card} details.card-context[open]` },
       { do: 'count', selector: `${card} details.card-context[open]`, equals: 0 },
       { do: 'see', selector: `${card} details.disposition-menu[open]` },
+      { do: 'count', selector: `${card} details.disposition-menu[open]`, equals: 0 },
     ])
     const before = (name: string) => steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]
     expect(before('details')).toBe(checks[0])
     expect(before('more')).toBe(checks[2])
+  })
+
+  it('measures the whole page first', () => {
+    const steps = loadCase(file).steps as Array<{ do: string; scope?: string }>
+    expect(steps.find((s) => s.do === 'measure')?.scope).toBe('body')
+  })
+
+  it('hovers a plain answer after closing More, and measures its contrast', () => {
+    const card = '#needsYouList .nrow.nrow-row .nrow-card'
+    const steps = loadCase(file).steps as Array<{ do: string; selector?: string; scope?: string; checks?: string[] }>
+    const hover = steps.filter((s) => s.do === 'hover')
+    expect(hover).toEqual([{ do: 'hover', selector: `${card} .opt-pill:not(.rec)` }])
+    expect(steps.at(-1)).toEqual({ do: 'measure', scope: card, checks: ['contrast'] })
   })
 })

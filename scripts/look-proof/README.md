@@ -49,14 +49,19 @@ trusted press`).
 ## The two commands
 
 ```sh
-# today's Home in every view, both themes and both sizes
-node scripts/look-proof/proof.mjs run --out "$TMPDIR/look-proof-out"
+# every case in every view it runs, both themes and both sizes: --case once per case
+node scripts/look-proof/proof.mjs run --out "$TMPDIR/look-proof-out" \
+  --case scripts/look-proof/cases/home-today.json
 
-# the same run as a test, which also proves the press and overlap checks on small pages
+# the same run as a test, one test per case and view, which also proves the press and overlap
+# checks on small pages
 npm run test:look-proof
+
+# one case only, in every view it runs
+npm run test:look-proof -- -t "<case>"
 ```
 
-`run` takes `--case <file>` (default `cases/home-today.json`), and `--view` (`this-mac`,
+`run` takes `--case <file>` (default `cases/home-today.json`), once per case, and `--view` (`this-mac`,
 `other-mac`, `guest`), `--theme` (`dark`, `light`) and `--size` (`1440x900`, `1000x700`), each one
 or more times, to run fewer combinations. `--chrome <path>` names another Chrome. It prints one line
 per combination, `<id>: passed` or `<id>: failed: <first problem>`, each followed by how many
@@ -120,30 +125,50 @@ If something's off:
 - All shows one Mac's records greyed: that Mac's records are stale. Wait for it to come online,
   then take the pictures.
 
-## What today's Home fails
+## What each case fails on look/1
 
 The command fails on today's app, and that is expected until release 1 fixes these. The live test
-lists each one exactly (`TODAY` in `test/look-proof-live.test.ts`), so it passes on today's app and
-fails on any new, changed or fixed finding. The findings below hold in all three views. When a
-release fixes one, take it off both lists. No check is loosened for them and the case has no
-exception.
+lists each finding exactly, by combination (`TODAY` in `test/look-proof-live.test.ts`), so it passes
+on today's app and fails on any new, changed or fixed finding. When a release fixes one, take it off
+both lists. No check is loosened for them and no case has an exception. From `look/1-strip` on, no
+pull request may add a line to `TODAY`, and every list is empty before `look/1` reaches the default
+branch.
+
+Each case has its part below, ending with the number of lines it has in `TODAY`: over every
+combination of the case, in every view, the number of different findings in each list. The live
+test checks that number.
+
+### home-today
+
+The findings below hold in all three views, except the rail's `kitchen`, which a guest's rail does
+not hold.
 
 Each finding is named with the state it shows in, which is also the picture to find it in: `home`
-(the first picture), `details` (the board row's card with its Details open) and `more` (the same
-card with its More open instead). A measure of the card alone would pass with both closed, since the
-card's own text and controls are always shown, so the case sees each one `[open]` before its
-picture and counts Details closed again before it opens More.
+(the first picture, measured over the whole page), `details` (the board row's card with its Details
+open), `more` (the same card with its More open instead) and `hover` (the same card with More closed
+again and the pointer on its plain answer, `Wait`, measured for contrast). A measure of the card
+alone would pass with both closed, since the card's own text and controls are always shown, so the
+case sees each one `[open]` before its picture and counts Details closed again before it opens More,
+and More closed again before the hover. The `hover` state finds nothing today.
 
 - **Contrast, light theme**: in `home`, the `Plan` glyph on a board row, 4.26 to 1 (both sizes). In
   `details`, the `Plan · Spring plan` line in Details, 3.86 to 1, and the board id beside it, 2.62
   to 1 (both sizes). In `more`, the `Decline` button, 4.44 to 1 (both sizes).
-- **Contrast, dark theme**: in `details`, the board id, 3.2 to 1 (both sizes).
+- **Contrast, dark theme**: in `details`, the board id, 3.2 to 1 (both sizes). In `home` at
+  1000x700, a tab's count (`1`) in the sidebar's tab strip, 4 to 1.
+- **Contrast, the rail**: in `home` at 1440x900, the quiet `kitchen` project's name in the rail,
+  3.01 to 1 in the dark theme and 2.31 to 1 in the light theme, in this-mac and other-mac (a guest,
+  given garden only, has no kitchen in the rail).
 - **Clipping**: in `home`, the outcomes card on the dashboard and its list, in every combination.
+  The sidebar (`aside.sidebar-shell`), 225 px of content across in 219 px, at 1440x900 in both
+  themes.
   The reply box (`textarea.reply-input`), 34 px of content in 32 px, wherever the board row's card
   is open: in `details` and `more` at both sizes, and in `home` at 1440x900, where that card is open
   by itself.
 - **Holding still**: the fence and tomatoes asks move up 2.3 px when the soil ask opens, and stay
   there through the three polls, in every combination (between the `home` and `open` pictures).
+
+Lines in `TODAY`: 121.
 
 ## Which tests pin a surface
 

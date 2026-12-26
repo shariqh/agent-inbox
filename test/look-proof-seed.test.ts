@@ -202,6 +202,51 @@ describe('createSeeder', () => {
     }
   }, SLOW)
 
+  it('seeds a done flag that landed with an outcome, resolved by its agent', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
+    await seeder.apply({ op: 'flag', session: 'a', kind: 'done', ref: 'beds', title: 'Beds dug', outcome: 'All four beds are dug and edged.' })
+    await seeder.apply({ op: 'flag', session: 'a', kind: 'done', title: 'Path laid' })
+
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const items = listItems(db)
+      const beds = items.find((i) => i.title === 'Beds dug')!
+      expect(beds).toMatchObject({ kind: 'done', status: 'resolved', outcome: 'All four beds are dug and edged.' })
+      expect(beds.resolved_at).not.toBeNull()
+      expect(beds.outcome_at).not.toBeNull()
+      expect(seeder.refs.beds).toBe(beds.id)
+      // a done flag without an outcome stays open, with no outcome
+      expect(items.find((i) => i.title === 'Path laid')).toMatchObject({ status: 'open', outcome: '', resolved_at: null })
+    } finally {
+      db.close()
+    }
+  }, SLOW)
+
+  it('a refused resolve of a done flag throws its reason', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
+    // the item picks up a response as it lands, so a resolve without its revision is refused
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      db.exec(`CREATE TRIGGER test_beds_have_a_response AFTER INSERT ON items WHEN NEW.title = 'Beds dug'
+        BEGIN UPDATE items SET response_revision = 1 WHERE id = NEW.id; END`)
+    } finally {
+      db.close()
+    }
+    await expect(seeder.apply({ op: 'flag', session: 'a', kind: 'done', title: 'Beds dug', outcome: 'All four beds are dug and edged.' }))
+      .rejects.toThrow('resolve of Beds dug was refused: response_revision_required')
+
+    const after = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      expect(listItems(after).find((i) => i.title === 'Beds dug')).toMatchObject({ status: 'open', outcome: '' })
+    } finally {
+      after.close()
+    }
+  }, SLOW)
+
   it('starts an OpenCode session that the store names opencode', async () => {
     const s = setup()
     const seeder = seederFor(s)

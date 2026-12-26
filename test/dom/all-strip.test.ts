@@ -348,3 +348,65 @@ describe('the strip’s place on the page (style.css, which jsdom does not lay o
     expect(fromTheTop).toEqual(expect.arrayContaining(['#needsYouList .nrow-card', '.guide-sheet']))
   })
 })
+
+describe('the strip’s look (style.css)', () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`)
+    return at < 0 ? '' : css.slice(at, css.indexOf('}', at))
+  }
+  // the strip's rules with comments taken out first, since a comment before a selector would otherwise join it
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const strips = [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, s]) => /hub-strip|hub-reconnecting/.test(s!))
+
+  it('sits on the page ground with a hairline below, in meta-size words', () => {
+    expect(rule('.hub-strip')).toMatch(/background: var\(--app-bg\);/)
+    expect(rule('.hub-strip')).toMatch(/border-bottom: 1px solid var\(--app-border\);/)
+    expect(rule('.hub-strip')).toMatch(/font-size: var\(--fs-meta\);/)
+    expect(rule('.hub-strip')).toMatch(/z-index: 3000;/)
+  })
+
+  it('cuts the switch to 28 px with a 22 px chosen part at radius 10 and 7', () => {
+    const track = rule('.hub-strip-switch')
+    expect(track).toMatch(/height: 28px;/)
+    expect(track).toMatch(/box-sizing: border-box;/)
+    expect(track).toMatch(/padding: calc\(var\(--sp-1\) - 1px\);/)
+    expect(track).toMatch(/border-radius: var\(--radius-small\);/)
+    expect(track).toMatch(/background: var\(--app-switch-track\);/)
+    expect(track).not.toMatch(/(?:^|[\s;{])border:|overflow: hidden/)
+    const part = rule('.hub-strip-switch button')
+    expect(part).toMatch(/height: 22px;/)
+    expect(part).toMatch(/border: 0;/)
+    expect(part).toMatch(/border-radius: var\(--radius-hint\);/)
+    expect(part).toMatch(/font-size: var\(--fs-meta\);/)
+    expect(css).not.toContain('\n.hub-strip-switch button + button {')
+  })
+
+  it('raises the chosen part in ink, with no accent, no amber and no leaving name anywhere in the strip', () => {
+    const chosen = rule('.hub-strip-switch button[aria-pressed="true"]')
+    expect(chosen).toMatch(/background: var\(--app-switch-chosen\);/)
+    expect(chosen).toMatch(/color: var\(--app-text\);/)
+    expect(chosen).toMatch(/box-shadow: var\(--app-switch-chosen-shadow\);/)
+    for (const [, selector, body] of strips) {
+      expect(body, selector).not.toMatch(/--app-(?:accent|attention|warning|elevated|soft|surface)\b/)
+    }
+  })
+
+  it('hovers only a part that is not chosen', () => {
+    expect(rule('.hub-strip-switch button:hover:not(:disabled):not([aria-pressed="true"])')).toMatch(/background: var\(--app-hover\);/)
+    expect(css).not.toContain('\n.hub-strip-switch button:hover:not(:disabled) {')
+  })
+
+  it('marks an offline or retrying Mac with a red ring, and any other state with an ink3 dot', () => {
+    const dot = rule('.hub-strip-state:not(:empty)::before')
+    expect(dot).toMatch(/width: 7px;/)
+    expect(dot).toMatch(/height: 7px;/)
+    expect(dot).toMatch(/border-radius: 50%;/)
+    expect(dot).toMatch(/background: var\(--app-text-soft\);/)
+    const RING = '.hub-strip-state[data-state="offline"]::before, .hub-strip-state[data-state="retrying"]::before'
+    expect(rule(RING)).toMatch(/background: transparent;/)
+    expect(rule(RING)).toMatch(/box-shadow: inset 0 0 0 1\.5px var\(--app-danger\);/)
+    // equal specificity, so the ring must come after the dot
+    expect(css.indexOf(`\n${RING} {`)).toBeGreaterThan(css.indexOf('\n.hub-strip-state:not(:empty)::before {'))
+  })
+})

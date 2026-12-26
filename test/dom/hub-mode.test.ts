@@ -283,3 +283,33 @@ describe('the page in this app’s own window (mode local)', () => {
     expect(document.getElementById('link-settings')).not.toBeNull()
   })
 })
+
+describe('the reconnecting line’s look (style.css)', () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`)
+    return at < 0 ? '' : css.slice(at, css.indexOf('}', at))
+  }
+
+  it('draws the line in ink with a red ring before it', () => {
+    expect(rule('span.hub-reconnecting')).toMatch(/color: var\(--app-text\);/)
+    expect(rule('span.hub-reconnecting')).not.toMatch(/--app-warning/)
+    const ring = rule('span.hub-reconnecting::before')
+    expect(ring).toMatch(/width: 7px;/)
+    expect(ring).toMatch(/border-radius: 50%;/)
+    expect(ring).toMatch(/box-shadow: inset 0 0 0 1\.5px var\(--app-danger\);/)
+  })
+
+  it('styles only the line, never the body that carries the same class', () => {
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    const selectors = [...plain.matchAll(/([^{}]+)\{[^{}]*\}/g)]
+      .flatMap(([, s]) => s!.split(',').map((part) => part.trim()))
+      .filter((part) => part.includes('hub-reconnecting'))
+    expect(selectors.sort()).toEqual(['body.hub-reconnecting #status', 'span.hub-reconnecting', 'span.hub-reconnecting::before'])
+  })
+
+  it('leaves the line’s hidden attribute to the browser', () => {
+    expect(rule('span.hub-reconnecting')).not.toBe('')
+    expect(rule('span.hub-reconnecting')).not.toMatch(/(?:^|[\s;{])display:/)
+  })
+})

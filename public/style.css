@@ -3750,21 +3750,21 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   box-sizing: border-box;
   padding: 0 var(--sp-4);
   border-bottom: 1px solid var(--app-border);
-  background: var(--app-elevated);
+  background: var(--app-bg);
   color: var(--app-text);
-  font-size: var(--fs-body);
+  font-size: var(--fs-meta);
 }
 /* #787: the state word on the left, a guest's shared note beside the switch; in a narrow window the
    word gives way first, then the note; the switch never does */
 .hub-strip-state { margin-right: auto; flex-shrink: 1000; min-width: 0; overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; white-space: nowrap; }
-.hub-strip-state:not(:empty)::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: var(--sp-1); border-radius: 50%; background: var(--app-muted); vertical-align: middle; }
+.hub-strip-state:not(:empty)::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--sp-1); border-radius: 50%; background: var(--app-text-soft); vertical-align: middle; }
+.hub-strip-state[data-state="offline"]::before, .hub-strip-state[data-state="retrying"]::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--app-danger); }
 .hub-strip-note { flex-shrink: 100; min-width: 0; overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; white-space: nowrap; }
-/* This Mac · <label> · All, Settings' segmented look, smaller */
-.hub-strip-switch { display: inline-flex; flex: none; border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); overflow: hidden; }
-.hub-strip-switch button { padding: var(--sp-1) var(--sp-3); border: 0; background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-body); cursor: pointer; }
-.hub-strip-switch button + button { border-left: 1px solid var(--app-border); }
-.hub-strip-switch button:hover:not(:disabled) { background: var(--app-soft); }
-.hub-strip-switch button[aria-pressed="true"] { background: var(--app-accent-soft); color: var(--app-accent); box-shadow: inset 0 0 0 1px var(--app-accent); }
+/* the scope switch This Mac · <label> · All: a 28 px track with a 22 px chosen part */
+.hub-strip-switch { display: inline-flex; flex: none; align-items: center; box-sizing: border-box; height: 28px; padding: calc(var(--sp-1) - 1px); border-radius: var(--radius-small); background: var(--app-switch-track); }
+.hub-strip-switch button { height: 22px; padding: 0 var(--sp-3); border: 0; border-radius: var(--radius-hint); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.hub-strip-switch button:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--app-hover); }
+.hub-strip-switch button[aria-pressed="true"] { background: var(--app-switch-chosen); color: var(--app-text); box-shadow: var(--app-switch-chosen-shadow); }
 .hub-strip-switch button:disabled { opacity: .55; cursor: default; }
 .hub-strip-switch button[hidden] { display: none; }
 .hub-strip-switch button:focus-visible { outline: 2px solid var(--app-focus); outline-offset: -3px; }
@@ -3773,7 +3773,9 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
    height (public/hub-strip.js HUB_STRIP_HEIGHT), and keeps it under the hub's view; every fixed or
    sticky offset below adds it */
 body.hub-strip-bar { --hub-strip-h: 36px; padding-top: var(--hub-strip-h); }
-.hub-reconnecting { color: var(--app-warning); font-size: var(--fs-body); font-weight: 600; }
+/* the rule names span because body carries the same class while the line shows */
+span.hub-reconnecting { color: var(--app-text); font-size: var(--fs-body); font-weight: 600; }
+span.hub-reconnecting::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--sp-1); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--app-danger); vertical-align: middle; }
 /* the line says the page is reconnecting; the page's own "disconnected" would say it twice */
 body.hub-reconnecting #status { display: none; }
 

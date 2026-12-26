@@ -144,3 +144,23 @@ describe('insets, chips, counts and the page (K4)', () => {
     expect(rule(flat, s)).toMatch(/(?:^|;)\s*border: 0;/)
   })
 })
+
+describe('edges (K7, K8, K43)', () => {
+  it('reads no --app-code-border', () => expect(css).not.toMatch(/--app-code-border/))
+  it('draws a code block as an inset with no border', () => {
+    expect(rule(flat, '.structured-code')).toMatch(/(?:^|;)\s*border: 0;/)
+    expect(rule(flat, '.structured-code')).toMatch(/background: var\(--app-inset\);/)
+  })
+  it.each(['.sp-appr', '.sp-transcript-box', '.sp-ask'])('draws %s as a borderless inset', (s) => {
+    expect(rule(flat, s)).toMatch(/(?:^|;)\s*border: 0;/)
+    expect(rule(flat, s)).toMatch(/background: var\(--app-inset\);/)
+  })
+  it('keeps no waiting edge on an ask, and draws the update notice\'s bar in the edge colour', () => {
+    expect(rule(flat, '.sp-ask:has(.sp-ask-waiting)')).toBe('')
+    expect(rule(flat, '.updates-notice')).toMatch(/border-left: 3px solid var\(--app-edge\);/)
+  })
+  const BORDER_STRONG_LEFT = 23 // Tasks 7, 9 and 11 change this number; they add no second count test
+  it('keeps N border-strong uses for the later steps', () => {
+    expect(css.match(/var\(--app-border-strong\)/g)).toHaveLength(BORDER_STRONG_LEFT)
+  })
+})

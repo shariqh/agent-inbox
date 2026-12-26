@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  aimHover, armPress, boxesOf, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered,
+  aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered,
   offMeaning, paletteOf, pressResult,
 } from '../scripts/look-proof/measure.mjs'
-import type { ColourSample } from '../scripts/look-proof/measure.mjs'
+import type { ClipSample, ColourSample } from '../scripts/look-proof/measure.mjs'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fn = (...args: any[]) => any
@@ -757,6 +757,44 @@ describe('collectClips: how far content passes the edge', () => {
     define('ta', { scrollWidth: 50 })
     expect(spill('hid').spillX).toBeNull()
     expect(spill('ta')).toEqual({ spillX: null, spillY: null })
+  })
+
+  // the box as clippedText judges it: its path and the axes it flags
+  const judged = (id: string) => clippedText(clips(window, 'main', []) as ClipSample[])
+    .filter((c) => c.path.endsWith('#' + id)).map((c) => c.axes)
+
+  it('counts content that passes the top edge of a box that cuts nothing', () => {
+    boxRects = { box: at(100, 130, 0, 100), kid: at(50, 116, 0, 96) }
+    textRects = { kid: at(50, 116, 0, 96) }
+    define('box', { clientTop: 0, clientHeight: 30, scrollHeight: 40, scrollWidth: 100 })
+    expect(spill('box').spillY).toBe(4)
+    expect(judged('box')).toEqual([['y']])
+  })
+
+  it('counts content that passes the left edge', () => {
+    boxRects = { box: at(150, 20, 50) }
+    textRects = { box: at(90, 16, 44) }
+    define('box', { clientLeft: 0, clientWidth: 100, scrollWidth: 150, scrollHeight: 20 })
+    expect(spill('box').spillX).toBe(6)
+    expect(judged('box')).toEqual([['x']])
+  })
+
+  it('takes the larger of the two edges of an axis', () => {
+    boxRects = { box: at(100, 130, 0, 100) }
+    define('box', { clientHeight: 30 })
+    // 2 px past the top and 5 px past the bottom, then the other way round
+    textRects = { box: at(90, 135, 0, 98) }
+    expect(spill('box').spillY).toBe(5)
+    textRects = { box: at(90, 132, 0, 95) }
+    expect(spill('box').spillY).toBe(5)
+  })
+
+  it('cuts text at a cutting descendant\'s left edge too', () => {
+    boxRects = { box: at(150, 20, 50), cut: at(150, 20, 50) }
+    define('box', { clientWidth: 100 })
+    define('cut', { clientWidth: 100, clientHeight: 20 })
+    textRects = { long: at(100, 16, 30) }
+    expect(spill('box').spillX).toBe(0)
   })
 })
 

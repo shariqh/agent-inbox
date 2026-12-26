@@ -45,18 +45,21 @@ small page (`measures nothing in a closed details, ...`).
 The clip check looks at each box whose content is larger than the box on an axis that does not
 scroll, and reports it only when something is really cut or really passes the edge. When an axis
 cuts (`overflow` is `hidden` or `clip`), its size alone counts: content larger than the box is cut.
-When the axis is `visible`, nothing is cut, so the box counts only if content passes its right or
-bottom padding edge by more than 1 px. What counts as content is text (by the rects of its
-lines), an image, svg, canvas, video or form control (a button included, by its box), and an
-in-flow element that holds one of these (by its box). What does not count is a positioned
-descendant with no text of its own, such as the sidebar's resize handle; a pseudo-element, such as
-Plan flow's connector line and any words drawn by `::before` or `::after`; and a fixed descendant.
+When the axis is `visible`, nothing is cut, so the box counts only if content passes a padding edge
+of that axis by more than 1 px: left or right for x, top or bottom for y. A line of text taller than
+its glyphs adds to the scroll size and paints nothing past the edge, so it is not a finding on its
+own. What counts as content is text (by the rects of its lines), an image, svg, canvas, video or
+form control (a button included, by its box), and an in-flow element that holds one of these (by
+its box). What does not count is a positioned descendant with no text of its own, such as the
+sidebar's resize handle; a pseudo-element, such as Plan flow's connector line and any words drawn by
+`::before` or `::after`; and a fixed descendant.
 A descendant that cuts cuts what it holds at its own edge, so text it hides does not pass the outer
 box. A box that is itself a form control or an image is judged by size alone, because its content
 lies in the browser's own tree. Text the app hides for screen readers does not make an element hold
 text, and a `display: contents` wrapper, which has no box, is passed through. The report gives
-`spillX` and `spillY` for each finding: how far the farthest content passes the right and bottom
-edges, `null` when that axis was judged by size alone.
+`spillX` and `spillY` for each finding: how far the farthest content passes the farther of the two
+padding edges of that axis (left or right for `spillX`, top or bottom for `spillY`), `null` when that
+axis was judged by size alone.
 
 The overlap check reports two controls only when both can be hit across the place where their boxes
 cross. A control that a sticky or fixed bar is drawn over there is hidden, not overlapped, but only
@@ -444,7 +447,7 @@ Lines in `TODAY`: 0.
 ## What only a person can check
 
 The cases above prove what the tool can reach: the page, in a real browser, with real input. These
-fifteen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
+sixteen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
 app and with the pictures of the build under test (pictures stay out of the repository). Each says
 what to look at and why the tool cannot.
 
@@ -510,6 +513,12 @@ what to look at and why the tool cannot.
     never scroll clear: the ask in front at 1440x900 and the guide sheet, that no control of the page
     lies under them where a person cannot scroll it free. Why not the tool: a control under a sticky
     or fixed bar, once the page scrolled, is hidden, so the overlap check no longer reports it.
+16. **Content that passes only the top or the left edge of a box, and ink outside its text's
+    rect**: a person looks at tight buttons, tags and counts with capitals, accents and italics. Why
+    not the tool: a box's scroll size does not count what lies above or to the left of it, so a box
+    that overflows only there is never measured; and a rect is the font's ascent and descent, not
+    the glyph's ink, so an accent above a capital or an italic's overhang can leave a box that
+    measures as fitting.
 
 The archived-projects surfaces (the fold in the rail at 1440x900, the popover at 1000x700) are not
 on this list: `look-dialogs` reaches both.

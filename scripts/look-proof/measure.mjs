@@ -1251,8 +1251,9 @@ export function collectControls(win, scope, exceptions) {
  * The elements under `scope` whose content is larger than they are (the only ones that can be
  * clipped), with their scroll and client sizes and overflow. The page and body scroll, they do not clip.
  * `spillX` and `spillY` hold how far, in CSS px, the farthest content (text, an image or a control, or an in-flow
- * element that holds either) passes the right and bottom padding edges, 0 when nothing does; `null` when that axis
- * is not measured: its overflow cuts or scrolls, or the element is itself a form control or an image.
+ * element that holds either) passes a padding edge of that axis (left or right for x, top or bottom for y), whichever
+ * content passes farther, 0 when nothing does; `null` when that axis is not measured: its overflow cuts or scrolls,
+ * or the element is itself a form control or an image.
  */
 export function collectClips(win, scope, exceptions) {
   const doc = win.document
@@ -1292,21 +1293,26 @@ export function collectClips(win, scope, exceptions) {
     }
     return held.get(el)
   }
-  // how far content passes the box's right and bottom padding edges, never below 0 (JSON has no -Infinity): text by its
-  // rects, a carrier by its box, an in-flow element that holds either by its box; cut at any descendant that cuts;
-  // a display: contents wrapper has no box (checkVisibility() is false for it), so the walk passes through it
+  // how far content passes a padding edge of each axis (left or right for x, top or bottom for y), whichever content
+  // passes farther, never below 0 (JSON has no -Infinity): text by its rects, a carrier by its box, an in-flow element
+  // that holds either by its box; cut at any descendant that cuts; a display: contents wrapper has no box
+  // (checkVisibility() is false for it), so the walk passes through it
   const spillOf = (box) => {
     const r = box.getBoundingClientRect()
-    const right = r.left + box.clientLeft + box.clientWidth
-    const bottom = r.top + box.clientTop + box.clientHeight
+    const left = r.left + box.clientLeft
+    const top = r.top + box.clientTop
+    const right = left + box.clientWidth
+    const bottom = top + box.clientHeight
     let x = 0
     let y = 0
     const take = (t, clip) => {
+      const l2 = Math.max(t.left, clip.left)
+      const t2 = Math.max(t.top, clip.top)
       const r2 = Math.min(t.right, clip.right)
       const b2 = Math.min(t.bottom, clip.bottom)
-      if (!(r2 > Math.max(t.left, clip.left) && b2 > Math.max(t.top, clip.top))) return
-      x = Math.max(x, r2 - right)
-      y = Math.max(y, b2 - bottom)
+      if (!(r2 > l2 && b2 > t2)) return
+      x = Math.max(x, r2 - right, left - l2)
+      y = Math.max(y, b2 - bottom, top - t2)
     }
     const walk = (el, clip) => {
       const seen = win.getComputedStyle(el).visibility !== 'hidden'

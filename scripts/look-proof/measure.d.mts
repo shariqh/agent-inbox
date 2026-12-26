@@ -86,9 +86,9 @@ export type ClipSample = {
   clientHeight: number
   overflowX: string
   overflowY: string
-  /** how far, in CSS px, content passes the right padding edge; 0 when nothing does, null when not measured */
+  /** how far, in CSS px, content passes a padding edge of the x axis (left or right), whichever content passes farther; 0 when nothing does, null when not measured */
   spillX?: number | null
-  /** how far, in CSS px, content passes the bottom padding edge; 0 when nothing does, null when not measured */
+  /** how far, in CSS px, content passes a padding edge of the y axis (top or bottom), whichever content passes farther; 0 when nothing does, null when not measured */
   spillY?: number | null
   excepted: boolean
 }

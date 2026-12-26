@@ -466,7 +466,7 @@ async function chromeWith(html: string, ready = 'button'): Promise<Page> {
   mkdirSync(join(runRoot, 'tmp'))
   const port = await pickPort(portIsFree, new Set())
   started.push(await startChrome({ chrome: CHROME, port, runRoot }))
-  const page = await openPage(port, `data:text/html,${encodeURIComponent(html)}`)
+  const page = await openPage(port, `data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
   pages.push(page)
   const deadline = Date.now() + 10_000
   for (;;) {
@@ -862,12 +862,8 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
   }, 60_000)
 
   it('counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line', async () => {
-    // the app's own close button, as public/style.css writes it, at the 28 px page size the tokens give it
-    const close = /\.nrow-card-close \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
-    expect(close).toMatch(/font-size: var\(--fs-page\)/)
     const page = await chromeWith(`<!doctype html><body style="margin:0;font:14px/1.5 sans-serif">
-<style>:root{--fs-page:28px;--app-outline:#888;--radius-control:12px;--app-surface:#fff;--app-text:#000}${close}
-.line::after{content:'';position:absolute;top:0;bottom:0;right:-20px;width:2px;background:#888}</style>
+<style>.line::after{content:'';position:absolute;top:0;bottom:0;right:-20px;width:2px;background:#888}</style>
 <div id="handle" style="position:relative;width:200px">Garden<div style="position:absolute;top:0;bottom:0;right:-6px;width:12px"></div></div>
 <div id="line" class="line" style="position:relative;width:200px">Kitchen</div>
 <button id="spill" style="width:60px;white-space:nowrap">Compost mix for beds</button>
@@ -875,16 +871,25 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
 <button id="badge" style="position:relative;width:80px">Soil<span style="position:absolute;right:-14px;top:0">12</span></button>
 <div id="cut" style="width:100px;overflow:hidden;white-space:nowrap">A long note that is cut</div>
 <div id="contents" style="width:100px"><span style="display:contents"><span style="display:inline-block;width:150px">Rows</span></span></div>
-<button class="nrow-card-close">×</button></body>`)
+<div id="tall" style="height:30px;width:60px"><div style="height:40px">Beds</div></div>
+<div id="slack" style="height:30px;width:60px;font-size:10px;line-height:32px">Beds</div>
+<div id="top" style="height:30px;width:60px"><div style="position:relative;top:-4px;height:20px;line-height:20px">Rows</div><div style="height:20px"></div></div>
+<div id="left" style="width:100px;white-space:nowrap"><span style="position:relative;left:-6px">Rows</span><div style="width:150px;height:1px"></div></div></body>`)
+    expect(await page.evaluate('document.characterSet')).toBe('UTF-8')
     const all = await page.evaluate(collectClips, 'body', [])
     // the two that cut nothing are still collected (their content is wider than they are), with nothing past the edge
     expect(all.filter((c) => /^div#(handle|line)/.test(c.path)).map((c) => [c.path, c.spillX])).toEqual([['div#handle', 0], ['div#line.line', 0]])
     const found = clippedText(all)
-    expect(found.map((c) => c.path).sort()).toEqual(['button#badge', 'button#spill', 'button.nrow-card-close', 'div#contents', 'div#cut', 'div#wide'])
-    // the close button: its glyph passes its bottom edge, as in TODAY's 32 px in 30
-    const x = found.find((c) => c.path === 'button.nrow-card-close')!
-    expect(x.axes).toEqual(['y'])
-    expect(x.spillY).toBeGreaterThan(1)
+    expect(found.map((c) => c.path).sort()).toEqual(['button#badge', 'button#spill', 'div#contents', 'div#cut', 'div#left', 'div#tall', 'div#top', 'div#wide'])
+    const at = (path: string) => found.find((c) => c.path === path)!
+    // an in-flow child 10 px past the bottom
+    expect([at('div#tall').axes, at('div#tall').spillY]).toEqual([['y'], 10])
+    // a 32 px line in 30 px whose text is inside: collected, nothing past the edge, not found
+    expect(all.find((c) => c.path === 'div#slack')?.spillY).toBe(0)
+    // content 4 px past the top, while an empty block makes the scroll size
+    expect([at('div#top').axes, at('div#top').spillY]).toEqual([['y'], 4])
+    // text 6 px past the left edge
+    expect([at('div#left').axes, at('div#left').spillX]).toEqual([['x'], 6])
   }, 60_000)
 
   // A page whose button is built again, at the same place, on the pointer's first move onto it: the move the press
@@ -963,11 +968,11 @@ describe('TODAY', () => {
 })
 
 describe('README', () => {
-  it('numbers fifteen things only a person can check, and says fifteen', () => {
+  it('numbers sixteen things only a person can check, and says sixteen', () => {
     const start = README.indexOf('## What only a person can check')
     const part = README.slice(start, README.indexOf('\n## ', start + 1))
-    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 15 }, (_, i) => i + 1))
-    expect(part).toMatch(/These\s+fifteen\s+things/)
+    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 16 }, (_, i) => i + 1))
+    expect(part).toMatch(/These\s+sixteen\s+things/)
   })
 })
 

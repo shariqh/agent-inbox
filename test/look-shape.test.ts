@@ -166,11 +166,12 @@ describe('buttons', () => {
     expect(bad).toEqual([])
   })
 
-  it('a secondary button draws its edge with the outline token, and the outline token is not a text field edge', () => {
+  it('a secondary button draws no visible outline, and no rule reads the outline token', () => {
     for (const selector of ['.secondary-btn', '.opt-pill', '.copy-btn', '.updates-actions button']) {
       const rule = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
-      expect(rule, selector).toMatch(/border(?:-color)?:[^;]*var\(--app-outline\)/)
+      expect(rule, selector).toMatch(/border(?:-color)?:[^;]*transparent/)
     }
+    expect(css).not.toMatch(/--app-outline\b/)
   })
 })
 

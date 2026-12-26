@@ -143,13 +143,11 @@ const MATERIAL_VALUES: Record<string, { light: string; dark: string; vars: strin
 /** Every name on its way out (`tokens.<key>`, later `<section>.<key>`), with the branch that deletes it. */
 const LEAVING: Record<string, string> = {
   'tokens.borderStrong': 'look/1-plan-marks',
-  'tokens.cellOutline': 'look/1-buttons',
 }
 
 /** Each leaving token's light and dark value and the --app-* names it drives, as they stand on this branch. */
 const LEAVING_VALUES: Record<string, { light: string; dark: string; vars: string[] }> = {
   borderStrong: { light: '#858585', dark: '#77777A', vars: ['app-border-strong'] },
-  cellOutline: { light: '#A5A5A5', dark: '#888888', vars: ['app-outline'] },
 }
 
 /** The leaving names the light block writes as an alias of the role that replaces them; the dark block omits them. */

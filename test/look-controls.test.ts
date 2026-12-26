@@ -1,7 +1,7 @@
 // The controls of release 1: fields first (S23, K43). The stylesheet is read as text with the rule
 // reader in look-css.ts, because jsdom never resolves var().
 import { describe, expect, it } from 'vitest'
-import { allRules, blocks, collapse, readRepo, rule, splitSelectors, stripComments, topLevel } from './look-css.js'
+import { allRules, blocks, collapse, readLookFile, readRepo, rule, splitSelectors, stripComments, topLevel } from './look-css.js'
 
 /** The stylesheet with its comments kept, for finding the comment that opens the ask slice. */
 export const raw = readRepo('public/style.css')
@@ -149,5 +149,50 @@ describe('main pills (S24)', () => {
   })
   it('gives no ink button a muted hover fill', () => {
     expect(allRules(css).filter((r) => /:hover/.test(r.selector) && /background: var\(--app-muted\)/.test(r.body)).map((r) => r.selector)).toEqual([])
+  })
+})
+
+/** The quiet pills: a button that stands as an action of its own, on the quiet fill with no visible edge. */
+export const QUIET_PILLS: readonly string[] = [
+  '.msg-actions button', '.launch-action', '.lb-nav button', '.relay-open', '.mission-node-open', '.mission-detail-board',
+  '.disposition-btn', '.reply-row button', '.copy-btn', '.secondary-btn', '.actions button', '.closed-reopen', '.undo-btn',
+  '.nrow-card-close', '.link-add-open', '.remote-settings button:not(.copy-btn)', '.shared-settings button',
+  '.remote-settings .remote-name-field button.remote-name-save:not(.copy-btn)', '.updates-actions button',
+  '.updates-actions .updates-review.updates-secondary', '.dash-focus-close', '.dash-focus-go', '.ms-btn', '.map-refresh',
+  '.mar-more', '.chats-copy', '.keyboard-panel button', '.relay-settings button', '.connect-settings button',
+  '.note-editor-actions button', '.find-slot > button', '.mac-approval-show', '.guide-button', '.guide-close', '.archive-stalled',
+]
+/** The quiet text buttons: a filter or view word in a header bar, with no edge and no fill. */
+export const QUIET_TEXT: readonly string[] = ['.header-toggle', '.relay-btn', '.queue-tools-toggle', '.triage-hold-show', '.show-more']
+/** A quiet pill on an inset ground takes the card fill: in dark the quiet fill equals the inset. */
+export const INSET_QUIET = '.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn'
+
+describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
+  it('reads --app-outline nowhere in the app, and the token is gone', () => {
+    expect(css).not.toMatch(/--app-outline\b/)
+    expect(readLookFile().tokens).not.toHaveProperty('cellOutline')
+  })
+  it.each(QUIET_PILLS)('%s is a quiet pill with no visible edge', (selector) => {
+    expect(declOf(selector, 'border-color')).toBe('transparent')
+    expect(declOf(selector, 'background')).toBe('var(--app-quiet)')
+  })
+  it.each(QUIET_TEXT)('%s is a quiet text button', (selector) => {
+    expect(declOf(selector, 'border-color')).toBe('transparent')
+    expect(declOf(selector, 'background')).toBe('transparent')
+  })
+  it('lets .ms-btn carry the fill of its two modifiers', () => {
+    expect(rule(flat, '.ms-primary')).toBe('border-color: transparent;')
+    expect(rule(flat, '.ms-add-agent')).toBe('border-color: transparent; color: var(--app-text);')
+  })
+  it('fills a quiet pill on an inset with the card, before the ask slice, and steps it on hover', () => {
+    expect(rule(flat, INSET_QUIET)).toBe('background: var(--app-surface);')
+    expect(css.indexOf(`${INSET_QUIET} {`)).toBeLessThan(SLICE)
+    expect(allRules(css).find((r) => r.selector.startsWith('.relay-card .relay-open:hover'))?.body).toBe('background: var(--app-quiet-hover);')
+  })
+  it('draws the code block\'s Copy as a pill on the card fill, quiet where the block itself is the card fill', () => {
+    expect(declOf('.structured-code-copy', 'border-color')).toBe('transparent')
+    expect(declOf('.structured-code-copy', 'background')).toBe('var(--app-surface)')
+    expect(rule(flat, ':is(.relay-card, .mission-node) .structured-code-copy')).toBe('background: var(--app-quiet);')
+    expect(rule(flat, ':is(.relay-card, .mission-node) .structured-code-copy:hover')).toBe('background: var(--app-quiet-hover);')
   })
 })

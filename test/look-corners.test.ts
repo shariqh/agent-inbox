@@ -70,8 +70,8 @@ describe('insets and answer tiles at 18 (K20, K21, S26)', () => {
     expect(cornersOf(selector)).toEqual(want)
   })
   it("keeps the answer tile's material when it leaves the button group", () => {
-    expect(rule(flat, '.opt-pill')).toBe('border-color: var(--app-outline); border-radius: var(--radius-tile); background: var(--app-surface); color: var(--app-text);')
-    expect(rule(flat, '.reply-row button, .compare-toggle, .actions button, .undo-btn, .copy-btn')).toBe('border-color: var(--app-outline);\n  border-radius: var(--radius-control);\n  background: var(--app-surface);\n  color: var(--app-text);')
+    expect(rule(flat, '.opt-pill')).toBe('border-color: transparent; border-radius: var(--radius-tile); background: var(--app-surface); color: var(--app-text);')
+    expect(rule(flat, '.reply-row button, .compare-toggle, .actions button, .undo-btn, .copy-btn')).toBe('border-color: transparent;\n  border-radius: var(--radius-pill);\n  background: var(--app-quiet);\n  color: var(--app-text);')
   })
   it.each([
     ['.reply-block, .outcome-block', [CONTROL]], ['.relay-result', [CONTROL]], ['.mission-outside', [CONTROL]],

@@ -69,3 +69,20 @@ describe('insets and answer tiles at 18 (K20, K21, S26)', () => {
     expect(cornersOf(selector)).toEqual(want)
   })
 })
+
+describe('menus, tips and the two search fields (K20, K21, S23)', () => {
+  it.each([
+    ['.search-results', [MENU]], ['#projectDisclosure #rail', [MENU]], ['.closed-projects-popover', [MENU]],
+    ['.floating-search', [PILL]], ['.find-field', [PILL]], ['.floating-search .search-box', ['0']],
+    ['.nrow-asked::after', [SMALL]], ['.dash-ribbon-tip', [SMALL]], ['.keyboard-status, .selection-copy-status, .link-open-status', [SMALL]],
+  ] as const)('%s takes its menu, tip or pill corner', (selector, want) => {
+    expect(cornersOf(selector)).toEqual(want)
+  })
+  it('keeps the menus in the narrow block', () => {
+    expect(rule(narrow, '#projectDisclosure #rail')).toMatch(/border-radius: var\(--radius-menu\);/)
+    expect(rule(narrow, '.closed-projects-popover')).toMatch(/border-radius: var\(--radius-menu\);/)
+  })
+  it.each(['.launch-dialog', '.lb-panel, .relay-panel, .mission-panel, .mission-detail-panel', '.keyboard-panel'])('%s stays a 26 px dialog', (selector) => {
+    expect(cornersOf(selector)).toEqual([PANEL])
+  })
+})

@@ -3677,6 +3677,10 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     .nrow-card-compose .opt-pill { width: 100%; min-height: 44px; text-align: left; }
   }
 
+  /* the narrow layout's menus lose their edge to forced colours too (see the forced-colours block at the end) */
+  @media (forced-colors: active) {
+    .closed-projects-popover, #projectDisclosure #rail { border: 1px solid CanvasText; }
+  }
   }
 
 /* #617 PR 3c: another Mac's Inbox. Settings → Use another Mac's Inbox (public/connect-settings.js),
@@ -4186,3 +4190,13 @@ body.hub-reconnecting #status { display: none; }
 .mac-approval-show { padding: var(--sp-1) var(--sp-3); border: 1px solid var(--app-outline); border-radius: var(--radius-control); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 600; cursor: pointer; }
 .file-elsewhere { color: var(--app-text-soft); }
 .dash-focus-place-text { color: var(--app-text-soft); }
+
+/* Forced colours (a Windows High Contrast theme) drop every box-shadow, and with it the only edge a card
+   or a floating thing now has: each takes a 1 px CanvasText border instead. Not an outline, which
+   .keyboard-panel:focus removes while the Keys sheet holds focus. */
+@media (forced-colors: active) {
+  .launch-dialog, .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel, .keyboard-panel,
+  .search-results, .dash-ribbon-tip, .keyboard-status, .selection-copy-status, .link-open-status, .guide-sheet,
+  .item, #setup, .nrow-card, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc,
+  .closed-banner, .stalled-fold, #boards .board[data-form="full"] { border: 1px solid CanvasText; }
+}

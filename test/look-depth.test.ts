@@ -282,3 +282,25 @@ describe('the sidebar (S10, K27)', () => {
     expect(body).not.toMatch(/accent/)
   })
 })
+
+describe('forced colours', () => {
+  // forced colours drop every box-shadow, the only edge a card or a floating thing has now. The narrow
+  // menus' rule sits inside the narrow layout's block, since the stylesheet keeps one width query.
+  const top = blocks(css).filter((block) => block.head === '@media (forced-colors: active)').at(-1)?.body ?? ''
+  const edged = (sheet: string): string[] => allRules(sheet)
+    .filter((r) => r.body === 'border: 1px solid CanvasText;')
+    .flatMap((r) => r.selector.split(',').map((s) => s.trim()))
+  const FLOATS = ['.launch-dialog', '.lb-panel', '.relay-panel', '.mission-panel', '.mission-detail-panel', '.keyboard-panel',
+    '.search-results', '.dash-ribbon-tip', '.keyboard-status', '.selection-copy-status', '.link-open-status', '.guide-sheet']
+  // a collapsed plan keeps only its top rule, and Home's lanes are plain headings on the page
+  const CARD_EDGES = [
+    ...CARDS.flatMap((s) => s.split(',').map((part) => part.trim())).filter((s) => s !== '.board' && s !== '.dashboard-card'),
+    '#boards .board[data-form="full"]',
+  ]
+  it.each([...FLOATS, ...CARD_EDGES])('gives %s a CanvasText border', (selector) => {
+    expect(edged(top)).toContain(selector)
+  })
+  it.each(['.closed-projects-popover', '#projectDisclosure #rail'])('gives the narrow menu %s a CanvasText border', (selector) => {
+    expect(edged(blockBody(narrow, '@media (forced-colors: active)'))).toContain(selector)
+  })
+})

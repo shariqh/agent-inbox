@@ -4045,7 +4045,6 @@ body.hub-reconnecting #status { display: none; }
 .find-status[hidden] { display: none; }
 .find-list { display: flex; flex-direction: column; outline: 0; }
 .find-row { position: relative; border-radius: var(--radius-card); }
-.find-row[data-active="true"] { background: var(--app-inset); }
 .find-row-main { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--find-row); padding: 0 var(--sp-4); border: 0; border-radius: var(--radius-card); background: none; color: var(--app-text); font: inherit; text-align: left; cursor: pointer; }
 .find-row-main:focus-visible { outline: 2px solid var(--app-focus); outline-offset: -2px; }
 .find-icon { display: inline-flex; flex: none; width: var(--find-icon); height: var(--find-icon); color: var(--app-muted); }
@@ -4083,6 +4082,8 @@ body.hub-reconnecting #status { display: none; }
 /* a Note that was not saved says so in the row it was written in */
 .find-row-problem { margin: var(--sp-2) 0 0; color: var(--app-warning); font-size: var(--fs-meta); }
 .find-row:has(> .find-row-body) { background: var(--app-surface); }
+/* the row the keyboard steers takes the queue's selected-row material, open or not, so it comes after the open row's fill */
+.find-row[data-active="true"] { background: var(--app-row-selected); box-shadow: var(--app-row-selected-shadow); }
 .find-foot { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: 0 var(--sp-4); }
 .find-foot:empty { display: none; }
 /* Step B: chats. The Chats line under the chips while that chip is selected: the tool toggles, Show

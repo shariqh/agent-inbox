@@ -330,4 +330,17 @@ describe('the small round (Ruling D-1)', () => {
       expect(at(s), base).toBeGreaterThan(at(base))
     }
   })
+  it('lifts Find\'s keyboard-active row with the selected-row material, and no later Find row rule sets a fill over it', () => {
+    const s = '.find-row[data-active="true"]'
+    const body = rule(flat, s)
+    expect(body).toMatch(/background: var\(--app-row-selected\);/)
+    expect(body).toMatch(/box-shadow: var\(--app-row-selected-shadow\);/)
+    // every later rule, at any depth, whose selector is a Find row itself (one compound, :has() included)
+    const from = css.lastIndexOf(`\n${s} {`)
+    expect(from).toBeGreaterThan(-1)
+    const later = allRules(css.slice(from + 1)).slice(1)
+    const ownRow = (part: string) => /^\.find-row(?![\w-])\S*$/.test(part.trim().replace(/\([^)]*\)/g, '()'))
+    const resets = later.filter((r) => r.selector.split(',').some(ownRow) && /(?:^|;)\s*(?:background|box-shadow)(?:-color)?\s*:/.test(r.body))
+    expect(resets.map((r) => r.selector)).toEqual([])
+  })
 })

@@ -8,6 +8,7 @@ import { FAMILIES } from './measure.mjs'
 
 export const THEMES = Object.freeze(['dark', 'light'])
 export const SIZES = Object.freeze([Object.freeze([1440, 900]), Object.freeze([1000, 700])])
+const SIZE_NAMES = SIZES.map(([w, h]) => `${w}x${h}`)
 // this Mac's own Inbox; studio's Inbox seen by the owner from another Mac; and studio's seen by a guest (views.mjs)
 export const VIEWS = Object.freeze(['this-mac', 'other-mac', 'guest'])
 
@@ -194,6 +195,10 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
     const ok = Array.isArray(step.views) && step.views.length > 0 && step.views.every((v) => caseViews.includes(v))
     if (!ok) bad('views must name views the case runs')
   }
+  if (step.sizes !== undefined) {
+    const ok = Array.isArray(step.sizes) && step.sizes.length > 0 && step.sizes.every((n) => SIZE_NAMES.includes(n))
+    if (!ok) bad(`sizes must name ${SIZE_NAMES.join(' or ')}`)
+  }
   const runsIn = outer.filter((v) => !Array.isArray(step.views) || step.views.includes(v))
   const needSelector = () => {
     if (!isText(step.selector)) bad(`${step.do} needs a selector`)
@@ -275,7 +280,10 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
       for (const ref of refsIn(sel)) if (!state.refs.has(ref)) bad(`unknown ref {${ref}}`)
     }
   }
-  if ((step.do === 'see' || step.do === 'press' || step.do === 'hover') && isText(step.selector)) state.checked.push({ selector: step.selector, views: runsIn })
+  // a step limited by size runs at one size only, so it cannot show a later gone that the selector ever matched
+  if ((step.do === 'see' || step.do === 'press' || step.do === 'hover') && isText(step.selector) && step.sizes === undefined) {
+    state.checked.push({ selector: step.selector, views: runsIn })
+  }
   // a hover leaves the pointer on its element in the views it runs in, until a press there
   for (const v of runsIn) {
     if (step.do === 'hover') state.hovered.add(v)
@@ -405,11 +413,14 @@ export function expandCase(c, filter = {}) {
   return combos
 }
 
-/** The case's steps for one view: a step whose `views` leaves it out is dropped, inside `during` too. */
-export function stepsFor(c, view) {
+/**
+ * The case's steps for one view and size: a step whose `views` leaves the view out, or whose `sizes` leaves the size
+ * out, is dropped, inside `during` too. With no size, a step limited by size is kept.
+ */
+export function stepsFor(c, view, size) {
   const keep = (steps) =>
     steps
-      .filter((s) => !s.views || s.views.includes(view))
+      .filter((s) => (!s.views || s.views.includes(view)) && (size === undefined || !s.sizes || s.sizes.includes(size)))
       .map((s) => (s.do === 'still' ? { ...s, during: keep(s.during) } : s))
   return keep(c.steps)
 }

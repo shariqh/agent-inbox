@@ -40,7 +40,9 @@ export type SeedOp =
 
 export type Check = 'overlap' | 'clip' | 'contrast' | 'colours' | 'cvd'
 
-type Limited = { views?: View[] }
+export type SizeName = '1440x900' | '1000x700'
+
+type Limited = { views?: View[]; sizes?: SizeName[] }
 
 export type Step = Limited &
   (
@@ -85,6 +87,6 @@ export type Combo = { case: Case; view: View; theme: Theme; width: number; heigh
 
 export function validateCase(json: unknown): string[]
 export function expandCase(c: Case, filter?: { views?: readonly View[]; themes?: readonly Theme[]; sizes?: readonly Size[] }): Combo[]
-export function stepsFor(c: Case, view: View): Step[]
+export function stepsFor(c: Case, view: View, size?: SizeName): Step[]
 export function fill(text: string, refs: Record<string, string>): string
 export function loadCase(file: string): Case

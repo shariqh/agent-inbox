@@ -641,7 +641,7 @@ export const STEPS = {
     return { problems: count === step.equals ? [] : [`${count} match ${selector}, not ${step.equals}`], selector, count }
   },
   async seed(step, ctx) {
-    const { do: _do, views: _views, ...op } = step
+    const { do: _do, views: _views, sizes: _sizes, ...op } = step
     await ctx.seeder.apply(op)
     return { problems: [] }
   },
@@ -897,7 +897,7 @@ async function runProof(o, log) {
         }
         result.gutter = await page.evaluate(gutterOf)
         const ctx = { page, marker, combo, refs: seeder === null ? {} : seeder.refs, seeder, out: o.out, hovering: null, palette }
-        result.steps = await runSteps(stepsFor(combo.case, combo.view), ctx)
+        result.steps = await runSteps(stepsFor(combo.case, combo.view, `${combo.width}x${combo.height}`), ctx)
       } catch (error) {
         if (error instanceof UnsafeRunError) throw error
         result.error = message(error)

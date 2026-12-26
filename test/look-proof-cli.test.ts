@@ -527,6 +527,17 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
 }
 
 describe('STEPS', () => {
+  it('STEPS.seed hands the seeder the op without do, views or sizes', async () => {
+    const applied: unknown[] = []
+    const ctx = { seeder: { apply: async (op: unknown) => void applied.push(op) } }
+    const r = await STEPS.seed!(
+      { do: 'seed', op: 'status', session: 'k1', project: 'kitchen', doing: 'Labelling the jars', views: ['this-mac'], sizes: ['1440x900'] } as never,
+      ctx as never,
+    )
+    expect(r).toEqual({ problems: [] })
+    expect(applied).toEqual([{ op: 'status', session: 'k1', project: 'kitchen', doing: 'Labelling the jars' }])
+  })
+
   it('hover records the selector it hovers, and a press clears it', async () => {
     const { page, hovers, mice } = fakePage({
       aimHover: () => ({ x: 10, y: 20, hit: true }),

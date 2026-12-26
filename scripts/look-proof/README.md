@@ -267,6 +267,8 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   (none found, or every one it found unmeasured), or an overlap check with no control.
   A `gone` step needs an earlier `see`, `press` or `hover` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.
+  A step with `sizes` (`1440x900`, `1000x700`, or both) runs only at those sizes, inside `during` too, as a step
+  with `views` runs only in those views; it does not count as a `see`, `press` or `hover` for a later `gone`.
   A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
   only in those views: `home-today` checks `html[data-guest]` in guest only and the sidebar's
   "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,

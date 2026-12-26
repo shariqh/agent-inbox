@@ -320,6 +320,46 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['step 6: gone needs an earlier see, press or hover of .answered in view this-mac, other-mac, guest'])
   })
 
+  it('accepts a step limited to a size, inside during too', () => {
+    const c = base()
+    c.steps.push(
+      { do: 'see', selector: '.fold', sizes: ['1440x900'] },
+      { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'press', selector: '.pop', sizes: ['1000x700'] }, { do: 'press', selector: '.tab' }] },
+      { do: 'press', selector: '.both', sizes: ['1440x900', '1000x700'], views: ['this-mac'] },
+    )
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('refuses sizes that name no size the tool runs', () => {
+    const c = base()
+    c.steps.push({ do: 'see', selector: '.fold', sizes: ['800x600'] })
+    expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900 or 1000x700'])
+    c.steps[3] = { do: 'see', selector: '.fold', sizes: [] }
+    expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900 or 1000x700'])
+    c.steps[3] = { do: 'see', selector: '.fold', sizes: '1440x900' }
+    expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900 or 1000x700'])
+    c.steps[3] = { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'press', selector: '.pop', sizes: ['1x1'] }] }
+    expect(validateCase(c)).toEqual(['step 4, during 1: sizes must name 1440x900 or 1000x700'])
+  })
+
+  it('a see limited by sizes does not count for a later gone', () => {
+    const c = base()
+    c.steps.push({ do: 'see', selector: '.x', sizes: ['1000x700'] }, { do: 'gone', selector: '.x' })
+    expect(validateCase(c)).toEqual(['step 5: gone needs an earlier see, press or hover of .x in view this-mac, other-mac, guest'])
+  })
+
+  it('a press limited by sizes does not count for a later gone', () => {
+    const c = base()
+    c.steps.push({ do: 'press', selector: '.x', sizes: ['1000x700'] }, { do: 'gone', selector: '.x' })
+    expect(validateCase(c)).toEqual(['step 5: gone needs an earlier see, press or hover of .x in view this-mac, other-mac, guest'])
+  })
+
+  it('a hover limited by sizes does not count for a later gone', () => {
+    const c = base()
+    c.steps.push({ do: 'hover', selector: '.x', sizes: ['1000x700'] }, { do: 'gone', selector: '.x' })
+    expect(validateCase(c)).toEqual(['step 5: gone needs an earlier see, press or hover of .x in view this-mac, other-mac, guest'])
+  })
+
   it('accepts a gone after a press or a see of the same selector, inside a still step too', () => {
     const c = base()
     c.steps.push({ do: 'gone', selector: '.tab' }, { do: 'see', selector: '.card' }, {
@@ -654,6 +694,44 @@ describe('stepsFor', () => {
     expect((steps[1] as any).during.map((s: any) => s.selector)).toEqual(['.a', '.c'])
     // the case itself is left alone
     expect((c.steps[2] as any).during).toHaveLength(3)
+  })
+})
+
+describe('stepsFor by size', () => {
+  const sized = () => {
+    const c = base() as Case
+    ;(c as any).steps = [
+      { do: 'picture', name: 'both' },
+      { do: 'press', selector: '.fold', sizes: ['1440x900'] },
+      {
+        do: 'still',
+        selectors: ['.tab'],
+        polls: 3,
+        during: [
+          { do: 'press', selector: '.a' },
+          { do: 'press', selector: '.b', sizes: ['1000x700'] },
+          { do: 'press', selector: '.c', sizes: ['1440x900'], views: ['other-mac'] },
+        ],
+      },
+    ]
+    return c
+  }
+
+  it('drops a step limited to another size, inside during too', () => {
+    const c = sized()
+    const wide = stepsFor(c, 'this-mac', '1440x900')
+    expect(wide.map((s) => s.do)).toEqual(['picture', 'press', 'still'])
+    expect((wide[2] as any).during.map((s: any) => s.selector)).toEqual(['.a'])
+    const small = stepsFor(c, 'other-mac', '1000x700')
+    expect(small.map((s) => s.do)).toEqual(['picture', 'still'])
+    expect((small[1] as any).during.map((s: any) => s.selector)).toEqual(['.a', '.b'])
+    expect((c.steps[2] as any).during).toHaveLength(3)
+  })
+
+  it("keeps every size's steps when no size is given", () => {
+    const steps = stepsFor(sized(), 'other-mac')
+    expect(steps.map((s) => s.do)).toEqual(['picture', 'press', 'still'])
+    expect((steps[2] as any).during.map((s: any) => s.selector)).toEqual(['.a', '.b', '.c'])
   })
 })
 

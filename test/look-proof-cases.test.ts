@@ -132,22 +132,22 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 3: reply needs a flag with ref "nope" before it', 'step 3: unknown ref {ghost}'])
   })
 
-  it('refuses a gone whose selector no earlier see or press checked, naming the step', () => {
+  it('refuses a gone whose selector no earlier see, press or hover checked, naming the step', () => {
     const c = base()
     c.steps.push({ do: 'gone', selector: '.answered' })
-    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
+    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see, press or hover of .answered in view this-mac, other-mac, guest'])
   })
 
   it('refuses a gone whose see comes after it', () => {
     const c = base()
     c.steps.push({ do: 'gone', selector: '.answered' }, { do: 'see', selector: '.answered' })
-    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
+    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see, press or hover of .answered in view this-mac, other-mac, guest'])
   })
 
   it('does not take a count, or a see of another selector, for the earlier step', () => {
     const c = base()
     c.steps.push({ do: 'count', selector: '.answered', equals: 1 }, { do: 'see', selector: '.answered ' }, { do: 'gone', selector: '.answered' })
-    expect(validateCase(c)).toEqual(['step 6: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
+    expect(validateCase(c)).toEqual(['step 6: gone needs an earlier see, press or hover of .answered in view this-mac, other-mac, guest'])
   })
 
   it('accepts a gone after a press or a see of the same selector, inside a still step too', () => {
@@ -161,10 +161,198 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual([])
   })
 
+  it('accepts a hover step', () => {
+    const c = base()
+    c.steps.push({ do: 'hover', selector: '.tab' })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('refuses a hover step with no selector', () => {
+    const c = base()
+    c.steps.push({ do: 'hover' })
+    expect(validateCase(c)).toContain('step 4: hover needs a selector')
+  })
+
+  it('accepts a gone after a hover of the same selector', () => {
+    const c = base()
+    c.steps.push({ do: 'hover', selector: '.card' }, { do: 'gone', selector: '.card' })
+    expect(validateCase(c)).toEqual([])
+  })
+
   it('names the during step of a gone whose selector nothing checked', () => {
     const c = base()
     c.steps.push({ do: 'still', selectors: ['.tab'], polls: 1, during: [{ do: 'press', selector: '.tab' }, { do: 'gone', selector: '.pill' }] })
-    expect(validateCase(c)).toEqual(['step 4, during 2: gone needs an earlier see or press of .pill in view this-mac, other-mac, guest'])
+    expect(validateCase(c)).toEqual(['step 4, during 2: gone needs an earlier see, press or hover of .pill in view this-mac, other-mac, guest'])
+  })
+
+  it('accepts colours and an allow table', () => {
+    const c = base()
+    c.allow = { pink: ['.dot'], project: ['.project-disc'] }
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['contrast', 'colours'] })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('refuses an allow that is not an object', () => {
+    const c = base()
+    c.allow = ['.dot']
+    expect(validateCase(c)).toEqual(['allow: expected an object'])
+  })
+
+  it('refuses an allow family it does not know', () => {
+    const c = base()
+    c.allow = { teal: ['.dot'] }
+    expect(validateCase(c)).toEqual(['allow: unknown family "teal"'])
+  })
+
+  it('refuses an allow family that is not a list', () => {
+    const c = base()
+    c.allow = { pink: '.dot' }
+    expect(validateCase(c)).toEqual(['allow.pink: expected a list of selectors'])
+  })
+
+  it('refuses an empty selector in an allow list, counting from 1', () => {
+    const c = base()
+    c.allow = { pink: ['.dot', ' '] }
+    expect(validateCase(c)).toEqual(['allow.pink 2: a selector is required'])
+  })
+
+  describe('a selector with a pseudo-element suffix', () => {
+    const LIST = (at: string) => `${at}: a selector ending in ::before or ::after is one selector, not a list; write one selector per entry`
+    const COLON = (at: string, which: string) => `${at}: a selector ending in :${which} with one colon matches nothing; write ::${which}`
+
+    it('refuses a list ending in a suffix in every place that reads the suffix', () => {
+      const c = base()
+      c.allow = { pink: ['.chip, .dot::after'] }
+      c.marks = ['.a, .b::before']
+      c.exceptions = { contrast: [{ selector: '.a, .b::after', reason: 'r' }], colours: [{ selector: '.a, .b::before', reason: 'r' }] }
+      c.pairs = [{ a: '.p1, .p2::after', b: '.pink, .p3::before', normal: 12, simulated: 6 }]
+      expect(validateCase(c)).toEqual([
+        LIST('marks 1'),
+        LIST('allow.pink 1'),
+        LIST('pairs 1 a'),
+        LIST('pairs 1 b'),
+        LIST('exceptions.contrast 1'),
+        LIST('exceptions.colours 1'),
+      ])
+    })
+
+    it('refuses a single-colon :before or :after in every place that reads the suffix', () => {
+      const c = base()
+      c.allow = { green: ['.dot:after'] }
+      c.marks = ['.a:before']
+      c.exceptions = { contrast: [{ selector: '.a:AFTER', reason: 'r' }], colours: [{ selector: '.a:before ', reason: 'r' }] }
+      c.pairs = [{ a: '.p1:after', b: '.p2:before', normal: 12, simulated: 6 }]
+      expect(validateCase(c)).toEqual([
+        COLON('marks 1', 'before'),
+        COLON('allow.green 1', 'after'),
+        COLON('pairs 1 a', 'after'),
+        COLON('pairs 1 b', 'before'),
+        COLON('exceptions.contrast 1', 'after'),
+        COLON('exceptions.colours 1', 'before'),
+      ])
+    })
+
+    it('accepts a lone suffix, a list with no suffix, and a comma inside parentheses, brackets or quotes', () => {
+      const c = base()
+      c.allow = { pink: ['.a::after', '.a, .b', ':is(.a, .b)::after', '[data-x="a,b"]::before', ".a[title='x, y']::after", ':not(.a, .b)::before'] }
+      c.marks = ['.a::before', '.a, .b']
+      c.exceptions = { contrast: [{ selector: ':is(.a, .b)::after', reason: 'r' }], colours: [{ selector: '.a, .b', reason: 'r' }] }
+      c.pairs = [{ a: '.p1::after', b: ':is(.p2, .p3)::before', normal: 12, simulated: 6 }]
+      expect(validateCase(c)).toEqual([])
+    })
+  })
+
+  it('accepts a colours exception with a reason, and refuses one without', () => {
+    const c = base()
+    c.exceptions = { colours: [{ selector: '.logo', reason: 'The app icon keeps its own colours.' }] }
+    expect(validateCase(c)).toEqual([])
+    c.exceptions = { colours: [{ selector: '.logo' }] }
+    expect(validateCase(c)).toEqual(['exceptions.colours 1: a reason is required'])
+  })
+
+  it('accepts cvd with pairs and a cvd exception', () => {
+    const c = base()
+    c.pairs = [{ a: '.p1', b: '.pink', normal: 12, simulated: 6 }]
+    c.exceptions = { cvd: [{ a: '.p1', b: '.pink', reason: 'Carried by letters and dots.', themes: ['dark'] }, { a: '.a', b: '.b', reason: 'Both themes.' }] }
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('refuses a cvd check in a case with no pairs', () => {
+    const c = base()
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(c)).toEqual(['step 4: cvd needs pairs in the case'])
+    c.pairs = []
+    expect(validateCase(c)).toEqual(['step 4: cvd needs pairs in the case'])
+  })
+
+  it('refuses a cvd check while the pointer may still be on a hovered element', () => {
+    const c = base()
+    c.pairs = [{ a: '.p1', b: '.pink', normal: 12, simulated: 6 }]
+    c.steps.push({ do: 'hover', selector: '.tab' }, { do: 'measure', scope: 'main', checks: ['contrast', 'cvd'] })
+    expect(validateCase(c)).toEqual(['step 5: cvd needs the pointer at rest; press something after the hover first'])
+    // a check that is still judged after a hover is accepted
+    c.steps[4] = { do: 'measure', scope: 'main', checks: ['contrast', 'colours'] }
+    expect(validateCase(c)).toEqual([])
+    // a press puts the pointer back at rest
+    c.steps[4] = { do: 'press', selector: '.tab' }
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('tracks the hover by view, inside a still step too', () => {
+    const c = base()
+    c.pairs = [{ a: '.p1', b: '.pink', normal: 12, simulated: 6 }]
+    // a hover in guest only leaves the pointer at rest in the other views
+    c.steps.push({ do: 'hover', selector: '.tab', views: ['guest'] })
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'], views: ['this-mac'] })
+    expect(validateCase(c)).toEqual([])
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(c)).toEqual(['step 6: cvd needs the pointer at rest; press something after the hover first'])
+    // a hover inside during carries on after the still step
+    const d = base()
+    d.pairs = [{ a: '.p1', b: '.pink', normal: 12, simulated: 6 }]
+    d.steps.push({ do: 'still', selectors: ['.nrow'], polls: 1, during: [{ do: 'press', selector: '.tab' }, { do: 'hover', selector: '.tab' }] })
+    d.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(d)).toEqual(['step 5: cvd needs the pointer at rest; press something after the hover first'])
+  })
+
+  it('refuses pairs that are not a list, or a pair that is incomplete', () => {
+    const c = base()
+    c.pairs = { a: '.p1' }
+    expect(validateCase(c)).toEqual(['pairs: expected a list'])
+    c.pairs = [{ a: '.p1', normal: 12, simulated: 6 }]
+    expect(validateCase(c)).toEqual(['pairs 1: a and b are required'])
+    c.pairs = [{ a: '.p1', b: ' ', normal: 12, simulated: 6 }]
+    expect(validateCase(c)).toEqual(['pairs 1: a and b are required'])
+    c.pairs = [{ a: '.p1', b: '.p2', normal: 12, simulated: 0 }]
+    expect(validateCase(c)).toEqual(['pairs 1: normal and simulated must be numbers above 0'])
+    c.pairs = [{ a: '.p1', b: '.p2', normal: '12', simulated: 6 }]
+    expect(validateCase(c)).toEqual(['pairs 1: normal and simulated must be numbers above 0'])
+    c.pairs = [{ a: '.p1', b: '.p2', normal: Infinity, simulated: 6 }]
+    expect(validateCase(c)).toEqual(['pairs 1: normal and simulated must be numbers above 0'])
+    c.pairs = [{ a: '.p1', b: '.p2', normal: 12, simulated: Infinity }]
+    expect(validateCase(c)).toEqual(['pairs 1: normal and simulated must be numbers above 0'])
+  })
+
+  it('refuses a cvd exception without both selectors, a reason, or known themes', () => {
+    const c = base()
+    c.exceptions = { cvd: [{ a: '.p1', reason: 'x' }] }
+    expect(validateCase(c)).toEqual(['exceptions.cvd 1: a and b are required'])
+    c.exceptions = { cvd: [{ a: '.p1', b: '.p2' }] }
+    expect(validateCase(c)).toEqual(['exceptions.cvd 1: a reason is required'])
+    c.exceptions = { cvd: [{ a: '.p1', b: '.p2', reason: 'x', themes: ['dim'] }] }
+    expect(validateCase(c)).toEqual(['exceptions.cvd 1: themes must name dark or light'])
+    c.exceptions = { cvd: [{ a: '.p1', b: '.p2', reason: 'x', themes: [] }] }
+    expect(validateCase(c)).toEqual(['exceptions.cvd 1: themes must name dark or light'])
+  })
+
+  it('accepts a picture vision and refuses one it does not know', () => {
+    const c = base()
+    c.steps.push({ do: 'picture', name: 'deutan', vision: 'deuteranopia' }, { do: 'picture', name: 'protan', vision: 'protanopia' })
+    expect(validateCase(c)).toEqual([])
+    c.steps.push({ do: 'picture', name: 'tri', vision: 'tritanopia' })
+    expect(validateCase(c)).toEqual(['step 6: picture vision must be protanopia or deuteranopia'])
   })
 
   it('refuses something that is not an object, and an unknown key', () => {
@@ -172,6 +360,65 @@ describe('validateCase', () => {
     const c = base()
     c.stpes = []
     expect(validateCase(c)).toEqual(['unknown key "stpes"'])
+  })
+})
+
+describe('a page case', () => {
+  /** The offline page in the other-mac view, as the live test runs it; each test breaks one thing in a copy. */
+  function pageCase(): Record<string, any> {
+    return {
+      name: 'offline-page',
+      about: 'The page the hub view shows when studio does not answer.',
+      page: 'electron/remote-offline.html',
+      views: ['other-mac'],
+      seed: [],
+      steps: [{ do: 'picture', name: 'start' }, { do: 'see', selector: '#title' }],
+    }
+  }
+  const PATH_MESSAGE = 'page: expected a repository path to an .html file'
+
+  it('accepts a page case', () => {
+    expect(validateCase(pageCase())).toEqual([])
+  })
+
+  it('refuses a page path that leaves the repository', () => {
+    for (const page of ['electron/../../x.html', '../x.html']) {
+      expect(validateCase({ ...pageCase(), page }), page).toEqual([PATH_MESSAGE])
+    }
+  })
+
+  it('refuses an absolute page path', () => {
+    expect(validateCase({ ...pageCase(), page: '/Users/owner/x.html' })).toEqual([PATH_MESSAGE])
+  })
+
+  it('refuses a page that is not html', () => {
+    expect(validateCase({ ...pageCase(), page: 'electron/remote-offline.css' })).toEqual([PATH_MESSAGE])
+  })
+
+  it('refuses a page path with a backslash or that is not text', () => {
+    expect(validateCase({ ...pageCase(), page: 'electron\\remote-offline.html' })).toEqual([PATH_MESSAGE])
+    expect(validateCase({ ...pageCase(), page: 7 })).toEqual([PATH_MESSAGE])
+  })
+
+  it('refuses seeds, storage, other views and polls in a page case', () => {
+    const seeded = pageCase()
+    seeded.seed = [{ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding' }]
+    expect(validateCase(seeded)).toEqual(['page: a page case seeds nothing'])
+    expect(validateCase({ ...pageCase(), storage: { 'agent-inbox-motion': 'full' } })).toEqual(['page: a page case sets no storage'])
+    expect(validateCase({ ...pageCase(), views: ['other-mac', 'guest'] })).toEqual(['page: a page case runs only the other-mac view'])
+    expect(validateCase({ ...pageCase(), views: ['this-mac'] })).toEqual(['page: a page case runs only the other-mac view'])
+    const everyView = pageCase()
+    delete everyView.views
+    expect(validateCase(everyView)).toEqual(['page: a page case runs only the other-mac view'])
+    const waits = pageCase()
+    waits.steps.push({ do: 'wait', polls: 1 })
+    expect(validateCase(waits)).toEqual(["step 3: wait needs the app's polls, which a page case does not have"])
+    const holds = pageCase()
+    holds.steps.push({ do: 'still', selectors: ['#title'], polls: 1, during: [{ do: 'press', selector: '#retry' }] })
+    expect(validateCase(holds)).toEqual(["step 3: still needs the app's polls, which a page case does not have"])
+    const seeds = pageCase()
+    seeds.steps.push({ do: 'seed', op: 'status', session: 'g1', project: 'garden', doing: 'Weeding' })
+    expect(validateCase(seeds)).toEqual(["step 3: seed needs the app's polls, which a page case does not have"])
   })
 })
 

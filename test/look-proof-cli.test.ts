@@ -2,19 +2,21 @@
 // their exact errors, run as a real command; the page it attaches to; and the report it writes. No viewer
 // or browser starts here: every command run below stops at its arguments.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { basename, join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Page } from '../scripts/look-proof/cdp.mjs'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
-import { aimPress, markPress, pressResult } from '../scripts/look-proof/measure.mjs'
+import { aimPress, markPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
 import {
-  confirmSeeded, emptyMeasure, hubVersion, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, surfacesCommand, unseenItems,
+  STEPS, confirmSeeded, emptyMeasure, hubVersion, pageReadyIn, pageSource, paletteReader, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf,
+  startSource, surfacesCommand, unseenItems,
   type ComboResult,
 } from '../scripts/look-proof/proof.mjs'
 import { surfacesMarkdown } from '../scripts/look-proof/surfaces.mjs'
+import { offlineBridge } from '../scripts/look-proof/views.mjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const REPO = resolve(import.meta.dirname, '..')
@@ -99,6 +101,43 @@ describe('the run command refuses bad arguments', () => {
     expect(result.status).toBe(1)
     expect(result.stderr).toBe('look-proof: attach mode needs a case that seeds at least one ask (a flag op), and no-ask seeds none: '
       + 'without one it cannot confirm the viewer reads --db\n')
+    expect(readdirSync(tmp)).toEqual([])
+  })
+
+  // the offline page in the other-mac view, as the cases test accepts it
+  function writePageCase(root: string, page: string): string {
+    const file = join(root, 'offline-page.json')
+    writeFileSync(file, JSON.stringify({
+      name: 'offline-page',
+      about: 'The page the hub view shows when studio does not answer.',
+      page,
+      views: ['other-mac'],
+      seed: [],
+      steps: [{ do: 'picture', name: 'start' }, { do: 'see', selector: '#title' }],
+    }))
+    return file
+  }
+
+  it('refuses a page case in attach mode before it starts anything', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const file = writePageCase(root, 'electron/remote-offline.html')
+    const result = await runIn({ PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }, 'run', '--out', OUT, '--attach', '4410',
+      '--viewer-port', '4411', '--db', '/tmp/x/inbox.db', '--case', file)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe("look-proof: attach mode drives the app's own page, not the page case offline-page\n")
+    expect(readdirSync(tmp)).toEqual([])
+  })
+
+  it('refuses a page that is not a file before it starts anything', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const file = writePageCase(root, 'electron/missing.html')
+    const result = await runIn({ PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }, 'run', '--out', OUT, '--case', file)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe('look-proof: the page electron/missing.html is not a file in the repository\n')
     expect(readdirSync(tmp)).toEqual([])
   })
 
@@ -349,6 +388,39 @@ describe('the start-up marker', () => {
   })
 })
 
+describe('the page marker', () => {
+  const url = 'file:///Users/owner/agent-inbox/electron/remote-offline.html'
+
+  // a document at `href` whose recorder is already installed, so the page source only runs the bridge and stamps
+  // its marker (the recorder itself needs a real page)
+  function documentAt(href: string): Record<string, any> {
+    const doc: Record<string, any> = { location: { href }, __lookProof: { polls: 0, press: null } }
+    doc.window = doc
+    return doc
+  }
+
+  it('pageSource stamps its marker only on its own file', async () => {
+    const marker = 'look-proof-fff'
+    const source = pageSource({ url, marker, desk: offlineBridge() })
+    const own = documentAt(url)
+    runInNewContext(source, own)
+    expect(own[marker]).toBe(true)
+    expect(await own.agentInboxDesk.connection()).toEqual({ mode: 'hub', label: 'studio', state: 'retrying', version: null })
+    const other = documentAt('file:///Users/owner/agent-inbox/electron/other.html')
+    runInNewContext(source, other)
+    expect(other[marker]).toBeUndefined()
+    expect(other.agentInboxDesk).toBeUndefined()
+  })
+
+  it('pageReadyIn needs the marker and a complete document', () => {
+    const marker = 'look-proof-fff'
+    expect(pageReadyIn({ [marker]: true, document: { readyState: 'complete' } } as never, marker)).toBe(true)
+    expect(pageReadyIn({ [marker]: true, document: { readyState: 'interactive' } } as never, marker)).toBe(false)
+    expect(pageReadyIn({ document: { readyState: 'complete' } } as never, marker)).toBe(false)
+    expect(pageReadyIn({ 'look-proof-ggg': true, document: { readyState: 'complete' } } as never, marker)).toBe(false)
+  })
+})
+
 describe('emptyMeasure', () => {
   const base = { scope: 'main', checks: ['overlap', 'clip', 'contrast'], scoped: 1, texts: 20, unmeasuredTexts: 0, controls: 5 }
 
@@ -373,6 +445,36 @@ describe('emptyMeasure', () => {
     expect(emptyMeasure({ ...base, marks: 2, unmeasuredMarks: 2 })).toEqual(['no mark could be measured for contrast (2 found, 2 unmeasured)'])
     expect(emptyMeasure({ ...base, marks: 2, unmeasuredMarks: 1 })).toEqual([])
     expect(emptyMeasure({ ...base, controls: 0 })).toEqual(['no control under main to check for overlap'])
+  })
+
+  it('fails a colours check that read no colour, found or not', () => {
+    expect(emptyMeasure({ ...base, checks: ['colours'], colours: 0, unmeasuredColours: 0 }))
+      .toEqual(['no colour under main could be read (0 found, 0 unmeasured)'])
+    expect(emptyMeasure({ ...base, checks: ['colours'], colours: 3, unmeasuredColours: 3 }))
+      .toEqual(['no colour under main could be read (3 found, 3 unmeasured)'])
+    expect(emptyMeasure({ ...base, checks: ['colours'], colours: 4, unmeasuredColours: 3 })).toEqual([])
+  })
+})
+
+describe('paletteReader', () => {
+  const FIXTURE = join(REPO, 'test', 'fixtures', 'look-proof-tokens.json')
+
+  it('paletteReader reads the file once and keeps each theme', () => {
+    // a copy that is moved away after the first call, so a second read of the file would throw
+    const dir = scratchDir('look-proof-palette-')
+    const file = join(dir, 'look-tokens.json')
+    writeFileSync(file, readFileSync(FIXTURE))
+    const read = paletteReader(file)
+    const light = read('light')
+    expect(light.pink).toEqual([[208, 80, 127, 1], [252, 223, 233, 1]])
+    renameSync(file, join(dir, 'moved.json'))
+    expect(read('light')).toBe(light)
+    expect(read('dark').pink).toEqual([[235, 132, 187, 1], [79, 37, 60, 1]])
+  })
+
+  it('throws on the first call when the file is missing', () => {
+    const read = paletteReader(join(REPO, 'test', 'fixtures', 'no-such-tokens.json'))
+    expect(() => read('light')).toThrow()
   })
 })
 
@@ -403,6 +505,171 @@ describe('pressStep', () => {
     const r = await pressStep(pageThatRecords({ clicks: 0, landed: false, trusted: false, target: null }), '#go')
     expect(r.ok).toBe(false)
     expect(r.problems).toEqual(['the press on #go did not land: 0 clicks'])
+  })
+})
+
+/** A page whose page functions answer by name: `calls` lists each one asked, and the real input is recorded. */
+function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
+  const calls: string[] = []
+  const hovers: Array<[number, number]> = []
+  const mice: Array<[number, number]> = []
+  const page = {
+    evaluate: async (fn: { name: string }, ...args: unknown[]) => {
+      calls.push(fn.name)
+      return answers[fn.name]?.(...args)
+    },
+    hover: async (x: number, y: number) => { hovers.push([x, y]) },
+    mouse: async (x: number, y: number) => { mice.push([x, y]) },
+    picture: async () => {},
+    vision: async () => {},
+  } as unknown as Page
+  return { page, calls, hovers, mice }
+}
+
+describe('STEPS', () => {
+  it('hover records the selector it hovers, and a press clears it', async () => {
+    const { page, hovers, mice } = fakePage({
+      aimHover: () => ({ x: 10, y: 20, hit: true }),
+      isHovered: () => true,
+      markPress: () => true,
+      aimPress: () => ({ x: 10, y: 20, hit: true }),
+      pressResult: () => ({ clicks: 1, landed: true, trusted: true, target: 'button#go' }),
+    })
+    const ctx = { page, refs: { soil: 'ab12cd34' }, hovering: null as string | null }
+    const r = await STEPS.hover!({ do: 'hover', selector: '#r-{soil}' }, ctx as never)
+    expect(r).toEqual({ selector: '#r-ab12cd34', hit: true, hovered: true, problems: [] })
+    expect(hovers).toEqual([[10, 20]])
+    expect(ctx.hovering).toBe('#r-ab12cd34')
+    await STEPS.press!({ do: 'press', selector: '#go' }, ctx as never)
+    expect(mice).toEqual([[10, 20]])
+    expect(ctx.hovering).toBeNull()
+  })
+
+  it('hover moves the pointer onto a covered element and still records it, but not when nothing is there', async () => {
+    const covered = fakePage({ aimHover: () => ({ x: 5, y: 6, hit: false }), isHovered: () => false })
+    const ctx = { page: covered.page, refs: {}, hovering: null as string | null }
+    const r = await STEPS.hover!({ do: 'hover', selector: '#h' }, ctx as never)
+    expect(r.problems).toEqual(['#h is covered at its centre', '#h does not match :hover'])
+    expect(covered.hovers).toEqual([[5, 6]])
+    expect(ctx.hovering).toBe('#h')
+
+    const missing = fakePage({ aimHover: () => null })
+    const next = { page: missing.page, refs: {}, hovering: null as string | null }
+    const m = await STEPS.hover!({ do: 'hover', selector: '#none' }, next as never)
+    expect(m).toEqual({ selector: '#none', hit: false, hovered: false, problems: ['nothing to hover at #none'] })
+    expect(missing.hovers).toEqual([])
+    expect(next.hovering).toBeNull()
+  })
+
+  // the failing text of the test below, and a measure step's page with nothing else to read
+  const planText = { path: 'main > p', text: 'Plan', color: [119, 119, 119, 1], opacity: 1, backgrounds: [[238, 238, 238, 1]], image: false, excepted: false }
+  const pairsOf = [
+    { a: '.p1', b: '.pink', normal: 12, simulated: 6 },
+    { a: '.p2', b: '.gone', normal: 12, simulated: 6 },
+  ]
+  const hexFill = (h: string): RGBA => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 1]
+  const markAt = (h: string) => [{ path: 'i', fill: hexFill(h), backgrounds: [[0, 0, 0, 1]], image: false }]
+  const markPage = () =>
+    fakePage({
+      countOf: () => 1,
+      collectControls: () => [],
+      collectClips: () => [],
+      collectTexts: () => [planText],
+      collectMarks: (selectors: unknown) => {
+        const [sel] = selectors as string[]
+        return sel === '.p1' || sel === '.p2' ? markAt('#2CC5C5') : sel === '.pink' ? markAt('#EB84BB') : []
+      },
+    })
+
+  it('STEPS.measure puts pair problems before the cvd failures', async () => {
+    const { page } = markPage()
+    const ctx = { page, refs: {}, hovering: null, combo: { theme: 'dark', case: { pairs: pairsOf } } }
+    const r = await STEPS.measure!({ do: 'measure', scope: 'main', checks: ['cvd'] }, ctx as never)
+    expect(r.problems).toEqual(['cvd pair 2: nothing matches .gone', 'cvd .p1 and .pink 2.1 deutan, under 6'])
+    expect(r.pairs).toBe(1)
+    expect(r.atRest).toBe(true)
+  })
+
+  it('STEPS.measure reads a pair whose colour it cannot read as a problem', async () => {
+    const { page } = fakePage({
+      countOf: () => 1,
+      collectControls: () => [],
+      collectClips: () => [],
+      collectTexts: () => [planText],
+      collectMarks: () => [{ path: 'i', fill: null, backgrounds: [[0, 0, 0, 1]], image: false }],
+    })
+    const ctx = { page, refs: {}, hovering: null, combo: { theme: 'dark', case: { pairs: [pairsOf[0]] } } }
+    const r = await STEPS.measure!({ do: 'measure', scope: 'main', checks: ['cvd'] }, ctx as never)
+    expect(r.problems).toEqual(['cvd pair 1: cannot read the colour of .p1', 'cvd pair 1: cannot read the colour of .pink'])
+    expect(r.pairs).toBe(0)
+  })
+
+  it('STEPS.measure after a hover still judges contrast but no marks or pairs', async () => {
+    const { page, calls } = markPage()
+    const ctx = { page, refs: {}, hovering: '#h', combo: { theme: 'dark', case: { marks: ['.dot'], pairs: pairsOf } } }
+    const r = await STEPS.measure!({ do: 'measure', scope: 'main', checks: ['contrast', 'cvd'] }, ctx as never)
+    expect(calls).not.toContain('collectMarks')
+    expect(r.atRest).toBe(false)
+    expect('marks' in r).toBe(false)
+    expect('pairs' in r).toBe(false)
+    expect((r.failures as { contrast: unknown[] }).contrast).toHaveLength(1)
+    expect(r.problems).toEqual(['contrast 3.86 to 1 for "Plan" at main > p'])
+  })
+
+  it('STEPS.picture resets the vision even when the capture fails', async () => {
+    const visions: string[] = []
+    const page = {
+      picture: async () => { throw new Error('capture failed') },
+      vision: async (type: string) => { visions.push(type) },
+    } as unknown as Page
+    const ctx = { page, combo: { id: 'small-this-mac-dark-1440x900' }, out: '/private/tmp/look-proof-cli-out' }
+    await expect(STEPS.picture!({ do: 'picture', name: 'start', vision: 'deuteranopia' }, ctx as never)).rejects.toThrow('capture failed')
+    expect(visions).toEqual(['deuteranopia', 'none'])
+  })
+
+  it('STEPS.picture sends no vision change for an ordinary picture', async () => {
+    const visions: string[] = []
+    const page = { picture: async () => {}, vision: async (type: string) => { visions.push(type) } } as unknown as Page
+    const ctx = { page, combo: { id: 'small-this-mac-dark-1440x900' }, out: '/private/tmp/look-proof-cli-out' }
+    const r = await STEPS.picture!({ do: 'picture', name: 'start' }, ctx as never)
+    expect(r.problems).toEqual([])
+    expect(visions).toEqual([])
+  })
+
+  it('STEPS.measure puts its own problems first, then contrast, then colours', async () => {
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const WHITE: RGBA = [255, 255, 255, 1]
+    const text = { path: 'main > p', text: 'Plan', color: [119, 119, 119, 1], opacity: 1, backgrounds: [[238, 238, 238, 1]], image: false, excepted: false }
+    const wash = { path: 'main > div#row', property: 'background-color', colour: [208, 80, 127, 0.1], backgrounds: [WHITE], allowedBy: [], excepted: false }
+    const measureWith = async (colours: unknown[]) => {
+      const { page } = fakePage({
+        countOf: () => 1,
+        collectControls: () => [],
+        collectClips: () => [],
+        collectTexts: () => [text],
+        collectColours: () => colours,
+      })
+      const ctx = {
+        page,
+        refs: {},
+        hovering: null,
+        palette: (t: 'dark' | 'light') => paletteOf(fixture, t),
+        combo: { theme: 'light', case: { allow: { pink: ['.dot'] } } },
+      }
+      return STEPS.measure!({ do: 'measure', scope: 'main', checks: ['contrast', 'colours'] }, ctx as never)
+    }
+    const r = await measureWith([wash])
+    expect(r.problems).toEqual(['contrast 3.86 to 1 for "Plan" at main > p', 'colour rgb(250, 238, 242) at main > div#row (background-color)'])
+    expect(r.colours).toBe(1)
+    expect((r.failures as { colours: unknown[] }).colours).toHaveLength(1)
+
+    const none = await measureWith([])
+    expect(none.problems[0]).toBe('no colour under main could be read (0 found, 0 unmeasured)')
+
+    // a colour the tool cannot read counts as found but not read
+    const unread = await measureWith([{ ...wash, colour: null }])
+    expect(unread.problems[0]).toBe('no colour under main could be read (1 found, 1 unmeasured)')
+    expect(unread.unmeasured).toEqual([{ path: 'main > div#row', reason: 'a colour the tool cannot read' }])
   })
 })
 

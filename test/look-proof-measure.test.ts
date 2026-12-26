@@ -1,16 +1,29 @@
 // test/look-proof-measure.test.ts: the proof tool's pure checks (scripts/look-proof/measure.mjs):
 // contrast, overlap, clipped text, boxes that hold still, and the protocol methods the driver uses.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  CVD,
+  FAMILIES,
   USED_METHODS,
   clippedText,
   composite,
   contrastFailures,
   contrastRatio,
+  cvdColour,
+  gradientStops,
+  isNeutral,
   markFailures,
   missingMethods,
   movedBoxes,
+  offMeaning,
+  oklab,
+  oklabDistance,
   overlappingPairs,
+  pairsTooClose,
+  paletteOf,
+  simulate,
+  type ColourSample,
   type RGBA,
   type TextSample,
 } from '../scripts/look-proof/measure.mjs'
@@ -116,6 +129,81 @@ describe('contrastFailures', () => {
   it('takes another floor', () => {
     const s = sample({ color: [0x77, 0x77, 0x77, 1] })
     expect(contrastFailures([s], 4).failures).toEqual([])
+  })
+})
+
+describe('gradientStops', () => {
+  it('reads linear and repeating-linear layers', () => {
+    expect(gradientStops('linear-gradient(rgb(255, 255, 255) 0%, rgb(239, 239, 239) 100%)')).toEqual(['rgb(255, 255, 255)', 'rgb(239, 239, 239)'])
+    expect(gradientStops('linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.09) 48%)')).toEqual([
+      'rgba(255, 255, 255, 0.2)',
+      'rgba(255, 255, 255, 0.09)',
+    ])
+    expect(gradientStops('repeating-linear-gradient(-45deg, color(srgb 0.6 0.6 0.6 / 0.4) 0px 1.5px, rgba(0, 0, 0, 0) 1.5px 5px)')).toEqual([
+      'color(srgb 0.6 0.6 0.6 / 0.4)',
+      'rgba(0, 0, 0, 0)',
+    ])
+    expect(gradientStops('linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6)), linear-gradient(rgb(7, 8, 9), rgb(10, 11, 12))')).toEqual([
+      'rgb(1, 2, 3)',
+      'rgb(4, 5, 6)',
+      'rgb(7, 8, 9)',
+      'rgb(10, 11, 12)',
+    ])
+    expect(gradientStops('none')).toEqual([])
+  })
+
+  it('refuses what is not a linear gradient', () => {
+    expect(gradientStops('url("x.png")')).toBeNull()
+    expect(gradientStops('radial-gradient(circle, rgb(0, 0, 0) 1px, rgba(0, 0, 0, 0) 2px)')).toBeNull()
+    expect(gradientStops('linear-gradient(rgb(0, 0, 0), rgb(255, 255, 255)), url("x.png")')).toBeNull()
+  })
+})
+
+describe('text and marks over a gradient', () => {
+  it('measures text over a gradient at its weakest stop', () => {
+    const s = sample({ color: [119, 119, 119, 1], backgrounds: [WHITE], gradient: { at: 0, stops: [WHITE, [238, 238, 238, 1]] } })
+    const { failures, unmeasured } = contrastFailures([s])
+    expect(failures.map((f) => f.ratio)).toEqual([3.86])
+    expect(unmeasured).toEqual([])
+  })
+
+  it('passes ink2 on the light key cap gradient', () => {
+    const s = sample({
+      color: [0x52, 0x52, 0x52, 1],
+      backgrounds: [WHITE],
+      gradient: { at: 0, stops: [[0xff, 0xff, 0xff, 1], [0xfb, 0xfb, 0xfb, 1], [0xef, 0xef, 0xef, 1]] },
+    })
+    expect(contrastFailures([s])).toEqual({ failures: [], unmeasured: [] })
+  })
+
+  it("lays a translucent gradient over the element's own background", () => {
+    const s = sample({
+      color: [208, 208, 208, 1],
+      backgrounds: [[42, 42, 42, 1]],
+      gradient: { at: 0, stops: [[255, 255, 255, 0.14], [255, 255, 255, 0.06]] },
+    })
+    expect(contrastFailures([s]).failures).toEqual([])
+    expect(contrastFailures([s], 6).failures[0]?.ratio).toBe(5.95)
+  })
+
+  it('keeps nearer translucent backgrounds above the gradient', () => {
+    const s = sample({ color: WHITE, backgrounds: [[0, 0, 0, 0.5], WHITE], gradient: { at: 1, stops: [WHITE] } })
+    expect(contrastFailures([s]).failures[0]?.ratio).toBe(3.98)
+  })
+
+  it('puts a gradient with no stops in unmeasured', () => {
+    const { failures, unmeasured } = contrastFailures([sample({ gradient: { at: 0, stops: [] } })])
+    expect(failures).toEqual([])
+    expect(unmeasured).toHaveLength(1)
+    expect(unmeasured[0]?.reason).toMatch(/image/)
+  })
+
+  it('measures a mark over a gradient at its weakest stop', () => {
+    const { failures, unmeasured } = markFailures([
+      { path: 'dot', fill: BLACK, backgrounds: [WHITE], gradient: { at: 0, stops: [WHITE, [80, 80, 80, 1]] } },
+    ])
+    expect(unmeasured).toEqual([])
+    expect(failures[0]?.ratio).toBe(2.6)
   })
 })
 
@@ -277,6 +365,227 @@ describe('missingMethods', () => {
       'Input.dispatchKeyEvent',
       'Emulation.setDeviceMetricsOverride',
       'Emulation.setFocusEmulationEnabled',
+      'Emulation.setEmulatedMedia',
+      'Emulation.setEmulatedVisionDeficiency',
     ])
+  })
+})
+
+describe('colour meaning', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./fixtures/look-proof-tokens.json', import.meta.url), 'utf8'))
+  const light = paletteOf(fixture, 'light')
+  const dark = paletteOf(fixture, 'dark')
+
+  function entry(over: Partial<ColourSample> = {}): ColourSample {
+    return {
+      path: 'div > span',
+      property: 'background-color',
+      colour: [42, 42, 42, 1],
+      backgrounds: [WHITE],
+      allowedBy: [],
+      excepted: false,
+      ...over,
+    }
+  }
+
+  it('FAMILIES is the decided table', () => {
+    expect(Object.keys(FAMILIES)).toEqual(['pink', 'green', 'red', 'project'])
+    expect(FAMILIES).toEqual({
+      pink: ['accentMark', 'accentSoft'],
+      green: ['green', 'greenSoft'],
+      red: ['red'],
+      project: [
+        'slot1',
+        'slot2',
+        'slot3',
+        'slot4',
+        'slot5',
+        'slot6',
+        'slotStone',
+        'slot1Band',
+        'slot2Band',
+        'slot3Band',
+        'slot4Band',
+        'slot5Band',
+        'slot6Band',
+        'slotStoneBand',
+      ],
+    })
+    expect(Object.isFrozen(FAMILIES)).toBe(true)
+  })
+
+  it('isNeutral passes grey and #2A2A2B and fails #2A2A30', () => {
+    expect(isNeutral([128, 128, 128])).toBe(true)
+    expect(isNeutral([42, 42, 43])).toBe(true)
+    expect(isNeutral([42, 42, 48])).toBe(false)
+  })
+
+  it('paletteOf takes hex values and skips a value that is not a hex colour', () => {
+    expect(light.project).toHaveLength(14)
+    expect(dark.project).toHaveLength(14)
+    const tokens = { ...fixture.tokens, slot4Band: { light: 'var(--app-inset)', dark: '#443C24', vars: [] } }
+    expect(paletteOf({ tokens }, 'light').project).toHaveLength(13)
+    expect(light.pink).toEqual([
+      [208, 80, 127, 1],
+      [252, 223, 233, 1],
+    ])
+  })
+
+  it('paletteOf throws on a missing family key', () => {
+    const { accentMark: _gone, ...tokens } = fixture.tokens
+    expect(() => paletteOf({ tokens }, 'light')).toThrow('look-tokens.json has no token accentMark')
+  })
+
+  it('passes a grey surface', () => {
+    expect(offMeaning([entry()], {}, light).failures).toEqual([])
+  })
+
+  it('passes #2A2A2B and fails #2A2A30', () => {
+    expect(offMeaning([entry({ colour: [42, 42, 43, 1] })], {}, dark).failures).toEqual([])
+    expect(offMeaning([entry({ colour: [42, 42, 48, 1] })], {}, dark).failures).toEqual([
+      { path: 'div > span', colour: 'rgb(42, 42, 48)', properties: ['background-color'] },
+    ])
+  })
+
+  it('fails a pink wash on a row', () => {
+    const { failures } = offMeaning([entry({ colour: [208, 80, 127, 0.1] })], {}, light)
+    expect(failures).toEqual([{ path: 'div > span', colour: 'rgb(250, 238, 242)', properties: ['background-color'] }])
+  })
+
+  it('passes the pink mark on an allowed selector', () => {
+    const allow = { pink: ['.dot'] }
+    expect(offMeaning([entry({ colour: [208, 80, 127, 1], allowedBy: ['.dot'] })], allow, light).failures).toEqual([])
+    expect(offMeaning([entry({ colour: [235, 132, 187, 1], allowedBy: ['.dot'] })], allow, dark).failures).toEqual([])
+  })
+
+  it('names the family of a pink mark on a selector it is not allowed', () => {
+    const { failures } = offMeaning([entry({ colour: [208, 80, 127, 1] })], { pink: ['.dot'] }, light)
+    expect(failures).toEqual([{ path: 'div > span', colour: 'pink', properties: ['background-color'] }])
+  })
+
+  it('fails the old light accent', () => {
+    const { failures } = offMeaning([entry({ colour: [166, 56, 100, 1], allowedBy: ['.dot'] })], { pink: ['.dot'] }, light)
+    expect(failures).toEqual([{ path: 'div > span', colour: 'rgb(166, 56, 100)', properties: ['background-color'] }])
+  })
+
+  it('fails a green word', () => {
+    const { failures } = offMeaning(
+      [entry({ property: 'color', colour: [77, 147, 81, 1], allowedBy: [] })],
+      { green: ['.tick'] },
+      light,
+    )
+    expect(failures).toEqual([{ path: 'div > span', colour: 'green', properties: ['color'] }])
+  })
+
+  it('reports one failure per path and colour, with each property', () => {
+    const { failures } = offMeaning(
+      [
+        entry({ property: 'background-color', colour: [166, 56, 100, 1] }),
+        entry({ property: 'border-top-color', colour: [166, 56, 100, 1] }),
+        entry({ property: 'border-top-color', colour: [166, 56, 100, 1] }),
+      ],
+      {},
+      light,
+    )
+    expect(failures).toEqual([
+      { path: 'div > span', colour: 'rgb(166, 56, 100)', properties: ['background-color', 'border-top-color'] },
+    ])
+  })
+
+  it('puts an unreadable colour and a translucent one over nothing in unmeasured', () => {
+    const { failures, unmeasured } = offMeaning(
+      [
+        entry({ path: 'a', colour: null }),
+        entry({ path: 'b', colour: [208, 80, 127, 0.5], backgrounds: [[255, 255, 255, 0.5]] }),
+      ],
+      {},
+      light,
+    )
+    expect(failures).toEqual([])
+    expect(unmeasured).toEqual([
+      { path: 'a', reason: 'a colour the tool cannot read' },
+      { path: 'b', reason: 'backgrounds never become opaque' },
+    ])
+  })
+
+  it('skips excepted entries and fully transparent colours', () => {
+    const result = offMeaning(
+      [entry({ colour: [166, 56, 100, 1], excepted: true }), entry({ colour: [166, 56, 100, 0] }), entry({ colour: null, excepted: true })],
+      {},
+      light,
+    )
+    expect(result).toEqual({ failures: [], unmeasured: [] })
+  })
+})
+
+describe('colour vision', () => {
+  const hex = (h: string): RGBA => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 1]
+  const row = (a: string, b: string, targets = { normal: 12, simulated: 6 }) => ({
+    a: '.p1',
+    b: '.pink',
+    ...targets,
+    colourA: hex(a),
+    colourB: hex(b),
+  })
+
+  it("simulate gives the palette's deuteranopia of the dark pink mark", () => {
+    const deutan = simulate(hex('#EB84BB'), CVD.deutan)
+    ;[167.784, 171.789, 184.385].forEach((v, i) => expect(deutan[i]).toBeCloseTo(v, 2))
+    expect(deutan[3]).toBe(1)
+    const protan = simulate(hex('#EB84BB'), CVD.protan)
+    ;[141.297, 154.586, 188.927].forEach((v, i) => expect(protan[i]).toBeCloseTo(v, 2))
+  })
+
+  it('freezes the two matrices', () => {
+    expect(Object.isFrozen(CVD)).toBe(true)
+    expect(CVD.deutan).toHaveLength(3)
+    expect(CVD.protan).toHaveLength(3)
+  })
+
+  it('oklab of the dark pink mark', () => {
+    const lab = oklab(hex('#EB84BB'))
+    ;[0.74107, 0.13794, -0.02972].forEach((v, i) => expect(lab[i]).toBeCloseTo(v, 4))
+  })
+
+  it('oklabDistance between teal and pink', () => {
+    const teal = hex('#2CC5C5')
+    const pink = hex('#EB84BB')
+    expect(oklabDistance(teal, pink)).toBeCloseTo(25.38, 2)
+    expect(oklabDistance(teal, pink, CVD.protan)).toBeCloseTo(10.98, 2)
+    expect(oklabDistance(teal, pink, CVD.deutan)).toBeCloseTo(2.12, 2)
+    expect(oklabDistance(hex('#FFFFFF'), hex('#000000'))).toBeCloseTo(100, 2)
+  })
+
+  it('pairsTooClose fails teal and pink under deuteranopia only', () => {
+    expect(pairsTooClose([row('#2CC5C5', '#EB84BB')])).toEqual([{ a: '.p1', b: '.pink', vision: 'deutan', distance: 2.1, target: 6 }])
+  })
+
+  it('pairsTooClose passes dark teal and blue', () => {
+    expect(pairsTooClose([row('#2CC5C5', '#79B1F9', { normal: 10, simulated: 6 })])).toEqual([])
+  })
+
+  it('pairsTooClose fails green and teal against the status target', () => {
+    expect(pairsTooClose([row('#7BC27E', '#2CC5C5')])).toEqual([{ a: '.p1', b: '.pink', vision: 'normal', distance: 10.1, target: 12 }])
+  })
+
+  it('an exception names the pair in either order and only its themes', () => {
+    const rows = [row('#2CC5C5', '#EB84BB')]
+    const exceptions = [{ a: '.pink', b: '.p1', reason: 'approved, carried by letters and dots', themes: ['dark' as const] }]
+    expect(pairsTooClose(rows, exceptions, 'dark')).toEqual([])
+    expect(pairsTooClose(rows, exceptions, 'light')).toHaveLength(1)
+    // no themes: every theme, and the same order as the pair
+    expect(pairsTooClose(rows, [{ a: '.p1', b: '.pink', reason: 'approved' }], 'light')).toEqual([])
+    // a theme-less call keeps a themed exception from skipping the row
+    expect(pairsTooClose(rows, exceptions)).toHaveLength(1)
+  })
+
+  it('cvdColour composites the fill and refuses what it cannot read', () => {
+    const mark = (over: Record<string, unknown>) => ({ path: 'i', fill: [208, 80, 127, 0.5] as RGBA, backgrounds: [WHITE], ...over })
+    expect(cvdColour(mark({}))).toEqual([231.5, 167.5, 191, 1])
+    expect(cvdColour(mark({ fill: [1, 2, 3, 1] }))).toEqual([1, 2, 3, 1])
+    expect(cvdColour(mark({ fill: null }))).toBeNull()
+    expect(cvdColour(mark({ image: true }))).toBeNull()
+    expect(cvdColour(mark({ gradient: { at: 0, stops: [WHITE] } }))).toBeNull()
+    expect(cvdColour(mark({ backgrounds: [[0, 0, 0, 0.5]] }))).toBeNull()
   })
 })

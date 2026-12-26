@@ -122,6 +122,35 @@ describe('openPage', () => {
     ])
   })
 
+  it('hover sends one mouseMoved and nothing else', async () => {
+    const devtools = await fakeDevTools()
+    const page = await opened(devtools)
+    await page.hover(120.5, 48)
+    expect(sent(devtools.seen.messages)).toEqual([
+      { method: 'Input.dispatchMouseEvent', params: { type: 'mouseMoved', x: 120.5, y: 48 } },
+    ])
+  })
+
+  it('vision sends the deficiency to emulate', async () => {
+    const devtools = await fakeDevTools()
+    const page = await opened(devtools)
+    await page.vision('deuteranopia')
+    await page.vision('none')
+    expect(sent(devtools.seen.messages)).toEqual([
+      { method: 'Emulation.setEmulatedVisionDeficiency', params: { type: 'deuteranopia' } },
+      { method: 'Emulation.setEmulatedVisionDeficiency', params: { type: 'none' } },
+    ])
+  })
+
+  it('scheme sends prefers-color-scheme', async () => {
+    const devtools = await fakeDevTools()
+    const page = await opened(devtools)
+    await page.scheme('dark')
+    expect(sent(devtools.seen.messages)).toEqual([
+      { method: 'Emulation.setEmulatedMedia', params: { features: [{ name: 'prefers-color-scheme', value: 'dark' }] } },
+    ])
+  })
+
   it('key sends keyDown with text for a letter and rawKeyDown with Meta', async () => {
     const devtools = await fakeDevTools()
     const page = await opened(devtools)

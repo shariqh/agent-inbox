@@ -25,9 +25,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
 import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
-  boxesOf, clippedText, collectClips, collectControls, collectTexts, contrastFailures, installRecorder, overlappingPairs,
+  boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
+  offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
-import { pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
+import { hoverStep, pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -343,6 +344,70 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
 
   it("proves today's Home as a guest sees it, through studio's remote entry", () => proveView('guest'), 4 * COMBO_MS)
 
+  it('emulates prefers-color-scheme', async () => {
+    const page = await chromeWith(`<!doctype html><style>body{background:#fff}@media (prefers-color-scheme: dark){body{background:#000}}</style><body></body>`, 'body')
+    await page.scheme('dark')
+    expect(await page.evaluate('getComputedStyle(document.body).backgroundColor')).toBe('rgb(0, 0, 0)')
+    await page.scheme('light')
+    expect(await page.evaluate('getComputedStyle(document.body).backgroundColor')).toBe('rgb(255, 255, 255)')
+  }, 60_000)
+
+  it('proves the offline page in both themes', async () => {
+    const tmp = scratchDir('look-proof-live-')
+    const out = scratchDir('look-proof-live-out-')
+    const cases = scratchDir('look-proof-live-case-')
+    evidence.push(tmp, out)
+    const file = join(cases, 'offline-page.json')
+    writeFileSync(file, JSON.stringify({
+      name: 'offline-page',
+      about: 'The page the hub view shows when studio does not answer, in both themes.',
+      page: 'electron/remote-offline.html',
+      views: ['other-mac'],
+      seed: [],
+      steps: [
+        { do: 'picture', name: 'start' },
+        { do: 'see', selector: '#title', text: 'Can\u2019t reach studio', exact: true },
+        { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      ],
+    }))
+    const result = await runProof(['run', '--out', out, '--case', file, '--size', '1440x900'], tmp, 2 * COMBO_MS - 10_000)
+    const reportFile = join(out, 'report.json')
+    expect(existsSync(reportFile), `${result.stdout}\n${result.stderr}`).toBe(true)
+    const report = JSON.parse(readFileSync(reportFile, 'utf8')) as Report
+
+    // everything the tool started (Chrome alone, as a page case starts no viewer) is stopped
+    expect(report.pids.length).toBeGreaterThanOrEqual(1)
+    await waitUntil(() => report.pids.every(gone), `the pids ${report.pids.join(', ')} to be gone`)
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(report.ok).toBe(true)
+    expect(report.combos.map((c) => c.id)).toEqual(['offline-page-other-mac-dark-1440x900', 'offline-page-other-mac-light-1440x900'])
+    for (const combo of report.combos) {
+      expect(combo.steps.find((s) => s.do === 'see')!.ok, combo.id).toBe(true)
+      const measure = combo.steps.find((s) => s.do === 'measure')!
+      expect(measure.texts, combo.id).toBeGreaterThanOrEqual(3)
+      expect(measure.controls, combo.id).toBeGreaterThanOrEqual(1)
+    }
+    expect(report.unmeasured).toEqual([])
+
+    const pictures = readdirSync(out).filter((name) => name.endsWith('.png'))
+    expect(pictures).toHaveLength(2)
+    for (const name of pictures) expect(startsWithPng(join(out, name)), name).toBe(true)
+
+    // each combination draws its own theme: the page takes it from the emulated prefers-color-scheme, so
+    // a run that skipped the emulation would paint the same picture twice
+    const pictureOf = (id: string) => {
+      const step = report.combos.find((c) => c.id === id)!.steps.find((s) => s.do === 'picture')!
+      return readFileSync(String(step.file))
+    }
+    expect(pictureOf('offline-page-other-mac-dark-1440x900').equals(pictureOf('offline-page-other-mac-light-1440x900'))).toBe(false)
+
+    // no combination folder: a page case makes no store and starts no viewer
+    const runs = readdirSync(tmp).filter((name) => name.startsWith('look-proof-'))
+    expect(runs).toHaveLength(1)
+    expect(readdirSync(join(tmp, runs[0]!)).sort()).toEqual(['chrome', 'chrome-home', 'pids.json', 'tmp'])
+  }, 2 * COMBO_MS)
+
   it('reports a press on a button rebuilt on pointerdown as not landed', async () => {
     const page = await chromeWith(`<!doctype html><body style="margin:0">
 <button id="b" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Answer</button>
@@ -360,6 +425,23 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     const r = await pressStep(page, '#b')
     expect(r.ok).toBe(false)
     expect(r.landed).toBe(false)
+  }, 60_000)
+
+  it('hover applies :hover', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0"><style>#h{background:#fff}#h:hover{background:#000;color:#fff}</style>
+<button id="h" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Plan</button></body>`)
+    expect(await hoverStep(page, '#h')).toEqual({ ok: true, problems: [], hit: true, hovered: true })
+    expect(await page.evaluate('getComputedStyle(document.getElementById("h")).backgroundColor')).toBe('rgb(0, 0, 0)')
+  }, 60_000)
+
+  it('reports a hover on a covered button', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0"><style>#h{background:#fff}#h:hover{background:#000;color:#fff}</style>
+<button id="h" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Plan</button>
+<div style="position:absolute;left:0;top:0;width:400px;height:200px"></div></body>`)
+    const r = await hoverStep(page, '#h')
+    expect(r.ok).toBe(false)
+    expect(r.hit).toBe(false)
+    expect(r.problems[0]).toBe('#h is covered at its centre')
   }, 60_000)
 
   it('counts a press on a label as one landed, trusted press, though Chrome also clicks its control', async () => {
@@ -407,6 +489,71 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(open.overlap).toEqual([['details#d > button#hb', 'button#below']])
     expect(open.clip).toEqual(['details#d > div#clip'])
     expect(open.boxes['#hb']).not.toBeNull()
+  }, 60_000)
+
+  it('colours finds a pink wash and passes an allowed pink dot', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;padding:10px;background:#EFEFEF">
+<div class="card" style="background:#fff;padding:10px">
+<div id="row" style="background:rgba(208, 80, 127, .1)">Row</div>
+<span class="dot" style="display:inline-block;width:8px;height:8px;background:#D0507F"></span>
+</div>
+<button>Plan</button></body>`)
+    const samples = await page.evaluate(collectColours, 'body', ['.dot'], [])
+    expect(samples).toContainEqual(expect.objectContaining({ path: expect.stringMatching(/span\.dot$/), allowedBy: ['.dot'] }))
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const { failures, unmeasured } = offMeaning(samples, { pink: ['.dot'] }, paletteOf(fixture, 'light'))
+    expect(unmeasured).toEqual([])
+    expect(failures).toHaveLength(1)
+    expect(failures[0]!.path).toBe('div.card > div#row')
+    expect(failures[0]!.colour).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
+  }, 60_000)
+
+  it("colours reads a glow, a gradient stop and a checkbox's accent as Chrome writes them", async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;padding:10px;background:#fff">
+<div id="glow" style="box-shadow:0 2px 8px rgba(208, 80, 127, .3);background-image:linear-gradient(#D0507F, #fff)">Glow</div>
+<input id="tick" type="checkbox" checked style="accent-color:#A63864">
+<button>Plan</button></body>`)
+    const samples = await page.evaluate(collectColours, 'body', [], [])
+    const at = (id: string, property: string) => samples.filter((s) => s.path.endsWith(id) && s.property === property)
+    const [glow] = at('div#glow', 'box-shadow')
+    // a translucent colour comes back from the canvas a step off in each channel (Chrome read 209, 79, 126)
+    for (const [i, v] of [208, 80, 127].entries()) expect(Math.abs(glow!.colour![i]! - v)).toBeLessThanOrEqual(1)
+    expect(glow?.colour?.[3]).toBeCloseTo(0.3, 2)
+    expect(at('div#glow', 'background-image').map((s) => s.colour)).toEqual([[208, 80, 127, 1], [255, 255, 255, 1]])
+    expect(at('input#tick', 'accent-color').map((s) => s.colour)).toEqual([[166, 56, 100, 1]])
+    // the button and the page set no accent, so Chrome reports theirs as auto and nothing is read
+    expect(samples.filter((s) => s.property === 'accent-color')).toHaveLength(1)
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const { failures, unmeasured } = offMeaning(samples, {}, paletteOf(fixture, 'light'))
+    expect(unmeasured).toEqual([])
+    expect(failures).toContainEqual({ path: 'div#glow', colour: 'pink', properties: ['background-image'] })
+    expect(failures.find((f) => f.path === 'div#glow' && f.properties.includes('box-shadow'))?.colour).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
+    // the old light accent is in no family
+    expect(failures).toContainEqual({ path: 'input#tick', colour: 'rgb(166, 56, 100)', properties: ['accent-color'] })
+  }, 60_000)
+
+  it('reads a key cap drawn by ::after and a ring drawn by ::before', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;padding:10px;background:#fff">
+<style>#k::after{content:attr(data-shortcut);color:#777;background:#fff;margin-left:4px} .ring::before{content:"";display:inline-block;width:8px;height:8px;border:2px solid #A91610;border-radius:50%}</style>
+<button id="k" data-shortcut="K" style="background:#fff;color:#000;border:0">Go</button><span class="ring">studio offline</span></body>`)
+    // the key cap's #777 on white is 4.48 to 1, under 4.5
+    const texts = contrastFailures(await page.evaluate(collectTexts, 'body', []))
+    expect(texts.unmeasured).toEqual([])
+    expect(texts.failures).toContainEqual({ path: expect.stringMatching(/button#k::after$/), text: 'K', ratio: 4.48 })
+    // the ring's red border on white is 7.48 to 1
+    const marks = await page.evaluate(collectMarks, ['.ring::before'])
+    expect(marks).toHaveLength(1)
+    expect(marks[0]!.path).toMatch(/span\.ring::before$/)
+    expect(markFailures(marks)).toEqual({ failures: [], unmeasured: [] })
+    // red is allowed only where the case says
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const light = paletteOf(fixture, 'light')
+    const loose = offMeaning(await page.evaluate(collectColours, 'body', [], []), {}, light)
+    const ring = loose.failures.find((f) => f.path.endsWith('span.ring::before'))
+    expect(ring?.colour).toBe('red')
+    expect(ring?.properties).toContain('border-top-color')
+    const allowed = offMeaning(await page.evaluate(collectColours, 'body', ['.ring::before'], []), { red: ['.ring::before'] }, light)
+    expect(allowed.failures.filter((f) => f.path.endsWith('span.ring::before'))).toEqual([])
   }, 60_000)
 
   it('reports two overlapping buttons', async () => {

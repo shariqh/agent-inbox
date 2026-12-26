@@ -133,6 +133,11 @@ export async function attachPage(target) {
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...REST })
   }
 
+  // one real pointer move and nothing else: no press, and no move back to REST, so a hover stays until the next press
+  async function hover(x, y) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  }
+
   async function key(spec) {
     const { key: name, alt = false, ctrl = false, meta = false, shift = false } = typeof spec === 'string' ? { key: spec } : spec
     const k = keyOf(name)
@@ -157,6 +162,7 @@ export async function attachPage(target) {
     },
     evaluate,
     mouse,
+    hover,
     key,
     async type(text) {
       for (const ch of text) await key(ch)
@@ -164,6 +170,12 @@ export async function attachPage(target) {
     async picture(file) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' })
       writeFileSync(file, Buffer.from(data, 'base64'))
+    },
+    async vision(type) {
+      await send('Emulation.setEmulatedVisionDeficiency', { type })
+    },
+    async scheme(theme) {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
     },
     async size(width, height) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })

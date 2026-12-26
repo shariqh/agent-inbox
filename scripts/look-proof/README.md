@@ -178,7 +178,8 @@ in `test/dom/harness.ts`, so a typo fails.
   folders, one per project. The Mac's `HOME`, mesh folder and runtime root are set to `home/`,
   `mesh/` and `runtime/` in the same folder, but nothing makes them in a run, so they are not
   there. Only `tmp/`, Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a
-  list of every process the tool started (`pid`, `command`, `started`, `what`), are shared. The tool deletes
+  list of every process the tool started (`pid`, `command`, `started`, `what`), are shared. A page
+  case's combinations start no viewer and make no folder in the run folder. The tool deletes
   nothing: it prints the folder's path at the end and leaves it for the workspace sweep
   (`npm run sweep`, see `docs/workspace-hygiene.md`).
 - **The output.** `--out` holds `report.json` and one picture per `picture` step, named
@@ -219,25 +220,79 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
 
 - `name`, `about`: the case's id and one sentence on what it proves.
 - `views`: the views the case runs in (all three when it is left out).
+- `page`: makes the case a page case, which opens one page of the repository as a file instead of
+  the app: a path relative to the repository that ends `.html`, with no `..` segment and no
+  backslash, such as `electron/remote-offline.html`. The tool refuses a page that is not a file in
+  the repository, and a page case in attach mode, before it starts anything. It starts no viewer
+  and seeds nothing, so a page case has an empty `seed`, no `storage`, and no `wait`, `still` or
+  `seed` step (the app's polls are not there). It runs only the other-mac view, the view whose Mac
+  the offline page stands for: before the page's own code runs, a stand-in for the hub view's
+  bridge (`offlineBridge` in `views.mjs`) answers that studio is retrying and that a retry fails,
+  so `electron/remote-offline.html` reads "Can’t reach studio". The page takes its theme from
+  `prefers-color-scheme`, which the tool emulates for each combination's theme, not from
+  `localStorage`.
 - `storage`: keys set in the page's `localStorage` before it loads.
 - `seed`: what the store holds first, made through real MCP calls: `status` (a session at work),
   `flag` (an ask with options, named by `ref`, with its own `next_step`, which the page shows as the
   row's headline; "Choose one option." when it has none), `row` (a board row waiting), `reply` and
   `age`.
-- `steps`, run in order: `press`, `key`, `type`, `blur`, `wait` (for polls), `picture`,
-  `measure` (`overlap`, `clip`, `contrast` within a scope), `still` (boxes that must not move
+- `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `key`, `type`, `blur`, `wait` (for polls), `picture`,
+  `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
+  `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
+  outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes,
+  and the `accent-color` of a checkbox, radio, range or progress bar whose accent is not `auto`,
+  checked or not), as it shows over what lies under it. Every colour that is not neutral (its largest and smallest
+  channel within 3) must equal a token of one of the design's families (`pink`, `green`, `red`,
+  `project`, read from `design/look-tokens.json` for the theme), on an element inside a selector
+  the case's `allow` gives that family; anything else fails as `colour <family or rgb(r, g, b)> at
+  <path> (<properties>)`.
+  `cvd` measures the case's `pairs` as colour-blind eyes see them (below). A `picture` step may take a
+  `vision` of `protanopia` or `deuteranopia`: the browser then paints the page as that vision sees it
+  for the capture only, and the step puts the normal view back even when the capture fails.
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
-  check that could measure no text (or no declared mark), or an overlap check with no control.
-  A `gone` step needs an earlier `see` or `press` of the same selector, in each view it runs in,
+  check that could measure no text (or no declared mark), a colours check that could read no colour
+  (none found, or every one it found unmeasured), or an overlap check with no control.
+  A `gone` step needs an earlier `see`, `press` or `hover` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.
   A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
   only in those views: `home-today` checks `html[data-guest]` in guest only and the sidebar's
   "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,
   beside a `see` of the same selector in the views that show it, so the selector is proven to match:
   `home-today` sees the kitchen session's card in this-mac and other-mac and counts none in guest.
-- `exceptions`: selectors a check skips, each with its `reason`. `marks`: selectors measured at
-  3 to 1.
+- `exceptions`: selectors a check skips (`contrast`, `clip`, `overlap`, `colours`), each with its
+  `reason`. `marks`: selectors measured at 3 to 1.
+- `pairs`: for the `cvd` check, `[{ "a": selector, "b": selector, "normal": n, "simulated": n }]`. The
+  tool reads the fill of the first match of each selector (a translucent fill as it shows over what
+  lies under it; a fill over an image or a gradient cannot be told, and fails as `cannot read the
+  colour of <selector>`). It then measures the two colours' OKLab distance (times 100) as they are,
+  and as a protanope and as a deuteranope see them (Machado, Oliveira and Fernandes 2009, severity 1,
+  on linear sRGB, in `CVD` of `measure.mjs`). The distance must be at least `normal` in normal vision
+  and at least `simulated` under each simulation, or the step fails as `cvd <a> and <b> <distance>
+  <normal|protan|deutan>, under <target>`. The design's targets are 10 between project colours, 6
+  under each simulation, and 12 from pink, green and red. A selector that matches nothing is its own
+  problem (`cvd pair N: nothing matches <selector>`). A pair the design accepts is listed in
+  `exceptions.cvd` as `{ "a": selector, "b": selector, "reason": "...", "themes": ["dark"] }`: it
+  matches the two selectors in either order, and `themes` (dark, light or both) limits it, all
+  themes when left out.
+- Marks and pairs are read at rest. After a `hover` step the pointer still stands on its element,
+  which may restyle a mark, so a `measure` step then reads no marks and no pairs (its result says
+  `atRest: false`); contrast, colours, overlap and clip are still judged. A `press` puts the
+  pointer back at rest. A case that asks for `cvd` after a `hover` with no `press` between them, in
+  any view the two share, is refused, since that check would measure nothing.
+- `allow`: for the `colours` check, the selectors where each family's colours may be painted, as
+  `{ "pink": [selectors], "green": [...], "red": [...], "project": [...] }`. A colour is allowed on
+  an element that a selector matches, or that lies inside one.
+
+`contrast` and `colours` also read every element's `::before` and `::after` (a hidden or fully
+transparent one is skipped, as is the `.nrow-asked::after` tooltip until it shows). `marks` reads a
+pseudo-element only when its selector ends in `::before` or `::after`, and then reads that
+pseudo-element of each element the rest of the selector matches. An `allow`, `contrast` exception or
+`colours` exception selector may end in either too, and then takes in only that pseudo-element.
+A selector with a suffix is one selector, not a list: `.chip, .dot::after` is refused, so write one
+entry per selector (a comma inside `:is(...)`, brackets or quotes is fine, as in `:is(.a, .b)::after`).
+A selector that ends in a single-colon `:before` or `:after` is refused too, since it matches nothing;
+write the two-colon form. The same goes for a `pairs` selector, which is read the same way.
 
 ## Attaching to a development copy of the app (not yet tried)
 

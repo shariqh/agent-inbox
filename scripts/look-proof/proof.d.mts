@@ -1,5 +1,6 @@
 import type { Page } from './cdp.mjs'
-import type { Theme, View } from './cases.mjs'
+import type { Combo, Step, Theme, View } from './cases.mjs'
+import type { Palette } from './measure.mjs'
 
 export type RunOptions = {
   mode: 'run' | 'attach'
@@ -46,9 +47,28 @@ export type Report = {
 /** `ok` only when the press landed and its click was trusted; an untrusted landing has its own problem sentence. */
 export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean; trusted: boolean; hit: boolean; target: string | null }
 
+/** `ok` only when the pointer is on the element's centre and the page says it is `:hover`; a missing element is not moved to, a covered one is. */
+export type HoverStepResult = { ok: boolean; problems: string[]; hit: boolean; hovered: boolean }
+
+/** What a step handler gets. `hovering` is the selector the real pointer was last moved to, or null after a press. */
+export type StepContext = {
+  page: Page
+  marker: string
+  combo: Combo
+  refs: Record<string, string>
+  seeder: unknown
+  out: string
+  hovering: string | null
+  /** The design's colour families in a theme, from design/look-tokens.json (paletteReader). */
+  palette: (theme: Theme) => Palette
+}
+
 export function parseRunArgs(argv: string[]): RunOptions
 export function pickViewerPage(list: unknown, viewerPort: number): { id: string; webSocketDebuggerUrl: string } | undefined
 export function pressStep(page: Page, selector: string): Promise<PressStepResult>
+export function hoverStep(page: Page, selector: string): Promise<HoverStepResult>
+/** The step handlers by `do`, exported for tests only. */
+export const STEPS: Readonly<Record<string, (step: Step, ctx: StepContext) => Promise<{ problems: string[]; [measured: string]: unknown }>>>
 /** The seeded ids an /api/items answer (needsYou and notes by project, and done) does not list, in order. */
 export function unseenItems(ids: readonly string[], answer: unknown): string[]
 /** Attach mode, after seeding: rejects with UnsafeRunError unless the viewer on `viewerPort` lists every seeded id. */
@@ -67,7 +87,12 @@ export function emptyMeasure(o: {
   /** Only when the case declares marks. */
   marks?: number
   unmeasuredMarks?: number
+  /** How many colour samples a colours check found, and how many of them it could not read. */
+  colours?: number
+  unmeasuredColours?: number
 }): string[]
+/** Each theme's palette from a token file, read on the first call only; the same object for the same theme. */
+export function paletteReader(file: string): (theme: Theme) => Palette
 export function reportOf(results: ComboResult[], meta: { commit: string; runRoot: string; pids: number[]; cleanup?: string[] }): Report
 /** `surfaces [--write]`: prints the Markdown of the tests that pin each surface, or writes it to design/one-at-a-time/tests-by-surface.md. */
 export function surfacesCommand(argv: string[], print?: (text: string) => void): void
@@ -76,6 +101,10 @@ export function main(argv: string[]): Promise<void>
 export function pollsIn(win: object, marker: string): number
 /** What every new document in the tab runs first; it stamps `marker` on each document on `origin`, and runs `desk` (deskBridge) there first. */
 export function startSource(opts: { origin: string; theme: Theme; storage?: Record<string, string>; marker: string; desk?: string }): string
+/** What a page case's tab runs first: on the document at `url` only, it runs `desk` (offlineBridge), stamps `marker` and installs the press recorder once. */
+export function pageSource(opts: { url: string; marker: string; desk: string }): string
+/** True once the document ran pageSource stamped with `marker` and has loaded (`readyState` complete). */
+export function pageReadyIn(win: { document: { readyState: string } }, marker: string): boolean
 
 /** What a signal or a crash must stop: `track` adds one stop (run at most once), `stopAll` starts every stop at once and waits for them. */
 export function makeStopper(): { track(stop: () => unknown): () => Promise<void>; stopAll(): Promise<void> }

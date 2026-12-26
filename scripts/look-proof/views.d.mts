@@ -39,3 +39,5 @@ export function startHeaderProxy(o: {
 
 /** Start-up source that defines `window.agentInboxDesk` as the hub view's bridge for studio. */
 export function deskBridge(version: string): string
+/** Start-up source that defines `window.agentInboxDesk` as the hub view's bridge for studio while studio does not answer (retrying). */
+export function offlineBridge(): string

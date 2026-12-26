@@ -3046,6 +3046,12 @@ function setHidden(el, hidden) {
   if (el.hidden !== hidden) el.hidden = hidden
 }
 
+// A display figure's text as HTML: each maximal run of ASCII letters (the units "h", "m", "M") is wrapped in
+// .fig-unit so the stylesheet can draw it small and grey. Spaces and figures stay text, so textContent is the input.
+function figureHtml(text) {
+  return String(text).split(/([A-Za-z]+)/).map((part, i) => i % 2 ? `<span class="fig-unit">${esc(part)}</span>` : esc(part)).join('')
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 // relMs says "moments" under a minute; a chip says "<1m".
 const ageText = (ms) => relMs(ms) === 'moments' ? '<1m' : relMs(ms)
@@ -4173,7 +4179,9 @@ function renderDashRibbon(panel, model) {
   if (failed) setAttr(notice, 'title', history.message ?? '')
   panel.classList.toggle('is-empty', Boolean(kind))
   for (const part of ['.dashboard-activity-total', '.dash-ribbon', '.dash-ribbon-axis']) setHidden(panel.querySelector(part), Boolean(kind))
-  setText(panel.querySelector('.dashboard-activity-total strong'), formatDuration(ribbon.totalMs))
+  const totalEl = panel.querySelector('.dashboard-activity-total strong')
+  const totalText = formatDuration(ribbon.totalMs)
+  if (totalEl.textContent !== totalText) totalEl.innerHTML = figureHtml(totalText)
   if (!kind) dashUsage.poke()
   const times = agentTime(spans, endMs - dashboardRangeMs, endMs)
   const { timeline, failed: readFailed } = dashUsage.view(RANGE_KEYS.get(dashboardRangeMs))

@@ -2075,7 +2075,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 }
 .dashboard-history-error { min-height: 120px; }
 .dashboard-activity-total { display: flex; align-items: baseline; }
-.dashboard-activity-total strong { font-size: var(--fs-page); letter-spacing: -.035em; }
+.dashboard-activity-total strong { font-size: var(--fs-display); font-weight: 500; line-height: 1.02; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 /* #305: the Today ribbon. One thin swimlane per project; bars and markers are
    positioned by percentage. "Now" is a STATIC striped tail on a pseudo-element:
    nothing in the ribbon animates (#304: no infinite animation for activity). */
@@ -2091,6 +2091,8 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .dash-ribbon-name { grid-area: name; overflow: hidden; color: var(--app-muted); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
 .dash-ribbon-tail { grid-area: tail; overflow: hidden; color: var(--app-muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .dashboard-activity-total .dash-ribbon-sum { margin-left: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
+.fig-unit { margin-left: 1px; color: var(--app-figure-unit); font-size: var(--fs-unit); font-weight: 500; letter-spacing: 0; }
+.dashboard-activity-total .fig-unit { color: var(--app-text-soft); }
 .dash-ribbon-tools { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin-top: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .dash-ribbon-tool-name { font-weight: 600; }
 .dash-ribbon-track { grid-area: track; position: relative; height: 14px; border-radius: var(--radius-pill); background: var(--app-inset); }

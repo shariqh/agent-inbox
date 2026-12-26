@@ -77,3 +77,18 @@ describe('weights 400 to 700 (K18)', () => {
     expect(shorthands.filter((value) => !WEIGHTS.includes(value))).toEqual([])
   })
 })
+
+describe('the activity figure (S37)', () => {
+  it('draws the figure at the display size, 500, tracked tight', () => {
+    expect(rule(flat, '.dashboard-activity-total strong')).toBe('font-size: var(--fs-display); font-weight: 500; line-height: 1.02; letter-spacing: -.035em; font-variant-numeric: tabular-nums;')
+  })
+  it('draws its units at 18 / 500, ink3 where the figure sits on the page', () => {
+    expect(rule(flat, '.fig-unit')).toBe('margin-left: 1px; color: var(--app-figure-unit); font-size: var(--fs-unit); font-weight: 500; letter-spacing: 0;')
+    expect(rule(flat, '.dashboard-activity-total .fig-unit')).toBe('color: var(--app-text-soft);')
+  })
+  it('writes the figure through figureHtml', () => {
+    const app = readRepo('public/app.js')
+    expect(app).toMatch(/\nfunction figureHtml\(text\) \{/)
+    expect(app).not.toContain("setText(panel.querySelector('.dashboard-activity-total strong')")
+  })
+})

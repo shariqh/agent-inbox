@@ -114,7 +114,6 @@
     "borderStrong": {"appOnly": true, "leaving": "look/1-plan-marks", "light": "#858585", "dark": "#77777A", "vars": ["app-border-strong"]},
     "outcome": {"appOnly": true, "leaving": "look/1-green", "light": "#4D9351", "dark": "#7BC27E", "vars": ["app-outcome"]},
     "cellOutline": {"leaving": "look/1-buttons", "light": "#A5A5A5", "dark": "#888888", "vars": ["app-outline"]},
-    "amber": {"leaving": "look/1-amber", "light": "#8A5300", "dark": "#F0B44C", "vars": ["app-warning", "app-plan"]},
     "agent": {"appOnly": true, "leaving": "look/1-amber", "light": "#07766A", "dark": "#38D6C0", "vars": ["app-agent"]}
   },
   "windowColours": {

@@ -145,7 +145,6 @@ const LEAVING: Record<string, string> = {
   'tokens.borderStrong': 'look/1-plan-marks',
   'tokens.outcome': 'look/1-green',
   'tokens.cellOutline': 'look/1-buttons',
-  'tokens.amber': 'look/1-amber',
   'tokens.agent': 'look/1-amber',
   'corners.card': 'look/1-corners',
   'corners.window': 'look/1-corners',
@@ -158,7 +157,6 @@ const LEAVING_VALUES: Record<string, { light: string; dark: string; vars: string
   borderStrong: { light: '#858585', dark: '#77777A', vars: ['app-border-strong'] },
   outcome: { light: '#4D9351', dark: '#7BC27E', vars: ['app-outcome'] },
   cellOutline: { light: '#A5A5A5', dark: '#888888', vars: ['app-outline'] },
-  amber: { light: '#8A5300', dark: '#F0B44C', vars: ['app-warning', 'app-plan'] },
   agent: { light: '#07766A', dark: '#38D6C0', vars: ['app-agent'] },
 }
 

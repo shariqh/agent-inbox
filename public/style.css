@@ -3982,7 +3982,7 @@ body.hub-reconnecting #status { display: none; }
 :is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="done"] { background: var(--app-border-strong); }
 :is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="progress"] { background: var(--app-text); }
 :is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="needs"] { min-width: 3px; background: var(--app-accent-mark); }
-:is(.plan-seg, .pl-bar > i)[data-state="todo"] { background: var(--app-border); }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span):is([data-state="todo"], [data-state="na"], [data-state="missing"]) { background: var(--app-border); }
 /* #701: a step another person sees to: theirs, not the reader's, so a quiet tint of the ask colour */
 :is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="others"] { min-width: 3px; background: var(--app-border); }
 .sc-bar { background: var(--app-border); }

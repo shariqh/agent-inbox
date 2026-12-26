@@ -3179,6 +3179,8 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
       opacity: .65;
       pointer-events: auto;
     }
+    /* the closed fold's ↩ is already ink3 at full strength: a .65 on top would dim it twice */
+    #projectDisclosure #rail .closed-fold .rail-reopen { opacity: 1; }
   }
   .closed-projects-trigger {
     width: 100%;

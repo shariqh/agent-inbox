@@ -222,4 +222,9 @@ describe('dimmed controls, rail and glyphs (S19)', () => {
     }
     expect(rule(flat, '.nrow:hover .nrow-dismiss:hover')).toBe('color: var(--app-text);')
   })
+  it('keeps the closed fold\'s reopen glyph at full strength on a touch screen', () => {
+    const touch = blockBody(css, '@media (hover: none), (pointer: coarse), (any-pointer: coarse)')
+    expect(rule(touch, '#projectDisclosure #rail .rail-close, #projectDisclosure #rail .rail-reopen')).toContain('opacity: .65;')
+    expect(rule(touch, '#projectDisclosure #rail .closed-fold .rail-reopen')).toBe('opacity: 1;')
+  })
 })

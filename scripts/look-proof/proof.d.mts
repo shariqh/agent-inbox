@@ -67,22 +67,6 @@ export type StepContext = {
   palette: (theme: Theme) => Palette
 }
 
-/** `ok` only when the pointer is on the element's centre and the page says it is `:hover`; a missing element is not moved to, a covered one is. */
-export type HoverStepResult = { ok: boolean; problems: string[]; hit: boolean; hovered: boolean }
-
-/** What a step handler gets. `hovering` is the selector the real pointer was last moved to, or null after a press. */
-export type StepContext = {
-  page: Page
-  marker: string
-  combo: Combo
-  refs: Record<string, string>
-  seeder: unknown
-  out: string
-  hovering: string | null
-  /** The design's colour families in a theme, from design/look-tokens.json (paletteReader). */
-  palette: (theme: Theme) => Palette
-}
-
 export function parseRunArgs(argv: string[]): RunOptions
 export function pickViewerPage(list: unknown, viewerPort: number): { id: string; webSocketDebuggerUrl: string } | undefined
 export function pressStep(page: Page, selector: string): Promise<PressStepResult>

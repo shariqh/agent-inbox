@@ -485,41 +485,6 @@ describe('aimHover and isHovered', () => {
   })
 })
 
-describe('aimHover and isHovered', () => {
-  const BOX = { left: 10, top: 10, width: 40, height: 20, x: 10, y: 10, right: 50, bottom: 30, toJSON: () => ({}) } as DOMRect
-
-  it('aimHover returns the centre and hit for the element', () => {
-    const go = document.getElementById('go') as HTMLElement
-    vi.spyOn(go, 'getBoundingClientRect').mockReturnValue(BOX)
-    const from = vi.fn()
-    ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = from
-    from.mockReturnValue(document.getElementById('in'))
-    expect(aimHere(window, '#go')).toEqual({ x: 30, y: 20, hit: true })
-    expect(from).toHaveBeenCalledWith(30, 20)
-    from.mockReturnValue(document.getElementById('other'))
-    expect(aimHere(window, '#go')).toEqual({ x: 30, y: 20, hit: false })
-  })
-
-  it('aimHover returns null for a missing selector', () => {
-    expect(aimHere(window, '#nothing')).toBeNull()
-  })
-
-  it('aimHover returns null for an empty box', () => {
-    expect(aimHere(window, '#go')).toBeNull()
-  })
-
-  it('isHovered is false for a missing selector', () => {
-    expect(hovered(window, '#nothing')).toBe(false)
-  })
-
-  it('isHovered asks the first match whether it matches :hover', () => {
-    const go = document.getElementById('go') as HTMLElement
-    const matches = vi.spyOn(go, 'matches').mockReturnValue(true)
-    expect(hovered(window, '#go')).toBe(true)
-    expect(matches).toHaveBeenCalledWith(':hover')
-  })
-})
-
 describe('what is not rendered', () => {
   // Chrome lays out the content of a closed <details> and gives it a box, but does not render it, and its
   // checkVisibility() is false (checked in headless Chrome 159, scripts/look-proof/README.md). jsdom has no

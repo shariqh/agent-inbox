@@ -279,23 +279,6 @@ export async function hoverStep(page, selector) {
   return { ok: problems.length === 0, problems, hit: aim.hit, hovered }
 }
 
-/**
- * One hover with the real pointer: it moves to the centre of the first match of `selector` and stays there. `ok` only
- * when that point is on the element and the page says the element is `:hover`. A covered element still gets the move
- * (what the pointer then hovers is the page's own business), and a missing one does not.
- */
-export async function hoverStep(page, selector) {
-  const aim = await page.evaluate(aimHover, selector)
-  if (aim === null) return { ok: false, problems: [`nothing to hover at ${selector}`], hit: false, hovered: false }
-  await page.hover(aim.x, aim.y)
-  await page.evaluate(twoFrames)
-  const hovered = await page.evaluate(isHovered, selector)
-  const problems = []
-  if (!aim.hit) problems.push(`${selector} is covered at its centre`)
-  if (!hovered) problems.push(`${selector} does not match :hover`)
-  return { ok: problems.length === 0, problems, hit: aim.hit, hovered }
-}
-
 const idsIn = (list) => (Array.isArray(list) ? list.flatMap((item) => (typeof item?.id === 'string' ? [item.id] : [])) : [])
 
 /** The seeded ids that an /api/items answer does not list, in order; [] when it lists them all. */

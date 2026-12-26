@@ -3315,8 +3315,9 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   .board-table.matrix col.col-4 { width: 72px; }
   .board-table.matrix col.col-5 { width: 0; }
   /* Shared project (#701): a plan whose steps name their person shows the note cell, so it takes the
-     fourth column and the action the fifth */
-  .board-table.matrix:has(.row-note.has-who) col.col-4 { width: 10em; }
+     fourth column and the action the fifth. The column holds a guest's "the owner · Claude Code" at
+     13 px (161 px with its padding): 12em of the table's 14 px is 168, the smallest whole em that fits. */
+  .board-table.matrix:has(.row-note.has-who) col.col-4 { width: 12em; }
   .board-table.matrix:has(.row-note.has-who) col.col-5 { width: 72px; }
 
   /* triage lightbox: use the narrow viewport instead of a fixed 660px panel */

@@ -1552,7 +1552,7 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
       expect(css).toContain(`${guard} { display: none; }`)
     }
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
-    expect(compact).toMatch(/\.board-table\.matrix:has\(\.row-note\.has-who\) col\.col-4 \{ width: 10em; \}/)
+    expect(compact).toMatch(/\.board-table\.matrix:has\(\.row-note\.has-who\) col\.col-4 \{ width: 12em; \}/)
     expect(compact).toMatch(/\.board-table\.matrix:has\(\.row-note\.has-who\) col\.col-5 \{ width: 72px; \}/)
   })
 

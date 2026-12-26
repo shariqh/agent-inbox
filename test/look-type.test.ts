@@ -57,3 +57,12 @@ describe('the page sizes sorted (K16, S44, C14)', () => {
     expect(readLookFile().type).not.toHaveProperty('leaving')
   })
 })
+
+describe("the guest's who column (C12)", () => {
+  it('gives the name 12em under 1280px, and keeps the action column', () => {
+    const narrow = blockBody(css, '@media (max-width: 1279px)')
+    expect(rule(narrow, '.board-table.matrix:has(.row-note.has-who) col.col-4')).toBe('width: 12em;')
+    expect(rule(narrow, '.board-table.matrix:has(.row-note.has-who) col.col-5')).toBe('width: 72px;')
+    expect(rule(narrow, '.board-table.matrix')).toBe('table-layout: fixed;')
+  })
+})

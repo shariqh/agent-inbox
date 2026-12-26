@@ -2076,7 +2076,9 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 }
 .dashboard-history-error { min-height: 120px; }
 .dashboard-activity-total { display: flex; align-items: baseline; }
-.dashboard-activity-total strong { font-size: var(--fs-display); font-weight: 500; line-height: 1.02; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+/* The figure's line is 1.02, about 4 px shorter each side than the face's ascent and descent at 46 px; the padding
+   holds them inside the box. */
+.dashboard-activity-total strong { padding-block: var(--sp-1); font-size: var(--fs-display); font-weight: 500; line-height: 1.02; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 /* #305: the Today ribbon. One thin swimlane per project; bars and markers are
    positioned by percentage. "Now" is a STATIC striped tail on a pseudo-element:
    nothing in the ribbon animates (#304: no infinite animation for activity). */

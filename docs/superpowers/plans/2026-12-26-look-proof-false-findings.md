@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** One small pull request, `look/1-proof-false-findings` into `look/1`, that corrects the proof tool's clip and overlap measures so the 130 false lines of `TODAY` (sidebar resize handle, Plan flow's connector line, two controls scrolled under a sticky bar) go, and every other line stays exactly.
+**Goal:** One small pull request, `look/1-proof-false-findings` into `look/1`, that corrects the proof tool's clip and overlap measures so the 130 false lines of `TODAY` (sidebar resize handle, Plan flow's connector line, two controls scrolled under a sticky bar) go, and every other line stays exactly. Task 5, added after the first full run, makes it five kinds and 166 lines (the close button of an open card), and completes the clip rule with the top and left edges.
 
 **Architecture:** The page functions keep returning plain data and the pure functions keep doing all the judging (the rule in the header of `scripts/look-proof/measure.mjs`). `collectClips` adds, per box, how far content passes its right and bottom padding edges (`spillX`, `spillY`); `clippedText` counts an axis whose overflow is `visible` only when that spill is over the tolerance. `collectControls` adds, per control, the parts of it that a sticky or fixed bar draws over after a scroll (`covered`); `overlappingPairs` skips a pair whose crossing lies wholly inside such a part. Both new fields ride the existing channel (`page.evaluate(fn, ...args)` in `proof.mjs`, lines 536-537); `proof.mjs` does not change.
 

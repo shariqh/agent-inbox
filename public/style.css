@@ -955,8 +955,9 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .archived-fold > summary { cursor: pointer; font-size: var(--fs-meta); opacity: .5; margin: var(--sp-3) 0 var(--sp-2); }
 .archived-fold > summary:hover { opacity: .85; }
 .board.archived { color: var(--app-text-soft); }
-.board.archived .complete-badge, .board.archived .plan-count { color: inherit; }
-.board.lingering { opacity: 1; }
+.board.archived:not(.lingering) .complete-badge, .board.archived:not(.lingering) .plan-count { color: inherit; }
+/* A plan lingering in Plans is also .archived; it keeps full strength, only the archived fold is grey. */
+.board.lingering { color: inherit; }
 .linger-badge { margin-left: var(--sp-2); font-size: var(--fs-tag); color: var(--app-text-soft); border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
 
 /* ── focus + keyboard selection (spec §13) ───────────────────────────────── */

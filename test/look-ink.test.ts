@@ -187,6 +187,14 @@ describe('dimmed words as grey steps (S19)', () => {
     expect(allRules(css).filter((r) => r.selector === '.board.archived' && /opacity:/.test(r.body))).toEqual([])
     expect(rule(flat, '.board.archived')).toContain('color: var(--app-text-soft);')
   })
+  // A plan that lingers in Plans after its agent archived it carries both classes (boardEl's
+  // archived and lingering), and was drawn at full strength before: only the archived fold is grey.
+  it('keeps a lingering plan, and its complete badge and count, out of the archived grey', () => {
+    expect(rule(flat, '.board.lingering')).toBe('color: inherit;')
+    expect(flat.indexOf('.board.lingering {')).toBeGreaterThan(flat.indexOf('.board.archived {'))
+    expect(rule(flat, '.board.archived:not(.lingering) .complete-badge, .board.archived:not(.lingering) .plan-count')).toBe('color: inherit;')
+    expect(allRules(css).filter((r) => /\.board\.archived \.(?:complete-badge|plan-count)/.test(r.selector))).toEqual([])
+  })
   it('keeps the recommended word full strength on the filled answer pill', () => {
     expect(rule(flat, ':is(.nrow-card-compose, .lb-card, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag')).toBe('color: inherit;')
   })

@@ -115,10 +115,7 @@
     "outcome": {"appOnly": true, "leaving": "look/1-green", "light": "#4D9351", "dark": "#7BC27E", "vars": ["app-outcome"]},
     "cellOutline": {"leaving": "look/1-buttons", "light": "#A5A5A5", "dark": "#888888", "vars": ["app-outline"]},
     "amber": {"leaving": "look/1-amber", "light": "#8A5300", "dark": "#F0B44C", "vars": ["app-warning", "app-plan"]},
-    "agent": {"appOnly": true, "leaving": "look/1-amber", "light": "#07766A", "dark": "#38D6C0", "vars": ["app-agent"]},
-    "shadow": {"appOnly": true, "leaving": "look/1-floats", "light": "0 1px 2px rgba(0,0,0,.12)", "dark": "0 1px 2px rgba(0,0,0,.36)", "vars": ["app-shadow"]},
-    "shadowPopover": {"appOnly": true, "leaving": "look/1-floats", "light": "0 12px 30px rgba(0,0,0,.14)", "dark": "0 12px 30px rgba(0,0,0,.40)", "vars": ["app-shadow-popover"]},
-    "shadowOverlay": {"appOnly": true, "leaving": "look/1-floats", "light": "0 24px 70px rgba(0,0,0,.30)", "dark": "0 24px 70px rgba(0,0,0,.56)", "vars": ["app-shadow-overlay"]}
+    "agent": {"appOnly": true, "leaving": "look/1-amber", "light": "#07766A", "dark": "#38D6C0", "vars": ["app-agent"]}
   },
   "windowColours": {
     "about": "Colours outside the stylesheet that must equal a role: Electron's window background (electron/main.cjs THEME_BACKGROUND_COLORS) and the hub view's offline page (electron/remote-offline.css, which cannot load style.css).",

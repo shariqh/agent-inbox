@@ -159,7 +159,7 @@ describe('edges (K7, K8, K43)', () => {
     expect(rule(flat, '.sp-ask:has(.sp-ask-waiting)')).toBe('')
     expect(rule(flat, '.updates-notice')).toMatch(/border-left: 3px solid var\(--app-edge\);/)
   })
-  const BORDER_STRONG_LEFT = 23 // Tasks 7, 9 and 11 change this number; they add no second count test
+  const BORDER_STRONG_LEFT = 21 // Tasks 7, 9 and 11 change this number; they add no second count test
   it('keeps N border-strong uses for the later steps', () => {
     expect(css.match(/var\(--app-border-strong\)/g)).toHaveLength(BORDER_STRONG_LEFT)
   })
@@ -169,5 +169,30 @@ describe('the dead wash (M12)', () => {
   it('reads no --wash', () => {
     expect(css).not.toMatch(/--wash\b/)
     expect(readFileSync(join(root, 'public', 'app.js'), 'utf8')).not.toMatch(/'--wash'/)
+  })
+})
+
+describe('shadows (S4, K9)', () => {
+  const FLOATS = [
+    { sheet: 'flat', selector: '.search-results' }, { sheet: 'flat', selector: '.dash-ribbon-tip' },
+    { sheet: 'flat', selector: '.keyboard-status, .selection-copy-status, .link-open-status' },
+    { sheet: 'narrow', selector: '.closed-projects-popover' }, { sheet: 'narrow', selector: '#projectDisclosure #rail' },
+  ] as const
+  it('reads no --app-shadow name', () => expect(css).not.toMatch(/--app-shadow(-popover|-overlay)?\b/))
+  it.each(FLOATS)('gives every floating thing its rim and no visible border: $selector', ({ sheet, selector }) => {
+    const body = rule(sheet === 'flat' ? flat : narrow, selector)
+    expect(body).toMatch(/box-shadow: var\(--app-float-sm\), var\(--app-rim\);/)
+    expect(body).toMatch(/(?:^|;)\s*border: 0;/)
+  })
+  it('lifts dialogs and the Keys sheet with the deep float', () => {
+    expect(rule(flat, '.lb-panel, .relay-panel, .mission-panel, .mission-detail-panel')).toMatch(/box-shadow: var\(--app-float\), var\(--app-rim\);/)
+    expect(rule(flat, '.keyboard-panel')).toMatch(/box-shadow: var\(--app-float\), var\(--app-rim\);/)
+  })
+  it('lays the guide sheet on the sheet shadow and the current rail tab on its own', () => {
+    expect(rule(flat, '.guide-sheet')).toMatch(/box-shadow: var\(--app-sheet-shadow\);/)
+    expect(rule(flat, '.rail-tab[aria-selected="true"]')).toMatch(/box-shadow: var\(--app-rail-current-shadow\);/)
+  })
+  it.each(['.project-disclosure-toggle', '.floating-search', '.key-hint'])('rests %s with no shadow', (s) => {
+    expect(rule(flat, s)).toMatch(/box-shadow: none;/)
   })
 })

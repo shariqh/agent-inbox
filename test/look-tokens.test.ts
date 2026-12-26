@@ -147,9 +147,6 @@ const LEAVING: Record<string, string> = {
   'tokens.cellOutline': 'look/1-buttons',
   'tokens.amber': 'look/1-amber',
   'tokens.agent': 'look/1-amber',
-  'tokens.shadow': 'look/1-floats',
-  'tokens.shadowPopover': 'look/1-floats',
-  'tokens.shadowOverlay': 'look/1-floats',
   'corners.card': 'look/1-corners',
   'corners.window': 'look/1-corners',
   'type.tag': 'look/1-sizes',
@@ -163,9 +160,6 @@ const LEAVING_VALUES: Record<string, { light: string; dark: string; vars: string
   cellOutline: { light: '#A5A5A5', dark: '#888888', vars: ['app-outline'] },
   amber: { light: '#8A5300', dark: '#F0B44C', vars: ['app-warning', 'app-plan'] },
   agent: { light: '#07766A', dark: '#38D6C0', vars: ['app-agent'] },
-  shadow: { light: '0 1px 2px rgba(0,0,0,.12)', dark: '0 1px 2px rgba(0,0,0,.36)', vars: ['app-shadow'] },
-  shadowPopover: { light: '0 12px 30px rgba(0,0,0,.14)', dark: '0 12px 30px rgba(0,0,0,.40)', vars: ['app-shadow-popover'] },
-  shadowOverlay: { light: '0 24px 70px rgba(0,0,0,.30)', dark: '0 24px 70px rgba(0,0,0,.56)', vars: ['app-shadow-overlay'] },
 }
 
 /** The leaving names the light block writes as an alias of the role that replaces them; the dark block omits them. */
@@ -304,12 +298,6 @@ describe('design/look-tokens.json matches public/style.css', () => {
       expect(blocks.light[name], name).toBe(value)
       expect(blocks.dark[name], `${name} in the dark block`).toBeUndefined()
     }
-  })
-
-  it('rewrites the three leaving shadows as rgba at today’s strengths', () => {
-    expect(look.tokens.shadow).toMatchObject({ light: '0 1px 2px rgba(0,0,0,.12)', dark: '0 1px 2px rgba(0,0,0,.36)' })
-    expect(look.tokens.shadowPopover).toMatchObject({ light: '0 12px 30px rgba(0,0,0,.14)', dark: '0 12px 30px rgba(0,0,0,.40)' })
-    expect(look.tokens.shadowOverlay).toMatchObject({ light: '0 24px 70px rgba(0,0,0,.30)', dark: '0 24px 70px rgba(0,0,0,.56)' })
   })
 
   it('every --app-* variable the stylesheet reads is declared in a token block', () => {

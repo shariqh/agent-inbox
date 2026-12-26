@@ -14,14 +14,17 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
 }
 
 describe('the Agent Inbox identity assets', () => {
-  it('wires generated browser icons and the same full-color in-product mark', () => {
+  it('wires generated browser icons and the pink in-page logo tile', () => {
     expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />')
     expect(html).toContain('<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />')
     expect(html).toContain('<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />')
-    expect(html).toContain('<img class="brand-mark" src="/favicon-32.png" alt="" aria-hidden="true"')
+    expect(html).toContain('<span class="brand-mark" aria-hidden="true"><img class="brand-glyph" src="/icon-mark.svg" alt="" width="14" height="14" /></span>')
+    expect(html).not.toContain('class="brand-mark" src=')
     expect(html).not.toContain('class="brand-dot"')
     expect(css).toMatch(/\.brand-mark\s*\{[^}]*width:\s*22px[^}]*height:\s*22px/s)
-    expect(css).not.toMatch(/\.brand-mark\s*\{[^}]*(?:mask|background):/s)
+    expect(css).toMatch(/\.brand-mark\s*\{[^}]*border-radius: var\(--radius-small\);[^}]*background: var\(--app-logo-shine\), var\(--app-accent-mark\);[^}]*box-shadow: var\(--app-logo-shadow\);/s)
+    expect(css).toMatch(/\.brand-glyph\s*\{[^}]*width: 14px;[^}]*height: 14px;/s)
+    expect(html).not.toMatch(/cyan, yellow, and green/)
   })
 
   it('keeps the icon generator and package consumer explicit', () => {

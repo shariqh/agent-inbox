@@ -1080,9 +1080,14 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .brand-mark {
   width: 22px;
   height: 22px;
-  display: block;
+  display: grid;
+  place-items: center;
   flex: 0 0 auto;
+  border-radius: var(--radius-small);
+  background: var(--app-logo-shine), var(--app-accent-mark);
+  box-shadow: var(--app-logo-shadow);
 }
+.brand-glyph { display: block; width: 14px; height: 14px; }
 .brand-copy { display: flex; min-width: 0; flex-direction: column; line-height: 1.25; }
 .brand-copy strong { font-size: var(--fs-lead); letter-spacing: -.01em; }
 .brand-copy small { margin-top: var(--sp-1); color: var(--app-text-soft); font-size: var(--fs-tag); font-weight: 400; }

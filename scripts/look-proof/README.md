@@ -162,7 +162,8 @@ branch.
 
 Each case has its part below, ending with the number of lines it has in `TODAY`: over every
 combination of the case, in every view, the number of different findings in each list. The live
-test checks that number.
+test checks that number. A finding is one line per path and ratio in a state, so elements that
+share a path and a ratio make one line, and a count of lines is not a count of distinct defects.
 
 ### home-today
 
@@ -268,8 +269,11 @@ Both states are measured over the whole page.
 - **Contrast, the session panel**, in `session`: the answered ask it lists, 3.82 to 1 dark and 3.67
   to 1 light, and its `Answered` tag, 4.13 to 1 dark and 3.48 to 1 light. In the light theme, the
   message box's send button, 3.78 to 1.
-- **At 1440x900, in every view**: the sidebar is clipped, as on Home, and the quiet `garden` name in
-  the rail fails contrast, 3.01 to 1 dark and 2.31 to 1 light.
+- **At 1440x900, in every view**: the sidebar is clipped, as on Home, and the quiet project names in
+  the rail fail contrast, 3.01 to 1 dark and 2.31 to 1 light. In each state that one line stands for
+  every quiet project name in the rail, not only `garden`: the names share its path and ratio (a
+  light run at 1440x900 listed all seven of the owner's projects at 2.31 to 1), and a guest's rail
+  holds `garden` alone.
 
 With an outcome listed, Just landed is not clipped as it is on Home. A guest at 1000x700 finds
 nothing.

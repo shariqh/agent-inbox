@@ -167,7 +167,7 @@ const FIND: Record<string, string[]> = {
 }
 // look-agents: the home with seven sessions at work, Just landed and the ribbon (home), and the first session's panel
 // open beside its card (session). The two answered asks, in cellar and attic, are not a guest's, given garden only; at
-// 1440x900 the quiet project in the rail is garden's in every view
+// 1440x900 one rail line stands for every quiet project name in the rail, in every view (a guest's holds garden alone)
 const AGENT_STATES = ['home', 'session']
 const ASK_META = 'div.nrow.nrow-item > div.nrow-l1 > div.nrow-meta'
 const FOCUS_ANSWERED = 'section.dash-focus-part.sp-asks > div.dash-focus-asks > p.sp-answered'

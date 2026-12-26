@@ -842,6 +842,7 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     glass: place(480, 290, 100, 60), veil: place(480, 290, 100, 60), fab: place(520, 310, 20, 20),
     dock: place(600, 400, 40, 40), pin: place(600, 400, 40, 40), pinmark: place(610, 410, 20, 20), under: place(605, 405, 30, 30),
     tray: place(700, 400, 60, 40), tool: place(700, 400, 60, 40), beneath: place(705, 405, 30, 30),
+    strip: place(800, 500, 80, 40), shaded: place(805, 505, 30, 30),
   }
   const page = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null }
   const scroll = (el: Element, top: number) => Object.defineProperty(el, 'scrollTop', { value: top, configurable: true })
@@ -856,13 +857,14 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
 
   beforeEach(() => {
     document.body.innerHTML = `<header id="bar" style="position: sticky; background-color: rgb(255, 255, 255)"><button id="key">Keyboard</button></header>
-<main><button id="open">Open</button><button id="free">Free</button><button id="low">Low</button><button id="under">Under</button><button id="beneath">Beneath</button></main>
+<main><button id="open">Open</button><button id="free">Free</button><button id="low">Low</button><button id="under">Under</button><button id="beneath">Beneath</button><button id="shaded">Shaded</button></main>
 <nav id="away" style="position: fixed; display: none"><button>Menu</button></nav>
 <nav id="side" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="menu">Menu</button></nav>
 <div id="glass" style="position: fixed"></div><div id="veil" style="position: fixed; background-color: rgb(0, 0, 0); opacity: 0"></div>
 <button id="fab" style="position: fixed; background-color: rgb(0, 0, 0)">+</button>
 <div id="dock" style="position: fixed"><button id="pin" style="background-color: rgb(0, 0, 0)"><span id="pinmark" style="background-color: rgb(255, 0, 0)">+</span></button></div>
-<div id="tray" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="tool" style="background-color: rgb(0, 0, 0)">Tool</button></div>`
+<div id="tray" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="tool" style="background-color: rgb(0, 0, 0)">Tool</button></div>
+<a id="go" href="#garden"><div id="strip" style="position: fixed; background-color: rgb(255, 255, 255)">Garden</div></a>`
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       return (PLACES[this.id] ?? NOTHING) as unknown as DOMRect
     })
@@ -925,6 +927,10 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
   it('still takes a bar that paints itself when a control inside it is on top', () => {
     onTop('tool')
     expect(coveredOf('beneath')).toEqual([{ x: 705, y: 405, width: 30, height: 30 }])
+  })
+  it('keeps the paint of a bar that sits inside a link', () => {
+    onTop('strip')
+    expect(coveredOf('shaded')).toEqual([{ x: 805, y: 505, width: 30, height: 30 }])
   })
 
   it('takes no bar on a page nothing scrolled, and a sticky bar only when what scrolled holds it', () => {

@@ -1,0 +1,12 @@
+{
+  "name": "look-empty",
+  "about": "Home on an empty store, on this Mac and as the owner and a guest see studio's from another Mac: no session, no ask and no plan, so Needs you holds no ask and the dashboard no session card, measured over the whole page.",
+  "views": ["this-mac", "other-mac", "guest"],
+  "seed": [],
+  "steps": [
+    { "do": "picture", "name": "home" },
+    { "do": "count", "selector": "#needsYouList .nrow", "equals": 0 },
+    { "do": "count", "selector": "#dashboard [data-session-card]", "equals": 0 },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] }
+  ]
+}

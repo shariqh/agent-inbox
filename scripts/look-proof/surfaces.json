@@ -15,7 +15,7 @@
   {
     "surface": "Home's asks",
     "releases": ["6"],
-    "selectors": ["#needsYouList", ".nrow", ".nrow-card", "data-card-id", ".nrow-title", ".nrow-dismiss"],
+    "selectors": ["#needsYouList", ".nrow", ".nrow-card", "data-card-id", ".nrow-title", ".nrow-dismiss", ".calm-panel", ".queue-tools-toggle"],
     "helpers": ["rows", "row", "rowTitles", "collapseRow"]
   },
   {
@@ -27,25 +27,25 @@
   {
     "surface": "Plans",
     "releases": ["7"],
-    "selectors": ["#boards", ".board-row", ".row-panel", "#plans-view-toggle", "#missionbox"],
+    "selectors": ["#boards", ".board-row", ".row-panel", "#plans-view-toggle", "#missionbox", ".plan-flow-open", ".archived-fold", ".row-panel-row"],
     "helpers": []
   },
   {
     "surface": "Agents and sessions",
     "releases": ["5"],
-    "selectors": [".sc-doing", ".dash-ribbon", ".dash-focus-close", ".agents-result"],
+    "selectors": [".sc-doing", ".dash-ribbon", ".dash-focus-close", ".agents-result", ".dashboard-outcome-list", ".dashboard-activity-total", "#dashFocus", "data-session-card"],
     "helpers": []
   },
   {
     "surface": "Agent cards",
     "releases": ["8"],
-    "selectors": ["#cards", "data-tab=\"cards\""],
+    "selectors": ["#cards", "data-tab=\"cards\"", ".ma-card", "#agentPage", "#agentSetup"],
     "helpers": []
   },
   {
     "surface": "Settings and the guide sheet",
     "releases": ["3"],
-    "selectors": ["#gear", "#setup", "settings-group-", ".settings-nav", ".settings-row", "theme-preference", "#guideSheet", ".guide-close"],
+    "selectors": ["#gear", "#setup", "settings-group-", ".settings-nav", ".settings-row", "theme-preference", "#guideSheet", ".guide-close", "data-guide"],
     "helpers": []
   },
   {
@@ -57,7 +57,7 @@
   {
     "surface": "Dialogs",
     "releases": ["4", "6b"],
-    "selectors": [".launch-dialog", "#lightbox", "#relaybox"],
+    "selectors": [".launch-dialog", "#lightbox", "#relaybox", ".triage-btn", ".relay-btn", ".closed-fold", "#closedProjectsTrigger", "#closedProjectsPopover"],
     "helpers": []
   },
   {
@@ -69,7 +69,7 @@
   {
     "surface": "Keys",
     "releases": ["2", "9"],
-    "selectors": ["#keyboardbox", "data-go-prefix", "keys-shown", ".key-hints-layer"],
+    "selectors": ["#keyboardbox", "data-go-prefix", "keys-shown", ".key-hints-layer", "#keyboardHelp"],
     "helpers": []
   }
 ]

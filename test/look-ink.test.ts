@@ -29,7 +29,7 @@ describe('amber out (S11)', () => {
     ['.ma-tone-amber', '--ma-tone: var(--app-muted);'],
     ['.ms-message', 'color: var(--app-text);'],
     ['.chats-error', 'color: var(--app-text);'],
-    ['.find-row-problem', 'color: var(--app-text);'],
+    ['.find-row-problem', 'color: var(--app-danger);'],
     ['.chip-warm', 'background: var(--app-raise); color: var(--app-text);'],
     ['.row-recovery', 'border-left: 2px solid var(--app-edge);'],
   ])('%s takes %s', (selector, declaration) => {

@@ -4088,7 +4088,7 @@ body.hub-reconnecting #status { display: none; }
 .find-list[data-updating="true"] .find-row-main[aria-disabled="true"] { opacity: .55; cursor: default; }
 .find-list[data-updating="true"] .find-row-body { opacity: .55; }
 /* a Note that was not saved says so in the row it was written in */
-.find-row-problem { margin: var(--sp-2) 0 0; color: var(--app-text); font-size: var(--fs-meta); }
+.find-row-problem { margin: var(--sp-2) 0 0; color: var(--app-danger); font-size: var(--fs-meta); }
 .find-row:has(> .find-row-body) { background: var(--app-surface); }
 /* the row the keyboard steers takes the queue's selected-row material; an open row keeps its card fill, so the insets in it keep their shape */
 .find-row[data-active="true"]:not(:has(> .find-row-body)) { background: var(--app-row-selected); box-shadow: var(--app-row-selected-shadow); }

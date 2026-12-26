@@ -47,5 +47,5 @@ This file lists every rule line that read amber (`--app-warning`, `--app-plan`),
 | 2611 | `:is(.sc, .qt-row).tone-starting, :is(.sc, .qt-row).tone-stopping` | a session card starting or stopping | teal | var(--app-text) |
 | 2668 | `.sc-bar [data-seg="partial"]` | the partial segment of a session bar | amber | deleted: overridden by the plan segment rule for progress, which reads --app-text |
 | 2671 | `.sc-spark path` | the sparkline of a session card | teal | var(--app-text-soft) |
-| 4079 | `.find-row-problem` | a note in Find that failed to save | amber | var(--app-text) |
+| 4079 | `.find-row-problem` | a note in Find that failed to save | amber | var(--app-danger) |
 | 4099 | `.find-live` | a live result in Find | teal | var(--app-raise) with var(--app-text) |

@@ -176,8 +176,9 @@ in `test/dom/harness.ts`, so a typo fails.
   files another one left. After a run that Mac folder holds two folders: `db/`, with the store
   (`inbox.db`) and, for studio, its `remote.json` beside it; and `work/`, the MCP servers' work
   folders, one per project. The Mac's `HOME`, mesh folder and runtime root are set to `home/`,
-  `mesh/` and `runtime/` in the same folder, but nothing makes them in a run, so they are not
-  there. Only `tmp/`, Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a
+  `mesh/` and `runtime/` in the same folder. Nothing makes `home/` or `runtime/` in a run, so they
+  are not there. `mesh/` is made only by a `mesh` seed, which writes `mesh.json` there (and only
+  inside the run folder), so it is a third folder only in a case that turns the mesh on. Only `tmp/`, Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a
   list of every process the tool started (`pid`, `command`, `started`, `what`), are shared. A page
   case's combinations start no viewer and make no folder in the run folder. The tool deletes
   nothing: it prints the folder's path at the end and leaves it for the workspace sweep
@@ -232,13 +233,21 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `prefers-color-scheme`, which the tool emulates for each combination's theme, not from
   `localStorage`.
 - `storage`: keys set in the page's `localStorage` before it loads.
-- `seed`: what the store holds first, made through real MCP calls: `status` (a session at work),
-  `flag` (an ask with options, named by `ref`, with its own `next_step`, which the page shows as the
-  row's headline; "Choose one option." when it has none), `row` (a plan row: `status` is `done`,
+- `seed`: what the store holds first, made through real MCP calls: `status` (a session at work,
+  whose `agent` is `claude-code`, the default, `copilot` or `opencode`), `flag` (by `kind`: a
+  `question`, the default, is an ask with 2 to 4 options, named by `ref`, with its own `next_step`,
+  which the page shows as the row's headline, "Choose one option." when it has none; a `done` or
+  `note` flag takes no options, its `ref` is optional, and its `next_step` is "No action" when it
+  has none, so a `done` flag with its own next step is a handoff), `row` (a plan row: `status` is `done`,
   `partial`, `missing`, `tracked`, `na` or `blocked`, which is the default; `waits_on` lists labels
   of earlier rows of the same plan; a blocked row takes 2 to 4 `options` and an `action_owner` of
   `decision` or `approval`, and no other row takes either), `archive` (archives a plan an earlier
-  row made, so nothing may add a row to it after), `reply` and `age`.
+  row made, so nothing may add a row to it after), `reply`, `age`, `close` (closes a `project` an
+  earlier session worked in, through the viewer's own route with the viewer's origin, as the
+  owner's page does; no `flag` or `row` may follow in that project, as one would reopen it) and
+  `mesh` (turns the mesh on, once per case: it writes `mesh.json` naming one agent with no
+  address, which the viewer marks invalid and never contacts, and waits up to 10 seconds for the
+  viewer to read it).
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.

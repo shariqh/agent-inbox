@@ -11,9 +11,13 @@ export const VIEWS: readonly View[]
 export type RowStatus = 'done' | 'partial' | 'missing' | 'tracked' | 'na' | 'blocked'
 
 export type SeedOp =
-  | { op: 'status'; session: string; project: string; doing: string; agent?: 'claude-code' | 'copilot' }
-  /** `next_step`, which the page shows as the row's headline, defaults to "Choose one option." */
-  | { op: 'flag'; session: string; ref: string; title: string; options: string[]; next_step?: string }
+  | { op: 'status'; session: string; project: string; doing: string; agent?: 'claude-code' | 'copilot' | 'opencode' }
+  /**
+   * `kind` defaults to question, which needs `ref` and 2 to 4 `options`; its `next_step`, which the page shows as the
+   * row's headline, defaults to "Choose one option." A done or note flag takes no options, its `ref` is optional, and
+   * its `next_step` defaults to "No action"; a done flag with any other next step is a handoff.
+   */
+  | { op: 'flag'; session: string; kind?: 'question' | 'done' | 'note'; ref?: string; title: string; options?: string[]; next_step?: string }
   /** `status` defaults to blocked; only a blocked row takes `options` (2 to 4) and `action_owner`; `waits_on` names earlier rows of the board */
   | {
       op: 'row'
@@ -29,6 +33,10 @@ export type SeedOp =
   | { op: 'archive'; session: string; board: string }
   | { op: 'reply'; ref: string; text: string }
   | { op: 'age'; session: string; minutes: number }
+  /** Closes a project an earlier session worked in, through the viewer's route; no flag or row may follow in it. */
+  | { op: 'close'; project: string }
+  /** Turns the mesh on once: writes mesh.json with one agent into the Mac's mesh folder and waits for the viewer to read it. */
+  | { op: 'mesh' }
 
 export type Check = 'overlap' | 'clip' | 'contrast' | 'colours' | 'cvd'
 

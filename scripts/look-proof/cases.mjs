@@ -22,7 +22,8 @@ const APP_ONLY_DOS = ['wait', 'still', 'seed']
 const VISIONS = ['protanopia', 'deuteranopia']
 // the colour families a case may allow, by the names measure.mjs gives them
 const FAMILY_NAMES = Object.keys(FAMILIES)
-const AGENTS = ['claude-code', 'copilot']
+const AGENTS = ['claude-code', 'copilot', 'opencode']
+const FLAG_KINDS = ['question', 'done', 'note']
 const ROW_STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
 const ACTION_OWNERS = ['decision', 'approval']
 const STEP_DOS = ['press', 'hover', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
@@ -75,27 +76,47 @@ function seedProblems(op, state) {
   const needSession = () => {
     if (isText(op.session) && !state.sessions.has(op.session)) out.push(`session "${op.session}" has no status before it`)
   }
+  // the store reopens a closed project when an item or a board is made in it after the close; an unknown session says nothing here
+  const needOpen = () => {
+    const project = isText(op.session) ? state.sessions.get(op.session) : undefined
+    if (project !== undefined && state.closed.has(project)) out.push(`${op.op} in ${project} comes after its close, which would reopen it`)
+  }
   switch (op.op) {
     case 'status':
       needText('session', 'project', 'doing')
       if (op.agent !== undefined && !AGENTS.includes(op.agent)) out.push(`status agent must be ${AGENTS.join(' or ')}`)
       if (out.length === 0) state.sessions.set(op.session, op.project)
       break
-    case 'flag':
-      needText('session', 'ref', 'title')
-      if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
-        out.push('flag needs 2 to 4 options')
+    case 'flag': {
+      const kind = op.kind ?? 'question'
+      if (!FLAG_KINDS.includes(kind)) {
+        out.push('flag kind must be question, done or note')
+        break
+      }
+      if (kind === 'question') {
+        needText('session', 'ref', 'title')
+        if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
+          out.push('flag needs 2 to 4 options')
+        }
+      } else {
+        // a done or note flag takes no options, and its ref is optional
+        needText('session', 'title')
+        if (op.ref !== undefined) needText('ref')
+        if (op.options !== undefined) out.push('flag options are only for a question')
       }
       needSession()
+      needOpen()
       if (op.next_step !== undefined && !isText(op.next_step)) out.push('flag next_step must be text')
       if (isText(op.ref)) {
         if (state.refs.has(op.ref)) out.push(`flag ref "${op.ref}" is already used`)
         else state.refs.add(op.ref)
       }
       break
+    }
     case 'row': {
       needText('session', 'board', 'label')
       needSession()
+      needOpen()
       const status = op.status ?? 'blocked'
       if (!ROW_STATUSES.includes(status)) {
         out.push(`row status must be one of ${ROW_STATUSES.join(', ')}`)
@@ -141,6 +162,17 @@ function seedProblems(op, state) {
       needText('session')
       if (!isWhole(op.minutes, 1) || op.minutes > 29) out.push('age minutes must be 1 to 29')
       needSession()
+      break
+    case 'close':
+      needText('project')
+      if (isText(op.project)) {
+        if (![...state.sessions.values()].includes(op.project)) out.push(`close needs a session in ${op.project} before it`)
+        else state.closed.add(op.project)
+      }
+      break
+    case 'mesh':
+      if (state.mesh) out.push('mesh is seeded once')
+      state.mesh = true
       break
     default:
       out.push(`unknown op ${JSON.stringify(op.op)}`)
@@ -349,7 +381,7 @@ export function validateCase(json) {
   }
 
   // `pairs` is whether the case lists pairs, which a cvd check needs; `hovered` the views where a hover left the pointer
-  const state = { sessions: new Map(), boards: new Map(), refs: new Set(), checked: [], pairs: Array.isArray(json.pairs) && json.pairs.length > 0, hovered: new Set() }
+  const state = { sessions: new Map(), boards: new Map(), refs: new Set(), closed: new Set(), mesh: false, checked: [], pairs: Array.isArray(json.pairs) && json.pairs.length > 0, hovered: new Set() }
   if (!Array.isArray(json.seed)) out.push('seed: expected a list')
   else json.seed.forEach((op, i) => out.push(...seedProblems(op, state).map((m) => `seed ${i + 1}: ${m}`)))
   if (!Array.isArray(json.steps) || json.steps.length === 0) out.push('steps: at least one step is required')

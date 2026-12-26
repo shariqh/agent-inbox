@@ -2,10 +2,11 @@
 // through real MCP servers it starts and records. Every path lies in a scratch folder, the forbidden roots
 // come from a fake home inside it, and no viewer runs here.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FIXED_ENV, UnsafeRunError, checkRun, childEnv, forbiddenRoots, macPaths, startedOf } from '../scripts/look-proof/env.mjs'
+import { FIXED_ENV, UnsafeRunError, checkRun, childEnv, forbiddenRoots, macPaths, pickPort, portIsFree, startedOf } from '../scripts/look-proof/env.mjs'
 import { createSeeder, type Seeder } from '../scripts/look-proof/seed.mjs'
 import { getBoard, getBoardByTitle, listItems, openDb } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -17,8 +18,13 @@ const SLOW = 60_000
 const COMBO = 'seed-this-mac-dark-1440x900'
 
 const seeders: Seeder[] = []
+const viewers: Server[] = []
 afterEach(async () => {
   for (const seeder of seeders.splice(0)) await seeder.close().catch(() => {})
+  for (const viewer of viewers.splice(0)) {
+    viewer.closeAllConnections()
+    await new Promise<void>((done) => viewer.close(() => done()))
+  }
   removeScratchDirs()
   vi.unstubAllEnvs()
 })
@@ -44,10 +50,32 @@ function setup(over: Record<string, string> = {}) {
   return { root, runRoot, env, guard }
 }
 
-function seederFor(s: ReturnType<typeof setup>, guard: () => string[] = s.guard): Seeder {
-  const seeder = createSeeder({ repo: REPO, runRoot: s.runRoot, env: s.env, guard })
+function seederFor(s: ReturnType<typeof setup>, guard: () => string[] = s.guard, viewerPort?: number): Seeder {
+  const seeder = createSeeder({ repo: REPO, runRoot: s.runRoot, env: s.env, guard, viewerPort })
   seeders.push(seeder)
   return seeder
+}
+
+type Seen = { method: string; url: string; origin: string | undefined; type: string | undefined; body: string }
+
+/** A stand-in for the viewer on 127.0.0.1, closed after each test through its own handle; `answer` gives each reply. */
+async function standIn(answer: (seen: Seen) => unknown): Promise<{ port: number; seen: Seen[] }> {
+  const port = await pickPort(portIsFree, new Set())
+  const seen: Seen[] = []
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    let body = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk: string) => { body += chunk })
+    req.on('end', () => {
+      const one = { method: req.method ?? '', url: req.url ?? '', origin: req.headers.origin, type: req.headers['content-type'], body }
+      seen.push(one)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(answer(one)))
+    })
+  })
+  viewers.push(server)
+  await new Promise<void>((done) => server.listen(port, '127.0.0.1', () => done()))
+  return { port, seen }
 }
 
 const running = (pid: number): boolean => {
@@ -146,6 +174,105 @@ describe('createSeeder', () => {
     await seeder.apply({ op: 'row', session: 'a', board: 'Spring plan', label: 'Clear the beds', status: 'done' })
     await seeder.apply({ op: 'archive', session: 'a', board: 'Spring plan' })
     await expect(seeder.apply({ op: 'archive', session: 'a', board: 'Spring plan' })).rejects.toThrow('archive of Spring plan was refused')
+  }, SLOW)
+
+  it('seeds a done note, a note and a handoff', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
+    await seeder.apply({ op: 'flag', session: 'a', kind: 'done', title: 'Beds dug' })
+    await seeder.apply({ op: 'flag', session: 'a', kind: 'note', title: 'Frost tonight' })
+    await seeder.apply({ op: 'flag', session: 'a', kind: 'done', title: 'Gate hung', next_step: 'Check the new gate.' })
+
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      // listItems is newest first, so each item is found by its title
+      const items = listItems(db)
+      const byTitle = (title: string) => items.find((i) => i.title === title)!
+      expect(['Beds dug', 'Frost tonight', 'Gate hung'].map((t) => byTitle(t).kind)).toEqual(['done', 'note', 'done'])
+      for (const item of [byTitle('Beds dug'), byTitle('Frost tonight')]) {
+        expect(item.next_step).toBe('No action')
+        expect(item.options ?? []).toEqual([])
+        expect(item.handoff).toBeNull()
+      }
+      expect(byTitle('Gate hung').next_step).toBe('Check the new gate.')
+      expect(byTitle('Gate hung').handoff).toBe(1)
+    } finally {
+      db.close()
+    }
+  }, SLOW)
+
+  it('starts an OpenCode session that the store names opencode', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'o', project: 'kitchen', doing: 'Baking bread', agent: 'opencode' })
+    await seeder.apply({ op: 'flag', session: 'o', ref: 'oven', title: 'Which oven?', options: ['Top', 'Bottom'] })
+
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      expect(listItems(db).find((i) => i.title === 'Which oven?')?.agent).toBe('opencode')
+    } finally {
+      db.close()
+    }
+  }, SLOW)
+
+  it('closes a project through the viewer\'s route with the viewer\'s own origin', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ ok: true }))
+    const seeder = seederFor(s, s.guard, viewer.port)
+    await seeder.apply({ op: 'close', project: 'cellar' })
+    expect(viewer.seen).toHaveLength(1)
+    expect(viewer.seen[0]).toMatchObject({ method: 'POST', url: '/api/projects/close', origin: `http://127.0.0.1:${viewer.port}`, type: 'application/json' })
+    expect(JSON.parse(viewer.seen[0]!.body)).toEqual({ project: 'cellar' })
+  }, SLOW)
+
+  it('close throws the viewer\'s refusal', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ ok: false, reason: 'reserved_project' }))
+    const seeder = seederFor(s, s.guard, viewer.port)
+    await expect(seeder.apply({ op: 'close', project: 'cellar' })).rejects.toThrow('close of cellar was refused: reserved_project')
+  }, SLOW)
+
+  it('close refuses without a viewer port', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await expect(seeder.apply({ op: 'close', project: 'cellar' })).rejects.toThrow(UnsafeRunError)
+  }, SLOW)
+
+  it('turns the mesh on in the run folder and waits for the viewer to read it', async () => {
+    const s = setup()
+    const file = join(macPaths(s.runRoot, COMBO, 'laptop').mesh, 'mesh.json')
+    const viewer = await standIn((seen) => (seen.url === '/api/version' && existsSync(file) ? { current: 'x', mesh: { agents: 1 } } : { current: 'x' }))
+    const seeder = seederFor(s, s.guard, viewer.port)
+    await seeder.apply({ op: 'mesh' })
+    expect(readFileSync(file, 'utf8')).toBe('{"schema":1,"agents":{"unslop":{}}}\n')
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+    expect(viewer.seen.every((one) => one.method === 'GET' && one.url === '/api/version')).toBe(true)
+  }, SLOW)
+
+  it('mesh fails when the viewer never reads it', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ current: 'x' }))
+    const seeder = seederFor(s, s.guard, viewer.port)
+    await expect(seeder.apply({ op: 'mesh' })).rejects.toThrow('the viewer did not read mesh.json within 10 s')
+  }, 20_000)
+
+  it('mesh refuses when the guard reports a problem', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ current: 'x', mesh: { agents: 1 } }))
+    const seeder = seederFor(s, () => ['outside'], viewer.port)
+    await expect(seeder.apply({ op: 'mesh' })).rejects.toThrow(UnsafeRunError)
+    expect(existsSync(join(macPaths(s.runRoot, COMBO, 'laptop').mesh, 'mesh.json'))).toBe(false)
+  }, SLOW)
+
+  it('mesh refuses a mesh folder outside the run folder, even when the guard does not look at it', async () => {
+    const outside = join(realpathSync(scratchDir('look-proof-seed-mesh-')), 'mesh')
+    const s = setup({ AGENT_INBOX_MESH_DIR: outside })
+    const viewer = await standIn(() => ({ current: 'x', mesh: { agents: 1 } }))
+    // attach mode's guard checks the database and the ports, not the mesh folder
+    const seeder = seederFor(s, () => [], viewer.port)
+    await expect(seeder.apply({ op: 'mesh' })).rejects.toThrow(UnsafeRunError)
+    expect(existsSync(outside)).toBe(false)
   }, SLOW)
 
   it('ages a claim by 20 minutes', async () => {

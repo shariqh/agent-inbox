@@ -200,6 +200,75 @@ describe('validateCase', () => {
     })
   })
 
+  describe('notes, OpenCode sessions, a closed project and the mesh', () => {
+    const withSeed = (...ops: Record<string, unknown>[]) => {
+      const c = base()
+      c.seed = [c.seed[0], ...ops]
+      return c
+    }
+
+    it('accepts an opencode session, done and note flags, a close and a mesh', () => {
+      const c = withSeed(
+        { op: 'mesh' },
+        { op: 'status', session: 'o1', project: 'kitchen', doing: 'Baking', agent: 'opencode' },
+        { op: 'flag', session: 'o1', kind: 'done', title: 'Bread baked' },
+        { op: 'flag', session: 'g1', kind: 'note', title: 'Frost tonight' },
+        { op: 'flag', session: 'g1', kind: 'done', ref: 'gate', title: 'Gate hung', next_step: 'Check the new gate.' },
+        { op: 'flag', session: 'g1', kind: 'question', ref: 'soil', title: 'Which soil?', options: ['Loam', 'Compost'] },
+        { op: 'reply', ref: 'soil', text: 'Loam' },
+        { op: 'status', session: 'c1', project: 'cellar', doing: 'Sorting jars' },
+        { op: 'close', project: 'cellar' },
+      )
+      expect(validateCase(c)).toEqual([])
+    })
+
+    it('refuses an agent that is not claude-code, copilot or opencode', () => {
+      const c = withSeed({ op: 'status', session: 'o1', project: 'kitchen', doing: 'Baking', agent: 'cursor' })
+      expect(validateCase(c)).toEqual(['seed 2: status agent must be claude-code or copilot or opencode'])
+    })
+
+    it('refuses a flag kind the store does not know', () => {
+      const c = withSeed({ op: 'flag', session: 'g1', kind: 'milestone', title: 'Beds dug' })
+      expect(validateCase(c)).toEqual(['seed 2: flag kind must be question, done or note'])
+    })
+
+    it('refuses options on a done or note flag', () => {
+      const c = withSeed({ op: 'flag', session: 'g1', kind: 'note', title: 'Frost tonight', options: ['Cover', 'Leave'] })
+      expect(validateCase(c)).toEqual(['seed 2: flag options are only for a question'])
+    })
+
+    it('still needs a ref and options for a question', () => {
+      const c = withSeed({ op: 'flag', session: 'g1', kind: 'question', title: 'Which soil?' })
+      expect(validateCase(c)).toEqual(['seed 2: flag needs ref', 'seed 2: flag needs 2 to 4 options'])
+    })
+
+    it('refuses a close without a project', () => {
+      const c = withSeed({ op: 'close' })
+      expect(validateCase(c)).toEqual(['seed 2: close needs project'])
+    })
+
+    it('refuses a close of a project no session worked in before it', () => {
+      const c = withSeed({ op: 'close', project: 'cellar' }, { op: 'status', session: 'c1', project: 'cellar', doing: 'Sorting jars' })
+      expect(validateCase(c)).toEqual(['seed 2: close needs a session in cellar before it'])
+    })
+
+    it('refuses a flag or row in a project after its close', () => {
+      const c = withSeed(
+        { op: 'close', project: 'garden' },
+        { op: 'row', session: 'g1', board: 'Spring plan', label: 'Clear the beds', status: 'done' },
+      )
+      expect(validateCase(c)).toEqual(['seed 3: row in garden comes after its close, which would reopen it'])
+      const d = withSeed({ op: 'close', project: 'garden' })
+      d.steps = [...d.steps, { do: 'seed', op: 'flag', session: 'g1', kind: 'note', title: 'Frost tonight' }]
+      expect(validateCase(d)).toEqual(['step 4: seed flag in garden comes after its close, which would reopen it'])
+    })
+
+    it('refuses a second mesh', () => {
+      const c = withSeed({ op: 'mesh' }, { op: 'mesh' })
+      expect(validateCase(c)).toEqual(['seed 3: mesh is seeded once'])
+    })
+  })
+
   it('refuses a step limited to a view the case does not run', () => {
     const c = base()
     c.views = ['this-mac']

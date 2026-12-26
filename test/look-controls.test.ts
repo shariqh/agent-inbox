@@ -302,3 +302,22 @@ describe('counts and the segmented control (S14, S29)', () => {
     expect(rule(flat, '.settings-segment input:checked + span')).toBe('background: var(--app-switch-chosen-card); color: var(--app-text); box-shadow: var(--app-switch-chosen-shadow);')
   })
 })
+
+/** The answers block of a waiting plan step: Home's card, the deck card and Plans' row panel. */
+export const STEP = ':is(.nrow-card-compose, .lb-row-card, .row-panel) .options.row-options'
+/** Every inset that holds answer tiles: the session panel's ask and a waiting step's answers block. */
+export const ON_INSET = ':is(.sp-ask, :is(.nrow-card-compose, .lb-row-card, .row-panel) .options.row-options)'
+
+describe('answers in a waiting plan step and on an inset (S42)', () => {
+  it('rings only the answers of a waiting step, never the reply field', () => {
+    expect(rule(flat, STEP)).toBe('padding: var(--sp-2); border-radius: var(--radius-tile); background: var(--app-inset); box-shadow: inset 0 0 0 1px var(--app-border);')
+    expect(allRules(css).some((r) => /\.row-answer\b/.test(r.selector) && /background: var\(--app-inset\)/.test(r.body))).toBe(false)
+  })
+  it('takes the step greys on every inset, plain and recommended, with their hovers', () => {
+    expect(rule(flat, `${ON_INSET} .opt-pill`)).toBe('background: var(--app-step-answer);')
+    expect(rule(flat, `${ON_INSET} .opt-pill:not(.rec):hover`)).toBe('background: var(--app-step-answer-hover);')
+    expect(rule(flat, `${ON_INSET} .opt-pill.rec`)).toBe('background: var(--app-step-answer-rec);')
+    expect(rule(flat, `${ON_INSET} .opt-pill.rec:hover`)).toBe('background: var(--app-step-answer-rec-hover);')
+    expect(css.indexOf(`${ON_INSET} .opt-pill {`)).toBeLessThan(SLICE)
+  })
+})

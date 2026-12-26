@@ -3822,6 +3822,14 @@ span.hub-reconnecting::before { content: ""; display: inline-block; width: 7px; 
 /* the line says the page is reconnecting; the page's own "disconnected" would say it twice */
 body.hub-reconnecting #status { display: none; }
 
+/* A waiting plan step's answers sit in one inset block with a 1 px ring; the reply field stays outside it on the
+   card fill. The tiles in it, and the session panel's asks (already an inset), take the step greys. */
+:is(.nrow-card-compose, .lb-row-card, .row-panel) .options.row-options { padding: var(--sp-2); border-radius: var(--radius-tile); background: var(--app-inset); box-shadow: inset 0 0 0 1px var(--app-border); }
+:is(.sp-ask, :is(.nrow-card-compose, .lb-row-card, .row-panel) .options.row-options) .opt-pill { background: var(--app-step-answer); }
+:is(.sp-ask, :is(.nrow-card-compose, .lb-row-card, .row-panel) .options.row-options) .opt-pill:not(.rec):hover { background: var(--app-step-answer-hover); }
+:is(.sp-ask, :is(.nrow-card-compose, .lb-row-card, .row-panel) .options.row-options) .opt-pill.rec { background: var(--app-step-answer-rec); }
+:is(.sp-ask, :is(.nrow-card-compose, .lb-row-card, .row-panel) .options.row-options) .opt-pill.rec:hover { background: var(--app-step-answer-rec-hover); }
+
 /* UX pass, slice 1: the ask */
 /* An ask at rest is its question, one line of why and its answers; the rest sits behind one Details. */
 .card-sources { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: var(--sp-2) 0; color: var(--app-text-soft); font-size: var(--fs-meta); overflow-wrap: anywhere; }

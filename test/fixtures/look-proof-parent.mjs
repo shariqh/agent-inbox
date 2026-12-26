@@ -4,7 +4,7 @@
 // exits. It prints "ready" once it listens for the signal, and exits on its own after a minute.
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
-import { commandOf, recordPid } from '../../scripts/look-proof/env.mjs'
+import { commandOf, recordPid, startedOf } from '../../scripts/look-proof/env.mjs'
 
 const [runFolder] = process.argv.slice(2)
 const SLEEPER = join(import.meta.dirname, 'look-proof-sleeper.mjs')
@@ -12,7 +12,8 @@ const SLEEPER = join(import.meta.dirname, 'look-proof-sleeper.mjs')
 process.once('SIGTERM', () => {
   const child = spawn(process.execPath, [SLEEPER], { stdio: 'ignore' })
   child.once('spawn', () => {
-    recordPid(runFolder, { pid: child.pid, command: commandOf(process.execPath, [SLEEPER]), what: 'a child started late' })
+    const command = commandOf(process.execPath, [SLEEPER])
+    recordPid(runFolder, { pid: child.pid, command, started: startedOf(child.pid, command), what: 'a child started late' })
     child.unref()
     process.exit(0)
   })

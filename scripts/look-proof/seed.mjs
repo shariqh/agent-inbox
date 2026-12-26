@@ -15,7 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import Database from 'better-sqlite3'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { TSX, UnsafeRunError, assertSafe, checkPort, commandOf, recordPid, stopRecorded } from './env.mjs'
+import { TSX, UnsafeRunError, assertSafe, checkPort, commandOf, recordPid, startedOf, stopRecorded } from './env.mjs'
 
 const TAIL_BYTES = 8 * 1024
 // the most `age` may move a claim back: CLAIM_COLD_MS (src/store.ts) is 30 minutes, past which the claim reads as idle
@@ -35,8 +35,8 @@ const SEEDED = Object.freeze({
 /** The tool's options: the first is the recommended one. */
 const choices = (labels) => labels.map((label, i) => (i === 0 ? { label, recommended: true } : { label }))
 
-export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
-  /** @type {Map<string, { client: Client, transport: StdioClientTransport, pid: number, command: string, project: string, doing: string, tail: () => string }>} */
+export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) {
+  /** @type {Map<string, { client: Client, transport: StdioClientTransport, pid: number, command: string, started: string | null, project: string, doing: string, tail: () => string }>} */
   const sessions = new Map()
   const refs = {}
   const pids = []
@@ -73,9 +73,11 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
       await client.close()
       throw new Error(`the MCP server for session ${name} has no pid\n${tail()}`)
     }
-    recordPid(runRoot, { pid, command, what: `MCP server for session ${name} (${project})` })
+    // read now, while the server is surely the one just started: ps must show exactly its command
+    const started = startedOf(pid, command)
+    recordPid(runRoot, { pid, command, started, what: `MCP server for session ${name} (${project})` })
     pids.push(pid)
-    const session = { client, transport, pid, command, project, doing: '', tail }
+    const session = { client, transport, pid, command, started, project, doing: '', tail }
     sessions.set(name, session)
     return session
   }
@@ -189,13 +191,17 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
       for (const [name, session] of sessions) {
         sessions.delete(name)
         try {
-          const ours = session.transport.pid === null || stopRecorded(session.pid, session.command, () => {})
+          let other = null
+          const ours = session.transport.pid === null || stopRecorded(session.pid, { command: session.command, started: session.started }, () => {}, (text) => {
+            other = text
+            report?.(text)
+          })
           // ps no longer shows our server: give an exit that is still being reported a moment to land
           if (!ours) await delay(CLOSE_GRACE_MS)
           if (ours || session.transport.pid === null) {
             await session.client.close()
           } else {
-            problems.push(`pid ${session.pid} (session ${name}) is no longer the MCP server this run started, so it was left alone`)
+            problems.push(other ?? `pid ${session.pid} (session ${name}) is no longer the MCP server this run started, so it was left alone`)
           }
         } catch (error) {
           problems.push(`session ${name} (pid ${session.pid}) did not close: ${message(error)}`)

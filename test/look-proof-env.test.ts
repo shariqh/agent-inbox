@@ -22,6 +22,8 @@ import {
   chromeEnv,
   commandOf,
   forbiddenRoots,
+  leftAlone,
+  startedOf,
   isOurProcess,
   macPaths,
   makeRun,
@@ -404,24 +406,41 @@ describe('releasePorts', () => {
 })
 
 describe('isOurProcess', () => {
-  it('matches the pid and the whole recorded command only', () => {
+  const T1 = 'Fri Dec 25 17:35:45 2026'
+  const T2 = 'Fri Dec 25 17:35:46 2026'
+
+  it('matches the pid, the whole recorded command and the recorded start time only', () => {
     const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
     const command = commandOf(chrome, ['--headless', '--user-data-dir=/private/tmp/look-proof-AbC123/chrome'])
-    const line = ` 4242 ${command}`
-    expect(isOurProcess(line, 4242, command)).toBe(true)
-    expect(isOurProcess(line, 4243, command)).toBe(false)
-    expect(isOurProcess(' 4242 /usr/bin/other', 4242, command)).toBe(false)
-    expect(isOurProcess('', 4242, command)).toBe(false)
+    const line = ` 4242 ${T1} ${command}`
+    expect(isOurProcess(line, 4242, { command, started: T1 })).toBe(true)
+    expect(isOurProcess(line, 4243, { command, started: T1 })).toBe(false)
+    expect(isOurProcess(` 4242 ${T1} /usr/bin/other`, 4242, { command, started: T1 })).toBe(false)
+    expect(isOurProcess('', 4242, { command, started: T1 })).toBe(false)
+    expect(isOurProcess('garbage', 4242, { command, started: T1 })).toBe(false)
+  })
+
+  it('refuses the same command that started at another time: a pid another run reused', () => {
+    const command = commandOf('/usr/local/bin/node', ['--import', 'file:///repo/node_modules/tsx/dist/loader.mjs', 'src/viewer-server.ts'])
+    expect(isOurProcess(` 4242 ${T2} ${command}`, 4242, { command, started: T1 })).toBe(false)
+    expect(isOurProcess(` 4242 ${T1} ${command}`, 4242, { command, started: T1 })).toBe(true)
+  })
+
+  it('refuses when no start time was recorded, as for an older record', () => {
+    const command = '/usr/bin/node src/viewer-server.ts'
+    expect(isOurProcess(` 4242 ${T1} ${command}`, 4242, { command })).toBe(false)
+    expect(isOurProcess(` 4242 ${T1} ${command}`, 4242, { command, started: '' })).toBe(false)
+    expect(isOurProcess(` 4242 ${T1} ${command}`, 4242, { command, started: undefined })).toBe(false)
   })
 
   it('refuses a process whose command differs after the executable', () => {
     const node = '/usr/local/bin/node'
     const viewer = commandOf(node, ['--import', 'file:///repo/node_modules/tsx/dist/loader.mjs', 'src/viewer-server.ts'])
     // the same node running another program, the same program with more arguments, or the executable alone
-    expect(isOurProcess(` 4242 ${node} /elsewhere/server.mjs`, 4242, viewer)).toBe(false)
-    expect(isOurProcess(` 4242 ${viewer} --port 4400`, 4242, viewer)).toBe(false)
-    expect(isOurProcess(` 4242 ${node}`, 4242, viewer)).toBe(false)
-    expect(isOurProcess(` 4242 ${viewer}`, 4242, node)).toBe(false)
+    expect(isOurProcess(` 4242 ${T1} ${node} /elsewhere/server.mjs`, 4242, { command: viewer, started: T1 })).toBe(false)
+    expect(isOurProcess(` 4242 ${T1} ${viewer} --port 4400`, 4242, { command: viewer, started: T1 })).toBe(false)
+    expect(isOurProcess(` 4242 ${T1} ${node}`, 4242, { command: viewer, started: T1 })).toBe(false)
+    expect(isOurProcess(` 4242 ${T1} ${viewer}`, 4242, { command: node, started: T1 })).toBe(false)
   })
 
   it('commandOf joins the executable and its arguments with spaces, as ps shows them', () => {
@@ -431,14 +450,23 @@ describe('isOurProcess', () => {
 })
 
 describe('recordPid', () => {
-  it('recordPid keeps every entry', () => {
+  it('recordPid keeps every entry, with the start time when there is one', () => {
     const { root } = setup()
-    recordPid(root, { pid: 4242, command: '/usr/bin/node src/viewer-server.ts', what: 'viewer laptop' })
+    recordPid(root, { pid: 4242, command: '/usr/bin/node src/viewer-server.ts', started: 'Fri Dec 25 17:35:45 2026', what: 'viewer laptop' })
     recordPid(root, { pid: 4243, command: '/usr/bin/chrome --headless', what: 'chrome' })
     expect(JSON.parse(readFileSync(join(root, 'pids.json'), 'utf8'))).toEqual([
-      { pid: 4242, command: '/usr/bin/node src/viewer-server.ts', what: 'viewer laptop' },
+      { pid: 4242, command: '/usr/bin/node src/viewer-server.ts', started: 'Fri Dec 25 17:35:45 2026', what: 'viewer laptop' },
       { pid: 4243, command: '/usr/bin/chrome --headless', what: 'chrome' },
     ])
+  })
+
+  it('keeps the pid, command and what that an older reader takes from each entry', () => {
+    const { root } = setup()
+    recordPid(root, { pid: 4242, command: '/usr/bin/node x.mjs', started: 'Fri Dec 25 17:35:45 2026', what: 'a' })
+    const [entry] = JSON.parse(readFileSync(join(root, 'pids.json'), 'utf8')) as Array<Record<string, unknown>>
+    expect(Object.keys(entry!).sort()).toEqual(['command', 'pid', 'started', 'what'])
+    expect(typeof entry!.pid).toBe('number')
+    expect(typeof entry!.command).toBe('string')
   })
 })
 
@@ -487,38 +515,137 @@ describe('the run folder and Chrome refuse a forbidden root before anything star
 })
 
 describe('stopRecorded', () => {
-  let child: ChildProcess | null = null
+  let children: ChildProcess[] = []
   afterEach(async () => {
-    // only this test's own child, by its handle
-    if (child && child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGKILL')
-      await once(child, 'exit')
+    // only this test's own children, by their handles
+    for (const child of children) {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL')
+        await once(child, 'exit')
+      }
     }
-    child = null
+    children = []
   })
 
-  it('signals only the pid running the whole recorded command, and nothing once it is gone', async () => {
-    const args = ['-e', 'setTimeout(() => {}, 30000)']
-    child = spawn(process.execPath, args, { env: { PATH: process.env.PATH ?? '' }, stdio: 'ignore' })
+  async function start(args: string[]): Promise<ChildProcess> {
+    const child = spawn(process.execPath, args, { env: { PATH: process.env.PATH ?? '' }, stdio: 'ignore' })
+    children.push(child)
     await once(child, 'spawn')
+    return child
+  }
+  const SLEEP = ['-e', 'setTimeout(() => {}, 30000)']
+
+  it('signals only the pid running the whole recorded command, and nothing once it is gone', async () => {
+    const child = await start(SLEEP)
     const pid = child.pid!
     const exited = once(child, 'exit')
-    const command = commandOf(process.execPath, args)
+    const command = commandOf(process.execPath, SLEEP)
+    const started = startedOf(pid, command)
+    expect(started).toMatch(/^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4}$/)
 
     const wrong = vi.fn()
-    expect(stopRecorded(pid, '/usr/bin/false', wrong)).toBe(false)
+    const quiet = () => {}
+    expect(stopRecorded(pid, { command: '/usr/bin/false', started: started! }, wrong, quiet)).toBe(false)
     // a stale id that another node program now holds: the same executable, another script
-    expect(stopRecorded(pid, commandOf(process.execPath, ['/elsewhere/server.mjs']), wrong)).toBe(false)
-    expect(stopRecorded(pid, process.execPath, wrong)).toBe(false)
+    expect(stopRecorded(pid, { command: commandOf(process.execPath, ['/elsewhere/server.mjs']), started: started! }, wrong, quiet)).toBe(false)
+    expect(stopRecorded(pid, { command: process.execPath, started: started! }, wrong, quiet)).toBe(false)
     expect(wrong).not.toHaveBeenCalled()
 
-    const right = vi.fn(() => child!.kill('SIGTERM'))
-    expect(stopRecorded(pid, command, right)).toBe(true)
+    const right = vi.fn(() => child.kill('SIGTERM'))
+    expect(stopRecorded(pid, { command, started: started! }, right)).toBe(true)
     expect(right).toHaveBeenCalledTimes(1)
     await exited
 
     const late = vi.fn()
-    expect(stopRecorded(pid, command, late)).toBe(false)
+    expect(stopRecorded(pid, { command, started: started! }, late)).toBe(false)
     expect(late).not.toHaveBeenCalled()
+  })
+
+  it('says which pid it left alone and what ps showed there, and says nothing for a pid that is gone', async () => {
+    const child = await start(SLEEP)
+    const pid = child.pid!
+    const recorded = commandOf(process.execPath, ['/elsewhere/server.mjs'])
+    const started = startedOf(pid, commandOf(process.execPath, SLEEP))!
+
+    const said: string[] = []
+    const signal = vi.fn()
+    expect(stopRecorded(pid, { command: recorded, started }, signal, (text: string) => said.push(text))).toBe(false)
+    expect(signal).not.toHaveBeenCalled()
+    expect(said).toHaveLength(1)
+    expect(said[0]).toContain(`pid ${pid} `)
+    // another program's arguments are never repeated: only its executable and start time
+    expect(said[0]).toContain(`ps shows ${process.execPath} (started ${started}`)
+    expect(said[0]).not.toContain('setTimeout')
+    expect(said[0]).toContain(`recorded ${recorded}`)
+
+    const exited = once(child, 'exit')
+    child.kill('SIGKILL')
+    await exited
+    said.length = 0
+    expect(stopRecorded(pid, { command: recorded, started }, signal, (text: string) => said.push(text))).toBe(false)
+    expect(said).toEqual([])
+  })
+
+  it('repeats nothing of a line it cannot read, and only the executable of one it can', () => {
+    const recorded = { command: '/usr/bin/node /srv/run/server.mjs', started: 'Mon Nov 23 01:49:39 2026' }
+    expect(leftAlone(7, 'unexpected --token=hunter2', recorded)).not.toContain('hunter2')
+    const said = leftAlone(7, '    7 Tue Nov 24 02:00:00 2026 /usr/bin/other --token=hunter2', recorded)
+    expect(said).toContain('/usr/bin/other (started Tue Nov 24 02:00:00 2026')
+    expect(said).not.toContain('hunter2')
+    expect(said).toContain(`recorded ${recorded.command} (started ${recorded.started})`)
+  })
+
+  it('shows the whole command however long, whatever the width of the terminal', async () => {
+    const args = ['-e', `setTimeout(() => {}, 30000) // ${'x'.repeat(3000)}`]
+    const child = await start(args)
+    const command = commandOf(process.execPath, args)
+    const right = vi.fn(() => child.kill('SIGTERM'))
+    expect(stopRecorded(child.pid!, { command, started: startedOf(child.pid!, command)! }, right)).toBe(true)
+  })
+
+  it("refuses another run's child that has the same command, with a pid it was recorded under", async () => {
+    // two children of one command, as two runs from one checkout start; B stands in for a process that was
+    // given A's pid after A ended
+    const a = await start(SLEEP)
+    await new Promise((done) => setTimeout(done, 1_100))
+    const b = await start(SLEEP)
+    const command = commandOf(process.execPath, SLEEP)
+    const ofA = startedOf(a.pid!, command)!
+    const ofB = startedOf(b.pid!, command)!
+    expect(ofA).not.toBe(ofB)
+
+    const said: string[] = []
+    const signal = vi.fn()
+    expect(stopRecorded(b.pid!, { command, started: ofA }, signal, (text: string) => said.push(text))).toBe(false)
+    expect(signal).not.toHaveBeenCalled()
+    expect(said).toHaveLength(1)
+    expect(said[0]).toContain(`pid ${b.pid}`)
+    expect(said[0]).toContain(ofB)
+    expect(said[0]).toContain(ofA)
+
+    const own = vi.fn(() => b.kill('SIGTERM'))
+    expect(stopRecorded(b.pid!, { command, started: ofB }, own)).toBe(true)
+  })
+
+  it('leaves a process alone when no start time was recorded for it, and says so', async () => {
+    const child = await start(SLEEP)
+    const said: string[] = []
+    const signal = vi.fn()
+    expect(stopRecorded(child.pid!, { command: commandOf(process.execPath, SLEEP) }, signal, (text: string) => said.push(text))).toBe(false)
+    expect(signal).not.toHaveBeenCalled()
+    expect(said).toHaveLength(1)
+    expect(said[0]).toContain(`pid ${child.pid}`)
+    expect(said[0]).toContain('no recorded start time')
+  })
+
+  it('startedOf gives the start time only for the recorded command, and null for a pid that is gone', async () => {
+    const child = await start(SLEEP)
+    const command = commandOf(process.execPath, SLEEP)
+    expect(startedOf(child.pid!, command)).toEqual(expect.any(String))
+    expect(startedOf(child.pid!, '/usr/bin/false')).toBeNull()
+    const exited = once(child, 'exit')
+    child.kill('SIGKILL')
+    await exited
+    expect(startedOf(child.pid!, command)).toBeNull()
   })
 })

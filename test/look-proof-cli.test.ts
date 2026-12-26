@@ -447,9 +447,12 @@ describe('emptyMeasure', () => {
     expect(emptyMeasure({ ...base, controls: 0 })).toEqual(['no control under main to check for overlap'])
   })
 
-  it('fails a colours check that read no colour', () => {
-    expect(emptyMeasure({ ...base, checks: ['colours'], colours: 0 })).toEqual(['no colour under main could be read'])
-    expect(emptyMeasure({ ...base, checks: ['colours'], colours: 4 })).toEqual([])
+  it('fails a colours check that read no colour, found or not', () => {
+    expect(emptyMeasure({ ...base, checks: ['colours'], colours: 0, unmeasuredColours: 0 }))
+      .toEqual(['no colour under main could be read (0 found, 0 unmeasured)'])
+    expect(emptyMeasure({ ...base, checks: ['colours'], colours: 3, unmeasuredColours: 3 }))
+      .toEqual(['no colour under main could be read (3 found, 3 unmeasured)'])
+    expect(emptyMeasure({ ...base, checks: ['colours'], colours: 4, unmeasuredColours: 3 })).toEqual([])
   })
 })
 
@@ -661,7 +664,12 @@ describe('STEPS', () => {
     expect((r.failures as { colours: unknown[] }).colours).toHaveLength(1)
 
     const none = await measureWith([])
-    expect(none.problems[0]).toBe('no colour under main could be read')
+    expect(none.problems[0]).toBe('no colour under main could be read (0 found, 0 unmeasured)')
+
+    // a colour the tool cannot read counts as found but not read
+    const unread = await measureWith([{ ...wash, colour: null }])
+    expect(unread.problems[0]).toBe('no colour under main could be read (1 found, 1 unmeasured)')
+    expect(unread.unmeasured).toEqual([{ path: 'main > div#row', reason: 'a colour the tool cannot read' }])
   })
 })
 

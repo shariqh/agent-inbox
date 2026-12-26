@@ -311,14 +311,16 @@ const stepPassed = (step) => step.ok && (step.during ?? []).every(stepPassed)
  * case declares marks), a colours check that read no colour, an overlap check with no control. Clipping is not
  * here: no clipped candidate is the pass.
  */
-export function emptyMeasure({ scope, checks, scoped, texts, unmeasuredTexts, controls, marks, unmeasuredMarks, colours }) {
+export function emptyMeasure({ scope, checks, scoped, texts, unmeasuredTexts, controls, marks, unmeasuredMarks, colours, unmeasuredColours = 0 }) {
   if (scoped === 0) return [`nothing matches ${scope}`]
   const problems = []
   if (checks.includes('contrast')) {
     if (texts - unmeasuredTexts <= 0) problems.push(`no text under ${scope} could be measured for contrast (${texts} found, ${unmeasuredTexts} unmeasured)`)
     if (marks !== undefined && marks - unmeasuredMarks <= 0) problems.push(`no mark could be measured for contrast (${marks} found, ${unmeasuredMarks} unmeasured)`)
   }
-  if (checks.includes('colours') && colours === 0) problems.push(`no colour under ${scope} could be read`)
+  if (checks.includes('colours') && colours !== undefined && colours - unmeasuredColours <= 0) {
+    problems.push(`no colour under ${scope} could be read (${colours} found, ${unmeasuredColours} unmeasured)`)
+  }
   if (checks.includes('overlap') && controls === 0) problems.push(`no control under ${scope} to check for overlap`)
   return problems
 }
@@ -561,6 +563,7 @@ export const STEPS = {
       failures.colours = colours.failures
       unmeasured.push(...colours.unmeasured)
       empty.colours = samples.length
+      empty.unmeasuredColours = colours.unmeasured.length
       for (const f of colours.failures) problems.push(`colour ${f.colour} at ${f.path} (${f.properties.join(', ')})`)
     }
     if (step.checks.includes('cvd') && atRest) {

@@ -87,8 +87,9 @@ export function emptyMeasure(o: {
   /** Only when the case declares marks. */
   marks?: number
   unmeasuredMarks?: number
-  /** How many colour samples a colours check read. */
+  /** How many colour samples a colours check found, and how many of them it could not read. */
   colours?: number
+  unmeasuredColours?: number
 }): string[]
 /** Each theme's palette from a token file, read on the first call only; the same object for the same theme. */
 export function paletteReader(file: string): (theme: Theme) => Palette

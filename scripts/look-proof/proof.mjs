@@ -28,7 +28,7 @@ import { attachPage, closeStartTabs, openPage } from './cdp.mjs'
 import { SIZES, THEMES, VIEWS, expandCase, fill, loadCase, stepsFor } from './cases.mjs'
 import {
   UnsafeRunError, assertSafe, checkAttach, checkOutside, checkPort, checkRun, childEnv, forbiddenRoots, makeRun, pickPort,
-  portIsFree, releasePorts, resolvedPath, startChrome, startViewer,
+  portIsFree, releasePorts, reportToStderr, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
   USED_METHODS, aimPress, boxesOf, clippedText, collectClips, collectControls, collectMarks, collectTexts, contrastFailures,
@@ -221,7 +221,7 @@ export function emptyMeasure({ scope, checks, scoped, texts, unmeasuredTexts, co
 }
 
 /** The report: each combination with its steps, the unmeasured samples lifted out with their combination id. */
-export function reportOf(results, { commit, runRoot, pids }) {
+export function reportOf(results, { commit, runRoot, pids, cleanup = [] }) {
   const unmeasured = []
   const lift = (step, top, combo) => {
     const { unmeasured: samples, during, ...rest } = step
@@ -233,7 +233,7 @@ export function reportOf(results, { commit, runRoot, pids }) {
     const ok = r.error === undefined && steps.length > 0 && steps.every(stepPassed)
     return { id: r.id, ok, gutter: r.gutter, steps, ...(r.error === undefined ? {} : { error: r.error }) }
   })
-  return { tool: 'look-proof', commit, runRoot, ok: combos.length > 0 && combos.every((c) => c.ok), combos, unmeasured, pids }
+  return { tool: 'look-proof', commit, runRoot, ok: combos.length > 0 && combos.every((c) => c.ok), combos, unmeasured, pids, cleanup }
 }
 
 // Page functions, sent as `(${fn})(window, ...args)`: no outer names.
@@ -535,6 +535,12 @@ async function runProof(o, log) {
   const taken = new Set()
   const used = new Set()
   const pids = []
+  // each recorded pid the clean-up found alive with another command and left alone, said on stderr and kept for the report
+  const cleanup = []
+  const report = (text) => {
+    cleanup.push(text)
+    reportToStderr(text)
+  }
   const ownerToken = randomBytes(16).toString('hex')
   mkdirSync(o.out, { recursive: true })
 
@@ -565,7 +571,7 @@ async function runProof(o, log) {
     let devtoolsPort = o.attach
     if (!attach) {
       devtoolsPort = await pickPort(portIsFree, taken, used)
-      const chrome = await startChrome({ chrome: o.chrome, port: devtoolsPort, runRoot, forbidden })
+      const chrome = await startChrome({ chrome: o.chrome, port: devtoolsPort, runRoot, forbidden, report })
       pids.push(chrome.pid)
       track(() => chrome.stop())
     }
@@ -614,7 +620,7 @@ async function runProof(o, log) {
             writeRemoteSetting(env, remoteSetting({ viewerPort, port: remotePort, ownerSecret, guestSecret, taken }), guard)
             who = combo.view === 'guest' ? { login: HUB.guestLogin, secret: guestSecret } : { login: HUB.login, secret: ownerSecret }
           }
-          const viewer = await startViewer({ repo: REPO, runRoot, env, forbidden })
+          const viewer = await startViewer({ repo: REPO, runRoot, env, forbidden, report })
           pids.push(viewer.pid)
           viewerStop = track(() => viewer.stop())
           if (who !== null) {
@@ -622,7 +628,7 @@ async function runProof(o, log) {
             proxyStop = track(() => proxy.close())
           }
         }
-        seeder = createSeeder({ repo: REPO, runRoot, env, guard, viewerPort })
+        seeder = createSeeder({ repo: REPO, runRoot, env, guard, viewerPort, report })
         seederStop = track(() => seeder.close())
         for (const op of combo.case.seed) await seeder.apply(op)
         // the app's viewer must read the store this run seeded, not another one
@@ -690,11 +696,11 @@ async function runProof(o, log) {
     process.off('SIGTERM', onSignal)
     log(`run folder: ${runRoot}`)
   }
-  const report = reportOf(results, { commit: commitOf(), runRoot, pids })
+  const finished = reportOf(results, { commit: commitOf(), runRoot, pids, cleanup })
   const file = join(o.out, 'report.json')
-  writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`)
+  writeFileSync(file, `${JSON.stringify(finished, null, 2)}\n`)
   log(`report: ${file}`)
-  return report
+  return finished
 }
 
 /** The `surfaces` command: prints the list of tests per surface, or with `--write` writes it into the design folder. */

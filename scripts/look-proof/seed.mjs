@@ -35,7 +35,7 @@ const SEEDED = Object.freeze({
 /** The tool's options: the first is the recommended one. */
 const choices = (labels) => labels.map((label, i) => (i === 0 ? { label, recommended: true } : { label }))
 
-export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
+export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) {
   /** @type {Map<string, { client: Client, transport: StdioClientTransport, pid: number, command: string, project: string, doing: string, tail: () => string }>} */
   const sessions = new Map()
   const refs = {}
@@ -189,13 +189,17 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
       for (const [name, session] of sessions) {
         sessions.delete(name)
         try {
-          const ours = session.transport.pid === null || stopRecorded(session.pid, session.command, () => {})
+          let other = null
+          const ours = session.transport.pid === null || stopRecorded(session.pid, session.command, () => {}, (text) => {
+            other = text
+            report?.(text)
+          })
           // ps no longer shows our server: give an exit that is still being reported a moment to land
           if (!ours) await delay(CLOSE_GRACE_MS)
           if (ours || session.transport.pid === null) {
             await session.client.close()
           } else {
-            problems.push(`pid ${session.pid} (session ${name}) is no longer the MCP server this run started, so it was left alone`)
+            problems.push(other ?? `pid ${session.pid} (session ${name}) is no longer the MCP server this run started, so it was left alone`)
           }
         } catch (error) {
           problems.push(`session ${name} (pid ${session.pid}) did not close: ${message(error)}`)

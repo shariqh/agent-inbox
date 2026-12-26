@@ -506,10 +506,10 @@ describe('stopRecorded', () => {
     const command = commandOf(process.execPath, args)
 
     const wrong = vi.fn()
-    expect(stopRecorded(pid, '/usr/bin/false', wrong)).toBe(false)
+    expect(stopRecorded(pid, '/usr/bin/false', wrong, () => {})).toBe(false)
     // a stale id that another node program now holds: the same executable, another script
-    expect(stopRecorded(pid, commandOf(process.execPath, ['/elsewhere/server.mjs']), wrong)).toBe(false)
-    expect(stopRecorded(pid, process.execPath, wrong)).toBe(false)
+    expect(stopRecorded(pid, commandOf(process.execPath, ['/elsewhere/server.mjs']), wrong, () => {})).toBe(false)
+    expect(stopRecorded(pid, process.execPath, wrong, () => {})).toBe(false)
     expect(wrong).not.toHaveBeenCalled()
 
     const right = vi.fn(() => child!.kill('SIGTERM'))
@@ -520,5 +520,37 @@ describe('stopRecorded', () => {
     const late = vi.fn()
     expect(stopRecorded(pid, command, late)).toBe(false)
     expect(late).not.toHaveBeenCalled()
+  })
+
+  it('says which pid it left alone and what ps showed there, and says nothing for a pid that is gone', async () => {
+    const args = ['-e', 'setTimeout(() => {}, 30000)']
+    child = spawn(process.execPath, args, { env: { PATH: process.env.PATH ?? '' }, stdio: 'ignore' })
+    await once(child, 'spawn')
+    const pid = child.pid!
+    const recorded = commandOf(process.execPath, ['/elsewhere/server.mjs'])
+
+    const said: string[] = []
+    const signal = vi.fn()
+    expect(stopRecorded(pid, recorded, signal, (text: string) => said.push(text))).toBe(false)
+    expect(signal).not.toHaveBeenCalled()
+    expect(said).toHaveLength(1)
+    expect(said[0]).toContain(`pid ${pid} `)
+    expect(said[0]).toContain(`ps shows ${commandOf(process.execPath, args)}`)
+    expect(said[0]).toContain(`recorded ${recorded}`)
+
+    const exited = once(child, 'exit')
+    child.kill('SIGKILL')
+    await exited
+    said.length = 0
+    expect(stopRecorded(pid, recorded, signal, (text: string) => said.push(text))).toBe(false)
+    expect(said).toEqual([])
+  })
+
+  it('shows the whole command however long, whatever the width of the terminal', async () => {
+    const args = ['-e', `setTimeout(() => {}, 30000) // ${'x'.repeat(3000)}`]
+    child = spawn(process.execPath, args, { env: { PATH: process.env.PATH ?? '' }, stdio: 'ignore' })
+    await once(child, 'spawn')
+    const right = vi.fn(() => child!.kill('SIGTERM'))
+    expect(stopRecorded(child.pid!, commandOf(process.execPath, args), right)).toBe(true)
   })
 })

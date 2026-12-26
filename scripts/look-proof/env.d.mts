@@ -56,11 +56,21 @@ export function commandOf(executable: string, args: readonly string[]): string
 /** True only when the `ps -o pid=,command=` line shows `pid` running exactly `command`. */
 export function isOurProcess(psLine: string, pid: number, command: string): boolean
 export function recordPid(runRoot: string, entry: { pid: number; command: string; what: string }): void
-export function stopRecorded(pid: number, command: string, signal: () => void): boolean
+/** What `ps -ww -o pid=,command= -p <pid>` shows for `pid` (its first line, whole however wide the terminal); null when there is no such process. */
+export function psLine(pid: number): string | null
+/** The sentence for a recorded pid that is alive with another command: the pid, what ps shows, and what was recorded. */
+export function leftAlone(pid: number, line: string, command: string): string
+/** One line on stderr; a closed stderr is not an error. */
+export function reportToStderr(text: string): void
+/**
+ * Calls `signal` only when `ps` shows `pid` still running exactly `command`; false when it is gone or someone else's.
+ * A pid that is alive with another command is reported through `report` (stderr by default).
+ */
+export function stopRecorded(pid: number, command: string, signal: () => void, report?: (text: string) => void): boolean
 
 export function makeRun(forbidden?: string[]): string
 
 export type Started = { pid: number; command: string; tail(): string; stop(): Promise<void> }
-export function startViewer(o: { repo: string; runRoot: string; env: Record<string, string>; forbidden: string[] }): Promise<Started>
+export function startViewer(o: { repo: string; runRoot: string; env: Record<string, string>; forbidden: string[]; report?: (text: string) => void }): Promise<Started>
 export function CHROME_ARGS(port: number, runRoot: string): string[]
-export function startChrome(o: { chrome: string; port: number; runRoot: string; forbidden?: string[] }): Promise<Started>
+export function startChrome(o: { chrome: string; port: number; runRoot: string; forbidden?: string[]; report?: (text: string) => void }): Promise<Started>

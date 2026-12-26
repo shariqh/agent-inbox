@@ -253,6 +253,12 @@ describe('reportOf', () => {
     ])
   })
 
+  it('carries what the clean-up left alone, and an empty list when it left nothing', () => {
+    const left = ['pid 4242 is not the process this run recorded, so it was left alone: ps shows /usr/bin/other, the recorded /usr/bin/node src/viewer-server.ts']
+    expect(reportOf([], { ...meta, cleanup: left }).cleanup).toEqual(left)
+    expect(reportOf([], meta).cleanup).toEqual([])
+  })
+
   it('reportOf is not ok when one step of one combination fails', () => {
     const results: ComboResult[] = [
       { id: 'a', gutter: 0, steps: [passed(1), passed(2)] },

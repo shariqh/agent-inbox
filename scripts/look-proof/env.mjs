@@ -305,16 +305,46 @@ export function recordPid(runRoot, entry) {
   renameSync(partial, file)
 }
 
-/** Calls `signal` only when `ps` shows `pid` still running exactly `command`; false when it is gone or someone else's. */
-export function stopRecorded(pid, command, signal) {
-  let line
+// how much of another program's command a report may repeat
+const SHOWN_MAX = 200
+
+/** What `ps` shows for `pid` right now, as one `pid command` line, whole however wide the terminal; null when there is no such process. */
+export function psLine(pid) {
   try {
-    line = execFileSync('/bin/ps', ['-o', 'pid=,command=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    return execFileSync('/bin/ps', ['-ww', '-o', 'pid=,command=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n')[0] ?? ''
   } catch (error) {
-    if (error && typeof error === 'object' && 'status' in error && error.status === 1) return false
+    if (error && typeof error === 'object' && 'status' in error && error.status === 1) return null
     throw error
   }
-  if (!isOurProcess(line.split('\n')[0] ?? '', pid, command)) return false
+}
+
+/** The sentence for a recorded pid that is alive with another command: the pid, what ps shows, what was recorded. */
+export function leftAlone(pid, line, command) {
+  const shown = (/^\s*\d+\s+(.*)$/.exec(line)?.[1] ?? line).trim()
+  const cut = (text) => (text.length > SHOWN_MAX ? `${text.slice(0, SHOWN_MAX)}...` : text)
+  return `pid ${pid} is not the process this run recorded, so it was left alone: ps shows ${cut(shown)}, the recorded ${cut(command)}`
+}
+
+/** One line on stderr, for a report that has no better place; a closed stderr is not an error. */
+export function reportToStderr(text) {
+  try {
+    process.stderr.write(`look-proof: ${text}\n`)
+  } catch {
+    // a closed stderr has nowhere to say it
+  }
+}
+
+/**
+ * Calls `signal` only when `ps` shows `pid` still running exactly `command`; false when it is gone or someone else's.
+ * A pid that is alive with another command is reported through `report` (stderr by default): the pid and what ps shows.
+ */
+export function stopRecorded(pid, command, signal, report = reportToStderr) {
+  const line = psLine(pid)
+  if (line === null) return false
+  if (!isOurProcess(line, pid, command)) {
+    if (line.trim() !== '') report(leftAlone(pid, line, command))
+    return false
+  }
   signal()
   return true
 }
@@ -339,11 +369,12 @@ const READY_STEP_MS = 100
 const READY_LIMIT_MS = 30_000
 
 /**
- * Spawns one child, records its pid, and keeps the last 8 KiB of its output. Once the child has printed a line
+ * Spawns one child, records its pid, and keeps the last 8 KiB of its output. A stop that finds its pid alive with
+ * another command says so through `report`. Once the child has printed a line
  * matching `printed`, `ready(match)` is asked every 100 ms until it is true; a child that exits first, or is
  * not ready in 30 s, fails with its tail.
  */
-async function startChild({ executable, args, options, runRoot, what, printed, ready }) {
+async function startChild({ executable, args, options, runRoot, what, printed, ready, report }) {
   const child = spawn(executable, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
   const last = (buffer) => (buffer.length > TAIL_BYTES ? buffer.subarray(buffer.length - TAIL_BYTES) : buffer)
   let output = Buffer.alloc(0)
@@ -379,9 +410,9 @@ async function startChild({ executable, args, options, runRoot, what, printed, r
     tail,
     async stop() {
       if (exited) return
-      if (!stopRecorded(pid, command, () => child.kill('SIGTERM'))) return
+      if (!stopRecorded(pid, command, () => child.kill('SIGTERM'), report)) return
       if (await exitWithin(STOP_WAIT_MS)) return
-      if (!stopRecorded(pid, command, () => child.kill('SIGKILL'))) return
+      if (!stopRecorded(pid, command, () => child.kill('SIGKILL'), report)) return
       await exitWithin(STOP_WAIT_MS)
     },
   }
@@ -406,7 +437,7 @@ async function answers(url) {
 }
 
 /** One viewer from the worktree, on the environment checkRun just accepted. */
-export async function startViewer({ repo, runRoot, env, forbidden }) {
+export async function startViewer({ repo, runRoot, env, forbidden, report }) {
   assertSafe(checkRun(env, { runRoot, forbidden }))
   const port = env.AGENT_INBOX_PORT
   // the printed line (src/viewer-server.ts) proves the answer comes from this child, not a leftover viewer on the port
@@ -415,6 +446,7 @@ export async function startViewer({ repo, runRoot, env, forbidden }) {
     args: ['--import', TSX, 'src/viewer-server.ts'],
     options: { cwd: repo, env },
     runRoot,
+    report,
     what: `viewer ${env.AGENT_INBOX_MACHINE} on ${port}`,
     printed: new RegExp(`^agent-inbox viewer on http://127\\.0\\.0\\.1:${port}$`, 'm'),
     ready: async () => (await answers(`http://127.0.0.1:${port}/api/version`)) !== null,
@@ -452,7 +484,7 @@ export function CHROME_ARGS(port, runRoot) {
 }
 
 /** One headless Chrome on `port`, with its own home and profile inside a run folder that lies outside every forbidden root. */
-export async function startChrome({ chrome, port, runRoot, forbidden = forbiddenRoots() }) {
+export async function startChrome({ chrome, port, runRoot, forbidden = forbiddenRoots(), report }) {
   const problem = checkPort(port)
   if (problem) throw new UnsafeRunError(problem)
   assertSafe(checkOutside(runRoot, forbidden, 'the run folder'))
@@ -463,6 +495,7 @@ export async function startChrome({ chrome, port, runRoot, forbidden = forbidden
     args: CHROME_ARGS(port, runRoot),
     options: { env: chromeEnv(runRoot) },
     runRoot,
+    report,
     what: `Chrome on ${port}`,
     printed: new RegExp(`^DevTools listening on (ws://127\\.0\\.0\\.1:${port}/devtools/browser/\\S+)`, 'm'),
     ready: async (match) => {

@@ -39,6 +39,8 @@ export type Report = {
   combos: Array<{ id: string; ok: boolean; gutter: number | null; steps: StepResult[]; error?: string }>
   unmeasured: Array<{ combo: string; step: number; path: string; text?: string; reason: string }>
   pids: number[]
+  /** What the clean-up left alone: each recorded pid found alive with another command, as the tool said on stderr. */
+  cleanup: string[]
 }
 
 /** `ok` only when the press landed and its click was trusted; an untrusted landing has its own problem sentence. */
@@ -66,7 +68,7 @@ export function emptyMeasure(o: {
   marks?: number
   unmeasuredMarks?: number
 }): string[]
-export function reportOf(results: ComboResult[], meta: { commit: string; runRoot: string; pids: number[] }): Report
+export function reportOf(results: ComboResult[], meta: { commit: string; runRoot: string; pids: number[]; cleanup?: string[] }): Report
 /** `surfaces [--write]`: prints the Markdown of the tests that pin each surface, or writes it to design/one-at-a-time/tests-by-surface.md. */
 export function surfacesCommand(argv: string[], print?: (text: string) => void): void
 export function main(argv: string[]): Promise<void>

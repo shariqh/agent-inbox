@@ -12,7 +12,7 @@ describe('the editorial desk shell', () => {
     expect(css).toMatch(/:root\s*\{[^}]*color-scheme:\s*light\s*;/s)
     expect(html).toContain('<html lang="en" data-theme="light">')
     expect(css).toContain('--app-bg: #0a0a0a')
-    expect(css).toContain('--app-agent: #38d6c0')
+    expect(css).not.toContain('--app-agent')
     expect(css).toContain('--app-accent: #eb84bb')
     expect(css).toContain('ui-sans-serif')
     expect(css).toContain('"Segoe UI Variable"')

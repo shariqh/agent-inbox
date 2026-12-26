@@ -36,3 +36,23 @@ describe('amber out (S11)', () => {
     expect(rule(flat, selector)).toContain(declaration)
   })
 })
+
+describe('agent teal out (S12)', () => {
+  it('reads no agent name in public/', () => {
+    expect(publicText().filter(([, text]) => /--app-agent(?![\w-])/.test(text)).map(([name]) => name)).toEqual([])
+  })
+  it.each(['.chip.chats-live', '.find-live'])('%s is ink words on a raise pill', (selector) => {
+    expect(rule(flat, selector)).toMatch(/background: var\(--app-raise\);[^}]*color: var\(--app-text\);/)
+  })
+  it('puts a 6 px ink dot before each Live word', () => {
+    const dot = rule(flat, '.chip.chats-live::before, .find-live::before')
+    for (const d of ['width: var(--sp-6px);', 'height: var(--sp-6px);', 'border-radius: 50%;', 'background: currentColor;']) expect(dot).toContain(d)
+  })
+  it('draws both "now" marks of the ribbon with the hatch', () => {
+    expect(rule(flat, '.dash-ribbon-key.now')).toContain('background: var(--app-hatch);')
+    expect(rule(flat, '.dash-ribbon-bar.live::after')).toContain('background: var(--app-hatch);')
+  })
+  it('draws "Started here" as a raise chip with no edge', () => {
+    expect(rule(flat, '.sc-here')).toMatch(/border: 1px solid transparent;[^}]*background: var\(--app-raise\);/)
+  })
+})

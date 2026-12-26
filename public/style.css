@@ -182,7 +182,6 @@
   --app-border-strong: var(--app-edge);
   --app-outcome: var(--app-success);
   --app-outline: #a5a5a5;
-  --app-agent: #07766a;
   --sidebar-width: 220px;
   --inspector-width: 640px;
   /* Motion tokens (#302, proposal §10). Every transition takes its duration
@@ -293,7 +292,6 @@
   --app-launcher-row-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 10px 22px -12px rgba(0,0,0,.9);
   --app-hatch: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--app-text-soft) 40%, transparent) 0 1.5px, transparent 1.5px 5px);
   --app-outline: #888888;
-  --app-agent: #38d6c0;
 }
 * { box-sizing: border-box; }
 body { font: var(--fs-body)/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif; margin: 0; padding: 0 0 var(--body-end); max-width: none; min-height: 100vh; background: var(--app-bg); color: var(--app-text); }
@@ -414,7 +412,6 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .relay-lane > header strong { font-size: var(--fs-tag); text-transform: uppercase; letter-spacing: .06em; }
 .relay-count { margin-left: auto; min-width: 20px; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 8%, transparent); text-align: center; font-size: var(--fs-tag); }
 .relay-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--app-text-soft); }
-.relay-dot.agent { background: var(--app-agent); }
 .relay-dot.outcome { background: var(--app-success); }
 .relay-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2); }
 .relay-card { margin-bottom: var(--sp-2); padding: var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-card); }
@@ -1974,7 +1971,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .relay-card .relay-owner, .sp-ask .nrow-owner:not(.owner-decision) { background: var(--app-surface); }
 .relay-baton { background: var(--app-text-soft); box-shadow: none; }
 .relay-dot { background: var(--app-text-soft); }
-.relay-dot.agent { background: var(--app-agent); }
+.relay-dot.agent { background: var(--app-text-soft); }
 .relay-dot.outcome { background: var(--app-success); }
 .mission-root-column::after, .mission-path::before { background: var(--app-edge); }
 .mission-arrow { color: var(--app-text-soft); }
@@ -2068,7 +2065,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
    positioned by percentage. "Now" is a STATIC striped tail on a pseudo-element:
    nothing in the ribbon animates (#304: no infinite animation for activity). */
 .dash-ribbon-legend { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; color: var(--app-text-soft); font-size: var(--fs-tag); }
-.dash-ribbon-key.now { display: inline-block; width: 14px; height: 6px; border-radius: var(--radius-pill); background: repeating-linear-gradient(135deg, var(--app-agent) 0 3px, transparent 3px 6px); }
+.dash-ribbon-key.now { display: inline-block; width: 14px; height: 6px; border-radius: var(--radius-pill); background: var(--app-hatch); }
 .dash-ribbon-key-ask { margin-left: var(--sp-1); color: var(--app-text); }
 .dash-ribbon-key-outcome { margin-left: var(--sp-1); color: var(--app-outcome); }
 .dash-ribbon { display: grid; gap: var(--sp-1); margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--app-border); }
@@ -2088,7 +2085,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   bottom: 3px;
   overflow: hidden;
   border-radius: var(--radius-pill);
-  background: var(--lane-color, var(--app-agent));
+  background: var(--lane-color, var(--app-text-soft));
   opacity: .78;
 }
 .dash-ribbon-bar.live::after {
@@ -2097,7 +2094,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   right: 0;
   bottom: 0;
   left: var(--live-from, 0%);
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--app-surface) 55%, transparent) 0 3px, transparent 3px 6px);
+  background: var(--app-hatch);
   content: "";
 }
 .dash-ribbon-mark { position: absolute; top: 50%; left: clamp(0.6em, var(--at), calc(100% - 0.6em)); color: var(--app-text-soft); font-size: var(--fs-tag); line-height: 1; transform: translate(-50%, -50%); }
@@ -2160,7 +2157,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sp-state.tone-working { --sp-tone: var(--app-text); }
 .sp-state.tone-parked, .sp-state.tone-terminal { --sp-tone: var(--app-text-soft); }
 .sp-state.tone-failed, .sp-state.tone-lost { --sp-tone: var(--app-danger); }
-.sp-state.tone-starting, .sp-state.tone-stopping { --sp-tone: var(--app-agent); }
+.sp-state.tone-starting, .sp-state.tone-stopping { --sp-tone: var(--app-text); }
 /* room for the close button's key hint (Esc) under it */
 .sp-head .dash-focus-meta { padding-right: var(--close-room); }
 .sp-hint { color: var(--app-text); font-size: var(--fs-meta); }
@@ -2195,7 +2192,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .launch-line { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: var(--sp-2); line-height: 1.4; }
 .launch-line .tx-k { padding-top: 1px; color: var(--app-text-soft); font-size: var(--fs-tag); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .launch-line .tx-b { white-space: pre-wrap; overflow-wrap: anywhere; }
-.launch-line.tool .tx-k { color: var(--app-agent); }
+.launch-line.tool .tx-k { color: var(--app-muted); }
 .launch-line.ask .tx-k { color: var(--app-text); }
 .launch-line.note .tx-k { color: var(--app-muted); }
 .launch-line.tool .tx-b, .launch-line.ask .tx-b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-tag); }
@@ -2539,7 +2536,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .chats-reasons:empty, .chats-pr:empty { display: none; }
 .chats-reasons { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); vertical-align: middle; }
 .chats-facts .chats-reasons { margin-left: 0; }
-.chip.chats-live { background: color-mix(in srgb, var(--app-agent) 10%, transparent); color: var(--app-agent); }
+.chip.chats-live { background: var(--app-raise); color: var(--app-text); }
 /* an open chat row: tool, branch and PR, folder, the exact time, Live and Show all's reasons as a
    two-column list, then Copy resume, Jump to session or Continue here…, then the row's note */
 .chats-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); margin: 0 0 var(--sp-3); font-size: var(--fs-body); }
@@ -2554,7 +2551,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .chats-resume-note { flex: 1 1 100%; max-width: 24em; color: var(--app-muted); font-size: var(--fs-meta); white-space: normal; }
 .chats-resume-note:empty { display: none; }
 .chats-copy:focus-visible, .chats-resume:focus-visible, .chats-continue:focus-visible, .chats-show:focus-visible, .chats-jump:focus-visible, .sp-chat-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
-.chats-here { margin-left: var(--sp-1); color: var(--app-agent); font-size: var(--fs-meta); white-space: nowrap; }
+.chats-here { margin-left: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); white-space: nowrap; }
 /* #693: an open Claude Code chat's Tokens fact: "in · out" on its line, then the split, the subagents' part and the
    source, quieter and indented under it */
 .chats-tokens-text { font-variant-numeric: tabular-nums; }
@@ -2604,7 +2601,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 :is(.sc, .qt-row).tone-working { --sc-tone: var(--app-text); }
 :is(.sc, .qt-row).tone-parked, :is(.sc, .qt-row).tone-terminal { --sc-tone: var(--app-text-soft); }
 :is(.sc, .qt-row).tone-failed, :is(.sc, .qt-row).tone-lost { --sc-tone: var(--app-danger); }
-:is(.sc, .qt-row).tone-starting, :is(.sc, .qt-row).tone-stopping { --sc-tone: var(--app-agent); }
+:is(.sc, .qt-row).tone-starting, :is(.sc, .qt-row).tone-stopping { --sc-tone: var(--app-text); }
 :is(.sc, .qt-row).tone-idle, :is(.sc, .qt-row).tone-dormant, :is(.sc, .qt-row).tone-ended { --sc-tone: var(--app-text-soft); }
 .sc-top { display: flex; min-width: 0; align-items: center; gap: var(--sp-2); }
 /* #466: a quiet card's time is a sentence ("no Agent Inbox call for 40m"), so it takes its own line */
@@ -2621,7 +2618,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sc-chips > .sc-branch { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sc-chips > ::before, .sc-when::before { margin-right: var(--sp-1); content: "·"; }
 .sc-chips > .sc-here::before, .sc-chips > .mac-chip::before { content: none; }
-.sc-here { flex: none; padding: 0 var(--sp-1); border: 1px solid var(--app-border-strong); border-radius: var(--radius-pill); font-size: var(--fs-tag); font-weight: 700; line-height: 1.3; }
+.sc-here { flex: none; padding: 0 var(--sp-1); border: 1px solid transparent; background: var(--app-raise); border-radius: var(--radius-pill); font-size: var(--fs-tag); font-weight: 700; line-height: 1.3; }
 .sc-when { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sc-when:empty { display: none; }
 .sc-doing { display: -webkit-box; overflow: hidden; color: var(--app-text); font-size: var(--fs-body); font-weight: 650; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
@@ -2663,7 +2660,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sc-bar [data-seg="done"] { background: var(--app-outcome); }
 .sc-bar [data-seg="waiting"] { background: var(--app-attention); }
 .sc-spark { width: 60px; height: 14px; flex: none; }
-.sc-spark path { fill: var(--app-agent); }
+.sc-spark path { fill: var(--app-text-soft); }
 .sc-action { flex: none; padding: var(--sp-1) 0; border: 0; background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 650; white-space: nowrap; cursor: pointer; text-decoration: underline; }
 .sc-action:hover { text-decoration: underline; }
 .sc-action:disabled { opacity: .45; cursor: default; }
@@ -4091,7 +4088,8 @@ body.hub-reconnecting #status { display: none; }
 .find-chats .chats-refresh { margin-left: auto; }
 /* why an old chat is not listed: after the list, where the question comes up */
 .find-chats-foot .chats-retention { color: var(--app-text-soft); }
-.find-live { flex: none; padding: 1px var(--sp-2); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-agent) 12%, transparent); color: var(--app-agent); font-size: var(--fs-meta); font-weight: 600; }
+.find-live { flex: none; padding: 1px var(--sp-2); border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-text); font-size: var(--fs-meta); font-weight: 600; }
+.chip.chats-live::before, .find-live::before { content: ""; display: inline-block; width: var(--sp-6px); height: var(--sp-6px); margin-right: var(--sp-1); border-radius: 50%; background: currentColor; vertical-align: middle; }
 .find-slot-space { flex: none; width: var(--find-slot); height: var(--find-slot-h); margin-left: auto; }
 .find-slot-space + .find-project { margin-left: 0; }
 .find-slot { position: absolute; top: calc((var(--find-row) - var(--find-slot-h)) / 2); right: calc(var(--sp-4) + var(--find-age) + var(--sp-3) + var(--find-project) + var(--sp-3)); display: flex; justify-content: flex-end; width: var(--find-slot); height: var(--find-slot-h); pointer-events: none; }

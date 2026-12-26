@@ -1,0 +1,15 @@
+{
+  "name": "look-calm",
+  "about": "A calm Home, on this Mac and as the owner and a guest see studio's from another Mac: two sessions at work in garden and kitchen and nothing that needs the reader, so Needs you shows its calm line and no ask, measured over the whole page.",
+  "views": ["this-mac", "other-mac", "guest"],
+  "seed": [
+    { "op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds" },
+    { "op": "status", "session": "k1", "project": "kitchen", "doing": "Sorting the spice rack" }
+  ],
+  "steps": [
+    { "do": "picture", "name": "home" },
+    { "do": "see", "selector": ".calm-panel" },
+    { "do": "count", "selector": "#needsYouList .nrow", "equals": 0 },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] }
+  ]
+}

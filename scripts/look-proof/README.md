@@ -30,33 +30,67 @@ Chrome 159 through the tool's own driver: an element inside a closed `<details>`
 computed `display` and `visibility` are as usual, but its `checkVisibility()` is false, as it is
 under `content-visibility: hidden` (the condition MDN lists for the method with no options). So the
 contrast, overlap, clip and mark checks and the boxes a `still` step reads leave out an element
-whose `checkVisibility()` is false; a page without the method (jsdom) has no layout to skip. To
-measure what a disclosure holds, a case opens it with a real press and measures it open, with a
-picture of that state. The live test checks this on a small page (`measures nothing in a closed
-details, ...`).
+whose `checkVisibility()` is false; a page without the method (jsdom) has no layout to skip. What
+is clipped away entirely paints nothing, so an element is skipped the same way when it or an
+ancestor has a computed `clip-path` that is an `inset()` of 50% or more on every side (a pixel
+inset, such as `inset(50px)`, is still measured), or the old `clip` of `rect(0 0 0 0)`, which
+Chrome 159 computes as `rect(0px, 0px, 0px, 0px)`, on an absolute or fixed box, as the app's text
+for screen readers only (`.visually-hidden`) has (the live test `skips text the app hides for
+screen readers only, ...` checks it). To measure what a disclosure holds, a case opens it with a
+real press and measures it open, with a picture of that state. The live test checks this on a
+small page (`measures nothing in a closed details, ...`).
 
 ## A press on a label
 
 A label passes its click on to the control it names. Checked in headless Chrome 159 through the
 tool's own driver: one real press on a `<label for="...">` fires two clicks, the first on the
 label and then one on its control, at the same point, and both are trusted. A label that holds
-its control fires the same pair. So when a `press` step's selector matches a label, the tool marks
-the label's control too, and counts a click on that control that directly follows the label's
-own click as part of the same press: one landed, trusted press. A click on the control alone is
-not a press on its label. The live test checks this (`counts a press on a label as one landed,
-trusted press`).
+its control fires the same pair. So when a `press` step's selector matches a label, the tool counts
+a click on the label's control that directly follows the label's own click as part of the same
+press: one landed, trusted press. The control is read from the label at the moment of each click,
+so a control the page built again under a label that stayed still counts. A click on the control
+alone is not a press on its label. The live test checks this (`counts a press on a label as one
+landed, trusted press`).
+
+## A press on a control built again
+
+The page sometimes builds a control again between the moment the tool marks it and the moment the
+click arrives: Home rebuilds its rows when a clock text changes, and the tab strip is drawn again
+when data arrives. The click then reaches a fresh node at the same place. The tool marks the first
+match and aims at it in one page call, so no page script runs between the mark and the aim; the
+window left is from the aim to the click. A press has landed when exactly one trusted click reaches
+the first match of its selector at the moment of the click. While the node the tool marked is still
+in the document, the click must reach that node or something inside it, as above. Once the marked
+node has left the document, the selector's first match at the moment of the click stands for it (a
+label that stands for it brings its own control, as above), and the press step's result in
+`report.json` says `rebuilt: true`. Everything else fails as before: a click on anything else (a
+fresh node that no longer matches the selector, or a later match while an earlier one exists,
+included), a marked node still in the document that was not the one clicked, a second click, an
+untrusted click, a covered centre and an empty box.
+
+`rebuilt: true` is neither a finding nor a problem, and it is not in `TODAY`: the press still proves
+that real input at that point reaches the control its selector names. It is recorded so that a
+control rebuilt under the pointer is never hidden. The live test checks both sides on a small page
+whose button is built again on the pointer's move onto it, before the press (`takes a press on a
+button built again under the pointer before the click as landed, and records rebuilt`, and `reports
+a press as not landed when the button built again no longer matches the selector`).
 
 ## The two commands
 
 ```sh
-# today's Home in every view, both themes and both sizes
-node scripts/look-proof/proof.mjs run --out "$TMPDIR/look-proof-out"
+# every case in every view it runs, both themes and both sizes: --case once per case
+node scripts/look-proof/proof.mjs run --out "$TMPDIR/look-proof-out" \
+  --case scripts/look-proof/cases/home-today.json
 
-# the same run as a test, which also proves the press and overlap checks on small pages
+# the same run as a test, one test per case and view, which also proves the press and overlap
+# checks on small pages
 npm run test:look-proof
+
+# one case only, in every view it runs
+npm run test:look-proof -- -t "<case>"
 ```
 
-`run` takes `--case <file>` (default `cases/home-today.json`), and `--view` (`this-mac`,
+`run` takes `--case <file>` (default `cases/home-today.json`), once per case, and `--view` (`this-mac`,
 `other-mac`, `guest`), `--theme` (`dark`, `light`) and `--size` (`1440x900`, `1000x700`), each one
 or more times, to run fewer combinations. `--chrome <path>` names another Chrome. It prints one line
 per combination, `<id>: passed` or `<id>: failed: <first problem>`, each followed by how many
@@ -120,30 +154,325 @@ If something's off:
 - All shows one Mac's records greyed: that Mac's records are stale. Wait for it to come online,
   then take the pictures.
 
-## What today's Home fails
+## What each case fails on look/1
 
 The command fails on today's app, and that is expected until release 1 fixes these. The live test
-lists each one exactly (`TODAY` in `test/look-proof-live.test.ts`), so it passes on today's app and
-fails on any new, changed or fixed finding. The findings below hold in all three views. When a
-release fixes one, take it off both lists. No check is loosened for them and the case has no
-exception.
+lists each finding exactly, by combination (`TODAY` in `test/look-proof-live.test.ts`), so it passes
+on today's app and fails on any new, changed or fixed finding. When a release fixes one, take it off
+both lists. No check is loosened for them and no case has an exception. From `look/1-strip` on, no
+pull request may add a line to `TODAY`, and every list is empty before `look/1` reaches the default
+branch.
+
+Each case has its part below, ending with the number of lines it has in `TODAY`: over every
+combination of the case, in every view, the number of different findings in each list. The live
+test checks that number. A finding is one line per path and ratio in a state, so elements that
+share a path and a ratio make one line, and a count of lines is not a count of distinct defects.
+
+### home-today
+
+The findings below hold in all three views, except the rail's `kitchen`, which a guest's rail does
+not hold.
 
 Each finding is named with the state it shows in, which is also the picture to find it in: `home`
-(the first picture), `details` (the board row's card with its Details open) and `more` (the same
-card with its More open instead). A measure of the card alone would pass with both closed, since the
-card's own text and controls are always shown, so the case sees each one `[open]` before its
-picture and counts Details closed again before it opens More.
+(the first picture, measured over the whole page), `details` (the board row's card with its Details
+open), `more` (the same card with its More open instead) and `hover` (the same card with More closed
+again and the pointer on its plain answer, `Wait`, measured for contrast). A measure of the card
+alone would pass with both closed, since the card's own text and controls are always shown, so the
+case sees each one `[open]` before its picture and counts Details closed again before it opens More,
+and More closed again before the hover.
 
-- **Contrast, light theme**: in `home`, the `Plan` glyph on a board row, 4.26 to 1 (both sizes). In
-  `details`, the `Plan · Spring plan` line in Details, 3.86 to 1, and the board id beside it, 2.62
-  to 1 (both sizes). In `more`, the `Decline` button, 4.44 to 1 (both sizes).
-- **Contrast, dark theme**: in `details`, the board id, 3.2 to 1 (both sizes).
+- **Contrast, light theme**: in `details`, the `Plan · Spring plan` line in Details, 3.86 to 1, and
+  the board id beside it, 2.62 to 1 (both sizes). The card's `live` session name, 3.74 to 1, in
+  `details`, `more` and `hover` at both sizes, and in `home` at 1440x900, where that card is open by
+  itself. In `home` at 1000x700, the activity ribbon's green outcome key (`●`), 3.26 to 1.
+- **Contrast, dark theme**: in `home`, the `Plan` glyph on a board row, 4.38 to 1 (both sizes). In
+  `details`, the board id, 3.45 to 1, and in `more`, the `Decline` button, 4.25 to 1 (both sizes).
+- **Contrast, the sidebar's tab strip** at 1000x700, in `home`: a tab's count (`1`), 3.54 to 1 dark
+  and 4.41 to 1 light, and in the dark theme a tab's name (`Plans`, `Find`), 4.25 to 1.
+- **Contrast, the rail** at 1440x900, in `home`: the quiet `kitchen` project's name, 2.86 to 1 dark
+  and 2.28 to 1 light, in this-mac and other-mac (a guest, given garden only, has no kitchen in the
+  rail); in the dark theme, in every view, the count of a project with an escalated ask (`4`), 4 to 1.
 - **Clipping**: in `home`, the outcomes card on the dashboard and its list, in every combination.
-  The reply box (`textarea.reply-input`), 34 px of content in 32 px, wherever the board row's card
-  is open: in `details` and `more` at both sizes, and in `home` at 1440x900, where that card is open
-  by itself.
-- **Holding still**: the fence and tomatoes asks move up 2.3 px when the soil ask opens, and stay
+  The sidebar (`aside.sidebar-shell`), 225 px of content across in 219 px, at 1440x900 in both
+  themes.
+  The board row's card, wherever it is open: its reply box (`textarea.reply-input`), 36 px of content
+  in 34 px, and its close button (`button.nrow-card-close`), 32 px in 30 px, in `details` and `more`
+  at both sizes, and in `home` at 1440x900, where that card is open by itself.
+- **Holding still**: the fence and tomatoes asks move up 0.9 px when the soil ask opens, and stay
   there through the three polls, in every combination (between the `home` and `open` pictures).
+
+Lines in `TODAY`: 184.
+
+### look-plans
+
+Plans with one plan, `Spring plan`, holding a step of every status (done steps are shown through the
+case's `storage`), and an archived plan, `Autumn plan`. The case opens the plan full with a press on
+its summary and sees one step of each status before it measures. Each finding is named with its
+state: `plans` (the plan full), `step` (the in-progress step's detail open), `answers` (the answers
+of `Order seeds`, a step waiting on the reader, open too), `answer-hover` (the pointer on its plain
+answer, `Wait`, measured for contrast only), `archived` (the archived plans open) and `flow` (Plan
+flow open over the page). Every state but `flow` is measured over the whole page, and a step's
+panel stays open once opened, so most findings repeat from one state to the next. Plan flow covers
+the page with a scrim, so `flow` measures Plan flow alone (`#missionbox`, which holds its scrim, its
+dialog and its step detail): the page under it cannot be used, and the state before measured it. In
+the guest view the owner's approval step, `Approve the budget`, is someone else's
+(`tr.board-row.waits-other`); the owner's views count none.
+
+- **Contrast, a step's open button** (`button.row-expand`), in every state but `flow`: 2.14 and
+  3.33 to 1 in the dark theme, 2.21 and 2.45 to 1 in the light theme (the ratio differs from step to
+  step); on the open step's own button from `step` on, 3.33 to 1 dark and 2.45 to 1 light.
+- **Contrast, the archived plan's summary**, in `archived`: its count (`1 of 1`), 4.01 to 1 dark and
+  2.88 to 1 light, and its `complete` badge, 2.26 to 1 light.
+- **Contrast, Plan flow**: an empty result (`div.mission-result.empty`), 1.92 to 1 dark and 1.71 to 1
+  light.
+- **Contrast, the sidebar's tab strip** at 1000x700, in every state but `flow`: a tab's count, 3.54
+  to 1 dark and 4.41 to 1 light, and in the dark theme a tab's name, 4.25 to 1.
+- **Contrast, the rail** at 1440x900, dark, in every state but `flow`: the count of a project with an
+  escalated ask, 4 to 1.
+- **Clipping**: the open panel's reply box (`textarea.reply-input`) in `step`, `answers` and
+  `archived`. Plan flow's root column (`div.mission-root-column`) in `flow`. The sidebar at
+  1440x900, as on Home, in every state but `answer-hover` and `flow`. In the guest view at 1000x700,
+  each step's note, which names whose step it is (`td.row-note.has-who`), in every state but
+  `answer-hover` and `flow`.
+- **Overlap at 1440x900**: the `Keyboard` button over a step's open button in `archived`.
+- **Overlap at 1000x700**: in `archived`, the sidebar's sessions button, project disclosure and
+  agent picker over the open panel's reply box and the button beside it.
+
+Measured alone, Plan flow overlaps nothing.
+
+Lines in `TODAY`: 390.
+
+### look-find
+
+Find with an answered ask, a done note and a plan in garden, searched three times: `soil` (state
+`answer`), `Spring` (`plan`) and `Beds` (`done`). Each search waits for its own results before its
+`see`, and each is cleared with Backspace before the next. The three states find the same, in all
+three views. Find's page title is text for screen readers only (`h1#pageTitle.visually-hidden`),
+which paints nothing and is not measured.
+
+- **Clipping**: the sidebar at 1440x900, as on Home.
+- **Contrast**: the quiet `garden` project's name in the rail at 1440x900, 2.86 to 1 dark and 2.28
+  to 1 light. In the tab strip at 1000x700, a tab's count, 3.54 to 1 dark and 4.41 to 1 light, and
+  in the dark theme a tab's name, 4.25 to 1.
+
+Lines in `TODAY`: 63.
+
+### look-agents
+
+The agents home with seven projects at work, one session each, across Claude Code, Copilot and
+OpenCode, in the order the case seeds them. Three done notes landed with an outcome (the agent
+resolved each one), and two asks were answered. The three sessions that wrote the notes are moved
+back 25, 20 and 15 minutes after their notes (a later call would set the last call back to now), so
+their cards read `last call 25m ago`, `20m ago` and `15m ago`.
+The case waits one poll, for the history that Just landed and the ribbon read. It counts seven
+session cards for the owner and one for a guest, given garden only. Then it sees the activity total,
+the ribbon and `Beds dug` in Just landed shown, not only built, before the `home` picture. Then it
+presses the first session card and sees its panel (`#dashFocus`) shown before the `session` picture.
+Both states are measured over the whole page.
+
+- **Contrast, the answered asks** (in cellar and attic, so not a guest's), in both states: each
+  ask's muted chip, 2.89 and 3.63 to 1 dark, 2.66 and 3.01 to 1 light, and its time, 3.56 and 4.16
+  to 1 dark, 2.78 and 2.91 to 1 light. In `home`, its dismiss button, 3.78 to 1 dark and 3.24 to 1
+  light.
+- **Contrast, the session panel**, in `session`: the answered ask it lists, 4.33 to 1 dark and 3.67
+  to 1 light, and its `Answered` tag, 3.74 to 1 dark and 3.4 to 1 light. In the light theme, the
+  message box's send button, 3.74 to 1.
+- **Contrast, the green of the outcomes, light theme, in every view and both sizes**: in both states,
+  each outcome's arrow in Just landed (`button.dashboard-outcome::after`), 3.26 to 1, the ribbon's
+  outcome key, 3.26 to 1, and its outcome marks, 3.35 to 1. In `session`, the panel's `Working`
+  state, 3.13 to 1.
+- **At 1440x900, in every view**: the sidebar is clipped, as on Home, and the quiet project names in
+  the rail fail contrast, 2.86 to 1 dark and 2.28 to 1 light. In each state that one line stands for
+  every quiet project name in the rail, not only `garden`: the names share its path and ratio (a
+  run listed all seven of the owner's projects at both ratios), and a guest's rail holds `garden`
+  alone.
+- **At 1000x700, dark, in every view**: a tab's name in the tab strip, 4.25 to 1, in both states.
+
+With an outcome listed, Just landed is not clipped as it is on Home.
+
+Lines in `TODAY`: 164.
+
+### look-cards
+
+Agent cards with the mesh on: the `mesh` seed writes a `mesh.json` with one agent and no address,
+which the viewer marks invalid and never contacts. In this-mac and other-mac (the remote entry
+serves the owner's mesh routes), the case sees the Agent cards tab shown and presses it, sees a card
+and takes the `cards` picture, then presses the card and sees the agent's page before the `agent`
+picture. A guest's viewer has no mesh: the case sees `html[data-guest]`, counts no Agent cards tab
+by the selector the owner's views see, and measures Home as `home`.
+
+The set-up pages are not in the case. The Marketplace's `Add by address` button, and every set-up
+page, show only when the desktop app's mesh bridge (`window.agentInboxMesh`) answers that this Mac
+can set an agent up. A browser has no such bridge, so the button has no box to press. A person
+checks the set-up pages by hand.
+
+- **Owner's views**: in `cards` and `agent`, at 1440x900, the sidebar is clipped, as on Home, and the
+  quiet `garden` name in the rail fails contrast, 2.86 to 1 dark and 2.28 to 1 light; at 1000x700, in
+  the dark theme, a tab's name in the tab strip, 4.25 to 1. Nothing in the light theme at 1000x700.
+- **Guest**: in `home`, what look-calm finds: the empty outcomes card and its list are clipped at
+  both sizes; at 1440x900 the sidebar and the rail's `garden` too, as above; the ribbon's outcome key
+  in the light theme at both sizes, 3.26 to 1; and a tab's name, dark at 1000x700, 4.25 to 1.
+
+Lines in `TODAY`: 35.
+
+### look-sheets
+
+Settings and the sheets, with one ask in garden, in all three views, which find the same. The case
+presses the gear and sees Settings shown before the `settings` picture, then presses the guide button
+in Settings' heading and sees the guide sheet before the `guide` picture. It closes the sheet with
+its close button and Settings with the gear, counting each closed, then presses `Keyboard` and sees
+the keyboard sheet before the `keys` picture, and closes it with Escape. Last it types `soil` in the
+top bar's search, waits one poll, as Find does, and sees the ask in the results before the `search`
+picture. `settings` is measured over Settings' own panel (`#setup`: its heading, the guide button,
+its groups and their rows), the page heading it names (`#topbar .page-heading`, "Agent Inbox" over
+"Settings") and the gear that closes it (`#gear`), not over the whole page: while Settings is open
+the app keeps the sidebar and the search dimmed to a third of their opacity (`body.settings-open`),
+on purpose, and no step of this release changes that, so a person judges the dim (item 13 of "What
+only a person can check") and it is not recorded as a finding. The guide sheet and the keyboard
+sheet lie over the page, so each is measured alone (`#guideSheet`, `#keyboardbox`), and `search`
+measures the search field and its results list (`#search, #searchResults`), not the box around
+them: the list hangs below the box, placed absolutely, so the clip rule would count the box clipped
+though nothing in it is cut off. No press changes the theme. Settings, the guide sheet and the
+keyboard sheet find nothing.
+
+- **Contrast, the search results**, in `search`: a result's context line, 4.38 to 1, dark only.
+
+Lines in `TODAY`: 6.
+
+### look-dialogs
+
+The dialogs over Home and the archived projects, with two asks and a handoff (`Gate hung`, a done
+note with a next step) in garden, and an ask in cellar, which the seed closes last. In every view
+the case opens the queue's tools with `Filter`, presses `Review queue` and sees the deck before the
+`review` picture, closes it with Escape, then presses `Handoffs` and sees it before the `handoffs`
+picture, and closes it with Escape. A guest has both: the guest view hides an ask's `Dismiss`, pin
+and snoozes (`public/guest-view.js`), but not the queue's tools, so the guest's deck is a surface of
+its own and is measured too. Each dialog covers the page with a scrim, so each is measured alone
+(`#lightbox`, `#relaybox`). Then, in this-mac and other-mac, the archived projects (`archived`): at
+1440x900 the case presses the rail's `Closed (1)` fold and sees it open, measured over the whole
+page; at 1000x700, where the rail sits behind the project menu, it opens the menu, presses
+`Archived (1)` and sees the popover, measured alone. Handoffs and the popover find nothing. A guest,
+given garden only, has no archived project: the case counts neither the fold nor the menu's
+`Archived` button, by the selector the owner's views see, and measures Home as `home`.
+
+- **Contrast, the Review queue**, in `review`, in every view: its `Back` button, disabled on the
+  first ask, 1.3 to 1 dark and 1.21 to 1 light.
+- **Contrast, the archived projects at 1440x900**, in `archived`: the closed `cellar` name and its
+  count in the fold, 3.48 and 2.87 to 1 dark, 2.78 and 2.55 to 1 light; the fold's `1 muted` note,
+  4.19 to 1 dark and 3.43 to 1 light; its `Reopen` glyph, 4.35 to 1 dark and 3.23 to 1 light; in the
+  light theme also the queue tools' filter buttons, left open since the Review queue (3.21 to 1), an
+  ask's star (3.55 to 1) and the `live` session name on the open card of the ask in front (3.74 to
+  1).
+- **Clipping**: the deck's reply box in `review`, in every combination. At 1440x900, in
+  `archived` and in the guest's `home`, the sidebar, the outcomes card and its list, and the reply
+  box and close button of the ask in front, whose card is open by itself at that size, as on Home.
+- **Guest**: the outcomes card and its list are clipped at 1000x700 too. In the light theme, at both
+  sizes, an ask's star (3.55 to 1) and the queue tools' filter buttons, left open since the Review
+  queue (3.21 to 1), fail contrast, at 1440x900 the open card's `live` session name (3.74 to 1) and
+  at 1000x700 the ribbon's outcome key (3.26 to 1). In the dark theme at 1000x700, a tab's name in
+  the tab strip, 4.25 to 1.
+
+Lines in `TODAY`: 87.
+
+### look-calm
+
+A calm Home: two sessions at work, in garden and kitchen, and nothing that needs the reader. The case
+takes the `home` picture, sees the calm line (`.calm-panel`, "Nothing needs you") and counts no ask
+in Needs you (`#needsYouList .nrow`), then measures the whole page. The three views find the same.
+
+- **Clipping**: in `home`, the empty outcomes card on the dashboard and its list, in every
+  combination, as on Home; at 1440x900 the sidebar too.
+- **Contrast, the rail**: at 1440x900 the quiet project names in the rail, 2.86 to 1 dark and 2.28
+  to 1 light. One line stands for `garden` and `kitchen` in the owner's views, and for `garden`
+  alone in a guest's, given garden only.
+- **Contrast, elsewhere**: the ribbon's outcome key in the light theme at both sizes, 3.26 to 1, and
+  a tab's name in the tab strip, dark at 1000x700, 4.25 to 1.
+
+Lines in `TODAY`: 45.
+
+### look-empty
+
+Home on an empty store: no session, no ask and no plan, so the Mac's folder holds the store alone.
+The case takes the `home` picture, counts no ask in Needs you and no session card on the dashboard
+(`#dashboard [data-session-card]`), then measures the whole page. The three views find the same.
+
+- **Clipping**: in `home`, the empty outcomes card and its list, in every combination, as on Home;
+  at 1440x900 the sidebar too.
+- **Contrast**: a tab's name in the tab strip, dark at 1000x700, 4.25 to 1. With no project the rail
+  holds no name, and with no outcome the ribbon has no key.
+
+Lines in `TODAY`: 33.
+
+### look-offline
+
+The page case: `electron/remote-offline.html`, which the desktop app shows in place of studio's
+Inbox when studio does not answer, in the other-mac view alone, in both themes and both sizes. The
+tool's stand-in for the desktop app's bridge answers that studio is retrying, so the page names it.
+The case takes the `offline` picture, sees the title read exactly "Can’t reach studio" and the
+`Retry` button, and measures the whole page. It finds nothing.
+
+Lines in `TODAY`: 0.
+
+## What only a person can check
+
+The cases above prove what the tool can reach: the page, in a real browser, with real input. These
+thirteen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
+app and with the pictures of the build under test (pictures stay out of the repository). Each says
+what to look at and why the tool cannot.
+
+1. **The strip above another Mac's page, the other Mac's view and All**, in both themes and both
+   sizes: eight pictures, the recipe in "The three views". Look at the offline Mac's red ring and
+   its words, and at the reconnect line while the strip waits. Why not the tool: the strip is drawn
+   by the viewing Mac's own page in the window's inset (`public/hub-strip.js`), and the tool has
+   one Mac's page in a stand-in shell, not the app's window.
+2. **The All view's merged records**: both Macs' asks, plans and sessions on one page, each record
+   marked with its Mac, one Mac stale or offline. Why not the tool: All is built by the viewing
+   Mac's page from two hubs (`public/all-view.js`), and the tool has no second hub behind one
+   window.
+3. **The agents' set-up pages** (`#agentSetup`, reached by `Add by address` and by an agent's
+   `Change server`): each page in both themes. The Agent cards tab and the agent's page are in
+   `look-cards`; the set-up pages are not. Why not the tool: they show only when the desktop app's
+   mesh bridge (`window.agentInboxMesh`) answers that this Mac can set an agent up, and a browser
+   has no such bridge.
+4. **The window's ground before the page paints, and after a theme switch**: the colour of the
+   Electron window and of the hub view behind the page, on launch and at once after the switch
+   in Settings, in both directions. Why not the tool: the ground is the window's own background,
+   set by `electron/` before any page exists, and the tool drives a page in headless Chrome.
+5. **Native dialogs and menus**, unchanged and drawn by the operating system: the file picker, the
+   confirmation sheets and the application menu. Why not the tool: they are not part of the page.
+   Check only that they are as they were; one line in the report is enough.
+6. **The Keys sheet over real content**: the sheet is a frosted panel over a blurred scrim, so what
+   shows through it depends on what lies under it. Look at it over Home with an ask, over Plans,
+   and over Agents, in both themes. Why not the tool: it measures the sheet over the page colour
+   alone, because a measure cannot read what a blur lets through.
+7. **Focus rings**: press Tab through Home, Plans and Settings and look at each ring, 2 px of ink,
+   including the Settings switch's. Why not the tool: a ring is drawn only by a real Tab from the
+   keyboard, and the tool measures text and boxes, not a ring's colour or width.
+8. **"Moves nothing"**: pictures of the default branch and of `look/1` at the same state, one
+   beside the other, flipped between. Why not the tool: it checks that boxes hold still through an
+   answer and the polls, not that a screen's layout is the same as another build's.
+9. **Colour never alone**: every tick, dot, count and letter that carries a meaning must also say
+   it in a shape or a word. The `see` steps of each case prove each one is there; look at the
+   pictures to see that it can be told apart without its colour. Why not the tool: whether a mark
+   can be told apart in grey is a judgement of the picture.
+10. **The app icon and the logo**: the app icon is unchanged, and the logo in the page is a pink
+    tile. Why not the tool: the icon is the operating system's, and the logo's look is a matter of
+    taste, not a measure.
+11. **Key caps**: with keys shown (`F`), in both themes, each cap legible, and the recommended
+    answer's cap the brightest on its card (white in dark, near-black in light). Why not the tool:
+    a cap shines with a gradient, and its brightness against the other caps is a comparison of the
+    picture.
+12. **The launch dialog** (`.launch-dialog`): the New session dialog, in both themes. Why not the
+    tool: it opens only when the desktop bridge grants launches (`public/launch-ui.js`), which no
+    view of the tool has.
+13. **The page under Settings**: while Settings is open, the sidebar and the search are dimmed to a
+    third of their opacity (`body.settings-open`) and still take a press. Look at them in both
+    themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
+    kept on purpose, so its low contrast is a judgement of the picture, not a finding, and
+    `look-sheets` measures Settings without the dimmed page.
+
+The archived-projects surfaces (the fold in the rail at 1440x900, the popover at 1000x700) are not
+on this list: `look-dialogs` reaches both.
 
 ## Which tests pin a surface
 
@@ -176,8 +505,9 @@ in `test/dom/harness.ts`, so a typo fails.
   files another one left. After a run that Mac folder holds two folders: `db/`, with the store
   (`inbox.db`) and, for studio, its `remote.json` beside it; and `work/`, the MCP servers' work
   folders, one per project. The Mac's `HOME`, mesh folder and runtime root are set to `home/`,
-  `mesh/` and `runtime/` in the same folder, but nothing makes them in a run, so they are not
-  there. Only `tmp/`, Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a
+  `mesh/` and `runtime/` in the same folder. Nothing makes `home/` or `runtime/` in a run, so they
+  are not there. `mesh/` is made only by a `mesh` seed, which writes `mesh.json` there (and only
+  inside the run folder), so it is a third folder only in a case that turns the mesh on. Only `tmp/`, Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a
   list of every process the tool started (`pid`, `command`, `started`, `what`), are shared. A page
   case's combinations start no viewer and make no folder in the run folder. The tool deletes
   nothing: it prints the folder's path at the end and leaves it for the workspace sweep
@@ -232,10 +562,22 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `prefers-color-scheme`, which the tool emulates for each combination's theme, not from
   `localStorage`.
 - `storage`: keys set in the page's `localStorage` before it loads.
-- `seed`: what the store holds first, made through real MCP calls: `status` (a session at work),
-  `flag` (an ask with options, named by `ref`, with its own `next_step`, which the page shows as the
-  row's headline; "Choose one option." when it has none), `row` (a board row waiting), `reply` and
-  `age`.
+- `seed`: what the store holds first, made through real MCP calls: `status` (a session at work,
+  whose `agent` is `claude-code`, the default, `copilot` or `opencode`), `flag` (by `kind`: a
+  `question`, the default, is an ask with 2 to 4 options, named by `ref`, with its own `next_step`,
+  which the page shows as the row's headline, "Choose one option." when it has none; a `done` or
+  `note` flag takes no options, its `ref` is optional, and its `next_step` is "No action" when it
+  has none, so a `done` flag with its own next step is a handoff; a `done` flag with an `outcome` is
+  resolved with it by its agent, so it has landed and Just landed lists it), `row` (a plan row: `status` is `done`,
+  `partial`, `missing`, `tracked`, `na` or `blocked`, which is the default; `waits_on` lists labels
+  of earlier rows of the same plan; a blocked row takes 2 to 4 `options` and an `action_owner` of
+  `decision` or `approval`, and no other row takes either), `archive` (archives a plan an earlier
+  row made, so nothing may add a row to it after), `reply`, `age`, `close` (closes a `project` an
+  earlier session worked in, through the viewer's own route with the viewer's origin, as the
+  owner's page does; no `flag` or `row` may follow in that project, as one would reopen it) and
+  `mesh` (turns the mesh on, once per case: it writes `mesh.json` naming one agent with no
+  address, which the viewer marks invalid and never contacts, and waits up to 10 seconds for the
+  viewer to read it).
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
@@ -255,6 +597,8 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   (none found, or every one it found unmeasured), or an overlap check with no control.
   A `gone` step needs an earlier `see`, `press` or `hover` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.
+  A step with `sizes` (`1440x900`, `1000x700`, or both) runs only at those sizes, inside `during` too, as a step
+  with `views` runs only in those views; it does not count as a `see`, `press` or `hover` for a later `gone`.
   A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
   only in those views: `home-today` checks `html[data-guest]` in guest only and the sidebar's
   "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,
@@ -316,11 +660,14 @@ node scripts/look-proof/proof.mjs run --attach <devtools port> --viewer-port <vi
 Attach mode runs exactly one combination, so it needs one `--theme`, one `--size` and
 `--view this-mac`, the only view it drives: it seeds the app's store, and a second combination would
 meet the first one's asks. Start the copy on a new database for each run. The tool refuses a
-database outside `$TMPDIR` or under the real `~/.agent-inbox`, a port outside 4400-4499, and a case
-that seeds no ask (no `flag` op), as it would have nothing to look for. After seeding, it reads
-`/api/items` from the viewer on `--viewer-port` and stops unless every ask it seeded is there, so a
-viewer that reads another store than `--db` is never driven. It reloads the page and only detaches
-at the end: it never closes the app's window.
+database outside `$TMPDIR` or under the real `~/.agent-inbox`, a port outside 4400-4499, a case
+that seeds no ask (no `flag` op), as it would have nothing to look for, and, before anything starts,
+a case that seeds a `close` or a `mesh` op, in its seed list or in a step: a close writes to the
+viewer before the tool has confirmed that it reads `--db`, and a mesh op writes a mesh folder in
+the run folder, which the app never reads. After seeding, it reads `/api/items` from the viewer on
+`--viewer-port` and stops unless every ask it seeded is there, so a viewer that reads another store
+than `--db` is never driven. It reloads the page and only detaches at the end: it never closes the
+app's window.
 
 ## Stopping what the tool started
 

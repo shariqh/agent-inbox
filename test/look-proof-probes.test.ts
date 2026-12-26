@@ -677,6 +677,11 @@ describe('collectClips: how far content passes the edge', () => {
       .find((c) => c.path.endsWith('#' + id))
     return { spillX: sample?.spillX, spillY: sample?.spillY }
   }
+  const by = (id: string) => {
+    const sample = (clips(window, 'main', []) as Array<{ path: string; spillByX?: string | null; spillByY?: string | null }>)
+      .find((c) => c.path.endsWith('#' + id))
+    return { spillByX: sample?.spillByX, spillByY: sample?.spillByY }
+  }
 
   beforeEach(() => {
     document.body.innerHTML = `<main><div id="box">Beds<span id="handle" style="position: absolute"></span><div id="kid">Loam</div>
@@ -685,7 +690,7 @@ describe('collectClips: how far content passes the edge', () => {
   <div id="cut" style="overflow-x: hidden; overflow-y: hidden"><span id="long">A long note</span></div>
   <svg id="pic"></svg><span id="sr" class="vh" style="position: absolute; clip-path: inset(50%)">for screen readers</span>
   <span id="wrap" style="display: contents"><span id="inner">Rows</span></span>
-  <div id="icon"><span id="iconsr" style="position: absolute; clip-path: inset(50%)">Close</span></div></div>
+  <div id="icon"><span id="iconsr" style="position: absolute; clip-path: inset(50%)">Close</span></div><span id="dot"></span><span id="nudge" style="position: relative; background-color: rgb(136, 136, 136)"></span></div>
 <div id="hid" style="overflow-x: hidden; overflow-y: hidden">x</div><textarea id="ta">Soil</textarea></main>`
     boxRects = { box: at(100, 20) }
     textRects = {}
@@ -746,10 +751,28 @@ describe('collectClips: how far content passes the edge', () => {
     expect(spill('box').spillX).toBe(30)
   })
 
-  it('does not take an in-flow element whose only text is for screen readers', () => {
+  it('counts an in-flow element by its box, though its only text is for screen readers', () => {
     boxRects = { ...boxRects, icon: at(150) }
     textRects = { iconsr: at(150) }
-    expect(spill('box').spillX).toBe(0)
+    expect(spill('box').spillX).toBe(50)
+  })
+
+  it('counts an in-flow element that holds nothing by its box, as a dot', () => {
+    boxRects = { ...boxRects, dot: at(104, 12, 96, 4) }
+    expect(spill('box')).toEqual({ spillX: 4, spillY: 0 })
+  })
+  it('counts a relative or sticky element that holds nothing as in flow, and not an absolute one', () => {
+    boxRects = { ...boxRects, nudge: at(106), handle: at(140) }
+    expect(spill('box').spillX).toBe(6)
+    document.getElementById('nudge')!.style.position = 'sticky'
+    expect(spill('box').spillX).toBe(6)
+  })
+  it('names the element that passes each edge farthest, and null where nothing passes or the axis is cut', () => {
+    boxRects = { ...boxRects, dot: at(104, 12, 96, 4) }
+    textRects = { box: at(112) }
+    expect(by('box')).toEqual({ spillByX: 'main > div#box', spillByY: null })
+    define('hid', { scrollWidth: 50 })
+    expect(by('hid').spillByX).toBeNull()
   })
 
   it('measures no spill for a box that is itself a form control or an image, or on an axis that is cut', () => {

@@ -772,23 +772,29 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
 <div id="contents" style="width:100px"><span style="display:contents"><span style="display:inline-block;width:150px">Rows</span></span></div>
 <div id="tall" style="height:30px;width:60px"><div style="height:40px">Beds</div></div>
 <div id="slack" style="height:30px;width:60px;font-size:10px;line-height:32px">Beds</div>
-<div id="top" style="height:30px;width:60px"><div style="position:relative;top:-4px;height:20px;line-height:20px">Rows</div><div style="height:20px"></div></div>
-<div id="left" style="width:100px;white-space:nowrap"><span style="position:relative;left:-6px">Rows</span><div style="width:150px;height:1px"></div></div></body>`)
+<div id="top" style="position:relative;height:30px;width:60px"><div style="position:relative;top:-4px;height:20px;line-height:20px">Rows</div><div style="position:absolute;left:0;top:0;width:1px;height:40px"></div></div>
+<div id="left" style="position:relative;width:100px;white-space:nowrap"><span style="position:relative;left:-6px">Rows</span><div style="position:absolute;left:0;top:0;width:150px;height:1px"></div></div>
+<div id="dot" style="width:100px"><span style="display:inline-block;margin-left:96px;width:8px;height:8px;border-radius:50%;background:#888"></span></div>
+<div id="ghost" style="width:100px"><div style="width:150px;height:1px"></div></div></body>`)
     expect(await page.evaluate('document.characterSet')).toBe('UTF-8')
     const all = await page.evaluate(collectClips, 'body', [])
     // the two that cut nothing are still collected (their content is wider than they are), with nothing past the edge
     expect(all.filter((c) => /^div#(handle|line)/.test(c.path)).map((c) => [c.path, c.spillX])).toEqual([['div#handle', 0], ['div#line.line', 0]])
     const found = clippedText(all)
-    expect(found.map((c) => c.path).sort()).toEqual(['button#badge', 'button#spill', 'div#contents', 'div#cut', 'div#left', 'div#tall', 'div#top', 'div#wide'])
+    expect(found.map((c) => c.path).sort()).toEqual(['button#badge', 'button#spill', 'div#contents', 'div#cut', 'div#dot', 'div#ghost', 'div#left', 'div#tall',
+      'div#top', 'div#wide'])
     const at = (path: string) => found.find((c) => c.path === path)!
     // an in-flow child 10 px past the bottom
     expect([at('div#tall').axes, at('div#tall').spillY]).toEqual([['y'], 10])
     // a 32 px line in 30 px whose text is inside: collected, nothing past the edge, not found
     expect(all.find((c) => c.path === 'div#slack')?.spillY).toBe(0)
-    // content 4 px past the top, while an empty block makes the scroll size
+    // content 4 px past the top, while an absolute empty block makes the scroll size
     expect([at('div#top').axes, at('div#top').spillY]).toEqual([['y'], 4])
     // text 6 px past the left edge
     expect([at('div#left').axes, at('div#left').spillX]).toEqual([['x'], 6])
+    // an empty dot 4 px past the right edge, and an empty block 50 px past it: each counts by its box
+    expect([at('div#dot').axes, at('div#dot').spillX]).toEqual([['x'], 4])
+    expect([at('div#ghost').axes, at('div#ghost').spillX]).toEqual([['x'], 50])
   }, 60_000)
 
   // A page whose button is built again, at the same place, on the pointer's first move onto it: the move the press

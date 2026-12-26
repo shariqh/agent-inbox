@@ -9,7 +9,7 @@ import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Page } from '../scripts/look-proof/cdp.mjs'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
-import { aimPress, markPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
+import { armPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
 import {
   STEPS, confirmSeeded, emptyMeasure, hubVersion, pageReadyIn, pageSource, paletteReader, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf,
   startSource, surfacesCommand, unseenItems,
@@ -127,6 +127,34 @@ describe('the run command refuses bad arguments', () => {
       '--viewer-port', '4411', '--db', '/tmp/x/inbox.db', '--case', file)
     expect(result.status).toBe(1)
     expect(result.stderr).toBe("look-proof: attach mode drives the app's own page, not the page case offline-page\n")
+    expect(readdirSync(tmp)).toEqual([])
+  })
+
+  it('refuses a case that seeds a close or a mesh op in attach mode before it starts anything', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const env = { PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }
+    const ask = { op: 'flag', session: 'g1', ref: 'soil', title: 'Which soil for the raised beds?', options: ['Loam', 'Compost mix'] }
+    const status = { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' }
+    const write = (name: string, seed: unknown[], steps: unknown[] = [{ do: 'picture', name: 'home' }]) => {
+      const file = join(root, `${name}.json`)
+      writeFileSync(file, JSON.stringify({ name, about: 'One ask in garden.', seed, steps }))
+      return file
+    }
+    const runCase = (file: string) => runIn(env, 'run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db',
+      '--case', file, '--theme', 'dark', '--size', '1440x900', '--view', 'this-mac')
+    const closing = await runCase(write('closing', [status, ask, { op: 'close', project: 'garden' }]))
+    expect(closing.status).toBe(1)
+    expect(closing.stderr).toBe('look-proof: attach mode runs no close or mesh op, and closing seeds close: '
+      + 'a close writes to the viewer before the tool has confirmed that it reads --db, and a mesh op writes a mesh folder the app never reads\n')
+    // a seed step counts too, inside a still step as well
+    const meshing = await runCase(write('meshing', [status, ask], [
+      { do: 'picture', name: 'home' },
+      { do: 'still', selectors: ['#needsYouList'], polls: 1, during: [{ do: 'seed', op: 'mesh' }] },
+    ]))
+    expect(meshing.status).toBe(1)
+    expect(meshing.stderr).toMatch(/^look-proof: attach mode runs no close or mesh op, and meshing seeds mesh: /)
     expect(readdirSync(tmp)).toEqual([])
   })
 
@@ -480,8 +508,8 @@ describe('paletteReader', () => {
 
 describe('pressStep', () => {
   // a page whose recorder answers with `recorded`; the press itself is a no-op
-  function pageThatRecords(recorded: { clicks: number; landed: boolean; trusted: boolean; target: string | null }): Page {
-    const answers = new Map<unknown, unknown>([[markPress, true], [aimPress, { x: 10, y: 20, hit: true }], [pressResult, recorded]])
+  function pageThatRecords(recorded: { clicks: number; landed: boolean; trusted: boolean; target: string | null; rebuilt?: true }): Page {
+    const answers = new Map<unknown, unknown>([[armPress, { marked: true, aim: { x: 10, y: 20, hit: true } }], [pressResult, recorded]])
     return {
       evaluate: async (fn: unknown) => answers.get(fn),
       mouse: async () => {},
@@ -506,6 +534,44 @@ describe('pressStep', () => {
     expect(r.ok).toBe(false)
     expect(r.problems).toEqual(['the press on #go did not land: 0 clicks'])
   })
+
+  it('passes a press that landed on the node the page built again, and says so', async () => {
+    const r = await pressStep(pageThatRecords({ clicks: 1, landed: true, trusted: true, target: 'button#go', rebuilt: true }), '#go')
+    expect(r).toEqual({ ok: true, problems: [], landed: true, trusted: true, hit: true, target: 'button#go', rebuilt: true })
+  })
+
+  it('marks and aims in one page call, then presses, then reads the result', async () => {
+    const { page, calls, mice } = fakePage({
+      armPress: (selector) => (selector === '#go' ? { marked: true, aim: { x: 10, y: 20, hit: true } } : { marked: false }),
+      pressResult: () => ({ clicks: 1, landed: true, trusted: true, target: 'button#go' }),
+    })
+    expect((await pressStep(page, '#go')).ok).toBe(true)
+    expect(calls).toEqual(['armPress', 'pressResult'])
+    expect(mice).toEqual([[10, 20]])
+  })
+
+  it('reads the three misses as before: nothing matches, no box, a covered centre', async () => {
+    const missed = { ok: false, landed: false, trusted: false, hit: false, target: null }
+    const none = fakePage({ armPress: () => ({ marked: false }) })
+    expect(await pressStep(none.page, '#go')).toEqual({ ...missed, problems: ['nothing matches #go'] })
+    expect(none.calls).toEqual(['armPress'])
+    const empty = fakePage({ armPress: () => ({ marked: true, aim: null }) })
+    expect(await pressStep(empty.page, '#go')).toEqual({ ...missed, problems: ['#go has no box to press'] })
+    // an armed press that is not pressed is disarmed
+    expect(empty.calls).toEqual(['armPress', 'pressResult'])
+    const covered = fakePage({ armPress: () => ({ marked: true, aim: { x: 10.44, y: 20.66, hit: false } }) })
+    expect(await pressStep(covered.page, '#go'))
+      .toEqual({ ...missed, problems: ['the centre of #go (10.4, 20.7) is covered by another element'] })
+    expect(covered.calls).toEqual(['armPress', 'pressResult'])
+    expect([none.mice, empty.mice, covered.mice]).toEqual([[], [], []])
+  })
+
+  it('fails an untrusted click on a rebuilt node as it fails one on the marked node', async () => {
+    const r = await pressStep(pageThatRecords({ clicks: 1, landed: true, trusted: false, target: 'button#go', rebuilt: true }), '#go')
+    expect(r.ok).toBe(false)
+    expect(r.rebuilt).toBe(true)
+    expect(r.problems).toEqual(['the click on #go was not trusted: a page script clicked it, not the real press'])
+  })
 })
 
 /** A page whose page functions answer by name: `calls` lists each one asked, and the real input is recorded. */
@@ -527,12 +593,22 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
 }
 
 describe('STEPS', () => {
+  it('STEPS.seed hands the seeder the op without do, views or sizes', async () => {
+    const applied: unknown[] = []
+    const ctx = { seeder: { apply: async (op: unknown) => void applied.push(op) } }
+    const r = await STEPS.seed!(
+      { do: 'seed', op: 'status', session: 'k1', project: 'kitchen', doing: 'Labelling the jars', views: ['this-mac'], sizes: ['1440x900'] } as never,
+      ctx as never,
+    )
+    expect(r).toEqual({ problems: [] })
+    expect(applied).toEqual([{ op: 'status', session: 'k1', project: 'kitchen', doing: 'Labelling the jars' }])
+  })
+
   it('hover records the selector it hovers, and a press clears it', async () => {
     const { page, hovers, mice } = fakePage({
       aimHover: () => ({ x: 10, y: 20, hit: true }),
       isHovered: () => true,
-      markPress: () => true,
-      aimPress: () => ({ x: 10, y: 20, hit: true }),
+      armPress: () => ({ marked: true, aim: { x: 10, y: 20, hit: true } }),
       pressResult: () => ({ clicks: 1, landed: true, trusted: true, target: 'button#go' }),
     })
     const ctx = { page, refs: { soil: 'ab12cd34' }, hovering: null as string | null }
@@ -543,6 +619,21 @@ describe('STEPS', () => {
     await STEPS.press!({ do: 'press', selector: '#go' }, ctx as never)
     expect(mice).toEqual([[10, 20]])
     expect(ctx.hovering).toBeNull()
+  })
+
+  it('press records rebuilt in its result only when the click landed on a node the page built again', async () => {
+    const rebuilt = fakePage({
+      armPress: () => ({ marked: true, aim: { x: 10, y: 20, hit: true } }),
+      pressResult: () => ({ clicks: 1, landed: true, trusted: true, target: 'button#go', rebuilt: true }),
+    })
+    expect(await STEPS.press!({ do: 'press', selector: '#go' }, { page: rebuilt.page, refs: {}, hovering: null } as never))
+      .toEqual({ selector: '#go', problems: [], landed: true, trusted: true, hit: true, target: 'button#go', rebuilt: true })
+    const marked = fakePage({
+      armPress: () => ({ marked: true, aim: { x: 10, y: 20, hit: true } }),
+      pressResult: () => ({ clicks: 1, landed: true, trusted: true, target: 'button#go' }),
+    })
+    expect(await STEPS.press!({ do: 'press', selector: '#go' }, { page: marked.page, refs: {}, hovering: null } as never))
+      .toEqual({ selector: '#go', problems: [], landed: true, trusted: true, hit: true, target: 'button#go' })
   })
 
   it('hover moves the pointer onto a covered element and still records it, but not when nothing is there', async () => {

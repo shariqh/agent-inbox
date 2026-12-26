@@ -1,10 +1,13 @@
 // test/look-proof-cases.test.ts: the proof tool's cases as data (scripts/look-proof/cases.mjs):
-// the validator's exact messages, the combinations a case expands to, and today's Home case.
+// the validator's exact messages, the combinations a case expands to, and each case file's own shape.
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { expandCase, fill, loadCase, stepsFor, validateCase } from '../scripts/look-proof/cases.mjs'
 import type { Case } from '../scripts/look-proof/cases.mjs'
+import { planStepStates } from '../public/lanes.js'
+import { peopleOf } from '../public/people.js'
+import { macFolderOf } from './look-proof-findings.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 afterEach(removeScratchDirs)
@@ -99,6 +102,186 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 2: session "g9" has no status before it'])
   })
 
+  describe('plan rows and archives', () => {
+    const row = (label: string, extra: Record<string, unknown> = {}) => ({ op: 'row', session: 'g1', board: 'Spring plan', label, ...extra })
+    const withSeed = (...ops: Record<string, unknown>[]) => {
+      const c = base()
+      c.seed = [c.seed[0], ...ops]
+      return c
+    }
+
+    it('refuses a row status the store does not know', () => {
+      const c = withSeed(row('Clear', { status: 'waiting', options: ['A', 'B'] }))
+      expect(validateCase(c)).toEqual(['seed 2: row status must be one of done, partial, missing, tracked, na, blocked'])
+    })
+
+    it('refuses options on a row that is not blocked', () => {
+      const c = withSeed(row('Clear', { status: 'done', options: ['A', 'B'] }))
+      expect(validateCase(c)).toEqual(['seed 2: row options are only for a blocked row'])
+    })
+
+    it('refuses an action_owner on a row that is not blocked', () => {
+      const c = withSeed(row('Clear', { status: 'tracked', action_owner: 'approval' }))
+      expect(validateCase(c)).toEqual(['seed 2: row action_owner is only for a blocked row'])
+    })
+
+    it('refuses an action_owner that is neither decision nor approval', () => {
+      const c = withSeed(row('Clear', { options: ['A', 'B'], action_owner: 'task' }))
+      expect(validateCase(c)).toEqual(['seed 2: row action_owner must be decision or approval'])
+    })
+
+    it('refuses a blocked row with one option, as before', () => {
+      const c = withSeed(row('Clear', { options: ['A'] }))
+      expect(validateCase(c)).toEqual(['seed 2: row needs 2 to 4 options'])
+    })
+
+    it('refuses waits_on that is not a list of labels', () => {
+      const c = withSeed(row('Clear', { status: 'done' }), row('Turn', { status: 'done', waits_on: 'Clear' }))
+      expect(validateCase(c)).toEqual(['seed 3: row waits_on must be a list of labels'])
+    })
+
+    it('refuses waits_on naming a row not seeded before it', () => {
+      const c = withSeed(row('Turn', { status: 'partial', waits_on: ['Clear'] }), row('Clear', { status: 'done' }))
+      expect(validateCase(c)).toEqual(['seed 2: row waits_on "Clear" names no earlier row of Spring plan'])
+    })
+
+    it('refuses a second row with the same label on one board', () => {
+      const c = withSeed(row('Clear', { status: 'done' }), row('Clear', { status: 'partial' }))
+      expect(validateCase(c)).toEqual(['seed 3: row "Clear" is already on Spring plan'])
+    })
+
+    it('keeps the same label apart on boards of two projects', () => {
+      const c = withSeed(
+        row('Clear', { status: 'done' }),
+        { op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking' },
+        { op: 'row', session: 'k1', board: 'Spring plan', label: 'Clear', status: 'done' },
+        { op: 'archive', session: 'k1', board: 'Spring plan' },
+        row('Turn', { status: 'done' }),
+      )
+      expect(validateCase(c)).toEqual([])
+    })
+
+    it('refuses a row on a board after its archive', () => {
+      const c = withSeed(row('Clear', { status: 'done' }), { op: 'archive', session: 'g1', board: 'Spring plan' }, row('Turn', { status: 'done' }))
+      expect(validateCase(c)).toEqual(['seed 4: row on Spring plan comes after its archive'])
+    })
+
+    it('refuses an archive of a board with no row', () => {
+      const c = withSeed({ op: 'archive', session: 'g1', board: 'Spring plan' })
+      expect(validateCase(c)).toEqual(['seed 2: archive needs an earlier row on Spring plan in the same project'])
+    })
+
+    it('refuses an archive of a board another project made', () => {
+      const c = withSeed(
+        row('Clear', { status: 'done' }),
+        { op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking' },
+        { op: 'archive', session: 'k1', board: 'Spring plan' },
+      )
+      expect(validateCase(c)).toEqual(['seed 4: archive needs an earlier row on Spring plan in the same project'])
+    })
+
+    it('refuses an archive without a board, and a second archive', () => {
+      const c = withSeed(row('Clear', { status: 'done' }), { op: 'archive', session: 'g1' })
+      expect(validateCase(c)).toEqual(['seed 3: archive needs board'])
+      const d = withSeed(row('Clear', { status: 'done' }), { op: 'archive', session: 'g1', board: 'Spring plan' }, { op: 'archive', session: 'g1', board: 'Spring plan' })
+      expect(validateCase(d)).toEqual(['seed 4: Spring plan is already archived'])
+    })
+
+    it('accepts every status, waits_on, an approval row and an archive', () => {
+      const c = withSeed(
+        row('Clear the beds', { status: 'done' }),
+        row('Turn the soil', { status: 'partial', waits_on: ['Clear the beds'] }),
+        row('Order seeds', { options: ['Order now', 'Wait'] }),
+        row('Mend the fence', { status: 'missing' }),
+        row('Plant the beans', { status: 'tracked', waits_on: ['Turn the soil', 'Order seeds'] }),
+        row('Paint the shed', { status: 'na' }),
+        row('Approve the budget', { status: 'blocked', action_owner: 'approval', options: ['Approve', 'Decline'] }),
+        { op: 'row', session: 'g1', board: 'Autumn plan', label: 'Rake the leaves', status: 'done' },
+        { op: 'archive', session: 'g1', board: 'Autumn plan' },
+      )
+      expect(validateCase(c)).toEqual([])
+    })
+  })
+
+  describe('notes, OpenCode sessions, a closed project and the mesh', () => {
+    const withSeed = (...ops: Record<string, unknown>[]) => {
+      const c = base()
+      c.seed = [c.seed[0], ...ops]
+      return c
+    }
+
+    it('accepts an opencode session, done and note flags, a close and a mesh', () => {
+      const c = withSeed(
+        { op: 'mesh' },
+        { op: 'status', session: 'o1', project: 'kitchen', doing: 'Baking', agent: 'opencode' },
+        { op: 'flag', session: 'o1', kind: 'done', title: 'Bread baked' },
+        { op: 'flag', session: 'g1', kind: 'note', title: 'Frost tonight' },
+        { op: 'flag', session: 'g1', kind: 'done', ref: 'gate', title: 'Gate hung', next_step: 'Check the new gate.' },
+        { op: 'flag', session: 'g1', kind: 'question', ref: 'soil', title: 'Which soil?', options: ['Loam', 'Compost'] },
+        { op: 'reply', ref: 'soil', text: 'Loam' },
+        { op: 'status', session: 'c1', project: 'cellar', doing: 'Sorting jars' },
+        { op: 'close', project: 'cellar' },
+      )
+      expect(validateCase(c)).toEqual([])
+    })
+
+    it('refuses an agent that is not claude-code, copilot or opencode', () => {
+      const c = withSeed({ op: 'status', session: 'o1', project: 'kitchen', doing: 'Baking', agent: 'cursor' })
+      expect(validateCase(c)).toEqual(['seed 2: status agent must be claude-code or copilot or opencode'])
+    })
+
+    it('refuses a flag kind the store does not know', () => {
+      const c = withSeed({ op: 'flag', session: 'g1', kind: 'milestone', title: 'Beds dug' })
+      expect(validateCase(c)).toEqual(['seed 2: flag kind must be question, done or note'])
+    })
+
+    it('refuses options on a done or note flag', () => {
+      const c = withSeed({ op: 'flag', session: 'g1', kind: 'note', title: 'Frost tonight', options: ['Cover', 'Leave'] })
+      expect(validateCase(c)).toEqual(['seed 2: flag options are only for a question'])
+    })
+
+    it('accepts an outcome on a done flag, and refuses one on a question or a note, or one that is not text', () => {
+      expect(validateCase(withSeed({ op: 'flag', session: 'g1', kind: 'done', title: 'Beds dug', outcome: 'All four beds are dug.' }))).toEqual([])
+      expect(validateCase(withSeed({ op: 'flag', session: 'g1', kind: 'note', title: 'Frost tonight', outcome: 'Covered.' })))
+        .toEqual(['seed 2: flag outcome is text, and only for a done flag'])
+      expect(validateCase(withSeed({ op: 'flag', session: 'g1', ref: 'beds', title: 'Dig the beds?', options: ['Yes', 'No'], outcome: 'Dug.' })))
+        .toEqual(['seed 2: flag outcome is text, and only for a done flag'])
+      expect(validateCase(withSeed({ op: 'flag', session: 'g1', kind: 'done', title: 'Beds dug', outcome: ' ' })))
+        .toEqual(['seed 2: flag outcome is text, and only for a done flag'])
+    })
+
+    it('still needs a ref and options for a question', () => {
+      const c = withSeed({ op: 'flag', session: 'g1', kind: 'question', title: 'Which soil?' })
+      expect(validateCase(c)).toEqual(['seed 2: flag needs ref', 'seed 2: flag needs 2 to 4 options'])
+    })
+
+    it('refuses a close without a project', () => {
+      const c = withSeed({ op: 'close' })
+      expect(validateCase(c)).toEqual(['seed 2: close needs project'])
+    })
+
+    it('refuses a close of a project no session worked in before it', () => {
+      const c = withSeed({ op: 'close', project: 'cellar' }, { op: 'status', session: 'c1', project: 'cellar', doing: 'Sorting jars' })
+      expect(validateCase(c)).toEqual(['seed 2: close needs a session in cellar before it'])
+    })
+
+    it('refuses a flag or row in a project after its close', () => {
+      const c = withSeed(
+        { op: 'close', project: 'garden' },
+        { op: 'row', session: 'g1', board: 'Spring plan', label: 'Clear the beds', status: 'done' },
+      )
+      expect(validateCase(c)).toEqual(['seed 3: row in garden comes after its close, which would reopen it'])
+      const d = withSeed({ op: 'close', project: 'garden' })
+      d.steps = [...d.steps, { do: 'seed', op: 'flag', session: 'g1', kind: 'note', title: 'Frost tonight' }]
+      expect(validateCase(d)).toEqual(['step 4: seed flag in garden comes after its close, which would reopen it'])
+    })
+
+    it('refuses a second mesh', () => {
+      const c = withSeed({ op: 'mesh' }, { op: 'mesh' })
+      expect(validateCase(c)).toEqual(['seed 3: mesh is seeded once'])
+    })
+  })
+
   it('refuses a step limited to a view the case does not run', () => {
     const c = base()
     c.views = ['this-mac']
@@ -148,6 +331,46 @@ describe('validateCase', () => {
     const c = base()
     c.steps.push({ do: 'count', selector: '.answered', equals: 1 }, { do: 'see', selector: '.answered ' }, { do: 'gone', selector: '.answered' })
     expect(validateCase(c)).toEqual(['step 6: gone needs an earlier see, press or hover of .answered in view this-mac, other-mac, guest'])
+  })
+
+  it('accepts a step limited to a size, inside during too', () => {
+    const c = base()
+    c.steps.push(
+      { do: 'see', selector: '.fold', sizes: ['1440x900'] },
+      { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'press', selector: '.pop', sizes: ['1000x700'] }, { do: 'press', selector: '.tab' }] },
+      { do: 'press', selector: '.both', sizes: ['1440x900', '1000x700'], views: ['this-mac'] },
+    )
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('refuses sizes that name no size the tool runs', () => {
+    const c = base()
+    c.steps.push({ do: 'see', selector: '.fold', sizes: ['800x600'] })
+    expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900 or 1000x700'])
+    c.steps[3] = { do: 'see', selector: '.fold', sizes: [] }
+    expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900 or 1000x700'])
+    c.steps[3] = { do: 'see', selector: '.fold', sizes: '1440x900' }
+    expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900 or 1000x700'])
+    c.steps[3] = { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'press', selector: '.pop', sizes: ['1x1'] }] }
+    expect(validateCase(c)).toEqual(['step 4, during 1: sizes must name 1440x900 or 1000x700'])
+  })
+
+  it('a see limited by sizes does not count for a later gone', () => {
+    const c = base()
+    c.steps.push({ do: 'see', selector: '.x', sizes: ['1000x700'] }, { do: 'gone', selector: '.x' })
+    expect(validateCase(c)).toEqual(['step 5: gone needs an earlier see, press or hover of .x in view this-mac, other-mac, guest'])
+  })
+
+  it('a press limited by sizes does not count for a later gone', () => {
+    const c = base()
+    c.steps.push({ do: 'press', selector: '.x', sizes: ['1000x700'] }, { do: 'gone', selector: '.x' })
+    expect(validateCase(c)).toEqual(['step 5: gone needs an earlier see, press or hover of .x in view this-mac, other-mac, guest'])
+  })
+
+  it('a hover limited by sizes does not count for a later gone', () => {
+    const c = base()
+    c.steps.push({ do: 'hover', selector: '.x', sizes: ['1000x700'] }, { do: 'gone', selector: '.x' })
+    expect(validateCase(c)).toEqual(['step 5: gone needs an earlier see, press or hover of .x in view this-mac, other-mac, guest'])
   })
 
   it('accepts a gone after a press or a see of the same selector, inside a still step too', () => {
@@ -315,6 +538,16 @@ describe('validateCase', () => {
     d.steps.push({ do: 'still', selectors: ['.nrow'], polls: 1, during: [{ do: 'press', selector: '.tab' }, { do: 'hover', selector: '.tab' }] })
     d.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
     expect(validateCase(d)).toEqual(['step 5: cvd needs the pointer at rest; press something after the hover first'])
+  })
+
+  it('keeps the hover after a press limited by size, which leaves the pointer on it at the other size', () => {
+    const c = base()
+    c.pairs = [{ a: '.p1', b: '.pink', normal: 12, simulated: 6 }]
+    c.steps.push({ do: 'hover', selector: '.tab' }, { do: 'press', selector: '.tab', sizes: ['1440x900'] }, { do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(c)).toEqual(['step 6: cvd needs the pointer at rest; press something after the hover first'])
+    // a press at every size puts the pointer back at rest
+    c.steps[4] = { do: 'press', selector: '.tab' }
+    expect(validateCase(c)).toEqual([])
   })
 
   it('refuses pairs that are not a list, or a pair that is incomplete', () => {
@@ -487,6 +720,44 @@ describe('stepsFor', () => {
   })
 })
 
+describe('stepsFor by size', () => {
+  const sized = () => {
+    const c = base() as Case
+    ;(c as any).steps = [
+      { do: 'picture', name: 'both' },
+      { do: 'press', selector: '.fold', sizes: ['1440x900'] },
+      {
+        do: 'still',
+        selectors: ['.tab'],
+        polls: 3,
+        during: [
+          { do: 'press', selector: '.a' },
+          { do: 'press', selector: '.b', sizes: ['1000x700'] },
+          { do: 'press', selector: '.c', sizes: ['1440x900'], views: ['other-mac'] },
+        ],
+      },
+    ]
+    return c
+  }
+
+  it('drops a step limited to another size, inside during too', () => {
+    const c = sized()
+    const wide = stepsFor(c, 'this-mac', '1440x900')
+    expect(wide.map((s) => s.do)).toEqual(['picture', 'press', 'still'])
+    expect((wide[2] as any).during.map((s: any) => s.selector)).toEqual(['.a'])
+    const small = stepsFor(c, 'other-mac', '1000x700')
+    expect(small.map((s) => s.do)).toEqual(['picture', 'still'])
+    expect((small[1] as any).during.map((s: any) => s.selector)).toEqual(['.a', '.b'])
+    expect((c.steps[2] as any).during).toHaveLength(3)
+  })
+
+  it("keeps every size's steps when no size is given", () => {
+    const steps = stepsFor(sized(), 'other-mac')
+    expect(steps.map((s) => s.do)).toEqual(['picture', 'press', 'still'])
+    expect((steps[2] as any).during.map((s: any) => s.selector)).toEqual(['.a', '.b', '.c'])
+  })
+})
+
 describe('fill', () => {
   it('replaces refs and refuses an unknown one', () => {
     expect(fill('.nrow[data-card-id="{soil}"] .{soil}', { soil: 'abc' })).toBe('.nrow[data-card-id="abc"] .abc')
@@ -569,6 +840,7 @@ describe('home-today.json', () => {
     const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
     expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
       'press', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
+      'press', 'count', 'hover', 'picture hover', 'measure',
     ])
   })
 
@@ -583,9 +855,548 @@ describe('home-today.json', () => {
       { do: 'see', selector: `${card} details.card-context[open]` },
       { do: 'count', selector: `${card} details.card-context[open]`, equals: 0 },
       { do: 'see', selector: `${card} details.disposition-menu[open]` },
+      { do: 'count', selector: `${card} details.disposition-menu[open]`, equals: 0 },
     ])
     const before = (name: string) => steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]
     expect(before('details')).toBe(checks[0])
     expect(before('more')).toBe(checks[2])
+  })
+
+  it('measures the whole page first', () => {
+    const steps = loadCase(file).steps as Array<{ do: string; scope?: string }>
+    expect(steps.find((s) => s.do === 'measure')?.scope).toBe('body')
+  })
+
+  it('hovers a plain answer after closing More, and measures its contrast', () => {
+    const card = '#needsYouList .nrow.nrow-row .nrow-card'
+    const steps = loadCase(file).steps as Array<{ do: string; selector?: string; scope?: string; checks?: string[] }>
+    const hover = steps.filter((s) => s.do === 'hover')
+    expect(hover).toEqual([{ do: 'hover', selector: `${card} .opt-pill:not(.rec)` }])
+    expect(steps.at(-1)).toEqual({ do: 'measure', scope: card, checks: ['contrast'] })
+  })
+})
+
+/** A case's ids in expandCase's order: views, then themes, then sizes. */
+const idsOf = (name: string) => ['this-mac', 'other-mac', 'guest'].flatMap((view) => [
+  `${name}-${view}-dark-1440x900`,
+  `${name}-${view}-dark-1000x700`,
+  `${name}-${view}-light-1440x900`,
+  `${name}-${view}-light-1000x700`,
+])
+
+describe('look-plans.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-plans.json')
+  const STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
+  const OTHERS = '#boards tr.board-row.waits-other:not([hidden])'
+  type Loose = { do: string; selector?: string; name?: string; equals?: number; views?: string[]; polls?: number; text?: string }
+
+  it('look-plans.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-plans'))
+  })
+
+  it('seeds one row of each status on one plan and archives another', () => {
+    const seed = loadCase(file).seed
+    const spring = seed.filter((op) => op.op === 'row' && op.board === 'Spring plan')
+    expect(new Set(spring.map((op) => (op.op === 'row' ? op.status : undefined)))).toEqual(new Set(STATUSES))
+    // the seven rows of the seed test, in its order, with its statuses, waits_on, options and approval row
+    expect(spring).toEqual([
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Clear the beds', status: 'done' },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Turn the soil', status: 'partial', waits_on: ['Clear the beds'] },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Order seeds', status: 'blocked', options: ['Order now', 'Wait'] },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Mend the fence', status: 'missing' },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Plant the beans', status: 'tracked', waits_on: ['Turn the soil', 'Order seeds'] },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Paint the shed', status: 'na' },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Approve the budget', status: 'blocked', action_owner: 'approval', options: ['Approve', 'Decline'] },
+    ])
+    expect(seed[0]).toEqual({ op: 'status', session: 's1', project: 'garden', doing: 'Planning the beds' })
+    expect(seed.slice(-2)).toEqual([
+      { op: 'row', session: 's1', board: 'Autumn plan', label: 'Rake the leaves', status: 'done' },
+      { op: 'archive', session: 's1', board: 'Autumn plan' },
+    ])
+    expect(seed.filter((op) => op.op === 'archive')).toHaveLength(1)
+  })
+
+  it('shows completed rows and opens the plan full before the plans picture', () => {
+    const c = loadCase(file)
+    expect(c.storage).toEqual({ 'agent-inbox-hide-completed': 'false' })
+    const steps = c.steps as Loose[]
+    const before = steps.slice(0, steps.findIndex((s) => s.do === 'picture' && s.name === 'plans'))
+    expect(before).toEqual([
+      { do: 'press', selector: '.tab[data-tab="boards"]' },
+      { do: 'press', selector: '#boards details.board:not(.archived) > summary' },
+      { do: 'see', selector: '#boards details.board:not(.archived)[data-form="full"]' },
+      ...STATUSES.map((status) => ({ do: 'see', selector: `#boards tr.board-row:not([hidden]) td.row-glyph.${status}` })),
+    ])
+  })
+
+  it('waits for the archived plans', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#plans-archived-summary')
+    expect(at).toBeGreaterThan(0)
+    expect(steps[at + 1]).toEqual({ do: 'wait', polls: 1 })
+    expect(steps[at + 2]).toEqual({ do: 'see', selector: '#boards details.archived-fold[open] details.board.archived' })
+  })
+
+  it('sees another\'s step only in guest and counts none in the owner\'s views', () => {
+    const c = loadCase(file)
+    const on = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => (s.do === 'see' || s.do === 'count') && s.selector === OTHERS)
+    expect(on('guest')).toEqual([{ do: 'see', selector: OTHERS, views: ['guest'] }])
+    expect(on('this-mac')).toEqual([{ do: 'count', selector: OTHERS, equals: 0, views: ['this-mac', 'other-mac'] }])
+    expect(on('other-mac')).toEqual(on('this-mac'))
+  })
+
+  it('its approval step is another\'s to a guest and the owner\'s own to the owner', () => {
+    const plan = { project: 'garden', rows: [{ status: 'blocked', action_owner: 'approval', person: null }] }
+    const now = Date.now()
+    expect(planStepStates(plan, now, peopleOf({ scope: { projects: ['garden'], person: 'guest@example.com' } })).states).toEqual(['others'])
+    expect(planStepStates(plan, now, peopleOf({})).states).toEqual(['needs'])
+  })
+
+  it('opens a step, then the answers of a step waiting on the reader, each proven by its own panel', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const panel = '#boards tr.board-row.needs-answer.open + tr.row-panel-row:not([hidden])'
+    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#boards tr.board-row:has(td.row-glyph.partial) .row-expand')
+    expect(steps.slice(at, at + 4)).toEqual([
+      { do: 'press', selector: '#boards tr.board-row:has(td.row-glyph.partial) .row-expand' },
+      { do: 'see', selector: '#boards tr.row-panel-row:not([hidden])' },
+      { do: 'picture', name: 'step' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+    expect(steps.slice(at + 4, at + 11)).toEqual([
+      { do: 'press', selector: '#boards tr.board-row.needs-answer .answer-btn' },
+      { do: 'see', selector: panel },
+      { do: 'picture', name: 'answers' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'hover', selector: `${panel} .opt-pill:not(.rec)` },
+      { do: 'picture', name: 'answer-hover' },
+      { do: 'measure', scope: 'body', checks: ['contrast'] },
+    ])
+  })
+
+  it('opens Plan flow, measures Plan flow alone, and closes it with Escape', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#boards details.board:not(.archived) .plan-flow-open')
+    // Plan flow covers the page with a scrim, so its state measures the modal surface (#missionbox holds the
+    // scrim, the dialog and its step detail), not the page under it, which the state before measured
+    expect(steps.slice(at)).toEqual([
+      { do: 'press', selector: '#boards details.board:not(.archived) .plan-flow-open' },
+      { do: 'see', selector: '#missionbox:not([hidden])' },
+      { do: 'picture', name: 'flow' },
+      { do: 'measure', scope: '#missionbox', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'key', key: 'Escape' },
+      { do: 'count', selector: '#missionbox:not([hidden])', equals: 0 },
+    ])
+  })
+
+  it('takes its pictures in order, each after a see that proves its surface', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const pictures = steps.filter((s) => s.do === 'picture').map((s) => s.name)
+    expect(pictures).toEqual(['plans', 'step', 'answers', 'answer-hover', 'archived', 'flow'])
+    for (const name of pictures.filter((n) => n !== 'answer-hover')) {
+      expect(steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]!.do, name).toBe('see')
+    }
+  })
+})
+
+describe('look-find.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-find.json')
+  type Loose = { do: string; selector?: string; name?: string; polls?: number; text?: string; key?: string; meta?: boolean }
+
+  it('look-find.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-find'))
+  })
+
+  it('answers its ask with a reply and seeds a done note and a plan row', () => {
+    expect(loadCase(file).seed).toEqual([
+      { op: 'status', session: 'f1', project: 'garden', doing: 'Tidying the shed' },
+      { op: 'flag', session: 'f1', ref: 'soil', title: 'Which soil for the raised beds?', options: ['Loam', 'Compost mix'] },
+      { op: 'reply', ref: 'soil', text: 'Loam' },
+      { op: 'flag', session: 'f1', kind: 'done', title: 'Beds dug' },
+      { op: 'row', session: 'f1', board: 'Spring plan', label: 'Order seeds', status: 'tracked' },
+    ])
+  })
+
+  it('waits for each query\'s results and sees them by text', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const typed = steps.flatMap((s, i) => (s.do === 'type' ? [i] : []))
+    expect(typed.map((i) => steps[i]!.text)).toEqual(['soil', 'Spring', 'Beds'])
+    expect(typed.map((i) => steps.slice(i + 1, i + 3))).toEqual(['Which soil', 'Spring plan', 'Beds dug'].map((text) => [
+      { do: 'wait', polls: 1 },
+      { do: 'see', selector: '#findList:not([data-updating])', text },
+    ]))
+    expect(steps.filter((s) => s.do === 'key' && s.meta !== undefined)).toEqual([])
+  })
+
+  it('clears each query with Backspace, one press per letter, before the next', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const keys = (from: number, to: number) => steps.slice(from, to).filter((s) => s.do === 'key').map((s) => s.key)
+    const typed = steps.flatMap((s, i) => (s.do === 'type' ? [i] : []))
+    expect(keys(typed[0]!, typed[1]!)).toEqual(Array(4).fill('Backspace'))
+    expect(keys(typed[1]!, typed[2]!)).toEqual(Array(6).fill('Backspace'))
+    expect(steps.slice(0, typed[0]!)).toEqual([
+      { do: 'press', selector: '.tab[data-tab="find"]' },
+      { do: 'press', selector: '#findQuery' },
+    ])
+    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['answer', 'plan', 'done'])
+  })
+})
+
+describe('look-agents.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-agents.json')
+  const CARD = '#dashboard [data-session-card]'
+  type Loose = { do: string; selector?: string; name?: string; equals?: number; views?: string[]; polls?: number; text?: string }
+
+  it('look-agents.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-agents'))
+  })
+
+  it('look-agents seeds seven projects in order across three tools', () => {
+    const seed = loadCase(file).seed
+    const statuses = seed.flatMap((op) => (op.op === 'status' ? [op] : []))
+    expect(statuses.map((op) => op.project)).toEqual(['garden', 'kitchen', 'orchard', 'cellar', 'attic', 'porch', 'workshop'])
+    expect(new Set(statuses.map((op) => op.agent))).toEqual(new Set(['claude-code', 'copilot', 'opencode']))
+    expect(seed).toEqual([
+      { op: 'status', session: 'g1', project: 'garden', agent: 'claude-code', doing: 'Weeding the beds' },
+      { op: 'status', session: 'k1', project: 'kitchen', agent: 'copilot', doing: 'Sorting the spice rack' },
+      { op: 'status', session: 'o1', project: 'orchard', agent: 'opencode', doing: 'Pruning the trees' },
+      { op: 'status', session: 'c1', project: 'cellar', agent: 'claude-code', doing: 'Stacking the jars' },
+      { op: 'status', session: 'a1', project: 'attic', agent: 'copilot', doing: 'Boxing the books' },
+      { op: 'status', session: 'p1', project: 'porch', agent: 'opencode', doing: 'Sweeping the steps' },
+      { op: 'status', session: 'w1', project: 'workshop', agent: 'claude-code', doing: 'Sharpening the tools' },
+      { op: 'flag', session: 'g1', kind: 'done', title: 'Beds dug', outcome: 'All four beds are dug.' },
+      { op: 'flag', session: 'k1', kind: 'done', title: 'Spice rack sorted', outcome: 'The spices are in order.' },
+      { op: 'flag', session: 'o1', kind: 'done', title: 'Trees pruned', outcome: 'Every tree is pruned.' },
+      // after the done flags of the same sessions, whose calls would set each last call back to now
+      { op: 'age', session: 'g1', minutes: 25 },
+      { op: 'age', session: 'k1', minutes: 20 },
+      { op: 'age', session: 'o1', minutes: 15 },
+      { op: 'flag', session: 'c1', ref: 'jars', title: 'Which shelf for the jars?', options: ['Top', 'Bottom'] },
+      { op: 'reply', ref: 'jars', text: 'Top' },
+      { op: 'flag', session: 'a1', ref: 'boxes', title: 'Keep the old boxes?', options: ['Keep', 'Recycle'] },
+      { op: 'reply', ref: 'boxes', text: 'Keep' },
+    ])
+  })
+
+  it('look-agents counts seven session cards for the owner and one for a guest', () => {
+    const c = loadCase(file)
+    const counts = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'count' && s.selector === CARD)
+    expect(counts('this-mac')).toEqual([{ do: 'count', selector: CARD, equals: 7, views: ['this-mac', 'other-mac'] }])
+    expect(counts('other-mac')).toEqual(counts('this-mac'))
+    expect(counts('guest')).toEqual([{ do: 'count', selector: CARD, equals: 1, views: ['guest'] }])
+    // Just landed and the ribbon read history, which comes with a poll, so the case waits for one before it counts
+    expect(c.steps[0]).toEqual({ do: 'wait', polls: 1 })
+  })
+
+  it('look-agents proves each surface is shown, not only built', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const home = steps.findIndex((s) => s.do === 'picture' && s.name === 'home')
+    expect(steps.slice(0, home).filter((s) => s.do === 'see')).toEqual([
+      { do: 'see', selector: '.dashboard-activity-total:not([hidden])' },
+      { do: 'see', selector: '.dash-ribbon:not([hidden])' },
+      { do: 'see', selector: '.dashboard-outcome-list', text: 'Beds dug' },
+    ])
+    expect(steps[home + 1]).toEqual({ do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] })
+    expect(steps.slice(home + 2)).toEqual([
+      { do: 'press', selector: CARD },
+      { do: 'see', selector: '#dashFocus:not([hidden])' },
+      { do: 'picture', name: 'session' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+    expect(steps.filter((s) => s.selector === '.dash-focus' || s.selector === '.dashboard-outcomes')).toEqual([])
+  })
+})
+
+describe('look-cards.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-cards.json')
+  const TAB = '.tab[data-tab="cards"]:not([hidden])'
+  const OWNER = ['this-mac', 'other-mac']
+
+  it('look-cards.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-cards'))
+  })
+
+  it('look-cards turns the mesh on first and sees the cards only in the owner\'s views', () => {
+    const c = loadCase(file)
+    expect(c.seed).toEqual([
+      { op: 'mesh' },
+      { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
+    ])
+    const measure = { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] }
+    expect(stepsFor(c, 'this-mac')).toEqual([
+      { do: 'see', selector: TAB, views: OWNER },
+      { do: 'press', selector: '.tab[data-tab="cards"]', views: OWNER },
+      { do: 'see', selector: '#agentCardsHome .ma-card', views: OWNER },
+      { do: 'picture', name: 'cards', views: OWNER },
+      { ...measure, views: OWNER },
+      { do: 'press', selector: '#agentCardsHome .ma-card', views: OWNER },
+      { do: 'see', selector: '#agentPage:not([hidden])', views: OWNER },
+      { do: 'picture', name: 'agent', views: OWNER },
+      { ...measure, views: OWNER },
+    ])
+    expect(stepsFor(c, 'other-mac')).toEqual(stepsFor(c, 'this-mac'))
+    // the set-up pages open only through the desktop app's mesh bridge, so the case does not reach them
+    expect(c.steps.filter((s) => 'selector' in s && /ms-add-agent|agentSetup/.test(s.selector))).toEqual([])
+    // a guest's viewer has no mesh: no cards tab, by the selector the owner's views prove matches it
+    expect(stepsFor(c, 'guest')).toEqual([
+      { do: 'see', selector: 'html[data-guest]', views: ['guest'] },
+      { do: 'count', selector: TAB, equals: 0, views: ['guest'] },
+      { do: 'picture', name: 'home', views: ['guest'] },
+      { ...measure, views: ['guest'] },
+    ])
+  })
+})
+
+describe('look-sheets.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-sheets.json')
+  type Loose = { do: string; selector?: string; name?: string; equals?: number; text?: string; scope?: string; checks?: string[] }
+
+  it('look-sheets.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-sheets'))
+  })
+
+  it('look-sheets seeds a session and the soil ask', () => {
+    expect(loadCase(file).seed).toEqual([
+      { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
+      { op: 'flag', session: 'g1', ref: 'soil', title: 'Which soil for the raised beds?', options: ['Loam', 'Compost mix'] },
+    ])
+  })
+
+  it('look-sheets opens and closes its sheets in order', () => {
+    const steps = loadCase(file).steps as Loose[]
+    // the guide sheet opens from inside Settings (#setup [data-guide]), so it nests: it closes first, then Settings
+    expect(steps.filter((s) => s.do === 'see' || s.do === 'count').map((s) => (s.do === 'count' ? [s.do, s.selector, s.equals] : [s.do, s.selector]))).toEqual([
+      ['see', '#setup:not([hidden])'],
+      ['see', '#guideSheet:not([hidden])'],
+      ['count', '#guideSheet:not([hidden])', 0],
+      ['count', '#setup:not([hidden])', 0],
+      ['see', '#keyboardbox:not([hidden])'],
+      ['count', '#keyboardbox:not([hidden])', 0],
+      ['see', '#searchResults:not([hidden])'],
+    ])
+    expect(steps.filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
+      '#gear', '#setup [data-guide]', '#guideSheet .guide-close', '#gear', '#keyboardHelp', '#search',
+    ])
+    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['settings', 'guide', 'keys', 'search'])
+    expect(steps.at(-2)).toEqual({ do: 'picture', name: 'search' })
+    expect(steps.at(-1)).toEqual({ do: 'measure', scope: '#search, #searchResults', checks: ['overlap', 'clip', 'contrast'] })
+  })
+
+  it('look-sheets measures Settings over its own panel and each sheet over itself', () => {
+    const steps = loadCase(file).steps as Loose[]
+    // a sheet over the page is measured alone, as Plan flow is. Settings is measured over its panel, the page heading
+    // it names and the gear that closes it, not the sidebar and search it dims on purpose (a person judges the dim).
+    // Search measures its field and results list, not the box around them: the list hangs below the box, so the clip
+    // rule would count the box clipped
+    expect(steps.filter((s) => s.do === 'measure').map((s) => s.scope))
+      .toEqual(['#setup, #topbar .page-heading, #gear', '#guideSheet', '#keyboardbox', '#search, #searchResults'])
+  })
+
+  it('look-sheets searches as Find does: one poll, then the results by text', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#search')
+    expect(steps.slice(at, at + 4)).toEqual([
+      { do: 'press', selector: '#search' },
+      { do: 'type', text: 'soil' },
+      { do: 'wait', polls: 1 },
+      { do: 'see', selector: '#searchResults:not([hidden])', text: 'Which soil' },
+    ])
+  })
+})
+
+describe('look-dialogs.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-dialogs.json')
+  const OWNER = ['this-mac', 'other-mac']
+  const ARCHIVED = '#rail .closed-fold, #closedProjectsTrigger'
+  const FOLD = '#rail .closed-fold > summary'
+  const POPOVER = '#closedProjectsTrigger'
+  type Loose = { do: string; selector?: string; name?: string; equals?: number; scope?: string; views?: string[]; sizes?: string[] }
+
+  it('look-dialogs.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-dialogs'))
+  })
+
+  it('look-dialogs closes cellar after every seed in it', () => {
+    const seed = loadCase(file).seed
+    expect(seed).toEqual([
+      { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
+      { op: 'flag', session: 'g1', ref: 'soil', title: 'Which soil for the raised beds?', options: ['Loam', 'Compost mix'], next_step: 'Pick the soil for the raised beds.' },
+      { op: 'flag', session: 'g1', ref: 'fence', title: 'How tall should the fence be?', options: ['Four feet', 'Six feet'], next_step: 'Choose a height for the fence.' },
+      // a done flag with its own next step is a handoff
+      { op: 'flag', session: 'g1', kind: 'done', title: 'Gate hung', next_step: 'Check the new gate.' },
+      { op: 'status', session: 'c1', project: 'cellar', doing: 'Stacking the jars' },
+      { op: 'flag', session: 'c1', ref: 'shelf', title: 'Which shelf for the jars?', options: ['Top', 'Bottom'] },
+      { op: 'close', project: 'cellar' },
+    ])
+    const close = seed.findIndex((op) => op.op === 'close')
+    const inCellar = new Set(seed.flatMap((op) => (op.op === 'status' && op.project === 'cellar' ? [op.session] : [])))
+    const last = Math.max(...seed.map((op, i) => ('session' in op && inCellar.has(op.session) ? i : -1)))
+    expect(close).toBe(seed.length - 1)
+    expect(last).toBeLessThan(close)
+  })
+
+  it('look-dialogs reaches the fold at 1440x900 and the popover at 1000x700', () => {
+    const c = loadCase(file)
+    const presses = (size: '1440x900' | '1000x700') => stepsFor(c, 'this-mac', size).filter((s) => s.do === 'press').map((s) => (s as Loose).selector)
+    expect(presses('1440x900')).toContain(FOLD)
+    expect(presses('1440x900')).not.toContain(POPOVER)
+    expect(presses('1000x700')).toContain(POPOVER)
+    expect(presses('1000x700')).not.toContain(FOLD)
+    // the rail sits behind the project disclosure at 1000x700, so the disclosure opens first
+    expect(presses('1000x700').slice(-2)).toEqual(['#projectDisclosureToggle', POPOVER])
+    const tail = (size: '1440x900' | '1000x700') => (stepsFor(c, 'other-mac', size) as Loose[]).slice(-4).map(({ views: _v, sizes: _s, ...s }) => s)
+    expect(tail('1440x900')).toEqual([
+      { do: 'press', selector: FOLD },
+      { do: 'see', selector: '#rail .closed-fold[open]' },
+      { do: 'picture', name: 'archived' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+    // the popover lies over the page, so its state is measured over the popover alone
+    expect(tail('1000x700')).toEqual([
+      { do: 'press', selector: POPOVER },
+      { do: 'see', selector: '#closedProjectsPopover' },
+      { do: 'picture', name: 'archived' },
+      { do: 'measure', scope: '#closedProjectsPopover', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+  })
+
+  it('look-dialogs opens the Review queue, then Handoffs, in every view, each measured alone and closed with Escape', () => {
+    const c = loadCase(file)
+    const first = (view: 'this-mac' | 'other-mac' | 'guest') => (stepsFor(c, view, '1440x900') as Loose[]).slice(0, 13)
+    // a guest has the queue tools too (public/guest-view.js hides none of them), so its deck and Handoffs are measured
+    expect(first('guest')).toEqual(first('this-mac'))
+    expect(first('this-mac').every((s) => s.views === undefined && s.sizes === undefined)).toBe(true)
+    expect(first('this-mac')).toEqual([
+      { do: 'press', selector: '.queue-tools-toggle' },
+      { do: 'press', selector: '.triage-btn' },
+      { do: 'see', selector: '#lightbox:not([hidden])' },
+      { do: 'picture', name: 'review' },
+      { do: 'measure', scope: '#lightbox', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'key', key: 'Escape' },
+      { do: 'count', selector: '#lightbox:not([hidden])', equals: 0 },
+      { do: 'press', selector: '.relay-btn' },
+      { do: 'see', selector: '#relaybox:not([hidden])' },
+      { do: 'picture', name: 'handoffs' },
+      { do: 'measure', scope: '#relaybox', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'key', key: 'Escape' },
+      { do: 'count', selector: '#relaybox:not([hidden])', equals: 0 },
+    ])
+    expect(stepsFor(loadCase(file), 'other-mac', '1440x900')).toEqual(stepsFor(loadCase(file), 'this-mac', '1440x900'))
+  })
+
+  it('look-dialogs proves a guest has no archived project by the selector the owner\'s views see', () => {
+    const c = loadCase(file)
+    for (const size of ['1440x900', '1000x700'] as const) {
+      const owner = stepsFor(c, 'this-mac', size).filter((s) => (s.do === 'see' || s.do === 'count') && s.selector === ARCHIVED)
+      expect(owner, size).toEqual([{ do: 'see', selector: ARCHIVED, views: OWNER }])
+      expect(stepsFor(c, 'guest', size).slice(13), size).toEqual([
+        { do: 'count', selector: ARCHIVED, equals: 0, views: ['guest'] },
+        { do: 'picture', name: 'home', views: ['guest'] },
+        { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'], views: ['guest'] },
+      ])
+    }
+  })
+})
+
+describe('look-calm.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-calm.json')
+
+  it('look-calm.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-calm'))
+  })
+
+  it('look-calm seeds no ask', () => {
+    const c = loadCase(file)
+    // two sessions at work and nothing that needs the reader: no flag, no row
+    expect(c.seed).toEqual([
+      { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
+      { op: 'status', session: 'k1', project: 'kitchen', doing: 'Sorting the spice rack' },
+    ])
+    expect(c.steps).toEqual([
+      { do: 'picture', name: 'home' },
+      { do: 'see', selector: '.calm-panel' },
+      { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+  })
+})
+
+describe('look-empty.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-empty.json')
+
+  it('look-empty.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-empty'))
+  })
+
+  it('look-empty seeds nothing', () => {
+    const c = loadCase(file)
+    expect(c.seed).toEqual([])
+    // a store with nothing in it: the Mac's folder holds the store alone
+    expect(macFolderOf(c)).toEqual(['db'])
+    expect(c.steps).toEqual([
+      { do: 'picture', name: 'home' },
+      { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
+      { do: 'count', selector: '#dashboard [data-session-card]', equals: 0 },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+  })
+})
+
+describe('look-offline.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-offline.json')
+
+  it('look-offline.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('look-offline expands to four combinations in other-mac', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual([
+      'look-offline-other-mac-dark-1440x900',
+      'look-offline-other-mac-dark-1000x700',
+      'look-offline-other-mac-light-1440x900',
+      'look-offline-other-mac-light-1000x700',
+    ])
+  })
+
+  it('look-offline opens the offline page with no seed and reads studio by name', () => {
+    const c = loadCase(file)
+    expect([c.page, c.views, c.seed, c.storage]).toEqual(['electron/remote-offline.html', ['other-mac'], [], undefined])
+    expect(c.steps).toEqual([
+      { do: 'picture', name: 'offline' },
+      { do: 'see', selector: '#title', text: 'Can’t reach studio', exact: true },
+      { do: 'see', selector: '#retry' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
   })
 })

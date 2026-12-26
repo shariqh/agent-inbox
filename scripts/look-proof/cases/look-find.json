@@ -1,0 +1,41 @@
+{
+  "name": "look-find",
+  "about": "Find, on this Mac and as the owner and a guest see studio's from another Mac: an answered ask, a done note and a plan in garden. Search for the ask, then the plan, then the note, wait for each search's own results, and measure each.",
+  "views": ["this-mac", "other-mac", "guest"],
+  "seed": [
+    { "op": "status", "session": "f1", "project": "garden", "doing": "Tidying the shed" },
+    { "op": "flag", "session": "f1", "ref": "soil", "title": "Which soil for the raised beds?", "options": ["Loam", "Compost mix"] },
+    { "op": "reply", "ref": "soil", "text": "Loam" },
+    { "op": "flag", "session": "f1", "kind": "done", "title": "Beds dug" },
+    { "op": "row", "session": "f1", "board": "Spring plan", "label": "Order seeds", "status": "tracked" }
+  ],
+  "steps": [
+    { "do": "press", "selector": ".tab[data-tab=\"find\"]" },
+    { "do": "press", "selector": "#findQuery" },
+    { "do": "type", "text": "soil" },
+    { "do": "wait", "polls": 1 },
+    { "do": "see", "selector": "#findList:not([data-updating])", "text": "Which soil" },
+    { "do": "picture", "name": "answer" },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "key", "key": "Backspace" },
+    { "do": "key", "key": "Backspace" },
+    { "do": "key", "key": "Backspace" },
+    { "do": "key", "key": "Backspace" },
+    { "do": "type", "text": "Spring" },
+    { "do": "wait", "polls": 1 },
+    { "do": "see", "selector": "#findList:not([data-updating])", "text": "Spring plan" },
+    { "do": "picture", "name": "plan" },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "key", "key": "Backspace" },
+    { "do": "key", "key": "Backspace" },
+    { "do": "key", "key": "Backspace" },
+    { "do": "key", "key": "Backspace" },
+    { "do": "key", "key": "Backspace" },
+    { "do": "key", "key": "Backspace" },
+    { "do": "type", "text": "Beds" },
+    { "do": "wait", "polls": 1 },
+    { "do": "see", "selector": "#findList:not([data-updating])", "text": "Beds dug" },
+    { "do": "picture", "name": "done" },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] }
+  ]
+}

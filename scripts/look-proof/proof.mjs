@@ -33,8 +33,8 @@ import {
   portIsFree, releasePorts, reportToStderr, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
-  USED_METHODS, aimHover, aimPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts,
-  contrastFailures, cvdColour, installRecorder, isHovered, markFailures, markPress, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
+  USED_METHODS, aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts,
+  contrastFailures, cvdColour, installRecorder, isHovered, markFailures, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
   pressResult,
 } from './measure.mjs'
 import { createSeeder } from './seed.mjs'
@@ -231,12 +231,16 @@ export function pickViewerPage(list, viewerPort) {
 
 /**
  * One press with real input on the first match of `selector`; `ok` only when exactly one click landed on it and
- * that click was trusted, so a page script calling `el.click()` never counts as a press.
+ * that click was trusted, so a page script calling `el.click()` never counts as a press. When the page built the
+ * marked node again before the click, the selector's first match then stands for it, and the result says
+ * `rebuilt: true` (scripts/look-proof/README.md, "A press on a control built again").
  */
 export async function pressStep(page, selector) {
   const missed = (problem) => ({ ok: false, problems: [problem], landed: false, trusted: false, hit: false, target: null })
-  if (!(await page.evaluate(markPress, selector))) return missed(`nothing matches ${selector}`)
-  const aim = await page.evaluate(aimPress)
+  // one page call marks and aims, so the page cannot build the control again between the two
+  const armed = await page.evaluate(armPress, selector)
+  if (!armed.marked) return missed(`nothing matches ${selector}`)
+  const aim = armed.aim
   if (aim === null || !aim.hit) {
     await page.evaluate(pressResult)
     return missed(aim === null
@@ -252,7 +256,10 @@ export async function pressStep(page, selector) {
   } else if (!r.trusted) {
     problems.push(`the click on ${selector} was not trusted: a page script clicked it, not the real press`)
   }
-  return { ok: problems.length === 0, problems, landed: r.landed, trusted: r.trusted, hit: true, target: r.target }
+  const result = { ok: problems.length === 0, problems, landed: r.landed, trusted: r.trusted, hit: true, target: r.target }
+  // a record, not a problem: the click reached the control the selector names, built again since the mark
+  if (r.rebuilt) result.rebuilt = true
+  return result
 }
 
 /**
@@ -641,7 +648,7 @@ export const STEPS = {
     return { problems: count === step.equals ? [] : [`${count} match ${selector}, not ${step.equals}`], selector, count }
   },
   async seed(step, ctx) {
-    const { do: _do, views: _views, ...op } = step
+    const { do: _do, views: _views, sizes: _sizes, ...op } = step
     await ctx.seeder.apply(op)
     return { problems: [] }
   },
@@ -714,6 +721,12 @@ async function devtoolsJson(port, path) {
   return response.json()
 }
 
+/** The seed ops a case runs, in order: its seed list, then each seed step, one inside a still step's `during` too. */
+function seedOpsIn(c) {
+  const inSteps = (steps) => steps.flatMap((s) => [...(s.do === 'seed' ? [s.op] : []), ...(s.do === 'still' ? inSteps(s.during) : [])])
+  return [...c.seed.map((op) => op.op), ...inSteps(c.steps)]
+}
+
 /** Runs every combination of every case; returns the report it wrote. */
 async function runProof(o, log) {
   const combos = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
@@ -732,6 +745,18 @@ async function runProof(o, log) {
   // otherwise meet a later refusal first
   const pageCase = combos.find((c) => c.case.page !== undefined)
   if (attach && pageCase) throw new Error(`attach mode drives the app's own page, not the page case ${pageCase.case.name}`)
+  // a close writes to the viewer before confirmSeeded has checked that it reads --db, and a mesh op writes a mesh
+  // folder in the run folder, which the app's own viewer never reads; a seed step counts too, one in a still step's
+  // during as well
+  if (attach) {
+    for (const c of new Set(combos.map((x) => x.case))) {
+      const refused = seedOpsIn(c).find((op) => op === 'close' || op === 'mesh')
+      if (refused !== undefined) {
+        throw new Error(`attach mode runs no close or mesh op, and ${c.name} seeds ${refused}: `
+          + 'a close writes to the viewer before the tool has confirmed that it reads --db, and a mesh op writes a mesh folder the app never reads')
+      }
+    }
+  }
   // the app's store is seeded once, so a second combination would meet the first one's asks
   if (attach && combos.length !== 1) {
     throw new Error(`attach mode runs one combination on one fresh store, not ${combos.length}: `
@@ -897,7 +922,7 @@ async function runProof(o, log) {
         }
         result.gutter = await page.evaluate(gutterOf)
         const ctx = { page, marker, combo, refs: seeder === null ? {} : seeder.refs, seeder, out: o.out, hovering: null, palette }
-        result.steps = await runSteps(stepsFor(combo.case, combo.view), ctx)
+        result.steps = await runSteps(stepsFor(combo.case, combo.view, `${combo.width}x${combo.height}`), ctx)
       } catch (error) {
         if (error instanceof UnsafeRunError) throw error
         result.error = message(error)

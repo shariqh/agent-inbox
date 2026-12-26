@@ -1,0 +1,13 @@
+{
+  "name": "look-offline",
+  "about": "The page the desktop app shows in place of the other Mac's Inbox when studio does not answer (electron/remote-offline.html), in both themes and both sizes: it names studio, offers Retry, and is measured whole.",
+  "page": "electron/remote-offline.html",
+  "views": ["other-mac"],
+  "seed": [],
+  "steps": [
+    { "do": "picture", "name": "offline" },
+    { "do": "see", "selector": "#title", "text": "Can’t reach studio", "exact": true },
+    { "do": "see", "selector": "#retry" },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] }
+  ]
+}

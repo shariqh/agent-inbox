@@ -79,11 +79,11 @@ describe('Settings → Shared location, as drawn', () => {
     expect(dynamicFor(links).length).toBeGreaterThan(0)
   })
 
-  it('draws the project checkboxes in the app\'s own accent, as the other styled checkboxes are', async () => {
+  it('draws the project checkboxes in ink, as the other native checkboxes are', async () => {
     const section = await draw('connected')
     const boxes = [...section.querySelectorAll<HTMLInputElement>('.shared-check input[type="checkbox"]')]
     expect(boxes.map((box) => box.id)).toEqual(['shared-all', 'shared-project-0'])
-    for (const box of boxes) expect(declared(box), box.id).toContain('accent-color: var(--app-accent)')
+    for (const box of boxes) expect(declared(box), box.id).toContain('accent-color: var(--app-text)')
     // the app's own switch and toggle say it the same way
     const toggle = document.createElement('input')
     toggle.type = 'checkbox'
@@ -91,6 +91,6 @@ describe('Settings → Shared location, as drawn', () => {
     inToggle.className = 'settings-row settings-switch-row'
     inToggle.append(toggle)
     document.body.append(inToggle)
-    expect(declared(toggle)).toContain('accent-color: var(--app-accent)')
+    expect(declared(toggle)).toContain('accent-color: var(--app-text)')
   })
 })

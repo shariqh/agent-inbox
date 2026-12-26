@@ -487,7 +487,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .mission-ext { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); vertical-align: middle; }
 .mission-ext .src-tldr { font-size: inherit; }
 /* the step a waits-on/unblocks button moved focus to, visible after a mouse click too */
-.mission-node:focus-within { border-color: var(--app-accent); }
+.mission-node:focus-within { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 .mission-circular { color: var(--app-muted); font-weight: 600; }
 .mission-outside { margin: var(--sp-3) 0 var(--sp-1); padding: var(--sp-1) var(--sp-2); border: 1px dashed color-mix(in srgb, var(--app-text) 17%, transparent); border-radius: var(--radius-control); font-size: var(--fs-tag); }
 .mission-outside > summary { color: var(--app-muted); cursor: pointer; }
@@ -586,7 +586,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .agents-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-success) 7%, transparent); }
 .agents-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 /* #294: Setup's Runtimes block, styled as the Agents block above it */
-.runtimes-actions .runtimes-remove-btn { padding: 0; border: 0; background: none; color: var(--app-accent); font: inherit; font-size: var(--fs-body); font-weight: 650; cursor: pointer; }
+.runtimes-actions .runtimes-remove-btn { padding: 0; border: 0; background: none; color: var(--app-danger); font: inherit; font-size: var(--fs-body); font-weight: 650; cursor: pointer; }
 .runtimes-actions .runtimes-remove-btn:disabled { cursor: wait; opacity: .55; }
 .runtimes-result { margin: var(--sp-2) 0 0; }
 .runtimes-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-success) 7%, transparent); }
@@ -1058,7 +1058,7 @@ header { position: static; background: transparent; }
 .pane-resizer:focus-visible::after,
 body.resizing-pane .pane-resizer::after {
   transform: scaleX(2);
-  background: var(--app-accent);
+  background: var(--app-text);
 }
 .pane-resizer:focus { outline: none; }
 .sidebar-resizer { position: absolute; inset: 0 -6px 0 auto; }
@@ -1142,7 +1142,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 }
 .project-disclosure-count[hidden] { display: none; }
 .project-disclosure-caret { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; transition: transform var(--motion-base) var(--motion-ease); }
-.project-disclosure[data-open="true"] .project-disclosure-toggle { border-color: color-mix(in srgb, var(--app-accent) 40%, var(--app-border)); }
+.project-disclosure[data-open="true"] .project-disclosure-toggle { border-color: var(--app-edge); }
 .project-disclosure[data-open="true"] .project-disclosure-caret { transform: rotate(180deg); }
 .tabstrip { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; overflow: visible; border: 0; }
 .tab {
@@ -1311,8 +1311,8 @@ body.sidebar-collapsed #agentSelect option {
   font-size: var(--fs-meta);
 }
 body.sidebar-collapsed #agentSelect:not(:has(option[value=""]:checked)) {
-  border-color: var(--app-accent);
-  background: var(--app-accent-soft);
+  border-color: var(--app-edge);
+  background: var(--app-inset);
 }
 /* #454: the Sessions indicator, where the Live strip's label was: presence
    only, in the sidebar on every tab; collapsed, the dot alone (its title says
@@ -1449,8 +1449,8 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
 }
 .search-result:hover,
 .search-result[aria-selected="true"] {
-  border-color: color-mix(in srgb, var(--app-accent) 28%, var(--app-border));
-  background: var(--app-accent-soft);
+  border-color: transparent;
+  background: var(--app-inset);
 }
 .search-results[data-updating="true"] .search-result {
   pointer-events: none;
@@ -1462,16 +1462,17 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
 .search-result-main mark,
 .search-result-match mark {
   border-radius: 0;
-  background: var(--app-accent-soft);
+  background: transparent;
   color: inherit;
   font-weight: 800;
+  text-decoration: underline;
 }
 .search-jump-highlight {
   border-radius: 0;
-  background: var(--app-accent-soft);
+  background: var(--app-raise);
   color: inherit;
   font-weight: 800;
-  outline: 1px solid color-mix(in srgb, var(--app-accent) 32%, transparent);
+  outline: 1px solid var(--app-edge);
   outline-offset: 1px;
 }
 .search-result-match {
@@ -1563,7 +1564,7 @@ body.ask-front .inspector-resizer { display: block; }
   white-space: nowrap;
 }
 .header-toggle:hover, .relay-btn:hover { border-color: var(--app-border-strong); color: var(--app-text); background: var(--app-inset); }
-.header-toggle.active { border-color: color-mix(in srgb, var(--app-accent) 35%, var(--app-border)); background: var(--app-accent-soft); color: var(--app-text); }
+.header-toggle.active { border-color: var(--app-edge); background: var(--app-inset); color: var(--app-text); }
 .queue-sort { margin-left: 0; color: var(--app-muted); opacity: 1; }
 .queue-sort select { border-color: var(--app-border); background: var(--app-surface); color: var(--app-text); }
 .relay-btn { margin-left: 0; }
@@ -1803,7 +1804,9 @@ a.link-file-action { text-decoration: none; }
 .shared-settings button, .shared-settings .shared-link { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-outline); border-radius: var(--radius-control); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); text-decoration: none; cursor: pointer; }
 .shared-settings button:disabled { opacity: .5; cursor: default; }
 .shared-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
-.shared-check input { accent-color: var(--app-accent); }
+/* native checkboxes, radios and progress bars draw in ink; zero specificity, so a rule that sets its own accent still wins */
+:where(input[type="checkbox"], input[type="radio"], progress) { accent-color: var(--app-text); }
+.shared-check input { accent-color: var(--app-text); }
 .shared-settings .shared-problem { color: var(--app-danger); }
 /* Settings slice 2: a Mac that shows another Mac's Inbox draws two blocks, the hub's and its own, one under the other */
 .shared-settings + .shared-settings { margin-top: var(--sp-6); }
@@ -1816,7 +1819,7 @@ a.link-file-action { text-decoration: none; }
 .settings-nav { display: grid; align-content: start; gap: var(--sp-1); }
 .settings-tab { display: block; width: 100%; padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-text-soft); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
 .settings-tab:hover { background: var(--app-inset); color: var(--app-text); }
-.settings-tab[aria-selected="true"] { background: var(--app-accent-soft); color: var(--app-accent); font-weight: 650; }
+.settings-tab[aria-selected="true"] { background: var(--app-inset); color: var(--app-text); font-weight: 650; }
 .settings-tab:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .settings-side .hub-settings-note { margin: 0; }
 .settings-panes { min-width: 0; }
@@ -1830,7 +1833,7 @@ a.link-file-action { text-decoration: none; }
 .settings-row-label { margin: 0; color: var(--app-text); font-size: var(--fs-body); font-weight: 650; overflow-wrap: anywhere; }
 .settings-row-hint { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 400; line-height: 1.4; }
 .settings-switch-row { cursor: pointer; }
-.settings-switch-row > input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--app-accent); }
+.settings-switch-row > input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--app-text); }
 .settings-row select { flex: none; min-width: 180px; max-width: 100%; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .settings-segmented { display: inline-flex; flex: none; border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); overflow: hidden; }
@@ -1839,11 +1842,12 @@ a.link-file-action { text-decoration: none; }
 .settings-segment input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
 .settings-segment span { display: block; padding: var(--sp-2) var(--sp-4); color: var(--app-text); font-size: var(--fs-body); }
 .settings-segment:hover span { background: var(--app-inset); }
-.settings-segment input:checked + span { background: var(--app-accent-soft); color: var(--app-accent); box-shadow: inset 0 0 0 1px var(--app-accent); }
+.settings-segment input:checked + span { background: var(--app-inset); color: var(--app-text); box-shadow: inset 0 0 0 1px var(--app-text); }
 .settings-segment input:focus-visible + span { outline: 2px solid var(--app-focus); outline-offset: -3px; }
 .settings-segment input:disabled + span { opacity: .55; cursor: default; }
 .settings-link-line { margin: var(--sp-3) 0 0; }
-.settings-link, .connect-settings button.connect-link, .runtimes-actions .runtimes-remove-btn { color: var(--app-accent); font-weight: 650; text-decoration: none; font-size: var(--fs-body); }
+.settings-link, .connect-settings button.connect-link { color: var(--app-link); font-weight: 650; text-decoration: underline; font-size: var(--fs-body); }
+.runtimes-actions .runtimes-remove-btn { color: var(--app-danger); font-weight: 650; text-decoration: none; font-size: var(--fs-body); }
 .settings-link:hover, .connect-settings button.connect-link:hover { text-decoration: underline; }
 .settings-link:focus-visible, .connect-settings button.connect-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 .connect-settings button.connect-link { padding: 0; border: 0; background: none; font-size: inherit; }
@@ -1939,7 +1943,7 @@ a.link-file-action { text-decoration: none; }
 .updates-progress {
   width: 100%;
   height: 8px;
-  accent-color: var(--app-accent);
+  accent-color: var(--app-text);
 }
 .updates-detail {
   margin: var(--sp-1) 0 0;
@@ -2176,7 +2180,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sp-appr-title { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-meta); }
 .sp-appr-options { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .sp-option { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); font-weight: 600; }
-.sp-option.rec { border-color: var(--app-accent); background: var(--app-accent-soft); color: var(--app-text); }
+.sp-option.rec { border-color: var(--app-text); background: var(--app-inset); color: var(--app-text); }
 .sp-option[aria-disabled="true"] { cursor: default; opacity: .55; }
 .sp-appr-warn { color: var(--app-muted); font-size: var(--fs-tag); }
 .sp-worktree-box { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-meta); }
@@ -2303,7 +2307,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .plan-settings { padding-bottom: var(--sp-4); border-bottom: 1px solid var(--app-border); }
 /* #103 slice 2 §7: the Plans header's "Group by parent issue" switch and its groups */
 .header-switch { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--app-muted); cursor: pointer; }
-.header-switch input { margin: 0; accent-color: var(--app-accent); }
+.header-switch input { margin: 0; accent-color: var(--app-text); }
 .plan-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); margin: var(--sp-5) 0 var(--sp-2); padding-left: var(--sp-3); border-left: 3px solid var(--app-edge); font-size: var(--fs-lead); font-weight: 650; line-height: 1.3; }
 .plan-group-head.stale { opacity: .6; }
 .plan-group-title { min-width: 0; overflow-wrap: anywhere; }
@@ -2842,7 +2846,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
 }
 .keyboard-tools button:hover, .keyboard-panel button:hover { border-color: var(--app-border-strong); color: var(--app-text); background: var(--app-inset); }
 .keyboard-tools button:focus-visible, .keyboard-panel button:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 3px; }
-.keyboard-tools button[aria-pressed="true"], .keyboard-tools[data-go-prefix] button { border-color: var(--app-accent); color: var(--app-text); }
+.keyboard-tools button[aria-pressed="true"], .keyboard-tools[data-go-prefix] button { border-color: var(--app-text); color: var(--app-text); }
 .keyboard-status, .selection-copy-status, .link-open-status {
   position: fixed;
   bottom: 44px;
@@ -2914,7 +2918,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
   box-shadow: none;
 }
 .key-hint[hidden] { display: none; }
-.key-hint.is-match { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.key-hint.is-match { outline: 2px solid var(--app-text); outline-offset: 2px; }
 .key-hint.is-dim { opacity: .28; }
 
 /* ── motion (#302, Dashboard 2.0 proposal §10) ───────────────────────────────

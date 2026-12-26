@@ -113,3 +113,21 @@ describe('red for failures only, and the unread dot (S13, M29)', () => {
     expect(rule(flat, '.answer-btn')).toContain('border: 1px solid var(--app-edge);')
   })
 })
+
+describe('chosen states and links in ink (K11, S16)', () => {
+  const SOFT = ['.nrow-owner.owner-decision', '.chip-hot', '.chip-blocked', '.sc-asking']
+  it('fills only the needs-you pills with the soft pink', () => {
+    const readers = allRules(css).filter((r) => r.selector !== ':root' && r.selector !== ':root[data-theme="dark"]' && /var\(--app-accent-soft\)/.test(r.body)).map((r) => r.selector)
+    expect(readers.filter((selector) => !SOFT.includes(selector))).toEqual([])
+  })
+  it.each(['.settings-tab[aria-selected="true"]', '.settings-segment input:checked + span', '.header-toggle.active', '.sp-option.rec'])('%s is ink words on the inset fill', (selector) => {
+    expect(rule(flat, selector)).toMatch(/background: var\(--app-inset\);[^}]*color: var\(--app-text\);/)
+  })
+  it('underlines the Settings links in ink, and Remove is red', () => {
+    expect(rule(flat, '.settings-link, .connect-settings button.connect-link')).toMatch(/color: var\(--app-link\);[^}]*text-decoration: underline;/)
+    expect(rule(flat, '.runtimes-actions .runtimes-remove-btn')).toContain('color: var(--app-danger);')
+  })
+  it('draws every other native checkbox, radio and progress bar in ink', () => {
+    expect(rule(flat, ':where(input[type="checkbox"], input[type="radio"], progress)')).toBe('accent-color: var(--app-text);')
+  })
+})

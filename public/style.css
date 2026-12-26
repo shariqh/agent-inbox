@@ -685,7 +685,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .rail-tab.quiet { color: var(--app-text-soft); }
 .rail-tab[aria-selected="true"] { opacity: 1; font-weight: 600; }
 .rail-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: color-mix(in srgb, var(--app-text) 35%, transparent); }
-.rail-dot.all { background: var(--app-border-strong); }
+.rail-dot.all { background: var(--app-edge); }
 .rail-tab.unknown .rail-dot { background: color-mix(in srgb, var(--app-text) 28%, transparent); }
 .rail-tab.unknown .rail-name { font-style: italic; color: var(--app-muted); }
 .rail-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

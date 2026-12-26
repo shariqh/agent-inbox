@@ -308,7 +308,7 @@ header { flex-wrap: wrap; }
   padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-outline); border-radius: var(--radius-control); background: var(--app-inset); color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer;
 }
 .msg-actions button:disabled { cursor: default; opacity: .55; }
-.msg-composer { display: grid; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-card); background: var(--app-surface); font-size: var(--fs-meta); }
+.msg-composer { display: grid; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-tile); background: var(--app-surface); font-size: var(--fs-meta); }
 .msg-composer p, .msg-undelivered p { margin: 0; }
 .msg-label { font-weight: 600; }
 .msg-input { min-height: 56px; max-height: 200px; resize: vertical; padding: var(--sp-2) var(--sp-2); border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); line-height: 1.4; }
@@ -342,7 +342,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .launch-field-hint, .launch-mode-copy { color: var(--app-muted); font-size: var(--fs-meta); }
 .launch-field input, .launch-field select, .launch-prompt { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); color: var(--app-text); font: inherit; }
 .launch-prompt { min-height: 96px; resize: vertical; }
-.launch-modes { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--sp-2); border: 1px solid var(--app-border); border-radius: var(--radius-control); }
+.launch-modes { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--sp-2); border: 1px solid var(--app-border); border-radius: var(--radius-tile); }
 .launch-mode { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-2); }
 .launch-mode .launch-mode-copy { grid-column: 2; }
 .launch-warning { margin: 0; color: var(--app-text); font-size: var(--fs-meta); }
@@ -381,7 +381,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .lb-mix { margin: var(--sp-2) 1px var(--sp-3); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .lb-card { overflow-y: auto; padding: var(--sp-1) 1px; }
 .lb-card details.item { margin-bottom: 0; }
-.lb-row-card .lb-context { color: var(--app-muted); border: 1px solid color-mix(in srgb, var(--app-text) 15%, transparent); border-radius: var(--radius-control); padding: var(--sp-2) var(--sp-2); margin-top: var(--sp-1); }
+.lb-row-card .lb-context { color: var(--app-muted); border: 1px solid color-mix(in srgb, var(--app-text) 15%, transparent); border-radius: var(--radius-tile); padding: var(--sp-2) var(--sp-2); margin-top: var(--sp-1); }
 .lb-row-card .reply-row { margin-top: var(--sp-3); }
 .lb-clear { text-align: center; padding: var(--sp-6) 0; font-size: var(--fs-lead); color: var(--app-text); }
 .lb-shortcuts { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--app-text) 9%, transparent); color: var(--app-text-soft); font-size: var(--fs-meta); text-align: center; }
@@ -411,7 +411,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .relay-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--app-text-soft); }
 .relay-dot.outcome { background: var(--app-success); }
 .relay-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2); }
-.relay-card { margin-bottom: var(--sp-2); padding: var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-card); }
+.relay-card { margin-bottom: var(--sp-2); padding: var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-tile); }
 .relay-card.overdue { border-color: var(--app-edge); }
 .relay-meta { display: flex; align-items: center; gap: var(--sp-1); margin-bottom: var(--sp-1); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .relay-owner { padding: 1px var(--sp-1); border-radius: var(--radius-pill); color: var(--app-muted); background: var(--app-raise); }
@@ -425,7 +425,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .relay-chip.outcome { color: var(--app-text); }
 .relay-open { width: 100%; margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-outline); border-radius: var(--radius-control); color: inherit; background: transparent; cursor: pointer; font-size: var(--fs-meta); }
 .relay-open:hover { border-color: var(--app-text-soft); color: var(--app-text); background: var(--app-inset); }
-.relay-empty { display: grid; place-items: center; min-height: 90px; border: 1px dashed color-mix(in srgb, var(--app-text) 13%, transparent); border-radius: var(--radius-control); color: var(--app-text-soft); font-size: var(--fs-meta); }
+.relay-empty { display: grid; place-items: center; min-height: 90px; border: 1px dashed color-mix(in srgb, var(--app-text) 13%, transparent); border-radius: var(--radius-tile); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .relay-foot { padding-top: var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); text-align: center; }
 #missionbox { position: fixed; inset: 0; z-index: 96; display: flex; align-items: center; justify-content: center; }
 #missionbox[hidden] { display: none; }
@@ -440,7 +440,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .mission-graph { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-6); overflow: hidden; padding: var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-panel); background: transparent; }
 .mission-root-column { position: relative; display: flex; align-items: center; }
 .mission-root-column::after { content: ''; position: absolute; top: 12%; right: -20px; bottom: 12%; width: 2px; background: var(--app-edge); }
-.mission-root-card { width: 100%; padding: var(--sp-4); border: 1px solid transparent; border-radius: var(--radius-card); cursor: pointer; }
+.mission-root-card { width: 100%; padding: var(--sp-4); border: 1px solid transparent; border-radius: var(--radius-tile); cursor: pointer; }
 .mission-root-card:hover { border-color: var(--app-text-soft); }
 .mission-root-project { display: block; color: var(--app-muted); font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: .09em; }
 .mission-root-title { display: block; margin: var(--sp-1) 0; font-size: var(--fs-lead); }
@@ -448,7 +448,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .mission-paths { min-width: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-1) var(--sp-1) 0; }
 .mission-path { position: relative; display: grid; grid-template-columns: minmax(220px, 1fr) 28px minmax(190px, .9fr); align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
 .mission-path::before { content: ''; position: absolute; left: -20px; width: 20px; height: 2px; background: var(--app-edge); }
-.mission-node { min-height: 86px; padding: var(--sp-2) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-card); color: inherit; text-align: left; cursor: pointer; }
+.mission-node { min-height: 86px; padding: var(--sp-2) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-tile); color: inherit; text-align: left; cursor: pointer; }
 .mission-node:hover { border-color: var(--app-text-soft); transform: translateY(-1px); }
 .mission-node.mission-blocked { border-color: color-mix(in srgb, var(--app-danger) 34%, transparent); }
 .mission-node.mission-done { border-color: color-mix(in srgb, var(--app-success) 28%, transparent); }
@@ -460,7 +460,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .mission-node-open { margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-outline); border-radius: var(--radius-control); color: inherit; background: transparent; cursor: pointer; font: inherit; font-size: var(--fs-meta); }
 .mission-node-open:hover { border-color: var(--app-text-soft); color: var(--app-text); background: var(--app-inset); }
 .mission-arrow { color: var(--app-text-soft); text-align: center; font-size: var(--fs-title); }
-.mission-result { min-height: 62px; display: flex; flex-direction: column; justify-content: center; padding: var(--sp-2) var(--sp-2); border: 1px dashed color-mix(in srgb, var(--app-text) 17%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-text) 2%, transparent); }
+.mission-result { min-height: 62px; display: flex; flex-direction: column; justify-content: center; padding: var(--sp-2) var(--sp-2); border: 1px dashed color-mix(in srgb, var(--app-text) 17%, transparent); border-radius: var(--radius-tile); background: color-mix(in srgb, var(--app-text) 2%, transparent); }
 .mission-result span { color: var(--app-text-soft); font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: .07em; }
 .mission-result .structured-text { margin-top: var(--sp-1); font-size: var(--fs-meta); }
 .mission-result.outcome { border-style: solid; border-color: var(--app-border); }
@@ -507,7 +507,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .option { min-width: 0; max-width: 100%; }
 .options.comparing .option { padding: 0; border: 0; width: 100%; }
 .options.comparing .opt-pill { width: 100%; }
-.opt-pill { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: var(--fs-meta); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-control); border: 1px solid var(--app-outline); background: transparent; cursor: pointer; }
+.opt-pill { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: var(--fs-meta); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-tile); border: 1px solid var(--app-outline); background: transparent; cursor: pointer; }
 .opt-pill:hover { border-color: var(--app-text-soft); color: var(--app-text); background: var(--app-inset); }
 .opt-pill.rec { border-color: var(--app-text); color: var(--app-text); }
 .rec-tag { font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: .04em; color: var(--app-text-soft); margin-left: var(--sp-1); }
@@ -566,7 +566,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .setup-block { margin-bottom: var(--sp-4); }
 .setup-block h3 { font-size: var(--fs-body); margin: 0 0 var(--sp-1); color: var(--app-muted); }
 .setup-hint { font-size: var(--fs-meta); color: var(--app-text-soft); margin: var(--sp-1) 0 var(--sp-1); }
-.setup-body pre { font-size: var(--fs-meta); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-text) 6%, transparent); overflow-x: auto; white-space: pre-wrap; word-break: break-all; max-height: 300px; overflow-y: auto; }
+.setup-body pre { font-size: var(--fs-meta); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-tile); background: color-mix(in srgb, var(--app-text) 6%, transparent); overflow-x: auto; white-space: pre-wrap; word-break: break-all; max-height: 300px; overflow-y: auto; }
 .copy-btn { font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-control); border: 1px solid var(--app-outline); background: transparent; cursor: pointer; }
 /* #197 part 2: which build each host's agents run, and the one Set up / Update / Match agents button */
 .agents-hosts { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }
@@ -579,14 +579,14 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .agents-actions .agents-setup-btn { margin: var(--sp-2) 0; }
 .agents-actions .agents-update-btn:disabled, .agents-actions .agents-setup-btn:disabled { cursor: wait; opacity: .55; }
 .agents-result { margin: var(--sp-2) 0 0; }
-.agents-result.success { border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-inset); }
-.agents-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
+.agents-result.success { border: 1px solid var(--app-border); border-radius: var(--radius-tile); background: var(--app-inset); }
+.agents-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-tile); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 /* #294: Setup's Runtimes block, styled as the Agents block above it */
 .runtimes-actions .runtimes-remove-btn { padding: 0; border: 0; background: none; color: var(--app-danger); font: inherit; font-size: var(--fs-body); font-weight: 600; cursor: pointer; }
 .runtimes-actions .runtimes-remove-btn:disabled { cursor: wait; opacity: .55; }
 .runtimes-result { margin: var(--sp-2) 0 0; }
-.runtimes-result.success { border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-inset); }
-.runtimes-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
+.runtimes-result.success { border: 1px solid var(--app-border); border-radius: var(--radius-tile); background: var(--app-inset); }
+.runtimes-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-tile); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 .agents-restart ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-size: var(--fs-body); }
 #setup { padding: var(--sp-4); border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating-search { opacity: .32; }
@@ -822,7 +822,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
   margin: var(--sp-2) 0;
   overflow: hidden;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-tile);
   background: var(--app-inset);
   overflow-wrap: normal;
 }
@@ -894,7 +894,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 /* a hand-off's title: the finished work, between its next step and the TL;DR (#612) */
 .card-finished { margin: var(--sp-1) 0; color: var(--app-muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .card-tldr-body { font-size: var(--fs-body); opacity: .85; white-space: pre-wrap; }
-.card-context { margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-card); background: color-mix(in srgb, var(--app-text) 5%, transparent); }
+.card-context { margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-tile); background: color-mix(in srgb, var(--app-text) 5%, transparent); }
 .card-context-label { cursor: pointer; font-size: var(--fs-meta); letter-spacing: .05em; text-transform: uppercase; opacity: .55; }
 .card-context-body { font-size: var(--fs-body); opacity: .85; white-space: pre-wrap; margin-top: var(--sp-1); }
 .rec-warning { font-size: var(--fs-meta); margin-top: var(--sp-1); color: var(--app-text); }
@@ -1722,7 +1722,8 @@ a.link-file-action { text-decoration: none; }
 .reply-block, .outcome-block { border-radius: var(--radius-control); background: var(--app-inset); color: var(--app-text); }
 .lifecycle-step { border-radius: var(--radius-control); background: var(--app-inset); }
 .options { gap: var(--sp-2); }
-.opt-pill, .reply-row button, .compare-toggle, .actions button, .undo-btn, .copy-btn {
+.opt-pill { border-color: var(--app-outline); border-radius: var(--radius-tile); background: var(--app-surface); color: var(--app-text); }
+.reply-row button, .compare-toggle, .actions button, .undo-btn, .copy-btn {
   border-color: var(--app-outline);
   border-radius: var(--radius-control);
   background: var(--app-surface);
@@ -1784,7 +1785,7 @@ a.link-file-action { text-decoration: none; }
 .remote-settings pre { margin: var(--sp-1) 0; }
 .remote-settings button:not(.copy-btn) { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-outline); border-radius: var(--radius-control); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .remote-settings button:disabled { opacity: .5; cursor: default; }
-.remote-flag { margin: var(--sp-2) 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--app-danger); border-radius: var(--radius-card); }
+.remote-flag { margin: var(--sp-2) 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--app-danger); border-radius: var(--radius-tile); }
 .remote-flag-title { font-weight: 600; color: var(--app-danger); }
 .remote-flag-message { color: var(--app-danger); }
 .remote-check { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
@@ -2188,7 +2189,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sp-approval { border-top: 0; padding-top: 0; }
 .sp-approval-count { padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-mark); color: var(--app-on-mark); letter-spacing: .04em; }
 .sp-approval-count:empty { display: none; }
-.sp-appr { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-inset); font-size: var(--fs-meta); }
+.sp-appr { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); font-size: var(--fs-meta); }
 .sp-appr + .sp-appr { margin-top: var(--sp-1); }
 .sp-appr-title { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-meta); }
 .sp-appr-options { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
@@ -2202,7 +2203,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sp-worktree-box .mono, .sp-appr-title.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .sp-transcript h3 small { color: var(--app-text-soft); font-weight: 500; letter-spacing: 0; text-transform: none; }
 .sp-transcript h3:focus { outline: none; }
-.sp-transcript-box { max-height: 240px; overflow: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-2); border: 0; border-radius: var(--radius-card); background: var(--app-inset); }
+.sp-transcript-box { max-height: 240px; overflow: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-2); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); }
 .sp-transcript-status { color: var(--app-muted); font-size: var(--fs-meta); }
 .sp-transcript-status:empty { display: none; }
 .sp-transcript-lines { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); }
@@ -2242,7 +2243,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .dash-focus-asks { display: grid; gap: var(--sp-2); }
 .sp-asks-count { padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-mark); color: var(--app-on-mark); letter-spacing: .04em; }
 .sp-asks-count:empty { display: none; }
-.sp-ask { display: grid; min-width: 0; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-inset); font-size: var(--fs-meta); }
+.sp-ask { display: grid; min-width: 0; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); font-size: var(--fs-meta); }
 .sp-ask:focus { outline: none; }
 .sp-ask:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .sp-ask-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--app-muted); font-size: var(--fs-meta); }
@@ -2454,7 +2455,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .ma-tag { display: inline-block; padding: 0 var(--sp-1); border: 1px solid var(--app-border); border-radius: var(--radius-pill); color: var(--app-muted); font-size: var(--fs-meta); }
 .ma-json { margin-top: var(--sp-2); }
 .ma-json > summary { color: var(--app-muted); font-size: var(--fs-meta); cursor: pointer; }
-.ma-json-text { max-height: 360px; margin: var(--sp-1) 0 0; padding: var(--sp-2); overflow: auto; border: 0; border-radius: var(--radius-control); background: var(--app-inset); font-size: var(--fs-meta); white-space: pre; user-select: text; }
+.ma-json-text { max-height: 360px; margin: var(--sp-1) 0 0; padding: var(--sp-2); overflow: auto; border: 0; border-radius: var(--radius-tile); background: var(--app-inset); font-size: var(--fs-meta); white-space: pre; user-select: text; }
 /* an agent's page in the tab: "← Agent cards" first, then its header */
 .map-back { align-self: flex-start; margin: 0 0 var(--sp-2); padding: var(--sp-1) var(--sp-1); border: 0; border-radius: var(--radius-control); background: none; color: var(--app-muted); font: inherit; font-size: var(--fs-body); cursor: pointer; }
 .map-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-2); }
@@ -2515,7 +2516,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 /* add an agent by its card address: the Marketplace's button in the selected tab's accent, and the
    checked card's summary, whose card text wraps anywhere */
 .ms-add-agent { border-color: var(--app-outline); color: var(--app-text); }
-.ms-card { margin: 0 0 var(--sp-2); padding: var(--sp-3) var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); overflow-wrap: anywhere; }
+.ms-card { margin: 0 0 var(--sp-2); padding: var(--sp-3) var(--sp-3); border: 0; border-radius: var(--radius-tile); background: var(--app-surface); box-shadow: var(--app-card-ring); overflow-wrap: anywhere; }
 /* the checked card sits inside the review card, so it takes the second step: an inset, not a second card */
 .ms-review .ms-card { background: var(--app-inset); box-shadow: none; }
 .ms-card-title { margin: 0 0 var(--sp-2); font-weight: 600; }
@@ -3080,7 +3081,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .rs-connection { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-3); padding: var(--sp-1) 0; }
 .rs-connection-label { font-weight: 600; overflow-wrap: anywhere; }
 .rs-connection-keys { color: var(--app-text-soft); font-size: var(--fs-meta); }
-.rs-confirm, .rs-made { margin-top: var(--sp-2); padding: var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-inset); }
+.rs-confirm, .rs-made { margin-top: var(--sp-2); padding: var(--sp-3); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); }
 
 /* The guide (public/guide-sheet.js): a ? beside each Settings heading opens a page in a sheet beside Settings, which
    makes room for it. Under 1280px the sheet covers the page instead (the one media block below). */
@@ -3109,7 +3110,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .guide-contents li { margin: 0 0 var(--sp-2); }
 .guide-hint { display: block; color: var(--app-text-soft); font-size: var(--fs-meta); }
 .guide-label { font-weight: inherit; }
-.guide-log { margin: 0 0 var(--sp-2); padding: var(--sp-2); overflow: auto; max-height: 40vh; border: 1px solid var(--app-border); border-radius: var(--radius-control); font: var(--fs-meta)/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-log { margin: 0 0 var(--sp-2); padding: var(--sp-2); overflow: auto; max-height: 40vh; border: 1px solid var(--app-border); border-radius: var(--radius-tile); font: var(--fs-meta)/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .guide-link { padding: 0; border: 0; background: none; color: var(--app-text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; text-decoration: underline; }
 .guide-link:hover { text-decoration: underline; }
 body:has(#guideSheet:not([hidden])) main { padding-right: calc(var(--guide-width) + var(--sp-5) + var(--sp-6)); }
@@ -3751,7 +3752,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
 .connect-message { margin: var(--sp-2) 0 0; color: var(--app-danger); font-size: var(--fs-meta); }
 /* a note (the replaced Mac still lists this one), not an error */
 .connect-message.connect-note { color: var(--app-text-soft); }
-.connect-confirm { margin-top: var(--sp-2); padding: var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-inset); }
+.connect-confirm { margin-top: var(--sp-2); padding: var(--sp-3); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); }
 .hub-strip {
   position: fixed;
   top: 0;
@@ -4209,7 +4210,7 @@ body.hub-reconnecting #status { display: none; }
 .mac-gone { display: flex; grid-column: 1 / -1; align-items: center; gap: var(--sp-2); margin: 0; color: var(--app-text-soft); font-size: var(--fs-body); }
 .mac-gone::before { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--app-muted); content: ""; }
 .mac-gone[hidden] { display: none; }
-.mac-approval { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 0; border-radius: var(--radius-card); background: var(--app-inset); }
+.mac-approval { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); }
 .mac-approval-head { color: var(--app-text); font-size: var(--fs-body); font-weight: 600; }
 .mac-approval-line { margin: 0; color: var(--app-text-soft); font-size: var(--fs-meta); }
 .mac-approval-show { padding: var(--sp-1) var(--sp-3); border: 1px solid var(--app-outline); border-radius: var(--radius-control); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 600; cursor: pointer; }

@@ -46,3 +46,26 @@ describe('cards, panels and lists at 26 (K20, K21)', () => {
     expect(rule(flat, '.guide-sheet')).toMatch(/border-radius: 0;/)
   })
 })
+
+describe('insets and answer tiles at 18 (K20, K21, S26)', () => {
+  it.each([
+    ['.msg-composer', [TILE]], ['.relay-card', [TILE]], ['.mission-root-card', [TILE]], ['.mission-node', [TILE]], ['.card-context', [TILE, '0']],
+    ['.remote-flag', [TILE]], ['.sp-appr', [TILE]], ['.sp-transcript-box', [TILE]], ['.sp-ask', [TILE]], ['.ms-card', [TILE]],
+    ['.rs-confirm, .rs-made', [TILE]], ['.connect-confirm', [TILE]], ['.mac-approval', [TILE]], ['.lb-row-card .lb-context', [TILE]],
+    ['.relay-empty', [TILE]], ['.mission-result', [TILE]], ['.setup-body pre', [TILE]], ['.agents-result.success', [TILE]],
+    ['.agents-result.failure', [TILE]], ['.runtimes-result.success', [TILE]], ['.runtimes-result.failure', [TILE]],
+    ['.structured-code', [TILE]], ['.ma-json-text', [TILE]], ['.guide-log', [TILE]], ['.opt-pill', [TILE, TILE]], ['.launch-modes', [TILE]],
+  ] as const)('%s takes the tile corner', (selector, want) => {
+    expect(cornersOf(selector)).toEqual(want)
+  })
+  it("keeps the answer tile's material when it leaves the button group", () => {
+    expect(rule(flat, '.opt-pill')).toBe('border-color: var(--app-outline); border-radius: var(--radius-tile); background: var(--app-surface); color: var(--app-text);')
+    expect(rule(flat, '.reply-row button, .compare-toggle, .actions button, .undo-btn, .copy-btn')).toBe('border-color: var(--app-outline);\n  border-radius: var(--radius-control);\n  background: var(--app-surface);\n  color: var(--app-text);')
+  })
+  it.each([
+    ['.reply-block, .outcome-block', [CONTROL]], ['.relay-result', [CONTROL]], ['.mission-outside', [CONTROL]],
+    ['.lifecycle-step', [PILL, CONTROL]], ['.mar-command', [CONTROL]],
+  ] as const)('%s, a one-line block, stays on the row corner', (selector, want) => {
+    expect(cornersOf(selector)).toEqual(want)
+  })
+})

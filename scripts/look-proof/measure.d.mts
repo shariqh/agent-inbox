@@ -85,12 +85,27 @@ export type ClipSample = {
   clientHeight: number
   overflowX: string
   overflowY: string
+  /** how far, in CSS px, content passes the right padding edge; 0 when nothing does, null when not measured */
+  spillX?: number | null
+  /** how far, in CSS px, content passes the bottom padding edge; 0 when nothing does, null when not measured */
+  spillY?: number | null
   excepted: boolean
 }
 export function clippedText(
   entries: ClipSample[],
   tol?: number,
-): Array<{ path: string; axes: Array<'x' | 'y'>; scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number }>
+): Array<{
+  path: string
+  axes: Array<'x' | 'y'>
+  scrollWidth: number
+  clientWidth: number
+  scrollHeight: number
+  clientHeight: number
+  /** the entry's `spillX`, null when it had none */
+  spillX: number | null
+  /** the entry's `spillY`, null when it had none */
+  spillY: number | null
+}>
 
 export function movedBoxes(
   before: Record<string, Box | null>,

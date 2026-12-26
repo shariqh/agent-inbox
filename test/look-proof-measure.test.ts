@@ -312,6 +312,33 @@ describe('clippedText', () => {
   it('skips excepted entries', () => {
     expect(clippedText([entry({ scrollWidth: 120, excepted: true })])).toEqual([])
   })
+
+  it('still flags a cut axis, whatever passes its edge', () => {
+    expect(clippedText([entry({ scrollWidth: 120, spillX: 0 })])[0]?.axes).toEqual(['x'])
+  })
+  it('flags a visible axis only when content passes the padding edge by more than 1 px', () => {
+    const visible = { overflowX: 'visible', overflowY: 'visible', scrollWidth: 120 }
+    expect(clippedText([entry({ ...visible, spillX: 0 })])).toEqual([])
+    expect(clippedText([entry({ ...visible, spillX: 1 })])).toEqual([])
+    expect(clippedText([entry({ ...visible, spillX: 1.5 })])[0]).toMatchObject({ axes: ['x'], spillX: 1.5, spillY: null })
+  })
+  it('no longer flags the sidebar, whose resize handle holds nothing, nor Plan flow\'s root column, whose line is drawn by ::after', () => {
+    const sidebar = entry({ path: 'aside.sidebar-shell', overflowX: 'visible', overflowY: 'visible', scrollWidth: 225, clientWidth: 219, scrollHeight: 900, clientHeight: 900, spillX: 0, spillY: 0 })
+    const root = entry({ path: 'div.mission-root-column', overflowX: 'visible', overflowY: 'visible', scrollWidth: 240, clientWidth: 220, spillX: 0, spillY: 0 })
+    expect(clippedText([sidebar, root])).toEqual([])
+  })
+  it('still flags the close button, whose glyph passes its bottom edge by 2 px, and an in-flow child 50 px past', () => {
+    const close = entry({ path: 'button.nrow-card-close', overflowX: 'visible', overflowY: 'visible', scrollWidth: 30, clientWidth: 30, scrollHeight: 32, clientHeight: 30, spillX: 0, spillY: 2 })
+    const card = entry({ path: 'section.dashboard-outcomes', overflowX: 'visible', overflowY: 'visible', scrollHeight: 140, clientHeight: 90, spillX: 0, spillY: 50 })
+    expect(clippedText([close, card]).map((c) => [c.path, c.axes])).toEqual([['button.nrow-card-close', ['y']], ['section.dashboard-outcomes', ['y']]])
+  })
+  it('judges a visible axis as before when its spill was not measured', () => {
+    expect(clippedText([entry({ overflowX: 'visible', scrollWidth: 120, spillX: null })])).toHaveLength(1)
+    expect(clippedText([entry({ overflowX: 'visible', scrollWidth: 120 })])).toHaveLength(1)
+  })
+  it('judges each axis on its own overflow and spill', () => {
+    expect(clippedText([entry({ overflowX: 'visible', scrollWidth: 120, spillX: 0, scrollHeight: 40, spillY: null })])[0]?.axes).toEqual(['y'])
+  })
 })
 
 describe('movedBoxes', () => {

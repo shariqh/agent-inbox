@@ -657,6 +657,109 @@ describe('what is clipped away entirely', () => {
   })
 })
 
+describe('collectClips: how far content passes the edge', () => {
+  // jsdom has no layout: a rect per element id, a rect per text by its parent's id, and the sizes of #box stand in.
+  // jsdom 29.1.1 has no Range.getClientRects and no checkVisibility, so the describe assigns both and deletes them.
+  type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number; x: number; y: number }
+  const at = (right: number, bottom = 16, left = 0, top = 0): Rect =>
+    ({ left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top })
+  const EMPTY = at(0, 0)
+  let boxRects: Record<string, Rect> = {}
+  let textRects: Record<string, Rect> = {}
+  const range = window.Range.prototype as unknown as { getClientRects?: () => Rect[] }
+  const element = Element.prototype as unknown as { checkVisibility?: () => boolean }
+  const define = (id: string, sizes: Record<string, number>) => {
+    const el = document.getElementById(id) as HTMLElement
+    for (const [name, value] of Object.entries(sizes)) Object.defineProperty(el, name, { value, configurable: true })
+  }
+  const spill = (id: string) => {
+    const sample = (clips(window, 'main', []) as Array<{ path: string; spillX?: number | null; spillY?: number | null }>)
+      .find((c) => c.path.endsWith('#' + id))
+    return { spillX: sample?.spillX, spillY: sample?.spillY }
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = `<main><div id="box">Beds<span id="handle" style="position: absolute"></span><div id="kid">Loam</div>
+  <span id="badge" style="position: absolute">12</span><span id="gone" style="display: none">Gone</span>
+  <span id="toast" style="position: fixed">Saved</span>
+  <div id="cut" style="overflow-x: hidden; overflow-y: hidden"><span id="long">A long note</span></div>
+  <svg id="pic"></svg><span id="sr" class="vh" style="position: absolute; clip-path: inset(50%)">for screen readers</span>
+  <span id="wrap" style="display: contents"><span id="inner">Rows</span></span>
+  <div id="icon"><span id="iconsr" style="position: absolute; clip-path: inset(50%)">Close</span></div></div>
+<div id="hid" style="overflow-x: hidden; overflow-y: hidden">x</div><textarea id="ta">Soil</textarea></main>`
+    boxRects = { box: at(100, 20) }
+    textRects = {}
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (boxRects[this.id] ?? EMPTY) as unknown as DOMRect
+    })
+    range.getClientRects = function (this: Range) {
+      const id = this.startContainer.parentElement?.id
+      return id && textRects[id] ? [textRects[id]] : []
+    }
+    // CSSOM View, checkVisibility step 1: an element with no box (display: contents) gives false
+    element.checkVisibility = function (this: Element) {
+      return getComputedStyle(this).display !== 'contents'
+    }
+    define('box', { clientWidth: 100, clientHeight: 20, scrollWidth: 140, scrollHeight: 40 })
+  })
+  afterEach(() => {
+    delete range.getClientRects
+    delete element.checkVisibility
+  })
+
+  it('gives 0, not -Infinity, for a box whose only overflow is decoration', () => {
+    boxRects = { ...boxRects, handle: at(140), toast: at(300), gone: at(300) }
+    textRects = { toast: at(300), gone: at(300), sr: at(300) }
+    expect(spill('box')).toEqual({ spillX: 0, spillY: 0 })
+  })
+
+  it('counts the box\'s own text, a descendant\'s text, and a positioned descendant\'s text', () => {
+    textRects = { box: at(112) }
+    expect(spill('box').spillX).toBe(12)
+    textRects = { badge: at(130) }
+    expect(spill('box').spillX).toBe(30)
+    textRects = {}
+    boxRects = { ...boxRects, badge: at(130) }
+    expect(spill('box').spillX).toBe(0)
+  })
+
+  it('counts an in-flow descendant that holds text, and an svg', () => {
+    boxRects = { ...boxRects, kid: at(50, 35) }
+    textRects = { kid: at(50, 16) }
+    expect(spill('box')).toEqual({ spillX: 0, spillY: 15 })
+    boxRects = { box: at(100, 20), pic: at(125, 10) }
+    textRects = {}
+    expect(spill('box')).toEqual({ spillX: 25, spillY: 0 })
+  })
+
+  it('cuts text at the edge of a child that hides its overflow', () => {
+    textRects = { long: at(160) }
+    boxRects = { ...boxRects, cut: at(0, 20) }
+    define('cut', { clientWidth: 100, clientHeight: 20 })
+    expect(spill('box').spillX).toBe(0)
+    define('cut', { clientWidth: 110, clientHeight: 20 })
+    expect(spill('box').spillX).toBe(10)
+  })
+
+  it('walks through a display: contents wrapper', () => {
+    textRects = { inner: at(130) }
+    expect(spill('box').spillX).toBe(30)
+  })
+
+  it('does not take an in-flow element whose only text is for screen readers', () => {
+    boxRects = { ...boxRects, icon: at(150) }
+    textRects = { iconsr: at(150) }
+    expect(spill('box').spillX).toBe(0)
+  })
+
+  it('measures no spill for a box that is itself a form control or an image, or on an axis that is cut', () => {
+    define('hid', { scrollWidth: 50 })
+    define('ta', { scrollWidth: 50 })
+    expect(spill('hid').spillX).toBeNull()
+    expect(spill('ta')).toEqual({ spillX: null, spillY: null })
+  })
+})
+
 describe('a gradient on the way up', () => {
   const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
   const GRADIENT = 'linear-gradient(rgb(255, 255, 255), rgb(239, 239, 239))'

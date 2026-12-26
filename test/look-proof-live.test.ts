@@ -832,6 +832,32 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(clippedText(await page.evaluate(collectClips, 'body', [])).map((c) => c.path)).toEqual(['div#clip'])
   }, 60_000)
 
+  it('counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line', async () => {
+    // the app's own close button, as public/style.css writes it, at the 28 px page size the tokens give it
+    const close = /\.nrow-card-close \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
+    expect(close).toMatch(/font-size: var\(--fs-page\)/)
+    const page = await chromeWith(`<!doctype html><body style="margin:0;font:14px/1.5 sans-serif">
+<style>:root{--fs-page:28px;--app-outline:#888;--radius-control:12px;--app-surface:#fff;--app-text:#000}${close}
+.line::after{content:'';position:absolute;top:0;bottom:0;right:-20px;width:2px;background:#888}</style>
+<div id="handle" style="position:relative;width:200px">Garden<div style="position:absolute;top:0;bottom:0;right:-6px;width:12px"></div></div>
+<div id="line" class="line" style="position:relative;width:200px">Kitchen</div>
+<button id="spill" style="width:60px;white-space:nowrap">Compost mix for beds</button>
+<div id="wide" style="width:100px"><div style="width:150px">Loam</div></div>
+<button id="badge" style="position:relative;width:80px">Soil<span style="position:absolute;right:-14px;top:0">12</span></button>
+<div id="cut" style="width:100px;overflow:hidden;white-space:nowrap">A long note that is cut</div>
+<div id="contents" style="width:100px"><span style="display:contents"><span style="display:inline-block;width:150px">Rows</span></span></div>
+<button class="nrow-card-close">×</button></body>`)
+    const all = await page.evaluate(collectClips, 'body', [])
+    // the two that cut nothing are still collected (their content is wider than they are), with nothing past the edge
+    expect(all.filter((c) => /^div#(handle|line)/.test(c.path)).map((c) => [c.path, c.spillX])).toEqual([['div#handle', 0], ['div#line.line', 0]])
+    const found = clippedText(all)
+    expect(found.map((c) => c.path).sort()).toEqual(['button#badge', 'button#spill', 'button.nrow-card-close', 'div#contents', 'div#cut', 'div#wide'])
+    // the close button: its glyph passes its bottom edge, as in TODAY's 32 px in 30
+    const x = found.find((c) => c.path === 'button.nrow-card-close')!
+    expect(x.axes).toEqual(['y'])
+    expect(x.spillY).toBeGreaterThan(1)
+  }, 60_000)
+
   // A page whose button is built again, at the same place, on the pointer's first move onto it: the move the press
   // sends before it presses (cdp.mjs mouse), so the mark is on a node that has left the document by the click,
   // while the press, the release and the click all reach the fresh node. Each event is logged with the generation

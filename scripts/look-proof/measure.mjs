@@ -368,17 +368,22 @@ export function overlappingPairs(controls, tol = 0.5) {
   return out
 }
 
-/** Entries whose content is wider or taller than they are, on an axis that does not scroll. */
+/**
+ * Entries whose content is larger than they are on an axis that does not scroll, where that content is cut, or
+ * passes an uncut edge by more than `tol`. A visible axis whose spill was not measured (`null` or missing) is judged
+ * by its size alone.
+ */
 export function clippedText(entries, tol = 1) {
+  const passes = (overflow, spill) => overflow !== 'visible' || spill === null || spill === undefined || spill > tol
   const out = []
   for (const e of entries) {
     if (e.excepted || !(e.clientWidth > 0)) continue
     const axes = []
-    if (e.scrollWidth - e.clientWidth > tol && e.overflowX !== 'auto' && e.overflowX !== 'scroll') axes.push('x')
-    if (e.scrollHeight - e.clientHeight > tol && e.overflowY !== 'auto' && e.overflowY !== 'scroll') axes.push('y')
+    if (e.scrollWidth - e.clientWidth > tol && e.overflowX !== 'auto' && e.overflowX !== 'scroll' && passes(e.overflowX, e.spillX)) axes.push('x')
+    if (e.scrollHeight - e.clientHeight > tol && e.overflowY !== 'auto' && e.overflowY !== 'scroll' && passes(e.overflowY, e.spillY)) axes.push('y')
     if (axes.length === 0) continue
     const { path, scrollWidth, clientWidth, scrollHeight, clientHeight } = e
-    out.push({ path, axes, scrollWidth, clientWidth, scrollHeight, clientHeight })
+    out.push({ path, axes, scrollWidth, clientWidth, scrollHeight, clientHeight, spillX: e.spillX ?? null, spillY: e.spillY ?? null })
   }
   return out
 }
@@ -1194,6 +1199,9 @@ export function collectControls(win, scope, exceptions) {
 /**
  * The elements under `scope` whose content is larger than they are (the only ones that can be
  * clipped), with their scroll and client sizes and overflow. The page and body scroll, they do not clip.
+ * `spillX` and `spillY` hold how far, in CSS px, the farthest content (text, an image or a control, or an in-flow
+ * element that holds either) passes the right and bottom padding edges, 0 when nothing does; `null` when that axis
+ * is not measured: its overflow cuts or scrolls, or the element is itself a form control or an image.
  */
 export function collectClips(win, scope, exceptions) {
   const doc = win.document
@@ -1213,6 +1221,81 @@ export function collectClips(win, scope, exceptions) {
     return away.get(el)
   }
   const rendered = (el) => (typeof el.checkVisibility !== 'function' || el.checkVisibility()) && !clippedAway(el)
+  const CARRIES = 'img, svg, canvas, video, iframe, embed, object, input, textarea, select, button, meter, progress'
+  const SHADOWED = 'input, textarea, select, img, svg, canvas, video, iframe, embed, object'
+  const CUT = /^(hidden|clip|auto|scroll)$/
+  // a text node counts when it is not blank, its parent is not clipped away (screen-reader text) or hidden, and it has a rect
+  const shownText = (t) => {
+    if (t.data.trim() === '' || clippedAway(t.parentElement) || win.getComputedStyle(t.parentElement).visibility === 'hidden') return false
+    const range = doc.createRange()
+    range.selectNodeContents(t)
+    return typeof range.getClientRects === 'function' && [...range.getClientRects()].some((q) => q.width > 0 && q.height > 0)
+  }
+  const held = new Map()
+  const holds = (el) => {
+    if (!held.has(el)) {
+      const texts = doc.createTreeWalker(el, 4) // NodeFilter.SHOW_TEXT
+      let found = [...el.querySelectorAll(CARRIES)].some(rendered)
+      while (!found && texts.nextNode()) found = shownText(texts.currentNode)
+      held.set(el, found)
+    }
+    return held.get(el)
+  }
+  // how far content passes the box's right and bottom padding edges, never below 0 (JSON has no -Infinity): text by its
+  // rects, a carrier by its box, an in-flow element that holds either by its box; cut at any descendant that cuts;
+  // a display: contents wrapper has no box (checkVisibility() is false for it), so the walk passes through it
+  const spillOf = (box) => {
+    const r = box.getBoundingClientRect()
+    const right = r.left + box.clientLeft + box.clientWidth
+    const bottom = r.top + box.clientTop + box.clientHeight
+    let x = 0
+    let y = 0
+    const take = (t, clip) => {
+      const r2 = Math.min(t.right, clip.right)
+      const b2 = Math.min(t.bottom, clip.bottom)
+      if (!(r2 > Math.max(t.left, clip.left) && b2 > Math.max(t.top, clip.top))) return
+      x = Math.max(x, r2 - right)
+      y = Math.max(y, b2 - bottom)
+    }
+    const walk = (el, clip) => {
+      const seen = win.getComputedStyle(el).visibility !== 'hidden'
+      for (const node of el.childNodes) {
+        if (node.nodeType === 3) {
+          if (!seen || node.data.trim() === '' || clippedAway(el)) continue
+          const range = doc.createRange()
+          range.selectNodeContents(node)
+          if (typeof range.getClientRects === 'function') for (const t of range.getClientRects()) take(t, clip)
+          continue
+        }
+        if (node.nodeType !== 1) continue
+        const cs = win.getComputedStyle(node)
+        if (cs.display === 'contents') {
+          if (!clippedAway(node)) walk(node, clip)
+          continue
+        }
+        if (cs.display === 'none' || cs.position === 'fixed' || !rendered(node)) continue
+        const nr = node.getBoundingClientRect()
+        const shown = cs.visibility !== 'hidden'
+        if (node.matches(CARRIES)) {
+          if (shown) take(nr, clip)
+          continue
+        }
+        if (shown && cs.position !== 'absolute' && holds(node)) take(nr, clip)
+        const inner = { ...clip }
+        if (CUT.test(cs.overflowX)) {
+          inner.left = Math.max(clip.left, nr.left + node.clientLeft)
+          inner.right = Math.min(clip.right, nr.left + node.clientLeft + node.clientWidth)
+        }
+        if (CUT.test(cs.overflowY)) {
+          inner.top = Math.max(clip.top, nr.top + node.clientTop)
+          inner.bottom = Math.min(clip.bottom, nr.top + node.clientTop + node.clientHeight)
+        }
+        walk(node, inner)
+      }
+    }
+    walk(box, { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity })
+    return { x, y }
+  }
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>
     selectors.some((s) => {
@@ -1243,6 +1326,11 @@ export function collectClips(win, scope, exceptions) {
     if (!(el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)) continue
     const cs = win.getComputedStyle(el)
     if (cs.display === 'none' || cs.visibility === 'hidden' || !rendered(el)) continue
+    // a form control or an image draws its content in a tree the walk cannot see, and a cut axis needs no spill
+    const shadowed = el.matches(SHADOWED)
+    const measureX = !shadowed && !CUT.test(cs.overflowX)
+    const measureY = !shadowed && !CUT.test(cs.overflowY)
+    const spill = measureX || measureY ? spillOf(el) : null
     out.push({
       path: pathOf(el),
       scrollWidth: el.scrollWidth,
@@ -1251,6 +1339,8 @@ export function collectClips(win, scope, exceptions) {
       clientHeight: el.clientHeight,
       overflowX: cs.overflowX,
       overflowY: cs.overflowY,
+      spillX: measureX ? spill.x : null,
+      spillY: measureY ? spill.y : null,
       excepted: excepted(el),
     })
   }

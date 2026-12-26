@@ -168,6 +168,13 @@ and More closed again before the hover. The `hover` state finds nothing today.
 - **Holding still**: the fence and tomatoes asks move up 2.3 px when the soil ask opens, and stay
   there through the three polls, in every combination (between the `home` and `open` pictures).
 
+Now and then one of this case's presses fails as "did not land" with one click, the first on
+`summary` or another control of the open card. The list rebuilds every row when a clock text
+changes, about once a minute, and a press that falls on that rebuild reaches the new node, not the
+one the tool marked. The press still takes effect for a person, but the tool fails any press on a
+node rebuilt under the pointer, so run the case again. The failure is not a line in `TODAY` and
+the rule is not loosened for it. Two failures in a row point to a real defect: look into it then.
+
 Lines in `TODAY`: 121.
 
 ## Which tests pin a surface

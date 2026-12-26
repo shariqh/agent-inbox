@@ -134,8 +134,9 @@ describe("Find's answer tick (M24)", () => {
 const GREEN_MARKS = [
   '.bar-fill', '.board.complete .bar-fill', '.dash-ribbon-key-outcome', '.dash-ribbon-mark.outcome', '.landed-count',
   '.mission-node.mission-done', '.mission-result.outcome > span:first-child::before', '.ok-tick', '.outcome-label::before',
-  '.pickup.picked::before', '.pl-bar > i', '.relay-dot.outcome',
+  '.pickup.picked::before', '.relay-dot.outcome',
   '.structured-code-status[data-state="success"]::before',
+  ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="done"]', ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="progress"]',
 ]
 
 describe('green only in marks, and every move listed (S20, P15)', () => {

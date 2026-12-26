@@ -174,8 +174,6 @@
   --app-half: linear-gradient(90deg, var(--app-success) 50%, transparent 50%);
   --app-missing-dots: radial-gradient(circle, var(--app-danger) 1.1px, transparent 1.2px) 0 50% / 4px 4px repeat-x;
   --app-na-line: linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat;
-  /* Leaving: each name below is deleted by the branch the JSON names; until then it aliases its new role or keeps its earlier value. */
-  --app-border-strong: var(--app-edge);
   --sidebar-width: 220px;
   --inspector-width: 640px;
   /* Motion tokens (#302, proposal §10). Every transition takes its duration
@@ -2031,8 +2029,8 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .pl-project { display: flex; grid-area: project; min-width: 0; align-items: center; gap: var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .pl-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-progress { display: flex; grid-area: progress; min-width: 0; align-items: center; gap: var(--sp-2); }
-.pl-bar { height: 6px; min-width: 0; flex: 1; overflow: hidden; border-radius: var(--radius-pill); background: var(--app-border); }
-.pl-bar > i { display: block; width: var(--pl-done, 0%); height: 100%; background: var(--app-success); }
+.pl-bar { height: 6px; min-width: 0; flex: 1; overflow: hidden; border-radius: var(--radius-pill); }
+.pl-bar > i { display: block; height: 100%; }
 .pl-count { flex: none; color: var(--app-text-soft); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .pl-waiting { grid-area: waiting; min-width: 0; overflow: hidden; color: var(--app-text); font-size: var(--fs-meta); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .pl-updated { grid-area: updated; min-width: 0; overflow: hidden; color: var(--app-muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; text-align: end; text-overflow: ellipsis; white-space: nowrap; }
@@ -2693,7 +2691,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sc-sub.working { color: var(--app-text); }
 .sc-sub.sel { color: var(--app-text); font-weight: 600; }
 .sc-plan-text { overflow: hidden; text-overflow: ellipsis; }
-.sc-bar { display: inline-flex; width: 74px; height: 6px; flex: none; overflow: hidden; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 10%, transparent); }
+.sc-bar { display: inline-flex; width: 74px; height: 6px; flex: none; gap: 1px; overflow: hidden; border-radius: var(--radius-pill); }
 .sc-spark { width: 60px; height: 14px; flex: none; }
 .sc-spark path { fill: var(--app-text-soft); }
 .sc-action { flex: none; padding: var(--sp-1) 0; border: 0; background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; cursor: pointer; text-decoration: underline; }
@@ -3970,26 +3968,24 @@ body.hub-reconnecting #status { display: none; }
 .plan-line .board-title { flex: 0 1 36%; min-width: 0; overflow: hidden; color: var(--app-text); font-size: var(--fs-lead); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 #boards .board[data-section="needs"] .board-title { font-weight: 600; }
 .plan-bar { display: flex; min-width: 48px; height: 8px; flex: 1 1 0; gap: var(--sp-1); }
-.plan-bar:empty, .plan-bar.runs { overflow: hidden; border-radius: var(--radius-control); background: var(--app-border); }
-.plan-bar.runs { gap: 0; }
-.plan-seg { min-width: 0; height: 100%; flex: 1 1 0; border-radius: var(--radius-control); }
-.plan-bar.runs .plan-seg { border-radius: 0; }
+.plan-bar:empty, .plan-bar.runs { overflow: hidden; border-radius: var(--radius-control); }
 .plan-count { flex: none; min-width: 4.5em; color: var(--app-text-soft); font-size: var(--fs-body); font-variant-numeric: tabular-nums; text-align: right; }
 .plan-line .complete-badge, .plan-line .linger-badge { min-width: 0; flex: 0 1 auto; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-chevron { width: 7px; height: 7px; flex: none; margin: 0 var(--sp-1); border-right: 2px solid var(--app-text-soft); border-bottom: 2px solid var(--app-text-soft); transform: rotate(-45deg); }
 #boards .board[data-form="full"] > .plan-line .plan-chevron { transform: rotate(45deg); }
-/* the four states, one set of colours wherever a plan's bar is drawn (the Working card's included) */
-:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="done"] { background: var(--app-border-strong); }
-:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="progress"] { background: var(--app-text); }
-:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="needs"] { min-width: 3px; background: var(--app-accent-mark); }
-:is(.plan-seg, .pl-bar > i, .sc-bar > span):is([data-state="todo"], [data-state="na"], [data-state="missing"]) { background: var(--app-border); }
-/* #701: a step another person sees to: theirs, not the reader's, so a quiet tint of the ask colour */
-:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="others"] { min-width: 3px; background: var(--app-border); }
-.sc-bar { background: var(--app-border); }
-.pl-bar { display: flex; gap: var(--sp-1); background: none; }
-.pl-bar:empty, .pl-bar.runs { background: var(--app-border); }
-.pl-bar.runs { gap: 0; }
-.pl-bar > i { width: auto; min-width: 0; height: 100%; flex: 1 1 0; }
+/* the six states, one look each wherever a plan's bar is drawn (Plans, Plans in progress, Find, the session card);
+   a step another person sees to (#701) is drawn as to do, and the hairline track lies only under an empty bar */
+:is(.plan-seg, .pl-bar > i, .sc-bar > span) { min-width: 0; height: 100%; flex: 1 1 0; border-radius: var(--radius-seg); }
+:is(.plan-bar, .pl-bar, .sc-bar).runs :is(.plan-seg, .pl-bar > i, .sc-bar > span) { border-radius: 0; }
+:is(.plan-bar, .pl-bar, .sc-bar):empty { background: var(--app-border); }
+:is(.plan-bar, .pl-bar, .sc-bar).runs { gap: 0; }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="done"] { background: var(--app-success); }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="progress"] { border: 1.5px solid var(--app-success); background: var(--app-partly); }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="needs"] { min-width: 3px; background: var(--app-needs-dot) var(--app-accent-mark); }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span):is([data-state="todo"], [data-state="others"]) { border: 1.5px solid var(--app-edge); }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="na"] { background: var(--app-na-line); }
+:is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="missing"] { border: 1.5px solid var(--app-danger); background: var(--app-missing-dots); }
+.pl-bar { display: flex; gap: var(--sp-1); }
 #boards .board-meta { margin-block: var(--sp-1) var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); opacity: 1; }
 #boards .board-meta .board-id { margin: 0; }
 #boards .board-meta .prog-secondary { margin: 0; font-size: inherit; opacity: 1; }
@@ -4041,9 +4037,9 @@ body.hub-reconnecting #status { display: none; }
 @container (max-width: 560px) {
   .plan-line { gap: var(--sp-2); }
   .plan-line .board-title { min-width: 6em; flex: 1 1 0; }
-  /* a short bar has no room for gaps: the steps share it edge to edge, in order */
-  .plan-bar { flex: 0 0 64px; gap: 0; overflow: hidden; border-radius: var(--radius-control); background: var(--app-border); }
-  .plan-seg { border-radius: 0; }
+  /* a short bar has no room for gaps: the steps share it edge to edge, in order, with 1 px rings and square ends */
+  .plan-bar { flex: 0 0 64px; gap: 0; overflow: hidden; border-radius: var(--radius-control); }
+  .plan-bar > .plan-seg[data-state] { border-width: 1px; border-radius: 0; }
   #boards .board { padding-inline: var(--sp-3); }
   .stalled-fold { padding-inline: var(--sp-3); }
   .archive-stalled { min-width: 0; }

@@ -110,8 +110,7 @@
     "partly": {"appOnly": true, "light": "repeating-linear-gradient(135deg, var(--app-success) 0 3px, color-mix(in srgb, var(--app-success) 22%, var(--app-surface)) 3px 6px)", "dark": "repeating-linear-gradient(135deg, var(--app-success) 0 3px, color-mix(in srgb, var(--app-success) 22%, var(--app-surface)) 3px 6px)", "vars": ["app-partly"]},
     "half": {"appOnly": true, "light": "linear-gradient(90deg, var(--app-success) 50%, transparent 50%)", "dark": "linear-gradient(90deg, var(--app-success) 50%, transparent 50%)", "vars": ["app-half"]},
     "missingDots": {"appOnly": true, "light": "radial-gradient(circle, var(--app-danger) 1.1px, transparent 1.2px) 0 50% / 4px 4px repeat-x", "dark": "radial-gradient(circle, var(--app-danger) 1.1px, transparent 1.2px) 0 50% / 4px 4px repeat-x", "vars": ["app-missing-dots"]},
-    "naLine": {"appOnly": true, "light": "linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat", "dark": "linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat", "vars": ["app-na-line"]},
-    "borderStrong": {"appOnly": true, "leaving": "look/1-plan-marks", "light": "#858585", "dark": "#77777A", "vars": ["app-border-strong"]}
+    "naLine": {"appOnly": true, "light": "linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat", "dark": "linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat", "vars": ["app-na-line"]}
   },
   "windowColours": {
     "about": "Colours outside the stylesheet that must equal a role: Electron's window background (electron/main.cjs THEME_BACKGROUND_COLORS) and the hub view's offline page (electron/remote-offline.css, which cannot load style.css).",

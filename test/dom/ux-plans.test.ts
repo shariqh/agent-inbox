@@ -1510,11 +1510,10 @@ describe('the stylesheet (CSS)', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
   const slice = css.slice(css.indexOf('/* UX pass, slice 3: Plans as bars.'))
   it('colours the four states from existing tokens, the Working card’s included', () => {
-    expect(slice).toMatch(/\[data-state="done"\][^{]*\{[^}]*background: var\(--app-border-strong\)/)
-    expect(slice).toMatch(/\[data-state="progress"\][^{]*\{[^}]*background: var\(--app-text\)/)
-    expect(slice).toMatch(/\[data-state="needs"\][^{]*\{[^}]*min-width: 3px;[^}]*background: var\(--app-accent-mark\)/)
-    expect(slice).toMatch(/\[data-state="todo"\][^{]*\{[^}]*background: var\(--app-border\)/)
-    expect(slice).toMatch(/:is\(\.plan-seg, \.pl-bar > i, \.sc-bar > span\)\[data-state="done"\] \{ background: var\(--app-border-strong\)/)
+    expect(slice).toMatch(/\[data-state="done"\][^{]*\{[^}]*background: var\(--app-success\)/)
+    expect(slice).toMatch(/\[data-state="progress"\][^{]*\{[^}]*border: 1\.5px solid var\(--app-success\); background: var\(--app-partly\)/)
+    expect(slice).toMatch(/\[data-state="needs"\][^{]*\{[^}]*min-width: 3px;[^}]*background: var\(--app-needs-dot\) var\(--app-accent-mark\)/)
+    expect(slice).toMatch(/:is\(\.plan-seg, \.pl-bar > i, \.sc-bar > span\):is\(\[data-state="todo"\], \[data-state="others"\]\) \{[^}]*border: 1\.5px solid var\(--app-edge\)/)
   })
   it('never hides the number cell (a hidden cell shifts every cell a column left under 1280 px)', () => {
     expect(css).not.toMatch(/\.row-num[^{]*\{[^}]*display:\s*none/)

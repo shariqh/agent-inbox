@@ -8,6 +8,7 @@ import { allRules, blockBody, collapse, lookBlocks, readRepo, rule, stripComment
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
+const S = ':is(.plan-seg, .pl-bar > i, .sc-bar > span)'
 
 /** Each public/*.css, *.js and *.html file's name and raw text, comments included. */
 const publicText = (): [string, string][] => readdirSync(join(import.meta.dirname, '..', 'public'))
@@ -104,8 +105,9 @@ describe('counts and needs-you marks (S13, S14, M33)', () => {
     expect(flat.indexOf('.nrow.answered .chip-hot {')).toBeGreaterThan(flat.indexOf('.chip-hot {'))
   })
   it('gives the waiting segment the pink mark and the others segment the to-do look', () => {
-    expect(rule(flat, ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="needs"]')).toContain('background: var(--app-accent-mark);')
-    expect(rule(flat, ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="others"]')).toContain('background: var(--app-border);')
+    expect(rule(flat, `${S}[data-state="needs"]`)).toContain('var(--app-accent-mark)')
+    expect(rule(flat, `${S}:is([data-state="todo"], [data-state="others"])`)).toBe('border: 1.5px solid var(--app-edge);')
+    expect(rule(flat, `${S}[data-state="others"]`)).toBe('')
   })
 })
 

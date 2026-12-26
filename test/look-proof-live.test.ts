@@ -394,6 +394,14 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(pictures).toHaveLength(2)
     for (const name of pictures) expect(startsWithPng(join(out, name)), name).toBe(true)
 
+    // each combination draws its own theme: the page takes it from the emulated prefers-color-scheme, so
+    // a run that skipped the emulation would paint the same picture twice
+    const pictureOf = (id: string) => {
+      const step = report.combos.find((c) => c.id === id)!.steps.find((s) => s.do === 'picture')!
+      return readFileSync(String(step.file))
+    }
+    expect(pictureOf('offline-page-other-mac-dark-1440x900').equals(pictureOf('offline-page-other-mac-light-1440x900'))).toBe(false)
+
     // no combination folder: a page case makes no store and starts no viewer
     const runs = readdirSync(tmp).filter((name) => name.startsWith('look-proof-'))
     expect(runs).toHaveLength(1)

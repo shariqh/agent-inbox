@@ -237,6 +237,55 @@ describe('early theme bootstrap and palette', () => {
     }
   })
 
+  it('keeps the three tool steps at 3 to 1 on card and page', () => {
+    const blocks = lookBlocks(css)
+    for (const appearance of ['light', 'dark'] as const) {
+      const token = (name: string) => resolveVar(blocks, appearance, `--${name}`)
+      for (const ground of ['app-surface', 'app-bg']) {
+        for (const mark of ['app-tool-cc', 'app-tool-cp', 'app-tool-oc']) {
+          expect(contrast(token(mark), token(ground)), `${appearance} ${mark} on ${ground}`).toBeGreaterThanOrEqual(3)
+        }
+      }
+    }
+  })
+
+  it('keeps ink2 at 4.5 to 1 on the answer, step, launcher and count fills', () => {
+    const blocks = lookBlocks(css)
+    const fills = [
+      'app-tile', 'app-tile-hover', 'app-tile-rec', 'app-tile-rec-hover',
+      'app-step-answer', 'app-step-answer-hover', 'app-step-answer-rec', 'app-step-answer-rec-hover',
+      'app-launcher-tile', 'app-launcher-tile-hover', 'app-launcher-row', 'app-count',
+    ]
+    for (const appearance of ['light', 'dark'] as const) {
+      const token = (name: string) => resolveVar(blocks, appearance, `--${name}`)
+      for (const fill of fills) {
+        expect(contrast(token('app-muted'), token(fill)), `${appearance} ink2 on ${fill}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it('keeps ink3 at 4.5 to 1 on the launcher tile in light', () => {
+    const blocks = lookBlocks(css)
+    const token = (name: string) => resolveVar(blocks, 'light', `--${name}`)
+    expect(contrast(token('app-text-soft'), token('app-launcher-tile')), 'light ink3 on the launcher tile').toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('keeps the chosen launcher tile and the recommended key cap readable', () => {
+    const blocks = lookBlocks(css)
+    for (const appearance of ['light', 'dark'] as const) {
+      const token = (name: string) => resolveVar(blocks, appearance, `--${name}`)
+      for (const ink of ['app-launcher-chosen-ink', 'app-launcher-chosen-sub']) {
+        expect(contrast(token(ink), token('app-launcher-chosen')), `${appearance} ${ink} on the chosen tile`).toBeGreaterThanOrEqual(4.5)
+      }
+      // the two end stops of the recommended key cap's gradient
+      const stops = token('app-key-rec').match(/#[0-9a-f]{6}\b/gi) ?? []
+      expect(stops.length, `${appearance} key cap stops`).toBeGreaterThanOrEqual(2)
+      for (const stop of [stops[0]!, stops[stops.length - 1]!]) {
+        expect(contrast(token('app-key-rec-ink'), stop), `${appearance} key cap ink on ${stop}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
   it('keeps edges at 3 to 1', () => {
     const blocks = lookBlocks(css)
     for (const appearance of ['light', 'dark'] as const) {

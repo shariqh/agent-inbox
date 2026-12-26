@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  aimHover, aimPress, boxesOf, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered, markPress,
+  aimHover, armPress, boxesOf, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered,
   offMeaning, paletteOf, pressResult,
 } from '../scripts/look-proof/measure.mjs'
 import type { ColourSample } from '../scripts/look-proof/measure.mjs'
@@ -48,8 +48,9 @@ function giveStyles(
 }
 
 const install = send(installRecorder)
-const mark = send(markPress)
-const aim = send(aimPress)
+const arm = send(armPress)
+// the mark half of armPress: true when the selector matched and the press is armed
+const mark = (w: unknown, selector: string) => arm(w, selector).marked as boolean
 const aimHere = send(aimHover)
 const hovered = send(isHovered)
 const result = send(pressResult)
@@ -159,7 +160,7 @@ describe('the press recorder', () => {
     expect(result(window).clicks).toBe(0)
   })
 
-  it('markPress returns false for a missing selector and arms nothing', () => {
+  it('armPress marks nothing for a missing selector and arms nothing', () => {
     expect(mark(window, '#nope')).toBe(false)
     expect(document.querySelector('[data-look-proof-press]')).toBeNull()
     expect(recorder().press).toBeNull()
@@ -344,40 +345,59 @@ describe('a press on a control the page built again', () => {
   })
 })
 
-describe('aimPress', () => {
-  it('returns null when nothing is marked', () => {
+// One page function marks the first match, arms the recorder and aims at it, so no page script runs between the
+// mark and the aim; the only window left is from the aim to the click, which the rule for a control built again covers.
+describe('armPress', () => {
+  const BOX = { left: 100, top: 50, width: 40, height: 20, x: 100, y: 50, right: 140, bottom: 70, toJSON: () => ({}) } as DOMRect
+
+  it('says nothing matches and arms nothing for a missing selector', () => {
     install(window)
-    expect(aim(window)).toBeNull()
+    expect(arm(window, '#nope')).toEqual({ marked: false })
+    expect(document.querySelector('[data-look-proof-press]')).toBeNull()
+    expect(recorder().press).toBeNull()
   })
 
-  it('returns null for an empty box', () => {
+  it('marks and arms, with no aim, for an empty box', () => {
     install(window)
-    mark(window, '#go')
-    expect(aim(window)).toBeNull()
+    expect(arm(window, '#go')).toEqual({ marked: true, aim: null })
+    expect(document.getElementById('go')?.hasAttribute('data-look-proof-press')).toBe(true)
+    expect(recorder().press).not.toBeNull()
   })
 
   it('reports hit only when elementFromPoint is the element or inside it', () => {
     install(window)
-    mark(window, '#go')
     const go = document.getElementById('go') as HTMLElement
-    vi.spyOn(go, 'getBoundingClientRect').mockReturnValue({
-      left: 100, top: 50, width: 40, height: 20, x: 100, y: 50, right: 140, bottom: 70, toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(go, 'getBoundingClientRect').mockReturnValue(BOX)
     const from = vi.fn()
     ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = from
 
     from.mockReturnValue(document.getElementById('in'))
-    expect(aim(window)).toEqual({ x: 120, y: 60, hit: true })
+    expect(arm(window, '#go')).toEqual({ marked: true, aim: { x: 120, y: 60, hit: true } })
     expect(from).toHaveBeenCalledWith(120, 60)
 
     from.mockReturnValue(go)
-    expect(aim(window)?.hit).toBe(true)
+    expect(arm(window, '#go').aim?.hit).toBe(true)
 
+    // a covered centre
     from.mockReturnValue(document.getElementById('other'))
-    expect(aim(window)).toEqual({ x: 120, y: 60, hit: false })
+    expect(arm(window, '#go')).toEqual({ marked: true, aim: { x: 120, y: 60, hit: false } })
 
     from.mockReturnValue(null)
-    expect(aim(window)?.hit).toBe(false)
+    expect(arm(window, '#go').aim?.hit).toBe(false)
+  })
+
+  it('aims at the node that was there, so a control built again after it and then clicked lands, rebuilt', () => {
+    install(window)
+    const go = document.getElementById('go') as HTMLElement
+    vi.spyOn(go, 'getBoundingClientRect').mockReturnValue(BOX)
+    ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = vi.fn(() => document.getElementById('in'))
+    expect(arm(window, '#go')).toEqual({ marked: true, aim: { x: 120, y: 60, hit: true } })
+    const fresh = document.createElement('button')
+    fresh.id = 'go'
+    fresh.textContent = 'Go'
+    go.replaceWith(fresh)
+    click(fresh)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'button#go', rebuilt: true })
   })
 })
 

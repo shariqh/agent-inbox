@@ -103,12 +103,18 @@ type Win = Window & typeof globalThis
 type Exceptions = ReadonlyArray<string | { selector: string }>
 
 export function installRecorder(win: Win): void
-export function markPress(win: Win, selector: string): boolean
+/**
+ * Marks the first match (and, for a label, its control), arms the recorder and aims at that match in one call;
+ * `{ marked: false }` when nothing matches, and `aim` null for an empty box.
+ */
+export function armPress(
+  win: Win,
+  selector: string,
+): { marked: false } | { marked: true; aim: { x: number; y: number; hit: boolean } | null }
 /** The first match's centre and whether that point is on it; null when nothing matches or its box is empty. */
 export function aimHover(win: Win, selector: string): { x: number; y: number; hit: boolean } | null
 /** `el.matches(':hover')` on the first match; false when nothing matches. */
 export function isHovered(win: Win, selector: string): boolean
-export function aimPress(win: Win): { x: number; y: number; hit: boolean } | null
 /**
  * `clicks` counts a label's click and the one the browser then sends its control as one; `trusted` is true only for a
  * landed, trusted click; `rebuilt` is there, and true, only for a click that landed on the selector's first match

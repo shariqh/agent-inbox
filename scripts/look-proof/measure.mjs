@@ -439,8 +439,13 @@ export function installRecorder(win) {
   )
 }
 
-/** Marks the first match (and, for a label, its control) and arms the recorder; false when nothing matches. */
-export function markPress(win, selector) {
+/**
+ * Marks the first match of `selector` (and, for a label, its control), arms the recorder and aims at that match, all
+ * in one call, so no page script can run between the mark and the aim (scripts/look-proof/README.md, "A press on a
+ * control built again"). `{ marked: false }` when nothing matches, and nothing is armed; otherwise `aim` is the
+ * match's centre in viewport pixels and whether that point is on it, or null for an empty box.
+ */
+export function armPress(win, selector) {
   const state = win.__lookProof
   if (!state) throw new Error('look-proof recorder is not installed')
   for (const old of win.document.querySelectorAll('[data-look-proof-press]')) old.removeAttribute('data-look-proof-press')
@@ -448,27 +453,20 @@ export function markPress(win, selector) {
   const el = win.document.querySelector(selector)
   if (!el) {
     state.press = null
-    return false
+    return { marked: false }
   }
   el.setAttribute('data-look-proof-press', '')
   // a label's click makes the browser click its control too (scripts/look-proof/README.md): one press, one target
   const control = el.tagName === 'LABEL' && el.control ? el.control : null
   if (control) control.setAttribute('data-look-proof-press-control', '')
   state.press = { clicks: [], selector, marked: el, control }
-  return true
-}
-
-/** The marked element's centre in viewport pixels, and whether that point is on it; null for an empty box. */
-export function aimPress(win) {
-  const el = win.document.querySelector('[data-look-proof-press]')
-  if (!el) return null
   if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
   const r = el.getBoundingClientRect()
-  if (!(r.width > 0 && r.height > 0)) return null
+  if (!(r.width > 0 && r.height > 0)) return { marked: true, aim: null }
   const x = r.left + r.width / 2
   const y = r.top + r.height / 2
   const top = win.document.elementFromPoint(x, y)
-  return { x, y, hit: Boolean(top) && (top === el || el.contains(top)) }
+  return { marked: true, aim: { x, y, hit: Boolean(top) && (top === el || el.contains(top)) } }
 }
 
 /** The first match's centre in viewport pixels, and whether that point is on it; null when nothing matches or its box is empty. */

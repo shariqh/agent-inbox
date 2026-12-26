@@ -33,8 +33,8 @@ import {
   portIsFree, releasePorts, reportToStderr, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
-  USED_METHODS, aimHover, aimPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts,
-  contrastFailures, cvdColour, installRecorder, isHovered, markFailures, markPress, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
+  USED_METHODS, aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts,
+  contrastFailures, cvdColour, installRecorder, isHovered, markFailures, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
   pressResult,
 } from './measure.mjs'
 import { createSeeder } from './seed.mjs'
@@ -237,8 +237,10 @@ export function pickViewerPage(list, viewerPort) {
  */
 export async function pressStep(page, selector) {
   const missed = (problem) => ({ ok: false, problems: [problem], landed: false, trusted: false, hit: false, target: null })
-  if (!(await page.evaluate(markPress, selector))) return missed(`nothing matches ${selector}`)
-  const aim = await page.evaluate(aimPress)
+  // one page call marks and aims, so the page cannot build the control again between the two
+  const armed = await page.evaluate(armPress, selector)
+  if (!armed.marked) return missed(`nothing matches ${selector}`)
+  const aim = armed.aim
   if (aim === null || !aim.hit) {
     await page.evaluate(pressResult)
     return missed(aim === null

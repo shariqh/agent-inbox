@@ -9,7 +9,7 @@ import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Page } from '../scripts/look-proof/cdp.mjs'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
-import { aimPress, markPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
+import { armPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
 import {
   STEPS, confirmSeeded, emptyMeasure, hubVersion, pageReadyIn, pageSource, paletteReader, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf,
   startSource, surfacesCommand, unseenItems,
@@ -481,7 +481,7 @@ describe('paletteReader', () => {
 describe('pressStep', () => {
   // a page whose recorder answers with `recorded`; the press itself is a no-op
   function pageThatRecords(recorded: { clicks: number; landed: boolean; trusted: boolean; target: string | null; rebuilt?: true }): Page {
-    const answers = new Map<unknown, unknown>([[markPress, true], [aimPress, { x: 10, y: 20, hit: true }], [pressResult, recorded]])
+    const answers = new Map<unknown, unknown>([[armPress, { marked: true, aim: { x: 10, y: 20, hit: true } }], [pressResult, recorded]])
     return {
       evaluate: async (fn: unknown) => answers.get(fn),
       mouse: async () => {},
@@ -510,6 +510,32 @@ describe('pressStep', () => {
   it('passes a press that landed on the node the page built again, and says so', async () => {
     const r = await pressStep(pageThatRecords({ clicks: 1, landed: true, trusted: true, target: 'button#go', rebuilt: true }), '#go')
     expect(r).toEqual({ ok: true, problems: [], landed: true, trusted: true, hit: true, target: 'button#go', rebuilt: true })
+  })
+
+  it('marks and aims in one page call, then presses, then reads the result', async () => {
+    const { page, calls, mice } = fakePage({
+      armPress: (selector) => (selector === '#go' ? { marked: true, aim: { x: 10, y: 20, hit: true } } : { marked: false }),
+      pressResult: () => ({ clicks: 1, landed: true, trusted: true, target: 'button#go' }),
+    })
+    expect((await pressStep(page, '#go')).ok).toBe(true)
+    expect(calls).toEqual(['armPress', 'pressResult'])
+    expect(mice).toEqual([[10, 20]])
+  })
+
+  it('reads the three misses as before: nothing matches, no box, a covered centre', async () => {
+    const missed = { ok: false, landed: false, trusted: false, hit: false, target: null }
+    const none = fakePage({ armPress: () => ({ marked: false }) })
+    expect(await pressStep(none.page, '#go')).toEqual({ ...missed, problems: ['nothing matches #go'] })
+    expect(none.calls).toEqual(['armPress'])
+    const empty = fakePage({ armPress: () => ({ marked: true, aim: null }) })
+    expect(await pressStep(empty.page, '#go')).toEqual({ ...missed, problems: ['#go has no box to press'] })
+    // an armed press that is not pressed is disarmed
+    expect(empty.calls).toEqual(['armPress', 'pressResult'])
+    const covered = fakePage({ armPress: () => ({ marked: true, aim: { x: 10.44, y: 20.66, hit: false } }) })
+    expect(await pressStep(covered.page, '#go'))
+      .toEqual({ ...missed, problems: ['the centre of #go (10.4, 20.7) is covered by another element'] })
+    expect(covered.calls).toEqual(['armPress', 'pressResult'])
+    expect([none.mice, empty.mice, covered.mice]).toEqual([[], [], []])
   })
 
   it('fails an untrusted click on a rebuilt node as it fails one on the marked node', async () => {
@@ -554,8 +580,7 @@ describe('STEPS', () => {
     const { page, hovers, mice } = fakePage({
       aimHover: () => ({ x: 10, y: 20, hit: true }),
       isHovered: () => true,
-      markPress: () => true,
-      aimPress: () => ({ x: 10, y: 20, hit: true }),
+      armPress: () => ({ marked: true, aim: { x: 10, y: 20, hit: true } }),
       pressResult: () => ({ clicks: 1, landed: true, trusted: true, target: 'button#go' }),
     })
     const ctx = { page, refs: { soil: 'ab12cd34' }, hovering: null as string | null }
@@ -570,15 +595,13 @@ describe('STEPS', () => {
 
   it('press records rebuilt in its result only when the click landed on a node the page built again', async () => {
     const rebuilt = fakePage({
-      markPress: () => true,
-      aimPress: () => ({ x: 10, y: 20, hit: true }),
+      armPress: () => ({ marked: true, aim: { x: 10, y: 20, hit: true } }),
       pressResult: () => ({ clicks: 1, landed: true, trusted: true, target: 'button#go', rebuilt: true }),
     })
     expect(await STEPS.press!({ do: 'press', selector: '#go' }, { page: rebuilt.page, refs: {}, hovering: null } as never))
       .toEqual({ selector: '#go', problems: [], landed: true, trusted: true, hit: true, target: 'button#go', rebuilt: true })
     const marked = fakePage({
-      markPress: () => true,
-      aimPress: () => ({ x: 10, y: 20, hit: true }),
+      armPress: () => ({ marked: true, aim: { x: 10, y: 20, hit: true } }),
       pressResult: () => ({ clicks: 1, landed: true, trusted: true, target: 'button#go' }),
     })
     expect(await STEPS.press!({ do: 'press', selector: '#go' }, { page: marked.page, refs: {}, hovering: null } as never))

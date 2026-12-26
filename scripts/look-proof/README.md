@@ -55,15 +55,17 @@ trusted press`).
 
 The page sometimes builds a control again between the moment the tool marks it and the moment the
 click arrives: Home rebuilds its rows when a clock text changes, and the tab strip is drawn again
-when data arrives. The click then reaches a fresh node at the same place. So a press has landed
-when exactly one trusted click reaches the first match of its selector at the moment of the click.
-While the node the tool marked is still in the document, the click must reach that node or
-something inside it, as above. Once the marked node has left the document, the selector's first
-match at the moment of the click stands for it (a label that stands for it brings its own control,
-as above), and the press step's result in `report.json` says `rebuilt: true`. Everything else fails
-as before: a click on anything else (a fresh node that no longer matches the selector, or a later
-match while an earlier one exists, included), a marked node still in the document that was not the
-one clicked, a second click, an untrusted click, a covered centre and an empty box.
+when data arrives. The click then reaches a fresh node at the same place. The tool marks the first
+match and aims at it in one page call, so no page script runs between the mark and the aim; the
+window left is from the aim to the click. A press has landed when exactly one trusted click reaches
+the first match of its selector at the moment of the click. While the node the tool marked is still
+in the document, the click must reach that node or something inside it, as above. Once the marked
+node has left the document, the selector's first match at the moment of the click stands for it (a
+label that stands for it brings its own control, as above), and the press step's result in
+`report.json` says `rebuilt: true`. Everything else fails as before: a click on anything else (a
+fresh node that no longer matches the selector, or a later match while an earlier one exists,
+included), a marked node still in the document that was not the one clicked, a second click, an
+untrusted click, a covered centre and an empty box.
 
 `rebuilt: true` is neither a finding nor a problem, and it is not in `TODAY`: the press still proves
 that real input at that point reaches the control its selector names. It is recorded so that a

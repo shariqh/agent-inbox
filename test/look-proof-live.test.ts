@@ -853,6 +853,11 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
 })
 
 describe('TODAY', () => {
+  it('CASES names every case file in scripts/look-proof/cases/, and nothing else', () => {
+    const files = readdirSync(join(REPO, 'scripts', 'look-proof', 'cases')).filter((entry) => entry.endsWith('.json')).map((entry) => entry.slice(0, -'.json'.length))
+    expect([...CASES].sort()).toEqual(files.sort())
+  })
+
   it('names every combination of every case, and nothing else', () => {
     expect(Object.keys(TODAY).sort()).toEqual(CASES.flatMap((name) => expandCase(LOADED[name]!).map((x) => x.id)).sort())
   })

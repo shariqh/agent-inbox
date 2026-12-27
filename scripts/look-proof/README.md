@@ -415,7 +415,7 @@ Changed with the controls step: the session panel's disabled send button, now a 
 quiet fill, reads 3.54 to 1 light (from 3.74): the same button, still failing under the kept dim, for
 a later step.
 
-Lines in `TODAY`: 76.
+Lines in `TODAY`: 0.
 
 ### look-cards
 
@@ -527,7 +527,7 @@ it. Changed with it: the deck's disabled `Back` button, now a quiet pill on the 
 2.49 to 1 dark (from 1.3) and 1.86 to 1 light (from 1.21): the same button, still failing under the
 kept dim, for a later step.
 
-Lines in `TODAY`: 16.
+Lines in `TODAY`: 0.
 
 ### look-calm
 

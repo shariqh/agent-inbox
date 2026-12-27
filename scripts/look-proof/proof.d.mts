@@ -1,5 +1,5 @@
 import type { Page } from './cdp.mjs'
-import type { Combo, Step, Theme, View } from './cases.mjs'
+import type { Check, Combo, Step, Theme, View } from './cases.mjs'
 import type { Palette } from './measure.mjs'
 
 export type RunOptions = {
@@ -16,6 +16,8 @@ export type RunOptions = {
   attach?: number
   viewerPort?: number
   db?: string
+  /** Run mode only, and present only with --forced: forced colours emulated, overlap and clip alone, output in <out>/forced. */
+  forced?: true
 }
 
 export type StepResult = {
@@ -68,6 +70,14 @@ export type StepContext = {
 }
 
 export function parseRunArgs(argv: string[]): RunOptions
+/** A forced run's checks: `overlap` and `clip`, in their order. */
+export function clipAndOverlap(checks: readonly Check[]): Check[]
+/** The combination a forced run runs in place of `combo`: `-forced` ends its id, and `forced` is true. */
+export function forcedTwin(combo: Combo): Combo
+/** Where a run writes its pictures and report.json: `<out>/forced` in a forced run, else `out`. */
+export function outDirOf(o: RunOptions): string
+/** Forced colours with the theme in a forced run; else the theme for a page case alone; else nothing. */
+export function emulateMedia(page: Page, combo: Combo): Promise<void>
 export function pickViewerPage(list: unknown, viewerPort: number): { id: string; webSocketDebuggerUrl: string } | undefined
 export function pressStep(page: Page, selector: string): Promise<PressStepResult>
 export function hoverStep(page: Page, selector: string): Promise<HoverStepResult>
@@ -103,6 +113,11 @@ export function surfacesCommand(argv: string[], print?: (text: string) => void):
 export function main(argv: string[]): Promise<void>
 /** The recorder's poll count, or -1 unless the document ran the start-up source stamped with `marker`. */
 export function pollsIn(win: object, marker: string): number
+/**
+ * Waits until the page's first round has ended: the second read of /api/items has started (the first within `firstMs`, the second
+ * within `roundMs` more), then two frames. Null when it has; else the problem that names the deadline that passed.
+ */
+export function firstPaint(page: Page, marker: string, firstMs?: number, roundMs?: number): Promise<string | null>
 /** What every new document in the tab runs first; it stamps `marker` on each document on `origin`, and runs `desk` (deskBridge) there first. */
 export function startSource(opts: { origin: string; theme: Theme; storage?: Record<string, string>; marker: string; desk?: string }): string
 /** What a page case's tab runs first: on the document at `url` only, it runs `desk` (offlineBridge), stamps `marker` and installs the press recorder once. */

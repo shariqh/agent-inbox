@@ -4,31 +4,35 @@
 // (scripts/look-proof/views.mjs), and a page case in the other-mac view alone. `-t "<case>"` runs one case.
 // The others prove, on small pages, that a press on a button rebuilt between the press and the release is reported
 // as not landed, that one built again before the press is taken as landed on the fresh button only while it still
-// matches the selector, and is recorded as rebuilt, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// matches the selector, and is recorded as rebuilt, that a press on a tab that a count shown on the move shifts away is
+// reported as not landed, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
 // pids.json) lies inside it and afterEach removes it; the tool itself deletes nothing.
 //
-// Today's app fails some of each case's checks. TODAY lists each one exactly, by combination, with the state it
-// shows in (the picture taken before its measure step), so this test passes on today's app and fails on any new,
-// changed or fixed finding: when release 1 fixes one, it comes off the list (scripts/look-proof/README.md lists
-// the same ones, and states how many lines each case has). No check is loosened for them. A case may list an exception
-// only for a pair of colours the owner approved, a kept dim until the proof tool's last step, or a finding a named later
-// step removes; each has its reason in the case file.
+// TODAY lists, by combination, each finding today's app still has, with the state it shows in (the picture taken
+// before its measure step). Every list is empty since the proof tool's step that named the kept dims: release 1 fixed
+// the rest. KEPT_DIMS lists, by kind and with a reason for each, what stays faint on purpose (an answered row, a
+// disabled control): text that measures under the floor, which the tool still reports. A combination must find its
+// TODAY list and its kept dims exactly, so this test passes on today's app and fails on any new, changed or fixed
+// finding, and on any line in neither list (scripts/look-proof/README.md states how many lines each case has in TODAY).
+// No check is loosened for them. A case may list an exception only for a pair of colours the owner approved, or a kept
+// dim (`KEPT_DIMS`); each has its reason in the case file.
 //
 // A test that fails or times out first stops the proof command and waits for it, then every process recorded in
 // its run folders, through the tool's own stopRecorded, then keeps its folders and prints where (stopAndKeep,
 // test/look-proof-keep.ts).
-// The `TODAY`, `runEveryStage` and `stopAndKeep` blocks at the end are fast tests that run without the switch.
+// The `TODAY`, `KEPT_DIMS`, `runEveryStage` and `stopAndKeep` blocks at the end are fast tests that run without the switch.
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { cpus } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
 import { expandCase, loadCase, stepsFor, VIEWS, type Case, type SizeName, type Step, type View } from '../scripts/look-proof/cases.mjs'
-import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
+import { busyRefusal, busyStart, commandOf, idleShare, pickPort, portIsFree, recordPid, sampleIdle, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
   boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
   offMeaning, overlappingPairs, paletteOf,
@@ -45,6 +49,10 @@ const SCRIPT = join(REPO, 'scripts', 'look-proof', 'proof.mjs')
 const README = readFileSync(join(REPO, 'scripts', 'look-proof', 'README.md'), 'utf8')
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const COMBO_MS = 120_000
+// a full run is refused when the machine was idle less than this over MIN_IDLE_MS: it would fail for the machine, not the page
+// (LOOK_PROOF_BUSY=run runs it anyway)
+const MIN_IDLE = 0.4
+const MIN_IDLE_MS = 2000
 
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
@@ -99,7 +107,9 @@ const AGENT_STATES = ['home', 'session']
 const ASK_META = 'div.nrow.nrow-item > div.nrow-l1 > div.nrow-meta'
 const MSG_SEND = 'div.dash-focus-composer > div.msg-composer > div.msg-actions > button.msg-send'
 // since step 14 the green of the outcomes (each outcome's arrow in Just landed, the ribbon's key and its outcome marks)
-// is drawn ticks and dots, so a guest finds nothing
+// is drawn ticks and dots, so a guest finds nothing; what the owner's views find is all kept dims (KEPT_DIMS), so no
+// view leaves a line in TODAY
+const AGENTS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // each answered ask's muted chip and its time, in both states, and its dismiss button at home, all under the answered
 // row's kept dim
 const AGENTS_ASKS_DARK = [
@@ -107,21 +117,23 @@ const AGENTS_ASKS_DARK = [
     `contrast 3.21 at ${ASK_META} > time.nrow-asked`, `contrast 3.85 at ${ASK_META} > time.nrow-asked`),
   ...inStates(['home'], `contrast 4.19 at ${ASK_META} > button.nrow-dismiss`),
 ]
-// in the light theme, the message box's send button too, disabled while the box is empty, under a disabled button's
-// kept dim; since step 20 it stands on the quiet fill (3.54 to 1, from 3.74)
 const AGENTS_ASKS_LIGHT = [
   ...inStates(AGENT_STATES, `contrast 2.78 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
     `contrast 2.78 at ${ASK_META} > time.nrow-asked`, `contrast 3.01 at ${ASK_META} > time.nrow-asked`),
   ...inStates(['home'], `contrast 3.65 at ${ASK_META} > button.nrow-dismiss`),
-  ...inStates(['session'], `contrast 3.54 at ${MSG_SEND}`),
 ]
-const GUEST_AGENTS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // the owner's views find the answered asks
 const AGENTS: Record<string, string[]> = {
   'dark-1440x900': AGENTS_ASKS_DARK,
   'dark-1000x700': AGENTS_ASKS_DARK,
   'light-1440x900': AGENTS_ASKS_LIGHT,
   'light-1000x700': AGENTS_ASKS_LIGHT,
+}
+// in the light theme, the owner's views also find the message box's send button, disabled while the box is empty,
+// under a disabled button's kept dim; since step 20 it stands on the quiet fill (3.54 to 1, from 3.74)
+const AGENTS_SEND: Record<string, string[]> = {
+  'light-1440x900': inStates(['session'], `contrast 3.54 at ${MSG_SEND}`),
+  'light-1000x700': inStates(['session'], `contrast 3.54 at ${MSG_SEND}`),
 }
 
 // Home with nothing open, measured over the whole page (home), finds nothing since step 14: the empty outcomes card
@@ -155,6 +167,10 @@ const REVIEW: Record<'dark' | 'light', string[]> = {
   dark: [`review: contrast 2.49 at ${DECK_PREV}`],
   light: [`review: contrast 1.86 at ${DECK_PREV}`],
 }
+// the owner's views find the Review queue's Back button, and in the light theme at 1440x900 the queue's filter
+// buttons, left open since the Review queue, in the archived projects; a guest's light theme finds the filter buttons
+// at both sizes; all under the kept dim of a disabled button (KEPT_DIMS), so no view leaves a line in TODAY
+const DIALOGS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 const DIALOGS: Record<string, string[]> = {
   'dark-1440x900': REVIEW.dark,
   'dark-1000x700': REVIEW.dark,
@@ -179,10 +195,10 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', () => HOME),
   ...listsOf('look-plans', () => PLANS),
   ...listsOf('look-find', () => FIND),
-  ...listsOf('look-agents', (view) => (view === 'guest' ? GUEST_AGENTS : AGENTS)),
+  ...listsOf('look-agents', () => AGENTS_TODAY),
   ...listsOf('look-cards', (view) => (view === 'guest' ? QUIET_HOME : CARDS)),
   ...listsOf('look-sheets', () => SHEETS),
-  ...listsOf('look-dialogs', (view) => (view === 'guest' ? GUEST_DIALOGS : DIALOGS)),
+  ...listsOf('look-dialogs', () => DIALOGS_TODAY),
   ...listsOf('look-calm', () => QUIET_HOME),
   ...listsOf('look-empty', () => EMPTY),
   ...listsOf('look-offline', () => OFFLINE),
@@ -195,6 +211,57 @@ function todayOf(ids: string[]): Record<string, string[]> {
     throw new Error(`TODAY has no list for ${missing.join(', ')}: add one (empty until a run finds something) before running its case`)
   }
   return Object.fromEntries(ids.map((id) => [id, TODAY[id]!]))
+}
+
+// what stays faint on purpose: each kind of dim the design keeps, with its reason, the element paths its lines may
+// name (`at`) and its lines by combination id, in the forms TODAY takes. The text under each measures under 4.5 to 1,
+// so the tool reports it and the live test expects it, as it expects TODAY's lines
+type KeptDimKind = 'answered row' | 'disabled control' | 'folded section' | 'staged row' | 'stale plan group head' | 'stale source chip'
+const KEPT_DIM_KINDS: readonly KeptDimKind[] = ['answered row', 'disabled control', 'folded section', 'staged row', 'stale plan group head', 'stale source chip']
+type KeptDim = { reason: string; at: readonly string[]; lines: Record<string, string[]> }
+const KEPT_DIMS: Record<KeptDimKind, KeptDim> = {
+  'answered row': {
+    reason: 'An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design\'s choice, not an inactive control.',
+    at: [`${ASK_META} > span.chip.chip-muted`, `${ASK_META} > time.nrow-asked`, `${ASK_META} > button.nrow-dismiss`],
+    lines: listsOf('look-agents', (view) => (view === 'guest' ? {} : AGENTS)),
+  },
+  'disabled control': {
+    reason: 'A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.',
+    at: [MSG_SEND, DECK_PREV, FILTERS],
+    lines: {
+      ...listsOf('look-agents', (view) => (view === 'guest' ? {} : AGENTS_SEND)),
+      ...listsOf('look-dialogs', (view) => (view === 'guest' ? GUEST_DIALOGS : DIALOGS)),
+    },
+  },
+  'folded section': {
+    reason: 'The Later, pinned and snoozed folds (.78) and the stale fold (.6) recede on purpose, so open work leads.',
+    at: [],
+    lines: {},
+  },
+  'staged row': {
+    reason: 'An answer just sent with one tap is faded while its Undo stands, so it reads as not yet landed.',
+    at: [],
+    lines: {},
+  },
+  'stale plan group head': {
+    reason: 'A plan group whose source is out of date is faded, so current plans lead.',
+    at: [],
+    lines: {},
+  },
+  'stale source chip': {
+    reason: 'A link to a source that is out of date is faded, so current links lead.',
+    at: [],
+    lines: {},
+  },
+}
+
+/** The id's kept dims, over every kind. */
+const keptOf = (id: string): string[] => KEPT_DIM_KINDS.flatMap((kind) => KEPT_DIMS[kind].lines[id] ?? [])
+
+/** What each combination must find: its list in TODAY and its kept dims; throws as todayOf does. */
+function expectedOf(ids: string[]): Record<string, string[]> {
+  const today = todayOf(ids)
+  return Object.fromEntries(ids.map((id) => [id, [...today[id]!, ...keptOf(id)]]))
 }
 
 // home-today's own checks
@@ -261,8 +328,16 @@ const pages: Page[] = []
 // the folders a failed test keeps: each may hold a pids.json, or a look-proof-* run folder that does
 const evidence: string[] = []
 const STOP_AND_KEEP_MS = 120_000
+// the cores' times when the test began, for the idle share it reports at its end
+let cpusAtStart = cpus()
+beforeEach(() => {
+  cpusAtStart = cpus()
+})
 afterEach(async (context) => {
   const folders = evidence.splice(0)
+  const idle = Math.round(idleShare(cpusAtStart, cpus()) * 100)
+  // the live tests only: a fast test is over in milliseconds
+  if (!off) console.info(`${context.task.name}: the machine was ${idle}% idle over the test`)
   // each stage in its own try: one that throws never skips the rest, and the error that lists what failed comes last.
   // A failed test's recorded processes are stopped before any other clean-up, so nothing is stopped or removed that
   // the record should still name.
@@ -270,7 +345,7 @@ afterEach(async (context) => {
     ['stopping the failed test\'s recorded processes', async () => {
       if (context.task.result?.state !== 'fail') return
       const { stopped, kept } = await stopAndKeep(folders)
-      console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}`)
+      console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}; the machine was ${idle}% idle over the test`)
     }],
     ['closing the pages', async () => {
       // a page of a Chrome that has already gone cannot close, and that is not a failure
@@ -338,7 +413,7 @@ async function proveCase(name: string, view: View): Promise<void> {
   const c = LOADED[name]!
   const isPage = c.page !== undefined
   const combos = expandCase(c, { views: [view] })
-  const today = todayOf(combos.map((x) => x.id))
+  const expected = expectedOf(combos.map((x) => x.id))
   // each combination's steps, as the tool runs them at its size
   const stepsOf = Object.fromEntries(combos.map((x) => [x.id, stepsFor(c, view, `${x.width}x${x.height}` as SizeName)]))
   const tmp = scratchDir('look-proof-live-')
@@ -360,12 +435,12 @@ async function proveCase(name: string, view: View): Promise<void> {
   expect(report.pids.length).toBeGreaterThanOrEqual(isPage ? 1 : 4)
   await waitUntil(() => report.pids.every(gone), `the pids ${report.pids.join(', ')} to be gone`)
 
-  expect(report.combos.map((x) => x.id).sort()).toEqual(Object.keys(today).sort())
+  expect(report.combos.map((x) => x.id).sort()).toEqual(Object.keys(expected).sort())
   expect(report.combos.flatMap((x) => [...(x.error ? [`${x.id}: ${x.error}`] : []), ...otherProblems(x.steps, `${x.id}: `)])).toEqual([])
   expect(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(x.steps, statesOf(stepsOf[x.id]!), heldOf(stepsOf[x.id]!))])))
-    .toEqual(Object.fromEntries(Object.entries(today).map(([id, list]) => [id, [...new Set(list)].sort()])))
-  // the tool still fails the run while today's findings stand
-  const failing = Object.values(today).some((list) => list.length > 0)
+    .toEqual(Object.fromEntries(Object.entries(expected).map(([id, list]) => [id, [...new Set(list)].sort()])))
+  // the tool fails the run while any finding stands, a kept dim's included
+  const failing = Object.values(expected).some((list) => list.length > 0)
   expect(result.status, result.stderr).toBe(failing ? 1 : 0)
   expect(report.ok).toBe(!failing)
   expect(report.unmeasured).toEqual([])
@@ -378,8 +453,8 @@ async function proveCase(name: string, view: View): Promise<void> {
     expect(readdirSync(run).sort()).toEqual(['chrome', 'chrome-home', 'pids.json', 'tmp'])
   } else {
     // each combination had its own folder; only tmp, Chrome's profile and home, and the record are shared
-    expect(readdirSync(run).sort()).toEqual([...Object.keys(today), 'chrome', 'chrome-home', 'pids.json', 'tmp'].sort())
-    for (const id of Object.keys(today)) {
+    expect(readdirSync(run).sort()).toEqual([...Object.keys(expected), 'chrome', 'chrome-home', 'pids.json', 'tmp'].sort())
+    for (const id of Object.keys(expected)) {
       expect(readdirSync(join(run, id)), id).toEqual([MAC[view]])
       // the Mac's folder holds its store and what the case's seeds make; its HOME and runtime paths are set but
       // nothing makes them (the README says so)
@@ -427,6 +502,13 @@ async function dieMidRun(kind: 'throw' | 'stdout') {
 }
 
 describe.skipIf(off)('look-proof in a real headless Chrome', () => {
+  // a busy machine fails a run for the machine, not the page, and the run takes an hour: refuse it before it starts
+  beforeAll(async () => {
+    const { stop, warn } = busyStart(busyRefusal(await sampleIdle(MIN_IDLE_MS), MIN_IDLE, MIN_IDLE_MS), process.env)
+    if (stop !== null) throw new Error(stop)
+    if (warn !== null) console.warn(warn)
+  }, 30_000)
+
   it.each(['throw', 'stdout'] as const)('stops Chrome and the viewer when the command dies from an injected %s', async (kind) => {
     const { code, stderr, recorded } = await dieMidRun(kind)
     expect(code, stderr).toBe(1)
@@ -447,6 +529,45 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(await page.evaluate('getComputedStyle(document.body).backgroundColor')).toBe('rgb(0, 0, 0)')
     await page.scheme('light')
     expect(await page.evaluate('getComputedStyle(document.body).backgroundColor')).toBe('rgb(255, 255, 255)')
+  }, 60_000)
+
+  it('emulates forced colours as a real theme does', async () => {
+    const box = (id: string, left: number, css: string) => `<div id="${id}" style="position:absolute;top:20px;left:${left}px;width:40px;height:40px;${css}"></div>`
+    const page = await chromeWith(`<!doctype html><body style="margin:0;background:#fafafa">
+      ${box('shadow', 20, 'box-shadow:0 0 0 8px #f00')}
+      ${box('fill', 100, 'background:#f00')}
+      ${box('clear', 180, 'border:4px solid transparent;box-sizing:border-box')}
+      ${box('ring', 260, 'outline:4px solid #f00')}
+      ${box('canvas', 340, 'forced-color-adjust:none;background:Canvas')}
+      ${box('canvastext', 420, 'forced-color-adjust:none;background:CanvasText')}
+      <div id="done"></div></body>`, '#done')
+    // the colour of the one pixel at (x, y), as painted
+    const paintedAt = async (x: number, y: number): Promise<number[]> => {
+      const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width: 1, height: 1, scale: 1 } })
+      return page.evaluate(async (_win, b64: string) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+        const canvas = new OffscreenCanvas(1, 1)
+        const context = canvas.getContext('2d')!
+        context.drawImage(bitmap, 0, 0)
+        const [r, g, b] = context.getImageData(0, 0, 1, 1).data
+        return [r!, g!, b!]
+      }, data)
+    }
+    const style = (selector: string, property: string): Promise<string> =>
+      page.evaluate((win, s: string, p: string) => (win.getComputedStyle(win.document.querySelector(s)!) as any)[p] as string, selector, property)
+    for (const theme of ['dark', 'light'] as const) {
+      await page.scheme(theme, { forced: true })
+      expect(await page.evaluate("matchMedia('(forced-colors: active)').matches")).toBe(true)
+      const ground = await paintedAt(10, 100)
+      expect(await style('#shadow', 'boxShadow')).toBe('none')
+      expect(await style('#fill', 'backgroundColor')).toBe(await style('#canvas', 'backgroundColor'))
+      expect(await style('#clear', 'borderTopColor')).toBe(await style('#canvastext', 'backgroundColor'))
+      expect(await paintedAt(181, 40)).not.toEqual(ground) // the transparent border
+      expect(await paintedAt(257, 40)).not.toEqual(ground) // the outline
+      await page.scheme(theme)
+      expect(await page.evaluate("matchMedia('(forced-colors: active)').matches")).toBe(false)
+    }
   }, 60_000)
 
   it('proves the offline page in both themes', async () => {
@@ -815,6 +936,47 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
       ok: false, problems: ['the press on #b did not land: 1 click, the first on button#c'], landed: false, trusted: false, hit: true, target: 'button#c',
     })
   }, 60_000)
+
+  // A tab strip whose Find tab moves 36 px to the right on the pointer's first move onto it, as a count shown on the
+  // Plans tab does when the page's first data is painted: the press is aimed at the centre Find had (x 198), and by
+  // the mousedown that point lies in the gap after Plans, on the strip itself. Every size is fixed, so the move is exact.
+  it('reports a press as not landed when a count shown on the move moves the tab', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0">
+<style>
+  .tabstrip{position:absolute;left:40px;top:40px;display:flex;gap:4px}
+  .tab{box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 8px;margin:0;border:0;height:28px}
+  .tab span{flex:none;height:20px}
+  .tab-count{width:20px;margin-left:8px}
+  .tab-count[hidden]{display:none}
+</style>
+<div id="tabs" class="tabstrip">
+  <button class="tab" data-tab="dashboard"><span style="width:42px">Home</span></button>
+  <button class="tab" data-tab="boards"><span style="width:42px">Plans</span><span class="tab-count" hidden>1</span></button>
+  <button class="tab" data-tab="find"><span style="width:52px">Find</span></button>
+</div>
+<script>
+  window.log = []
+  const count = document.querySelector('.tab-count')
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'pointermove']) {
+    addEventListener(type, (e) => {
+      if (type === 'pointermove' && !count.hidden) return
+      const el = e.target.closest ? e.target.closest('[data-tab], #tabs') : null
+      if (el === null) return
+      const entry = type + ' ' + (el.dataset.tab || el.id)
+      if (window.log.at(-1) !== entry) window.log.push(entry)
+    }, true)
+  }
+  document.querySelector('[data-tab="find"]').addEventListener('pointermove', () => { count.hidden = false })
+</script></body>`)
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '.tab[data-tab="find"]')
+    expect(await page.evaluate('window.log')).toEqual(['pointermove find', 'pointerdown tabs', 'mousedown tabs', 'pointerup tabs', 'mouseup tabs', 'click tabs'])
+    expect(r).toEqual({
+      ok: false, problems: ['the press on .tab[data-tab="find"] did not land: 1 click, the first on div#tabs.tabstrip'],
+      landed: false, trusted: false, hit: true, target: 'div#tabs.tabstrip',
+    })
+    expect(await page.evaluate('document.querySelector(\'.tab[data-tab="find"]\').isConnected')).toBe(true)
+  }, 60_000)
 })
 
 describe('TODAY', () => {
@@ -839,14 +1001,142 @@ describe('TODAY', () => {
     const lines = (name: string) => expandCase(LOADED[name]!).reduce((n, x) => n + new Set(TODAY[x.id] ?? []).size, 0)
     expect(readmeCounts(README)).toEqual(Object.fromEntries(CASES.map((name) => [name, lines(name)])))
   })
+
+  it('every TODAY list is empty: the final gate of release 1', () => {
+    expect(Object.fromEntries(Object.entries(TODAY).filter(([, list]) => list.length > 0))).toEqual({})
+  })
+})
+
+describe('KEPT_DIMS', () => {
+  // how many lines a kind keeps, over every combination
+  const count = (kind: KeptDimKind): number => Object.values(KEPT_DIMS[kind].lines).reduce((n, list) => n + list.length, 0)
+  const LINE = /^[\w-]+: contrast [\d.]+ at (.+)$/
+
+  it('holds every dim kept on purpose, by kind, 92 lines today', () => {
+    expect(Object.keys(KEPT_DIMS)).toEqual([...KEPT_DIM_KINDS])
+    expect(Object.fromEntries(KEPT_DIM_KINDS.map((kind) => [kind, count(kind)]))).toEqual({
+      'answered row': 72, 'disabled control': 20, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
+    })
+    const byCase = Object.fromEntries(CASES.map((name) => [name, expandCase(LOADED[name]!).reduce((n, x) => n + keptOf(x.id).length, 0)]))
+    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 76, 'look-dialogs': 16 } as Record<string, number>)[name] ?? 0])))
+  })
+
+  it('keeps only contrast lines, each at a path its kind names, and every path still found', () => {
+    for (const kind of KEPT_DIM_KINDS) {
+      const { at, lines } = KEPT_DIMS[kind]
+      const all = Object.values(lines).flat()
+      for (const line of all) {
+        const path = LINE.exec(line)?.[1]
+        expect(path, `${kind}: ${line}`).toBeDefined()
+        expect(at, `${kind}: ${line}`).toContain(path)
+      }
+      for (const path of at) expect(all.some((line) => LINE.exec(line)?.[1] === path), `${kind}: no line at ${path}`).toBe(true)
+    }
+    expect(KEPT_DIMS['answered row'].at).toEqual([`${ASK_META} > span.chip.chip-muted`, `${ASK_META} > time.nrow-asked`, `${ASK_META} > button.nrow-dismiss`])
+    expect(KEPT_DIMS['disabled control'].at).toEqual([MSG_SEND, DECK_PREV, FILTERS])
+  })
+
+  it('names only combinations of the cases, and no line twice', () => {
+    for (const kind of KEPT_DIM_KINDS) {
+      for (const [id, list] of Object.entries(KEPT_DIMS[kind].lines)) {
+        expect(Object.hasOwn(TODAY, id), `${kind}: ${id}`).toBe(true)
+        expect(new Set(list).size, `${kind}: ${id}`).toBe(list.length)
+      }
+    }
+    for (const id of Object.keys(TODAY)) {
+      const lists = [TODAY[id]!, ...KEPT_DIM_KINDS.map((kind) => KEPT_DIMS[kind].lines[id] ?? [])]
+      expect(new Set(TODAY[id]).size, id).toBe(TODAY[id]!.length)
+      // pairwise disjoint: the lists together hold as many distinct lines as they hold lines
+      expect(new Set(lists.flat()).size, id).toBe(lists.reduce((n, list) => n + list.length, 0))
+    }
+  })
+
+  it('gives each kind one plain reason that promises no later step', () => {
+    expect(Object.fromEntries(KEPT_DIM_KINDS.map((kind) => [kind, KEPT_DIMS[kind].reason]))).toEqual({
+      'answered row': 'An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design\'s choice, not an inactive control.',
+      'disabled control': 'A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.',
+      'folded section': 'The Later, pinned and snoozed folds (.78) and the stale fold (.6) recede on purpose, so open work leads.',
+      'staged row': 'An answer just sent with one tap is faded while its Undo stands, so it reads as not yet landed.',
+      'stale plan group head': 'A plan group whose source is out of date is faded, so current plans lead.',
+      'stale source chip': 'A link to a source that is out of date is faded, so current links lead.',
+    })
+    for (const kind of KEPT_DIM_KINDS) expect(KEPT_DIMS[kind].reason, kind).not.toMatch(/later step|last step|until the proof tool/i)
+  })
+
+  it('no case exception promises a later step', () => {
+    for (const name of CASES) {
+      for (const check of ['contrast', 'clip', 'overlap', 'colours', 'cvd'] as const) {
+        const list = ((LOADED[name]!.exceptions ?? {}) as Record<string, { reason: string }[] | undefined>)[check] ?? []
+        for (const { reason } of list) expect(reason, `${name} ${check}`).not.toMatch(/later step|last step|leaves? in look\/1-|until the proof tool/i)
+      }
+    }
+  })
+
+  it('ties each kept-dim exception to a kind', () => {
+    const found: string[][] = []
+    for (const name of CASES) {
+      for (const check of ['contrast', 'clip', 'overlap', 'colours', 'cvd'] as const) {
+        const list = ((LOADED[name]!.exceptions ?? {}) as Record<string, { selector?: string; reason: string }[] | undefined>)[check] ?? []
+        for (const { selector, reason } of list) {
+          if (!reason.startsWith('A kept dim')) continue
+          const kind = /^A kept dim \(([^)]+)\): /.exec(reason)?.[1]
+          expect(kind, `${name} ${check} ${selector}`).toBeDefined()
+          expect(KEPT_DIM_KINDS as readonly string[], `${name} ${check} ${selector}`).toContain(kind)
+          found.push([name, check, selector!, kind!])
+        }
+      }
+    }
+    expect(found).toEqual([
+      ['look-agents', 'contrast', '.nrow.answered .project-disc', 'answered row'],
+      ['look-agents', 'colours', '.nrow.answered .project-disc', 'answered row'],
+    ])
+  })
+
+  it('expects of each combination its TODAY list and its kept dims, and nothing else', () => {
+    expect(expectedOf(['home-today-this-mac-dark-1440x900'])).toEqual({ 'home-today-this-mac-dark-1440x900': [] })
+    const agents = expectedOf(['look-agents-this-mac-light-1440x900'])['look-agents-this-mac-light-1440x900']!
+    expect(agents).toHaveLength(10)
+    expect(agents).toContain(`session: contrast 3.54 at ${MSG_SEND}`)
+    const guest = expectedOf(['look-dialogs-guest-light-1000x700'])['look-dialogs-guest-light-1000x700']!
+    expect(guest).toHaveLength(2)
+    expect(guest.filter((line) => line.endsWith(` at ${DECK_PREV}`))).toHaveLength(1)
+    expect(guest.filter((line) => line.endsWith(` at ${FILTERS}`))).toHaveLength(1)
+    expect(() => expectedOf(['look-attic-this-mac-dark-1440x900'])).toThrow('TODAY has no list for look-attic-this-mac-dark-1440x900')
+  })
 })
 
 describe('README', () => {
-  it('numbers sixteen things only a person can check, and says sixteen', () => {
+  it('numbers eighteen things only a person can check, and says eighteen', () => {
     const start = README.indexOf('## What only a person can check')
     const part = README.slice(start, README.indexOf('\n## ', start + 1))
-    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 16 }, (_, i) => i + 1))
-    expect(part).toMatch(/These\s+sixteen\s+things/)
+    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 18 }, (_, i) => i + 1))
+    expect(part).toMatch(/These\s+eighteen\s+things/)
+    const dims = part.slice(part.indexOf('\n17. **'), part.indexOf('\n18. **')).replace(/\s+/g, ' ')
+    expect(dims).toContain('kept dim')
+    expect(dims).toContain('both themes')
+    expect(part.slice(part.indexOf('\n18. **')).replace(/\s+/g, ' ')).toContain('Forced colours on a real Windows theme')
+  })
+  it('names where a person finds each kept dim no case shows', () => {
+    const from = README.indexOf('**Each kind of kept dim**')
+    expect(from).toBeGreaterThan(-1)
+    const item = README.slice(from, from + README.slice(from).search(/\n\d+\. \*\*/)).replace(/\s+/g, ' ')
+    for (const words of ['the Later section', 'pinned, snoozed and stale folds', '(a staged row)', '(a stale plan group head)', '(a stale source chip)']) expect(item).toContain(words)
+  })
+  it('lists each kind of kept dim with its reason and its count of lines', () => {
+    const start = README.indexOf('## Dims kept on purpose')
+    expect(start).toBeGreaterThan(-1)
+    const part = README.slice(start, README.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ')
+    for (const kind of KEPT_DIM_KINDS) {
+      const n = Object.values(KEPT_DIMS[kind].lines).reduce((total, list) => total + list.length, 0)
+      const reason = KEPT_DIMS[kind].reason.replace(/\s+/g, ' ')
+      expect(part, kind).toContain(n === 0 ? `- **${kind}**, no line: ${reason}` : `- **${kind}**, ${n} lines: ${reason}`)
+    }
+    expect(part).toContain('.nrow.answered .project-disc')
+    expect(part).toContain('https://www.w3.org/TR/WCAG22/#contrast-minimum')
+    expect(part).toContain('part of an inactive user interface component')
+    const header = readFileSync(join(REPO, 'test', 'look-proof-live.test.ts'), 'utf8').split(/^import /m)[0]!
+    expect(README).not.toMatch(/proof tool's last step|named later step/)
+    expect(header).not.toMatch(/proof tool's last step|named later step/)
   })
   it('names the live tests of the clip and overlap rules, and leaves dots and bars to the tool', () => {
     const start = README.indexOf('## What the clip and overlap checks count')

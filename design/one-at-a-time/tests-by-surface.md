@@ -29,6 +29,8 @@ Other tests:
 - `test/look-controls.test.ts`: `look-`
 - `test/look-corners.test.ts`: `look-`
 - `test/look-depth.test.ts`: `look-`
+- `test/look-docs.test.ts`: `look-`
+- `test/look-forced.test.ts`: `look-`
 - `test/look-green.test.ts`: `.project-disc`, `look-`
 - `test/look-ink.test.ts`: `look-`
 - `test/look-landing.test.ts`: `look-`
@@ -366,6 +368,7 @@ Other tests:
 - `test/look-controls.test.ts`: `.queue-tools-toggle`
 - `test/look-corners.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.calm-panel`
 - `test/look-depth.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
+- `test/look-forced.test.ts`: `.nrow-card`
 - `test/look-green.test.ts`: `.nrow`, `.calm-panel`
 - `test/look-ink.test.ts`: `.nrow`, `.nrow-dismiss`
 - `test/look-marks.test.ts`: `.nrow`
@@ -526,6 +529,7 @@ Other tests:
 - `test/look-controls.test.ts`: `#boards`, `.row-panel`
 - `test/look-corners.test.ts`: `#boards`
 - `test/look-depth.test.ts`: `#boards`
+- `test/look-forced.test.ts`: `#boards`
 - `test/look-ink.test.ts`: `.row-panel`
 - `test/look-plan-picture.test.ts`: `#boards`
 - `test/look-type.test.ts`: `.row-panel`
@@ -620,6 +624,7 @@ Other tests:
 - `test/agent-cards-narrow-tab.test.ts`: `data-tab="cards"`
 - `test/look-corners.test.ts`: `.ma-card`
 - `test/look-depth.test.ts`: `.ma-card`
+- `test/look-forced.test.ts`: `.ma-card`
 - `test/shell.test.ts`: `data-tab="cards"`
 
 ## Settings and the guide sheet
@@ -667,6 +672,7 @@ Other tests:
 - `test/look-controls.test.ts`: `.settings-row`, `.guide-close`
 - `test/look-corners.test.ts`: `#setup`, `#guideSheet`
 - `test/look-depth.test.ts`: `#setup`
+- `test/look-forced.test.ts`: `#setup`
 - `test/main-ipc.test.ts`: `theme-preference`
 - `test/setup-runner.test.ts`: `theme-preference`
 
@@ -743,6 +749,7 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/chats-style.test.ts`: `.find-row`
+- `test/look-controls.test.ts`: `.find-row`
 - `test/look-corners.test.ts`: `.find-row`
 - `test/look-depth.test.ts`: `.find-row`
 
@@ -797,6 +804,7 @@ Other tests:
 - `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`, `.relay-btn`
 - `test/look-corners.test.ts`: `.launch-dialog`
 - `test/look-depth.test.ts`: `.launch-dialog`, `.closed-fold`
+- `test/look-forced.test.ts`: `.launch-dialog`
 - `test/look-green.test.ts`: `.relay-btn`
 - `test/look-ink.test.ts`: `.closed-fold`
 - `test/shell.test.ts`: `.closed-fold`
@@ -823,6 +831,7 @@ Other tests:
 
 - `test/find-style.test.ts`: `.mac-chip`
 - `test/guide-sheet-css.test.ts`: `.hub-strip`
+- `test/look-depth.test.ts`: `.mac-chip`
 - `test/look-type.test.ts`: `.mac-chip`
 
 ## Keys

@@ -1,4 +1,4 @@
-// The token check: design/look-tokens.json is the Bundle suite's look for this app, and public/style.css
+// The token check: design/look-tokens.json is Agent Inbox's look, and public/style.css
 // (plus the two files that cannot read it) must carry exactly those values. Change a value in one place and
 // this fails until the other agrees. test/look-stray.test.ts is the other half: no colour outside the tokens.
 import { describe, expect, it } from 'vitest'
@@ -199,7 +199,7 @@ describe('design/look-tokens.json matches public/style.css', () => {
     }
   })
 
-  it('pins every leaving token to the value it has today', () => {
+  it('pins the value of every token in LEAVING, which is empty now', () => {
     const names = Object.keys(LEAVING).filter((key) => key.startsWith('tokens.')).map((key) => key.slice('tokens.'.length))
     expect(Object.keys(LEAVING_VALUES).sort()).toEqual(names.sort())
     for (const [key, want] of Object.entries(LEAVING_VALUES)) {
@@ -270,11 +270,11 @@ describe('design/look-tokens.json matches public/style.css', () => {
     }
   })
 
-  it('marks exactly the LEAVING names, each with the branch that deletes it', () => {
+  it('marks exactly the LEAVING names in the token file, none now', () => {
     expect(leavingMarks(look)).toEqual(LEAVING)
   })
 
-  it('marks no token as leaving, and writes any leaving alias as var() of its role in the light block only', () => {
+  it('writes each alias in ALIASES as var() in the light block only, and the token file keeps no LEAVING key', () => {
     for (const [name, value] of Object.entries(ALIASES)) {
       expect(blocks.light[name], name).toBe(value)
       expect(blocks.dark[name], `${name} in the dark block`).toBeUndefined()

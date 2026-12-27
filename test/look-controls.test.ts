@@ -1,7 +1,7 @@
 // The controls of release 1: fields first (S23, K43). The stylesheet is read as text with the rule
 // reader in look-css.ts, because jsdom never resolves var().
 import { describe, expect, it } from 'vitest'
-import { allRules, blocks, collapse, readLookFile, readRepo, rule, splitSelectors, stripComments, topLevel } from './look-css.js'
+import { allRules, blockBody, blocks, collapse, readLookFile, readRepo, rule, splitSelectors, stripComments, topLevel } from './look-css.js'
 
 /** The stylesheet with its comments kept, for finding the comment that opens the ask slice. */
 export const raw = readRepo('public/style.css')
@@ -164,7 +164,7 @@ export const QUIET_PILLS: readonly string[] = [
   '.updates-actions .updates-review.updates-secondary', '.dash-focus-close', '.dash-focus-go', '.ms-btn', '.map-refresh',
   '.mar-more', '.chats-copy', '.keyboard-panel button', '.relay-settings button', '.connect-settings button',
   '.note-editor-actions button', '.find-slot > button', '.mac-approval-show', '.guide-button', '.guide-close', '.archive-stalled',
-  '.ask-icon',
+  '.ask-icon', '.nrow-wake',
 ]
 /** The quiet text buttons: a filter or view word in a header bar, with no edge and no fill. */
 export const QUIET_TEXT: readonly string[] = ['.header-toggle', '.relay-btn', '.queue-tools-toggle', '.triage-hold-show', '.show-more']
@@ -215,6 +215,40 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
     expect(rule(flat, `${rest}:hover`)).toBe('border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text);')
     expect(css.indexOf(quieterHover)).toBeGreaterThan(-1)
     expect(css.indexOf(`${rest}:hover {`)).toBeGreaterThan(css.indexOf(quieterHover))
+  })
+})
+
+/** The quiet pills that had no hover step of their own: each takes the quiet hover, and never while disabled. */
+export const QUIET_HOVER: readonly string[] = [
+  '.msg-withdraw', '.msg-lost-actions button', '.lb-nav button', '.copy-btn', '.secondary-btn', '.closed-reopen', '.nrow-wake',
+  '.undo-btn', '.nrow-card-close', '.link-add-open', '.link-add-type button',
+  '.remote-settings button:not(.copy-btn, .remote-primary, .remote-guest-back, .remote-device button)', '.shared-settings button',
+  '.ask-icon', '.dash-focus-close', '.ma-refresh', '.ms-btn', '.map-refresh', '.mar-more', '.mar-copy', '.chats-copy',
+  '.chats-resume', '.chats-continue', '.chats-show', '.chats-jump', '.relay-settings button:not(.connect-primary, .connect-danger)',
+  '.connect-settings button:not(.connect-primary, .connect-danger, .connect-link)', '.note-editor-actions button:not(:first-child)',
+  '.find-slot > button', '.archive-stalled:not(.confirm)',
+]
+const HOVER_HEAD = QUIET_HOVER.map((s) => `${s}:hover:not(:disabled, [aria-disabled="true"])`).join(', ')
+
+describe('the quiet hover reaches every quiet pill (leftovers)', () => {
+  it('steps each quiet pill that had no hover to the quiet hover, never a disabled one', () => {
+    expect(rule(flat, HOVER_HEAD)).toBe('border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text);')
+  })
+  it('keeps the main pills, the red buttons and the links of those groups out of the quiet hover', () => {
+    const entry = (start: string): string => QUIET_HOVER.find((s) => s.startsWith(start)) ?? ''
+    for (const name of ['.remote-primary', '.remote-guest-back', '.remote-device button']) expect(entry('.remote-settings button:not('), name).toContain(name)
+    for (const name of ['.connect-primary', '.connect-danger']) {
+      expect(entry('.relay-settings button:not('), name).toContain(name)
+      expect(entry('.connect-settings button:not('), name).toContain(name)
+    }
+    expect(entry('.connect-settings button:not(')).toContain('.connect-link')
+    expect(entry('.note-editor-actions button:not(')).toContain(':first-child')
+    expect(entry('.archive-stalled:not(')).toContain('.confirm')
+  })
+  it('draws the quiet hover after the shared hover group and before the red hover', () => {
+    const at = flat.indexOf(splitSelectors(HOVER_HEAD)[0]!)
+    expect(at).toBeGreaterThan(flat.indexOf('.reply-row button:hover, .compare-toggle:hover'))
+    expect(at).toBeLessThan(flat.indexOf(`${DESTRUCTIVE_HOVER} {`))
   })
 })
 
@@ -354,4 +388,21 @@ describe('answers in a waiting plan step and on an inset (S42)', () => {
 
 describe('rows that hold still (S34)', () => {
   it('keeps the Plan glyph inside the title line (S34)', () => expect(rule(flat, '.nrow-glyph')).toMatch(/font: inherit;[^}]*line-height: 1;/))
+})
+
+const CROSS = 'linear-gradient(45deg, transparent 44%, var(--app-text) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--app-text) 44% 56%, transparent 56%)'
+const CANCEL = 'input[type="search"]::-webkit-search-cancel-button'
+
+describe("Find's hovers and the search fields' clear cross (leftovers)", () => {
+  it('lifts a Find chip and a closed Find row under the pointer, not the pressed chip or an open, active or held row', () => {
+    expect(rule(flat, '.find-chip:not([aria-pressed="true"]):hover')).toBe('background: var(--app-hover); color: var(--app-text);')
+    expect(rule(flat, '.find-row:not(:has(> .find-row-body)):not([data-active="true"]):hover > .find-row-main:not([aria-disabled="true"])')).toBe('background: var(--app-row-hover);')
+  })
+  it("draws the search fields' clear cross in ink3, ink under the pointer, and leaves forced colours the system's own", () => {
+    const none = blockBody(css, '@media (forced-colors: none)')
+    expect(rule(none, CANCEL)).toBe(`appearance: none; width: 12px; height: 12px; background: var(--app-text-soft); mask-image: ${CROSS}; cursor: pointer;`)
+    expect(rule(none, `${CANCEL}:hover`)).toBe('background: var(--app-text);')
+    expect(css.match(/::-webkit-search-cancel-button/g)).toHaveLength(2)
+    expect(readRepo('DESIGN.md')).toContain("clear button's cross")
+  })
 })

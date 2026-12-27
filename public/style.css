@@ -1,11 +1,10 @@
-/* The Bundle suite's look. design/look-tokens.json is the source: test/look-tokens.test.ts
+/* Agent Inbox's look. design/look-tokens.json is the source: test/look-tokens.test.ts
    fails when this file and the JSON disagree on any colour, corner, spacing, type or motion value.
-   The --app-* names are this app's own; the JSON says which role drives which name. A name marked leaving
-   in the JSON is an alias or an earlier value kept until the branch it names repoints its last use. */
+   The --app-* names are this app's own; the JSON says which role drives which name. */
 :root {
   color-scheme: light;
   --gap: 16px;
-  /* Type: one scale on the system font, nothing under 11px; tag and lane are leaving. */
+  /* Type: one scale on the system font, nothing under 11px. */
   --fs-count: 11px;
   --fs-small: 12px;
   --fs-meta: 13px;
@@ -32,7 +31,7 @@
   --sp-14px: 14px;
   --sp-18px: 18px;
   --sp-22px: 22px;
-  /* Corners: the One at a time scale; card and window are leaving. */
+  /* Corners: the One at a time scale. */
   --radius-panel: 26px;
   --radius-tile: 18px;
   --radius-menu: 16px;
@@ -337,7 +336,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .launch-field-hint, .launch-mode-copy { color: var(--app-muted); font-size: var(--fs-meta); }
 .launch-field input, .launch-field select, .launch-prompt { min-height: 40px; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-field-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; }
 .launch-prompt { min-height: 96px; resize: vertical; }
-.launch-modes { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--sp-2); border: 1px solid var(--app-border); border-radius: var(--radius-tile); }
+.launch-modes { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-tile); }
 .launch-mode { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-2); }
 .launch-mode .launch-mode-copy { grid-column: 2; }
 .launch-warning { margin: 0; color: var(--app-text); font-size: var(--fs-meta); }
@@ -755,9 +754,10 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
   width: max-content;
   max-width: min(280px, 80vw);
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid color-mix(in srgb, var(--app-text) 20%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-small);
   background: var(--app-surface);
+  box-shadow: var(--app-float-sm), var(--app-rim);
   color: var(--app-text);
   content: attr(data-exact);
   font-size: var(--fs-meta);
@@ -773,7 +773,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .nrow-caret { color: var(--app-muted); font-size: var(--fs-meta); opacity: 1; }
 .nrow[data-open="1"] .nrow-caret { transform: rotate(90deg); }
 .nrow-dismiss { border: none; background: transparent; color: inherit; cursor: pointer; font-size: var(--fs-meta); opacity: 0; }
-.nrow-wake { font: inherit; font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-pill); border: 1px solid var(--app-border); background: transparent; color: var(--app-muted); cursor: pointer; }
+.nrow-wake { font: inherit; font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-pill); border: 1px solid transparent; background: var(--app-quiet); color: var(--app-text); cursor: pointer; }
 .nrow:hover .nrow-dismiss, .nrow:focus-within .nrow-dismiss { opacity: 1; color: var(--app-text-soft); }
 .nrow:hover .nrow-dismiss:hover { color: var(--app-text); }
 .chip { font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-pill); white-space: nowrap; border: 1px solid transparent; }
@@ -951,7 +951,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .board.archived:not(.lingering) .complete-badge, .board.archived:not(.lingering) .plan-count { color: inherit; }
 /* A plan lingering in Plans is also .archived; it keeps full strength, only the archived fold is grey. */
 .board.lingering { color: inherit; }
-.linger-badge { margin-left: var(--sp-2); font-size: var(--fs-meta); color: var(--app-text-soft); border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
+.linger-badge { margin-left: var(--sp-2); font-size: var(--fs-meta); color: var(--app-text-soft); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-raise); padding: 0 var(--sp-2); }
 
 /* ── focus + keyboard selection (spec §13) ───────────────────────────────── */
 :where(button, a, [tabindex]):focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; border-radius: var(--radius-control); }
@@ -964,12 +964,12 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
    Ambient by design: these chips are information, never attention. Nothing here
    borrows the var(--app-danger) of an urgency chip for a red CI — a failing check is the
    agent's problem, not a reason to pull the human's eye. */
-.src-chip { font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-pill); white-space: nowrap; text-decoration: none; border: 1px solid color-mix(in srgb, var(--app-text) 16%, transparent); color: var(--app-muted); }
+.src-chip { font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-pill); white-space: nowrap; text-decoration: none; border: 1px solid transparent; background: var(--app-raise); color: var(--app-muted); }
 a.src-chip:hover { color: var(--app-text); text-decoration: underline; }
-.src-chip.tone-issue { color: var(--app-muted); border-color: var(--app-border); }
-.src-chip.tone-merged { color: var(--app-muted); border-color: var(--app-border); }
+.src-chip.tone-issue { color: var(--app-muted); }
+.src-chip.tone-merged { color: var(--app-muted); }
 .src-chip.tone-good { color: var(--app-text); }
-.src-chip.tone-bad { color: color-mix(in srgb, var(--app-danger) 70%, var(--app-text)); border-color: color-mix(in srgb, var(--app-danger) 38%, transparent); }
+.src-chip.tone-bad { color: color-mix(in srgb, var(--app-danger) 70%, var(--app-text)); border-color: color-mix(in srgb, var(--app-danger) 38%, transparent); background: transparent; }
 .src-chip.tone-neutral { color: var(--app-muted); }
 .src-chip.tone-muted { color: var(--app-text-soft); }
 
@@ -988,7 +988,7 @@ a.src-chip:hover { color: var(--app-text); text-decoration: underline; }
    GitHub's hierarchy beside the source chips. Ambient like them: neutral tones
    only, never the danger colour or a blocked mark, and a stale answer is dimmed
    rather than hidden. A plan's progress bar still measures its own rows. */
-.src-chip.tone-stale { color: var(--app-muted); border-color: var(--app-border); opacity: .45; }
+.src-chip.tone-stale { color: var(--app-muted); border-color: var(--app-border); opacity: .45; background: transparent; }
 .src-sep { font-size: var(--fs-meta); color: var(--app-text-soft); }
 .src-progress { color: var(--app-muted); }
 .src-mark { display: inline-block; width: 1.1em; font-size: var(--fs-meta); text-align: center; color: var(--app-muted); }
@@ -999,7 +999,7 @@ a.src-chip:hover { color: var(--app-text); text-decoration: underline; }
 .src-child { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .src-child .src-tldr { flex: 1 1 12em; min-width: 0; }
 .src-activity { font-size: var(--fs-meta); color: var(--app-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24em; }
-button.src-activity { padding: 0 var(--sp-2); border: 1px solid color-mix(in srgb, var(--app-text) 16%, transparent); border-radius: var(--radius-pill); background: transparent; color: var(--app-muted); font-family: inherit; cursor: pointer; }
+button.src-activity { padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-muted); font-family: inherit; cursor: pointer; }
 button.src-activity:hover { color: var(--app-text); text-decoration: underline; }
 .src-more { font-size: var(--fs-meta); color: var(--app-text-soft); }
 .board-issues { padding: 0 var(--sp-3) var(--sp-1); }
@@ -1527,7 +1527,7 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
   background: var(--app-hint);
   box-shadow: var(--app-hint-shadow);
   color: var(--app-hint-ink);
-  font: 500 var(--fs-small)/1.2 Consolas, "Courier New", Courier, monospace;
+  font: 500 var(--fs-small)/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
   text-align: center;
 }
 main { width: 100%; max-width: 1460px; margin: 0 auto; padding: 0 var(--sp-6) var(--page-end); }
@@ -1733,6 +1733,36 @@ a.link-file-action { text-decoration: none; }
   color: var(--app-text);
 }
 .reply-row button:hover, .compare-toggle:hover, .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
+.msg-withdraw:hover:not(:disabled, [aria-disabled="true"]),
+.msg-lost-actions button:hover:not(:disabled, [aria-disabled="true"]),
+.lb-nav button:hover:not(:disabled, [aria-disabled="true"]),
+.copy-btn:hover:not(:disabled, [aria-disabled="true"]),
+.secondary-btn:hover:not(:disabled, [aria-disabled="true"]),
+.closed-reopen:hover:not(:disabled, [aria-disabled="true"]),
+.nrow-wake:hover:not(:disabled, [aria-disabled="true"]),
+.undo-btn:hover:not(:disabled, [aria-disabled="true"]),
+.nrow-card-close:hover:not(:disabled, [aria-disabled="true"]),
+.link-add-open:hover:not(:disabled, [aria-disabled="true"]),
+.link-add-type button:hover:not(:disabled, [aria-disabled="true"]),
+.remote-settings button:not(.copy-btn, .remote-primary, .remote-guest-back, .remote-device button):hover:not(:disabled, [aria-disabled="true"]),
+.shared-settings button:hover:not(:disabled, [aria-disabled="true"]),
+.ask-icon:hover:not(:disabled, [aria-disabled="true"]),
+.dash-focus-close:hover:not(:disabled, [aria-disabled="true"]),
+.ma-refresh:hover:not(:disabled, [aria-disabled="true"]),
+.ms-btn:hover:not(:disabled, [aria-disabled="true"]),
+.map-refresh:hover:not(:disabled, [aria-disabled="true"]),
+.mar-more:hover:not(:disabled, [aria-disabled="true"]),
+.mar-copy:hover:not(:disabled, [aria-disabled="true"]),
+.chats-copy:hover:not(:disabled, [aria-disabled="true"]),
+.chats-resume:hover:not(:disabled, [aria-disabled="true"]),
+.chats-continue:hover:not(:disabled, [aria-disabled="true"]),
+.chats-show:hover:not(:disabled, [aria-disabled="true"]),
+.chats-jump:hover:not(:disabled, [aria-disabled="true"]),
+.relay-settings button:not(.connect-primary, .connect-danger):hover:not(:disabled, [aria-disabled="true"]),
+.connect-settings button:not(.connect-primary, .connect-danger, .connect-link):hover:not(:disabled, [aria-disabled="true"]),
+.note-editor-actions button:not(:first-child):hover:not(:disabled, [aria-disabled="true"]),
+.find-slot > button:hover:not(:disabled, [aria-disabled="true"]),
+.archive-stalled:not(.confirm):hover:not(:disabled, [aria-disabled="true"]) { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
 .disposition-btn.decline:hover, .actions button.confirm:hover, .sp-actions .launch-action.danger:hover, .relay-settings button.connect-danger:hover, .connect-settings button.connect-danger:hover, .archive-stalled.confirm:hover { border-color: var(--app-danger); color: var(--app-danger); }
 .opt-pill.rec { border-color: transparent; background: var(--app-tile-rec); box-shadow: var(--app-tile-rec-shadow); color: var(--app-text); font-weight: 600; }
 .opt-pill:not(.rec):hover { border-color: var(--app-tile-edge); background: var(--app-tile-hover); }
@@ -1749,7 +1779,6 @@ a.link-file-action { text-decoration: none; }
 }
 .item { padding: var(--sp-3) var(--sp-4); }
 .board { padding: var(--sp-4); }
-.board-id { font-family: Consolas, "Courier New", Courier, monospace; }
 .bar { height: 5px; background: var(--app-inset); }
 .bar-fill, .board.complete .bar-fill { background: var(--app-success); }
 .complete-badge { color: var(--app-text); }
@@ -1848,10 +1877,36 @@ a.link-file-action { text-decoration: none; }
 .settings-switch-row > input[type="checkbox"]:checked { background: radial-gradient(circle at 28px 12px, var(--app-on-primary) 8px, transparent 8.5px), var(--app-primary); box-shadow: none; }
 .settings-switch-row > input[type="checkbox"]:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 .settings-switch-row > input[type="checkbox"]:disabled { opacity: .55; cursor: default; }
+/* The system draws a search field's clear button in blue (light) or white (dark), and no colour property
+   reaches it: while forced colours are off it is a drawn cross in ink3, ink under the pointer. */
+@media (forced-colors: none) {
+  input[type="search"]::-webkit-search-cancel-button { appearance: none; width: 12px; height: 12px; background: var(--app-text-soft); mask-image: linear-gradient(45deg, transparent 44%, var(--app-text) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--app-text) 44% 56%, transparent 56%); cursor: pointer; }
+  input[type="search"]::-webkit-search-cancel-button:hover { background: var(--app-text); }
+}
 /* Forced colours (a contrast theme) paint box-shadow and a gradient background-image as none, which
    would leave the drawn switch empty: there it goes back to the native checkbox the system draws. */
 @media (forced-colors: active) {
   .settings-switch-row > input[type="checkbox"] { appearance: auto; width: 18px; height: 18px; }
+  /* Forced colours: each surface that lost its border gets a 1 px edge; nothing moves (issue 830). */
+  :where(#setup, .item, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc, .stalled-fold, .card-context,
+    .connect-confirm, .ma-json-text, .mac-approval, .rs-confirm, .rs-made, .sp-appr, .sp-ask, .sp-transcript-box, .structured-code, .launch-dialog,
+    .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel, .search-results, .dash-ribbon-tip, .keyboard-status, .selection-copy-status,
+    .link-open-status, .guide-sheet):not(:focus-visible) {
+    outline: 1px solid CanvasText !important; outline-offset: -1px !important;
+  }
+  /* The open ask rings on any :focus, a mouse press too, and its pinned head would paint over an inner edge. */
+  :where(.nrow-card):not(:focus) { outline: 1px solid CanvasText !important; outline-offset: 0 !important; }
+  .keyboard-panel { outline: 1px solid CanvasText !important; outline-offset: -1px !important; }
+  :where(.hub-strip-switch, .hub-strip-switch button):not(:focus-visible) {
+    outline: 1px solid ButtonBorder !important; outline-offset: -1px !important;
+  }
+  :where(:focus-visible, .floating-search:focus-within, .find-field:focus-within) { outline-color: Highlight !important; }
+  .step-mark, .brand-mark { forced-color-adjust: none; }
+  @container compact-masthead (min-width: 0px) {
+    :where(.closed-projects-popover, #projectDisclosure #rail):not(:focus-visible) {
+      outline: 1px solid CanvasText !important; outline-offset: -1px !important;
+    }
+  }
 }
 .settings-row select { flex: none; min-width: 180px; max-width: 100%; min-height: 40px; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); border: 1px solid var(--app-field-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
@@ -2218,7 +2273,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sp-worktree-box dt { color: var(--app-text-soft); }
 .sp-worktree-box dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .sp-worktree-box .mono, .sp-appr-title.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.sp-transcript h3 small { color: var(--app-text-soft); font-weight: 500; letter-spacing: 0; text-transform: none; }
+.sp-transcript h3 small { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 500; letter-spacing: 0; text-transform: none; }
 .sp-transcript h3:focus { outline: none; }
 .sp-transcript-box { max-height: 240px; overflow: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-2); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); }
 .sp-transcript-status { color: var(--app-muted); font-size: var(--fs-meta); }
@@ -4107,6 +4162,7 @@ body.hub-reconnecting #status { display: none; }
 .find-chip { height: var(--find-chip); padding: 0 var(--sp-3); border: 0; border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-muted); font: inherit; font-size: var(--fs-body); cursor: pointer; }
 .find-chip[aria-pressed="true"] { background: var(--app-text); color: var(--app-bg); font-weight: 600; }
 .find-chip:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+.find-chip:not([aria-pressed="true"]):hover { background: var(--app-hover); color: var(--app-text); }
 .find-status { margin: 0; padding: 0 var(--sp-4); color: var(--app-muted); font-size: var(--fs-body); }
 .find-status[hidden] { display: none; }
 .find-list { display: flex; flex-direction: column; outline: 0; }
@@ -4150,6 +4206,8 @@ body.hub-reconnecting #status { display: none; }
 .find-row:has(> .find-row-body) { background: var(--app-surface); }
 /* the row the keyboard steers takes the queue's selected-row material; an open row keeps its card fill, so the insets in it keep their shape */
 .find-row[data-active="true"]:not(:has(> .find-row-body)) { background: var(--app-row-selected); box-shadow: var(--app-row-selected-shadow); }
+/* a closed row answers the pointer as Home's rows do; :hover sits on the row, so the fill holds over its slot button */
+.find-row:not(:has(> .find-row-body)):not([data-active="true"]):hover > .find-row-main:not([aria-disabled="true"]) { background: var(--app-row-hover); }
 .find-foot { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: 0 var(--sp-4); }
 .find-foot:empty { display: none; }
 /* Step B: chats. The Chats line under the chips while that chip is selected: the tool toggles, Show
@@ -4242,7 +4300,7 @@ body.hub-reconnecting #status { display: none; }
 .not-yours-label { font-weight: 600; }
 
 /* #787 All view: the Mac that holds a record, where two Macs' records need telling apart (public/mac.js macChips) */
-.mac-chip, .project-label-chip { display: inline-flex; flex: none; align-items: center; height: 18px; padding: 0 var(--sp-2); border: 1px solid color-mix(in srgb, var(--app-text) 16%, transparent); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 4%, transparent); color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 500; line-height: 1; white-space: nowrap; }
+.mac-chip, .project-label-chip { display: inline-flex; flex: none; align-items: center; height: 18px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 500; line-height: 1; white-space: nowrap; }
 /* A connector question's own project on its row, drawn as the Mac chip is; a long one is cut, never the title */
 .project-label-chip { max-width: 16ch; }
 .project-label-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

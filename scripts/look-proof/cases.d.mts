@@ -84,7 +84,8 @@ export type Case = {
   steps: Step[]
 }
 
-export type Combo = { case: Case; view: View; theme: Theme; width: number; height: number; id: string }
+/** `forced` is there, and true, only in a forced run (proof.mjs forcedTwin). */
+export type Combo = { case: Case; view: View; theme: Theme; width: number; height: number; id: string; forced?: true }
 
 export function validateCase(json: unknown): string[]
 export function expandCase(c: Case, filter?: { views?: readonly View[]; themes?: readonly Theme[]; sizes?: readonly Size[] }): Combo[]

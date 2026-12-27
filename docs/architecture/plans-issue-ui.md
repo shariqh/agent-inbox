@@ -175,7 +175,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `public/source.js` draws it (`missionDepsHtml`, `missionOutsideHtml`): steps are real
   `<button class="mission-step-link" data-mission-step>` named "Waits on step AHP adapter
   (#119)" / "Unblocks step …"; external issues are `nodeChipHtml` chips plus `activityHtml`;
-  `.mission-edge-waits` (dashed accent) and `.mission-edge-contains` (thin solid rail) never
+  `.mission-edge-waits` (a dashed edge-grey rail) and `.mission-edge-contains` (thin solid rail) never
   share a rule; no danger tone, blocked mark or the word. In `app.js` a step button's click
   is the ONLY caller of `focusMissionStep`, which focuses the target's Open details control
   with `preventScroll` and reveals its node through `revealControl` (hoisted, unchanged, from

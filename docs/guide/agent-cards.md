@@ -40,7 +40,7 @@ Agent cards show the helper agents your chats can call and let you turn them on,
 
 ## What you should see
 
-Each card has a coloured dot and a word: Running or Reachable when it works, otherwise a short reason and what to do about it. Every card says Added by you or Built in. A card you added by address is not checked by the app, so it says Added.
+Each card has a dot and a word: Running or Reachable when it works, otherwise a short reason and what to do about it. Every card says Added by you or Built in. A card you added by address is not checked by the app, so it says Added.
 
 ## If something’s off
 

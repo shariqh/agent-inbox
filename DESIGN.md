@@ -10,8 +10,8 @@ It refuses equal-weight card grids, vanity metrics, fake AI summaries, decorativ
 glow, and controls that hide their real effect.
 
 The physical scene is a developer monitoring several terminal agents for long
-stretches, often beside dark editor windows. Dark is the first-run appearance;
-Light and System remain complete, supported choices.
+stretches, often beside dark editor windows. The app follows the system appearance until a
+person picks Light or Dark in Settings, and both are complete.
 
 ## Product Mode
 
@@ -23,33 +23,72 @@ outrank novelty.
 
 ### Color
 
-The shell is the Bundle suite's neutral greys, and it follows the system's light or dark appearance
-unless a person picks one. The values live in `design/look-tokens.json`, which uses the suite's
-role names (ink, ink2, ink3, ground, surface, surface2, hairline, cellOutline, onPrimary, accent,
-green, amber, red); `test/look-tokens.test.ts` fails when `public/style.css` disagrees with it,
-and `test/look-stray.test.ts` fails on any colour outside the tokens. The accent is pink, kept
-for selection, focus, unread, links at body size and up, and toggles; never for text under 13px.
-A primary button is an ink fill with onPrimary text, a secondary one an outline with ink text,
-and a destructive one stays red.
+The shell is neutral greys: every surface, line and shadow has red, green and blue within 3 of
+each other, with no wash or glow. It follows the system's light or dark appearance unless a
+person picks Light or Dark. The values live in `design/look-tokens.json`; `test/look-tokens.test.ts`
+fails when `public/style.css` disagrees with it, `test/look-stray.test.ts` fails on any colour
+outside the tokens, and `test/look-docs.test.ts` fails when a value below differs from the file.
+The One at a time design (`docs/superpowers/specs/2026-12-23-one-at-a-time-design.md`, section 5)
+sets them, measured from the approved mockup in `design/one-at-a-time/` (`spec.md` sections 1
+and 3).
 
-| Role | Dark | Light | Meaning |
+Each colour means one thing:
+
+- **Pink** means only "needs you": the logo, waiting counts, the "Needs you" and "Asking you"
+  pills and the waiting plan step; the open-ask rail (release 5) and the dot before "waiting on
+  you" (release 6) come later. It is never words and never a card fill. A waiting count is
+  `--app-on-mark` on the pink mark in both themes.
+- **A project's hue** means that project: lettered discs, working dots and chips, timeline pills
+  (drawn as quiet bars), the by-project bar, and a project's 24-hour bars and by-tool steps. It is
+  never a plan mark, words, a card fill, a border or a button. Slots 1 to 6 go to projects in
+  first-seen order; a seventh or later project is stone with its first letter.
+- **Green** means done or landed: done and partly done plan marks, the "Just landed" count and
+  ticks, and Find's answer ticks. Done words stay ink.
+- **Red** means a real failure: a missing plan step (its ring, dot row and word), the offline Mac,
+  an unsent reply and a destructive button's words.
+- **The ink steps** carry everything else: focus (a 2px ink ring), selection, links, toggles, live,
+  plan and agent marks. Claude Code, Copilot and OpenCode have no hue; their marks are ink steps.
+
+Amber and agent teal are not part of the app. A primary button is an ink fill with onPrimary
+words, and a destructive one keeps red words.
+
+| Role | Dark | Light | Use |
 |---|---|---|---|
-| Ground (`--app-bg`) | `#181818` | `#efefef` | Workspace background |
-| Surface (`--app-surface`) | `#282828` | `#ffffff` | Working panels |
-| Surface 2 (`--app-elevated`, `--app-soft`) | `#202020` | `#f6f6f6` | Quiet fills |
-| Ink, ink2, ink3 (`--app-text`, `--app-muted`, `--app-text-soft`) | `#f1f1f1`, `#b4b4b4`, `#989898` | `#1b1b1b`, `#525252`, `#676767` | Text, secondary text, quiet text and control edges |
-| Hairline (`--app-border`) | `#383838` | `#dddddd` | Dividers and card edges |
-| Outline (`--app-outline`) | `#888888` | `#a5a5a5` | Secondary button edges, where the label names the control |
-| Accent (`--app-accent`) | `#eb84bb` | `#a63864` | Selection, focus, unread, links, toggles |
-| Active agent (`--app-agent`, this app's own) | `#38d6c0` | `#07766a` | Ambient live work |
-| Warning, plan (`--app-warning`, `--app-plan`) | `#f0b44c` | `#8a5300` | Durable tracked work |
-| Success, outcome (`--app-success`, `--app-outcome`) | `#7bc67e` | `#2a7230` | Closed loops and success |
-| Danger (`--app-danger`) | `#ff8a7a` | `#b3261e` | Errors and destructive actions |
+| Page (`--app-bg`) | `#0A0A0A` | `#EFEFEF` | The page, the rail and the top bar |
+| Card (`--app-surface`) | `#1A1A1A` | `#FFFFFF` | Cards, panels and lists, one step above the page |
+| Inset (`--app-inset`) | `#2A2A2A` | `#F2F2F2` | A second step inside a card |
+| Field fill (`--app-field`) | `#0E0E0F` | `#F6F6F6` | A field's recessed fill |
+| Raise, hover (`--app-raise`, `--app-hover`) | `#2D2D2D`, `#303030` | `#EBEBEB`, `#E6E6E6` | Chips and tags; a control under the pointer |
+| Hairline, second line (`--app-border`, `--app-line2`) | `#2A2A2A`, `#383838` | `#E4E4E4`, `#E8E8E8` | The dividers that stay |
+| Edge, field edge (`--app-edge`, `--app-field-edge`) | `#77777A`, `#666669` | `#858585`, `#8A8A8A` | Control edges; a field's 3:1 edge |
+| Ink, ink2, ink3 (`--app-text`, `--app-muted`, `--app-text-soft`) | `#F1F1F1`, `#B4B4B4`, `#989898` | `#1B1B1B`, `#525252`, `#676767` | Words, strongest first; focus (`--app-focus`) and links (`--app-link`) are ink |
+| Figure unit (`--app-figure-unit`) | `#8A8A8A` | `#707070` | A display figure's grey units |
+| Primary, onPrimary (`--app-primary`, `--app-on-primary`) | `#F1F1F1`, `#181818` | `#1B1B1B`, `#FFFFFF` | A primary button |
+| Pink mark (`--app-accent-mark`) | `#EB84BB` | `#D0507F` | The logo, waiting counts, the waiting plan step; the open-ask rail from release 5 |
+| Pink (`--app-accent`, `--app-attention`) | `#EB84BB` | `#A63864` | The suite's accent, kept for the suite; no rule draws with it |
+| Soft pink (`--app-accent-soft`) | `#4F253C` | `#FCDFE9` | The fill of "Needs you" and "Asking you" pills |
+| Green (`--app-success`) | `#7BC27E` | `#4D9351` | Done and landed marks |
+| Soft green (`--app-success-soft`) | `#1B381C` | `#DBF3DB` | The "Just landed" count |
+| Red (`--app-danger`) | `#F55F5E` | `#A91610` | A real failure |
+| On a mark (`--app-on-mark`) | `#0C0C0D` | `#0C0C0D` | Words on a pink count |
+| Tools (`--app-tool-cc`, `--app-tool-cp`, `--app-tool-oc`) | `#F1F1F1`, `#989898`, `#6E6E71` | `#1B1B1B`, `#525252`, `#858585` | Claude Code, Copilot and OpenCode marks; no rule reads them until the Agents page's by-tool line (release 5) |
+| Scrim (`--app-scrim`) | `rgba(0,0,0,.55)` | `rgba(0,0,0,.14)` | Behind a dialog or sheet, with `--app-scrim-filter` |
 
-Shadows and scrims are tokens too (`--app-shadow`, `--app-shadow-popover`, `--app-shadow-overlay`,
-`--app-scrim`), built from `--app-shade`.
+| Project slot: disc, letter, band | Dark | Light | Use |
+|---|---|---|---|
+| Teal (`--app-p1`, `--app-p1-letter`, `--app-p1-band`) | `#2CC5C5`, `#0C0C0D`, `#173837` | `#008F90`, `#0C0C0D`, `#D4F6F6` | The first project |
+| Orange (`--app-p2`, `--app-p2-letter`, `--app-p2-band`) | `#E49C59`, `#0C0C0D`, `#402D1D` | `#C56604`, `#0C0C0D`, `#FFE6CE` | The second |
+| Blue (`--app-p3`, `--app-p3-letter`, `--app-p3-band`) | `#79B1F9`, `#0C0C0D`, `#243345` | `#4C82C6`, `#0C0C0D`, `#DCF1FF` | The third |
+| Gold (`--app-p4`, `--app-p4-letter`, `--app-p4-band`) | `#EACB6C`, `#0C0C0D`, `#443C24` | `#A27E00`, `#0C0C0D`, `#FAEECE` | The fourth |
+| Sky (`--app-p5`, `--app-p5-letter`, `--app-p5-band`) | `#A3E0EF`, `#0C0C0D`, `#324245` | `#00608B`, `#FFFFFF`, `#C3E7FF` | The fifth |
+| Sand (`--app-p6`, `--app-p6-letter`, `--app-p6-band`) | `#F9DEC2`, `#0C0C0D`, `#49423B` | `#90643C`, `#FFFFFF`, `#EDDACA` | The sixth |
+| Stone (`--app-p-stone`, `--app-p-stone-letter`, `--app-p-stone-band`) | `#828282`, `#0C0C0D`, `#232323` | `#626262`, `#FFFFFF`, `#EEEEEE` | The seventh and later |
 
-Project colors remain identity markers, never the only carrier of status.
+A timeline pill is its project's band with a 1.5px ring and a 4px cap at its start in the full
+colour, and its label in ink. The answer tiles, a waiting plan step's answers, the launcher, count
+pills, the scope switch, the rail's current page, selected rows, key caps and the logo have
+app-only tokens of their own in `design/look-tokens.json`, with the values of
+`design/one-at-a-time/spec.md` 3.2 to 3.6.
 
 ### Typography
 
@@ -60,8 +99,7 @@ weight, spacing, and tabular numerals—not a decorative display face.
 
 #### Type and spacing tokens
 
-`public/style.css` declares one scale in `:root`. The scale follows the One at a time design; a
-token marked leaving below goes once its last rule has moved. **New CSS uses these tokens, not literal sizes**,
+`public/style.css` declares one scale in `:root`. The scale follows the One at a time design. **New CSS uses these tokens, not literal sizes**,
 and a size that no token fits is a reason to change the scale, not to add a literal.
 
 | Token | Value | Use |
@@ -80,13 +118,11 @@ and a size that no token fits is a reason to change the scale, not to add a lite
 | `--fs-queue` | 34px | the queue count |
 | `--fs-plan-figure` | 44px | a session's plan figure |
 | `--fs-display` | 46px | display figures (500) |
-| `--fs-tag`, `--fs-lane` | 11px, 28px (`--fs-lane` is `--fs-page` when the Dashboard is under 900px wide) | leaving: today's tags and Dashboard region headers |
 | `--sp-1` … `--sp-6` | 4, 8, 12, 16, 24, 32px | gaps and padding |
 | `--sp-6px`, `--sp-10px`, `--sp-14px`, `--sp-18px`, `--sp-22px` | 6, 10, 14, 18, 22px | the steps between. `--sp-6` is 32px and `--sp-6px` is 6px: do not confuse them |
 | `--radius-panel`, `--radius-tile`, `--radius-menu`, `--radius-result` | 26, 18, 16, 14px | cards, panels and lists; insets and answer tiles; menus; result rows |
 | `--radius-control`, `--radius-key`, `--radius-small`, `--radius-hint` | 12, 11, 10, 7px | controls and rows; answer keys; the logo and tips; hint keys |
 | `--radius-lane`, `--radius-seg`, `--radius-field`, `--radius-reply`, `--radius-pill` | 6, 3, 20, 22px, 999px | timeline pills; plan segments; fields; a field beside a tall pill; pills |
-| `--radius-card`, `--radius-window` | 12, 16px | leaving: today's cards and windows |
 | `--lane-gap` | 56px (40px when the Dashboard is under 900px wide) | space between Dashboard regions |
 
 Region headers sit `--sp-5` above their content, and cards in a region are `--sp-3` apart. The
@@ -101,11 +137,43 @@ Find's row and chip sizes) is a named layout variable on a 4px multiple, listed 
 
 ### Geometry and Depth
 
-- Corners are 8px on controls, 12px on cards and 16px on windows and sheets;
-  pills are reserved for short state/count tokens.
-- Use precise 1px boundaries and flat neutral layers.
-- Shadows carry a small vertical offset and blur. Never use colored halos.
-- No gradients.
+- Corners come from the `--radius-*` scale above: panels, cards and lists 26px; insets and
+  answer tiles 18; menus 16; result rows 14; controls and rows 12; answer keys 11; the logo and
+  tips 10; hint keys 7; timeline pills 6; plan segments 3; fields 20 (22 beside a tall pill);
+  pills 999. `50%` stays for discs, dots and round icon buttons, and the guide sheet is square.
+- Cards sit one step above the page (`--app-surface` on `--app-bg`) with no hairline and no
+  shadow; in light a card keeps a 4.5% ring (`--app-card-ring`). Insets (`--app-inset`) are a
+  second step.
+- The hairlines that stay are those of `design/one-at-a-time/spec.md` 3.2 and the dividers above
+  an ask's foot, above the queue's footer and between a session's facts rows.
+- Floating things take one deep soft shadow with a rim: menus, popovers, tips and search results
+  `--app-float-sm`, dialogs and the Keys sheet `--app-float`, each with `--app-rim`; the guide
+  sheet takes `--app-sheet-shadow`. Every scrim is `--app-scrim` with `--app-scrim-filter`. Never
+  a coloured glow.
+- The selected queue row and the rail's current page are neutral lifted tiles
+  (`--app-row-selected`, `--app-rail-current`), never pink.
+- Each card has one bright element: the main pill, or on an ask the recommended answer, whose key
+  cap is white in dark and near-black in light.
+- Fields keep a recessed fill (`--app-field`) and a 3:1 edge (`--app-field-edge`).
+- Secondary words step up to ink2 on hover; a destructive button's hover changes its edge, not
+  its fill, so red words never sit on a raised grey.
+- A plan's progress has six looks, in its bar's segments: done is solid green (`--app-success`);
+  partly done a green edge on green stripes (`--app-partly`); needs you the pink mark with a
+  centre dot (`--app-accent-mark`, `--app-needs-dot`); to do an empty edge-grey outline
+  (`--app-edge`); not needed a thin edge-grey line (`--app-na-line`); missing a red edge on a red
+  dot row (`--app-danger`, `--app-missing-dots`), and the step's row says "Missing" in red. A
+  step's 16px step mark is a disc: done solid green with a tick, partly done half green
+  (`--app-half`), needs you pink in a soft pink ring, missing red dots in a red ring, and any
+  other step an empty edge ring.
+- No gradient as a surface fill, wash or glow. Only key caps (`--app-key`, `--app-key-rec`,
+  `--app-hint`), the logo (`--app-logo-shine`) and the rail badge (`--app-badge-shine`) shine.
+  Drawn mark patterns are marks, not shading, and stay: the hatched quiet tail (`--app-hatch`),
+  partly done marks (`--app-partly`, `--app-half`), a missing step's dot row
+  (`--app-missing-dots`), the needs dot (`--app-needs-dot`) and the not-needed line
+  (`--app-na-line`). Three more drawn shapes are not shading either: the Settings switch draws its
+  knob as a hard-edged disc, the tab strip of a narrow window fades its last 28px with a mask
+  to show that it scrolls, and a search field draws its clear button's cross with a mask in ink3
+  (the system's own button under forced colours).
 
 ## Information Architecture
 
@@ -208,7 +276,7 @@ next paint.
 step (a row neither done nor na), from the plans already loaded. A row shows the plan's
 title (on one line, the whole of it in its tooltip), its project's dot and name with All
 projects, a bar of done out of countable steps with the numbers beside it ("7/15"), the
-rows waiting on you in pink ("2 need you", only above 0), and when the plan last changed,
+rows waiting on you in ink ("2 need you", only above 0), and when the plan last changed,
 with the exact time in its tooltip. The numbers are the ones the Working card's plan bar
 and the Plans tab show. Plans with a row waiting on you come first, then the newest change;
 the order holds while the pointer or keyboard focus is in the lane, as the session lanes' does. Six
@@ -283,8 +351,8 @@ controls.
 A chat a session of this app holds (running, parked, or stopped with its session) offers
 **Show session** in place of Continue here…, which opens that session's panel on the
 Dashboard; Copy resume and Resume are off beside it ("This chat has a session here: use Show
-session, then Take over."). While that session runs, the Live cell reads "Live · here" in the
-agent color. The session panel of a continued chat says "Continued from a Copilot chat
+session, then Take over."). While that session runs, the Live cell reads "Live · here" in
+ink2. The session panel of a continued chat says "Continued from a Copilot chat
 (1a2b3c4d)", linked to Find's Chats chip.
 
 The **Continue in Agent Inbox** dialog is New session's dialog in miniature: the chat's title
@@ -341,6 +409,11 @@ pointers, and trackpad momentum survive polling.
 - Queue rows expose listbox option, selection, and expanded state.
 - Keyboard focus uses one roving tab stop.
 - Color is always paired with text, glyph, position, or shape.
+- Green always has a tick or a word, pink a count, words or a dot, and a project's hue its name.
+- Under forced colours, cards, insets, menus and floating panels keep a 1px outline in `CanvasText`,
+  the Mac switch and the offline page's button in `ButtonBorder`, because the system removes the
+  fills and shadows that draw their edges; the Settings switch falls back to the system checkbox,
+  and focus rings take `Highlight`.
 - Body and secondary text meet WCAG AA in both themes.
 - Controls retain visible focus and truthful disabled/refusal states.
 - Touch targets in the mobile action footer are at least 44px high.
@@ -359,6 +432,12 @@ Terminal action labels keep the generic word ("Open in Terminal", "Take over in 
 The chosen app (Settings → Terminal, #586) is named in the control's `title` and, when it is not
 Terminal, its `aria-label`, and in main's own confirmation, so the truth reaches keyboard and
 screen-reader users too.
+
+The live picture draws only the records the One at a time design names (section 5, The live
+picture): session cards (`GET /api/activity`), claims (`GET /api/activity/history`, the
+`activity_spans` table), asks and done notes (`/api/items`, `/api/boards`), messages
+(`/api/messages`) and tokens (`/api/usage`). It adds no record, column, route or server change of
+its own.
 
 ## Anti-Patterns
 

@@ -67,11 +67,11 @@ describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
     expect(bodies).toContain(now)
     expect(bodies).not.toMatch(/app-success|app-outcome/)
   })
-  it('.nrow-change is an ink word on a hairline in both its rules', () => {
+  it('.nrow-change is an ink word on the raise fill, with no hairline, in both its rules', () => {
     const bodies = allRules(css).filter((r) => r.selector === '.nrow-change').map((r) => r.body)
     expect(bodies.length).toBeGreaterThanOrEqual(2)
-    for (const body of bodies) expect(body).not.toMatch(/app-success/)
-    expect(rule(flat, '.nrow-change')).toMatch(/border-color: var\(--app-border\);[^}]*color: var\(--app-text\);/)
+    for (const body of bodies) expect(body).not.toMatch(/app-success|app-border/)
+    expect(rule(flat, '.nrow-change')).toMatch(/background: var\(--app-raise\);[^}]*color: var\(--app-text\);/)
   })
 })
 

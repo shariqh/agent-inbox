@@ -1,0 +1,64 @@
+// DESIGN.md states the look as built: every custom property it names is declared by
+// public/style.css, and every colour, type and corner value it states is the one
+// design/look-tokens.json holds.
+import { describe, expect, it } from 'vitest'
+import { readLookFile, readRepo } from './look-css.js'
+
+const css = readRepo('public/style.css')
+const design = readRepo('DESIGN.md')
+const look = readLookFile()
+
+/** The token key whose `vars` holds `name`, without its leading `--`. */
+function keyOf(name: string): string | undefined {
+  const bare = name.replace(/^--/, '')
+  return Object.entries(look.tokens).find(([, token]) => token.vars.includes(bare))?.[0]
+}
+
+/** The table rows between `### Color` and the next `### ` whose first cell holds a backticked `--app-` name, with every `#RRGGBB` or `rgba(...)` of the second and third cells, upper-cased. */
+function colourRows(md: string): { names: string[]; dark: string[]; light: string[] }[] {
+  const start = md.indexOf('### Color')
+  const end = md.indexOf('\n### ', start + 1)
+  const section = md.slice(start, end < 0 ? undefined : end)
+  const colours = (cell: string): string[] => [...cell.matchAll(/#[0-9a-fA-F]{6}\b|rgba\([^)]*\)/g)].map((m) => m[0].toUpperCase())
+  const rows: { names: string[]; dark: string[]; light: string[] }[] = []
+  for (const line of section.split('\n')) {
+    if (!line.startsWith('|')) continue
+    const [, first = '', dark = '', light = ''] = line.split('|')
+    const names = [...first.matchAll(/`(--app-[\w-]+)`/g)].map((m) => m[1]!)
+    if (names.length === 0) continue
+    rows.push({ names, dark: colours(dark), light: colours(light) })
+  }
+  return rows
+}
+
+describe('DESIGN.md against the tokens', () => {
+  it('names only custom properties public/style.css declares', () => {
+    const declared = new Set([...css.matchAll(/^\s*(--[\w-]+):/gm)].map((m) => m[1]!))
+    const named = [...new Set([...design.matchAll(/`(--[a-z][\w-]*)`/g)].map((m) => m[1]!))]
+    expect(named.filter((name) => !declared.has(name))).toEqual([])
+  })
+  it('states each colour row exactly as design/look-tokens.json holds it', () => {
+    const rows = colourRows(design)
+    expect(rows).toHaveLength(26) // 19 roles and 7 project slots
+    for (const row of rows) {
+      const keys = [...new Set(row.names.map((name) => keyOf(name)))]
+      expect(keys, row.names.join()).not.toContain(undefined)
+      expect(row.dark, row.names.join()).toEqual(keys.map((key) => look.tokens[key!]!.dark.toUpperCase()))
+      expect(row.light, row.names.join()).toEqual(keys.map((key) => look.tokens[key!]!.light.toUpperCase()))
+    }
+  })
+  it('states each type and corner row as design/look-tokens.json holds it', () => {
+    const table = design.slice(design.indexOf('#### Type and spacing tokens'), design.indexOf('### Geometry and Depth'))
+    const rows = table.split('\n').filter((line) => line.startsWith('| `--')).map((line) => line.split('|').map((cell) => cell.trim()))
+    let checked = 0
+    for (const [, first = '', value = ''] of rows) {
+      const names = [...first.matchAll(/`--(fs|radius)-([\w-]+)`/g)]
+      if (names.length === 0 || names.length !== first.match(/`--[\w-]+`/g)?.length || new Set(names.map((m) => m[1])).size !== 1) continue
+      const scale = names[0]![1] === 'fs' ? look.type : look.corners
+      const got = [...value.replace(/\([^)]*\)/g, '').matchAll(/\d+/g)].map((m) => Number(m[0]))
+      expect(got, first).toEqual(names.map((m) => scale[m[2]!]))
+      checked++
+    }
+    expect(checked).toBe(17) // 14 type rows, 3 corner rows
+  })
+})

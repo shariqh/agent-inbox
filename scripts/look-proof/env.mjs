@@ -22,7 +22,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
-import { tmpdir, userInfo } from 'node:os'
+import { cpus, tmpdir, userInfo } from 'node:os'
 import { dirname, isAbsolute, join, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
@@ -566,4 +566,38 @@ export async function startChrome({ chrome, port, runRoot, forbidden = forbidden
       return version?.webSocketDebuggerUrl === match[1]
     },
   })
+}
+
+/** The idle part (0 to 1) of the time every core spent between two `os.cpus()` samples; 1 when no time passed. */
+export function idleShare(before, after) {
+  let idle = 0
+  let total = 0
+  after.forEach((core, i) => {
+    for (const [kind, time] of Object.entries(core.times)) {
+      const spent = time - (before[i]?.times[kind] ?? 0)
+      total += spent
+      if (kind === 'idle') idle += spent
+    }
+  })
+  return total > 0 ? idle / total : 1
+}
+
+/** The idle share of the machine over the next `ms` milliseconds. */
+export async function sampleIdle(ms = 2000) {
+  const before = cpus()
+  await delay(ms)
+  return idleShare(before, cpus())
+}
+
+/** The sentence that refuses a run when the machine was idle less than `min` over `ms`; null at or above it. Percentages are rounded. */
+export function busyRefusal(idle, min, ms) {
+  if (idle >= min) return null
+  return `look-proof: the machine is ${Math.round(idle * 100)}% idle over ${ms / 1000} s, under ${Math.round(min * 100)}%; a run now would fail for the machine, not the page. Run it when the machine is quiet.`
+}
+
+/** What a refusal does: it stops the run, unless LOOK_PROOF_BUSY is exactly "run", when it is only a warning. */
+export function busyStart(refusal, env) {
+  if (refusal === null) return { stop: null, warn: null }
+  if (env.LOOK_PROOF_BUSY === 'run') return { stop: null, warn: `${refusal} Running anyway: LOOK_PROOF_BUSY=run.` }
+  return { stop: refusal, warn: null }
 }

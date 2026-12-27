@@ -27,11 +27,12 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { cpus } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
 import { expandCase, loadCase, stepsFor, VIEWS, type Case, type SizeName, type Step, type View } from '../scripts/look-proof/cases.mjs'
-import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
+import { busyRefusal, busyStart, commandOf, idleShare, pickPort, portIsFree, recordPid, sampleIdle, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
   boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
   offMeaning, overlappingPairs, paletteOf,
@@ -48,6 +49,10 @@ const SCRIPT = join(REPO, 'scripts', 'look-proof', 'proof.mjs')
 const README = readFileSync(join(REPO, 'scripts', 'look-proof', 'README.md'), 'utf8')
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const COMBO_MS = 120_000
+// a full run is refused when the machine was idle less than this over MIN_IDLE_MS: it would fail for the machine, not the page
+// (LOOK_PROOF_BUSY=run runs it anyway)
+const MIN_IDLE = 0.4
+const MIN_IDLE_MS = 2000
 
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
@@ -323,8 +328,16 @@ const pages: Page[] = []
 // the folders a failed test keeps: each may hold a pids.json, or a look-proof-* run folder that does
 const evidence: string[] = []
 const STOP_AND_KEEP_MS = 120_000
+// the cores' times when the test began, for the idle share it reports at its end
+let cpusAtStart = cpus()
+beforeEach(() => {
+  cpusAtStart = cpus()
+})
 afterEach(async (context) => {
   const folders = evidence.splice(0)
+  const idle = Math.round(idleShare(cpusAtStart, cpus()) * 100)
+  // the live tests only: a fast test is over in milliseconds
+  if (!off) console.info(`${context.task.name}: the machine was ${idle}% idle over the test`)
   // each stage in its own try: one that throws never skips the rest, and the error that lists what failed comes last.
   // A failed test's recorded processes are stopped before any other clean-up, so nothing is stopped or removed that
   // the record should still name.
@@ -332,7 +345,7 @@ afterEach(async (context) => {
     ['stopping the failed test\'s recorded processes', async () => {
       if (context.task.result?.state !== 'fail') return
       const { stopped, kept } = await stopAndKeep(folders)
-      console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}`)
+      console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}; the machine was ${idle}% idle over the test`)
     }],
     ['closing the pages', async () => {
       // a page of a Chrome that has already gone cannot close, and that is not a failure
@@ -489,6 +502,13 @@ async function dieMidRun(kind: 'throw' | 'stdout') {
 }
 
 describe.skipIf(off)('look-proof in a real headless Chrome', () => {
+  // a busy machine fails a run for the machine, not the page, and the run takes an hour: refuse it before it starts
+  beforeAll(async () => {
+    const { stop, warn } = busyStart(busyRefusal(await sampleIdle(MIN_IDLE_MS), MIN_IDLE, MIN_IDLE_MS), process.env)
+    if (stop !== null) throw new Error(stop)
+    if (warn !== null) console.warn(warn)
+  }, 30_000)
+
   it.each(['throw', 'stdout'] as const)('stops Chrome and the viewer when the command dies from an injected %s', async (kind) => {
     const { code, stderr, recorded } = await dieMidRun(kind)
     expect(code, stderr).toBe(1)

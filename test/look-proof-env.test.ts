@@ -14,6 +14,8 @@ import {
   PORT_RANGE,
   UnsafeRunError,
   assertSafe,
+  busyRefusal,
+  busyStart,
   checkAttach,
   checkOutside,
   checkPort,
@@ -22,6 +24,7 @@ import {
   chromeEnv,
   commandOf,
   forbiddenRoots,
+  idleShare,
   leftAlone,
   startedOf,
   isOurProcess,
@@ -31,6 +34,7 @@ import {
   recordPid,
   releasePorts,
   resolvedPath,
+  sampleIdle,
   startChrome,
   stopRecorded,
 } from '../scripts/look-proof/env.mjs'
@@ -647,5 +651,33 @@ describe('stopRecorded', () => {
     child.kill('SIGKILL')
     await exited
     expect(startedOf(child.pid!, command)).toBeNull()
+  })
+})
+
+describe('the busy machine', () => {
+  const cpu = (idle: number, busy: number) => ({ times: { user: busy, nice: 0, sys: 0, idle, irq: 0 } })
+  it('idleShare is the idle part of the time between two samples', () => {
+    expect(idleShare([cpu(0, 0), cpu(0, 0)], [cpu(50, 50), cpu(50, 50)])).toBe(0.5)
+    expect(idleShare([cpu(10, 0)], [cpu(10, 200)])).toBe(0)
+    expect(idleShare([cpu(10, 5)], [cpu(10, 5)])).toBe(1)
+  })
+  it('sampleIdle is a share from 0 to 1, taken over the time asked', async () => {
+    const started = Date.now()
+    const idle = await sampleIdle(50)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(45)
+    expect(idle).toBeGreaterThanOrEqual(0)
+    expect(idle).toBeLessThanOrEqual(1)
+  })
+  it('busyRefusal names the idle figure under the limit, and nothing at it', () => {
+    expect(busyRefusal(0.03, 0.4, 2000)).toBe('look-proof: the machine is 3% idle over 2 s, under 40%; a run now would fail for the machine, not the page. Run it when the machine is quiet.')
+    expect(busyRefusal(0.4, 0.4, 2000)).toBeNull()
+  })
+  it('busyStart stops on a refusal, unless LOOK_PROOF_BUSY is exactly "run", and then warns with the same sentence', () => {
+    const refusal = 'look-proof: the machine is 3% idle over 2 s, under 40%; a run now would fail for the machine, not the page. Run it when the machine is quiet.'
+    expect(busyStart(null, {})).toEqual({ stop: null, warn: null })
+    expect(busyStart(null, { LOOK_PROOF_BUSY: 'run' })).toEqual({ stop: null, warn: null })
+    expect(busyStart(refusal, {})).toEqual({ stop: refusal, warn: null })
+    expect(busyStart(refusal, { LOOK_PROOF_BUSY: 'run' })).toEqual({ stop: null, warn: `${refusal} Running anyway: LOOK_PROOF_BUSY=run.` })
+    for (const other of ['', 'RUN', 'Run', '1', 'true', ' run', 'run ']) expect(busyStart(refusal, { LOOK_PROOF_BUSY: other }), other).toEqual({ stop: refusal, warn: null })
   })
 })

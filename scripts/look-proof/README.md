@@ -909,6 +909,7 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
   check that could measure no text (or no declared mark), a colours check that could read no colour
   (none found, or every one it found unmeasured), or an overlap check with no control.
+  A `see` of a selector ending `:focus` matches the focused element: the tool turns on Chrome's focus emulation.
   A `gone` step needs an earlier `see`, `press`, `hover` or `scroll` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.
   A step with `sizes` (`1440x900`, `1000x700`, or both) runs only at those sizes, inside `during` too, as a step

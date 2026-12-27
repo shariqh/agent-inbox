@@ -37,7 +37,7 @@ import {
   boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
   offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
-import { hoverStep, pressStep, scrollStep, type Report } from '../scripts/look-proof/proof.mjs'
+import { hoverStep, pressStep, scrollStep, STEPS, type Report } from '../scripts/look-proof/proof.mjs'
 import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -435,9 +435,9 @@ async function proveCase(name: string, view: View): Promise<void> {
   expect(report.pids.length).toBeGreaterThanOrEqual(isPage ? 1 : 4)
   await waitUntil(() => report.pids.every(gone), `the pids ${report.pids.join(', ')} to be gone`)
 
-  expect(report.combos.map((x) => x.id).sort()).toEqual(Object.keys(expected).sort())
-  expect(report.combos.flatMap((x) => [...(x.error ? [`${x.id}: ${x.error}`] : []), ...otherProblems(x.steps, `${x.id}: `)])).toEqual([])
-  expect(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(x.steps, statesOf(stepsOf[x.id]!), heldOf(stepsOf[x.id]!))])))
+  expect.soft(report.combos.map((x) => x.id).sort()).toEqual(Object.keys(expected).sort())
+  expect.soft(report.combos.flatMap((x) => [...(x.error ? [`${x.id}: ${x.error}`] : []), ...otherProblems(x.steps, `${x.id}: `)])).toEqual([])
+  expect.soft(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(x.steps, statesOf(stepsOf[x.id]!), heldOf(stepsOf[x.id]!))])))
     .toEqual(Object.fromEntries(Object.entries(expected).map(([id, list]) => [id, [...new Set(list)].sort()])))
   // the tool fails the run while any finding stands, a kept dim's included
   const failing = Object.values(expected).some((list) => list.length > 0)
@@ -884,6 +884,16 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
       .toEqual(['button#end and button#sessions', 'button#send and button#sessions'])
   }, 60_000)
 
+  it('sees a field a key focused as :focus', async () => {
+    const page = await chromeWith(`<!doctype html><body><input id="field" aria-label="Find">
+<script>addEventListener('keydown', (e) => { if (e.key === '/') { e.preventDefault(); document.getElementById('field').focus() } })</script></body>`, '#field')
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    const see = async () => (await STEPS.see!({ do: 'see', selector: '#field:focus' }, { page, refs: {}, hovering: null } as never)).problems
+    expect(await see()).toEqual(['nothing matches #field:focus'])
+    await page.key('/')
+    expect(await see()).toEqual([])
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
@@ -1036,6 +1046,15 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
 })
 
 describe('TODAY', () => {
+  it('proveCase checks combinations, problems and findings softly, so one run shows them all', () => {
+    const src = readFileSync(join(REPO, 'test', 'look-proof-live.test.ts'), 'utf8')
+    const from = src.indexOf('async function proveCase(')
+    const body = src.slice(from, src.indexOf('\n}\n', from))
+    expect(body.match(/expect\.soft\(/g) ?? []).toHaveLength(3)
+    expect(body).toContain('expect.soft(report.combos.map((x) => x.id).sort())')
+    expect(body).toContain('expect.soft(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(')
+  })
+
   it('CASES names every case file in scripts/look-proof/cases/, and nothing else', () => {
     const files = readdirSync(join(REPO, 'scripts', 'look-proof', 'cases')).filter((entry) => entry.endsWith('.json')).map((entry) => entry.slice(0, -'.json'.length))
     expect([...CASES].sort()).toEqual(files.sort())

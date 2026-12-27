@@ -466,7 +466,7 @@ async function pageLoads(page, marker) {
 
 /**
  * Waits until this combination's document (`marker`) has started `target` polls; false when `deadline`
- * passes first. Then two frames. With `settling`, as the first document loads, a protocol error from
+ * passes first. Then two frames. With `settling`, as a document loads or reloads, a protocol error from
  * Runtime.evaluate (the old document going away under it) counts as not yet; a closed connection still throws.
  */
 async function pollsReach(page, marker, target, deadline, { settling = false } = {}) {
@@ -487,10 +487,11 @@ async function pollsReach(page, marker, target, deadline, { settling = false } =
  * Waits for the page's first round to end, then two frames: the second read of /api/items has started, and
  * `load()` (public/app.js) starts it only once round 1 has ended, painted unless it failed. The first read has
  * `firstMs` and the second `roundMs` more. Null when both started; else the problem that names the one that did not.
+ * A page that reloads in its first round is a new document, which must reach its own second read in the same time.
  */
 export async function firstPaint(page, marker, firstMs = FIRST_POLL_LIMIT_MS, roundMs = FIRST_ROUND_LIMIT_MS) {
   if (!(await pollsReach(page, marker, 1, Date.now() + firstMs, { settling: true }))) return `the page did not poll within ${firstMs / 1000} s`
-  if (!(await pollsReach(page, marker, 2, Date.now() + roundMs))) return `the page's first round did not end within ${roundMs / 1000} s`
+  if (!(await pollsReach(page, marker, 2, Date.now() + roundMs, { settling: true }))) return `the page's first round did not end within ${roundMs / 1000} s`
   return null
 }
 

@@ -955,13 +955,14 @@ at that moment. No pattern matching on names is ever used.
 ## If something is off
 
 - **"look-proof: the machine is N% idle over 2 s, under 40%"**: the live test refuses to start a
-  full run on a busy machine, because a run now would fail for the machine, not the page, and it
-  takes an hour. The figure is the share of all cores' time spent idle over the two seconds before
+  live run on a busy machine, because a run now would fail for the machine, not the page, and a
+  full one takes an hour. The figure is the share of all cores' time spent idle over the two seconds before
   the first test. Run again when the machine is quiet. A person may run on a busy machine on
   purpose with `LOOK_PROOF_BUSY=run`, which prints the same sentence as a warning and goes on; a
   pass on a busy machine is still a pass, because no check compares a time. After each test the
   live test prints `the machine was N% idle over the test`, and adds it to the warning of a failed
-  test: "was not ready" or "did not poll" beside a low figure means the machine, not the page.
+  test: "was not ready", "did not poll" or "first round did not end" beside a low figure means the
+  machine, not the page.
 - **"no free port in 4400-4499"**, or a viewer or Chrome that "was not ready": another program
   holds the ports. Find it with `lsof -nP -iTCP:4400-4499 -sTCP:LISTEN`, and run again when it
   is done.

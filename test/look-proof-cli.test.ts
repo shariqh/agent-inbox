@@ -638,6 +638,11 @@ describe('firstPaint', () => {
     expect(await firstPaint(page, 'm')).toBeNull()
     expect(calls).toEqual(['pollsIn', 'pollsIn', 'pollsIn', 'twoFrames', 'pollsIn', 'pollsIn', 'twoFrames'])
   })
+  it('firstPaint takes a page that reloads in its first round as not there yet', async () => {
+    const { page, calls } = fakePage({ pollsIn: reads(1, 'gone', 0, 2) })
+    expect(await firstPaint(page, 'm')).toBeNull()
+    expect(calls).toEqual(['pollsIn', 'twoFrames', 'pollsIn', 'pollsIn', 'pollsIn', 'twoFrames'])
+  })
   it('firstPaint names the deadline that passed', async () => {
     expect(await firstPaint(fakePage({ pollsIn: () => -1 }).page, 'm', 0, 0)).toBe('the page did not poll within 0 s')
     expect(await firstPaint(fakePage({ pollsIn: () => 1 }).page, 'm', 0, 0)).toBe("the page's first round did not end within 0 s")

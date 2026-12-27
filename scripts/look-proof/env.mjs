@@ -589,10 +589,11 @@ export async function sampleIdle(ms = 2000) {
   return idleShare(before, cpus())
 }
 
-/** The sentence that refuses a run when the machine was idle less than `min` over `ms`; null at or above it. Percentages are rounded. */
+/** The sentence that refuses a run when the machine was idle less than `min` over `ms`; null at or above it. Both are compared as the rounded percentages it prints. */
 export function busyRefusal(idle, min, ms) {
-  if (idle >= min) return null
-  return `look-proof: the machine is ${Math.round(idle * 100)}% idle over ${ms / 1000} s, under ${Math.round(min * 100)}%; a run now would fail for the machine, not the page. Run it when the machine is quiet.`
+  const [was, least] = [Math.round(idle * 100), Math.round(min * 100)]
+  if (was >= least) return null
+  return `look-proof: the machine is ${was}% idle over ${ms / 1000} s, under ${least}%; a run now would fail for the machine, not the page. Run it when the machine is quiet.`
 }
 
 /** What a refusal does: it stops the run, unless LOOK_PROOF_BUSY is exactly "run", when it is only a warning. */

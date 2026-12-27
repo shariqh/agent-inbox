@@ -671,6 +671,8 @@ describe('the busy machine', () => {
   it('busyRefusal names the idle figure under the limit, and nothing at it', () => {
     expect(busyRefusal(0.03, 0.4, 2000)).toBe('look-proof: the machine is 3% idle over 2 s, under 40%; a run now would fail for the machine, not the page. Run it when the machine is quiet.')
     expect(busyRefusal(0.4, 0.4, 2000)).toBeNull()
+    expect(busyRefusal(0.396, 0.4, 2000)).toBeNull()
+    expect(busyRefusal(0.394, 0.4, 2000)).toContain('is 39% idle over 2 s, under 40%')
   })
   it('busyStart stops on a refusal, unless LOOK_PROOF_BUSY is exactly "run", and then warns with the same sentence', () => {
     const refusal = 'look-proof: the machine is 3% idle over 2 s, under 40%; a run now would fail for the machine, not the page. Run it when the machine is quiet.'

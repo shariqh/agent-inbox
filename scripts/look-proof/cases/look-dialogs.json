@@ -22,13 +22,13 @@
     { "do": "press", "selector": ".triage-btn" },
     { "do": "see", "selector": "#lightbox:not([hidden])" },
     { "do": "picture", "name": "review" },
-    { "do": "measure", "scope": "#lightbox", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "measure", "scope": "#lightbox", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "key", "key": "Escape" },
     { "do": "count", "selector": "#lightbox:not([hidden])", "equals": 0 },
     { "do": "press", "selector": ".relay-btn" },
     { "do": "see", "selector": "#relaybox:not([hidden])" },
     { "do": "picture", "name": "handoffs" },
-    { "do": "measure", "scope": "#relaybox", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "measure", "scope": "#relaybox", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "key", "key": "Escape" },
     { "do": "count", "selector": "#relaybox:not([hidden])", "equals": 0 },
     { "do": "see", "selector": "#rail .closed-fold, #closedProjectsTrigger", "views": ["this-mac", "other-mac"] },
@@ -38,10 +38,10 @@
     { "do": "press", "selector": "#closedProjectsTrigger", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
     { "do": "see", "selector": "#closedProjectsPopover", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
     { "do": "picture", "name": "archived", "views": ["this-mac", "other-mac"] },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"], "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
-    { "do": "measure", "scope": "#closedProjectsPopover", "checks": ["overlap", "clip", "contrast"], "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
+    { "do": "measure", "scope": "#closedProjectsPopover", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
     { "do": "count", "selector": "#rail .closed-fold, #closedProjectsTrigger", "equals": 0, "views": ["guest"] },
     { "do": "picture", "name": "home", "views": ["guest"] },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"], "views": ["guest"] }
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["guest"] }
   ]
 }

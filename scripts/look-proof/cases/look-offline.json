@@ -14,6 +14,6 @@
     { "do": "picture", "name": "offline" },
     { "do": "see", "selector": "#title", "text": "Can’t reach studio", "exact": true },
     { "do": "see", "selector": "#retry" },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] }
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] }
   ]
 }

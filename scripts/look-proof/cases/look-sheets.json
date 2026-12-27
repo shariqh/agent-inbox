@@ -16,14 +16,14 @@
     { "do": "press", "selector": "#gear" },
     { "do": "see", "selector": "#setup:not([hidden])" },
     { "do": "picture", "name": "settings" },
-    { "do": "measure", "scope": "#setup, #topbar .page-heading, #gear", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "measure", "scope": "#setup, #topbar .page-heading, #gear", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "hover", "selector": "#setup [data-guide]" },
     { "do": "picture", "name": "guide-hover" },
-    { "do": "measure", "scope": "#setup [data-guide]", "checks": ["contrast"] },
+    { "do": "measure", "scope": "#setup [data-guide]", "checks": ["contrast", "colours"] },
     { "do": "press", "selector": "#setup [data-guide]" },
     { "do": "see", "selector": "#guideSheet:not([hidden])" },
     { "do": "picture", "name": "guide" },
-    { "do": "measure", "scope": "#guideSheet", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "measure", "scope": "#guideSheet", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "press", "selector": "#guideSheet .guide-close" },
     { "do": "count", "selector": "#guideSheet:not([hidden])", "equals": 0 },
     { "do": "press", "selector": "#gear" },
@@ -31,10 +31,10 @@
     { "do": "press", "selector": "#keyboardHelp" },
     { "do": "see", "selector": "#keyboardbox:not([hidden])" },
     { "do": "picture", "name": "keys" },
-    { "do": "measure", "scope": "#keyboardbox", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "measure", "scope": "#keyboardbox", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "hover", "selector": "#keyboardHintsFromHelp" },
     { "do": "picture", "name": "keys-hover" },
-    { "do": "measure", "scope": "#keyboardbox", "checks": ["contrast"] },
+    { "do": "measure", "scope": "#keyboardbox", "checks": ["contrast", "colours"] },
     { "do": "key", "key": "Escape" },
     { "do": "count", "selector": "#keyboardbox:not([hidden])", "equals": 0 },
     { "do": "press", "selector": "#search" },
@@ -42,6 +42,6 @@
     { "do": "wait", "polls": 1 },
     { "do": "see", "selector": "#searchResults:not([hidden])", "text": "Which soil" },
     { "do": "picture", "name": "search" },
-    { "do": "measure", "scope": "#search, #searchResults", "checks": ["overlap", "clip", "contrast"] }
+    { "do": "measure", "scope": "#search, #searchResults", "checks": ["overlap", "clip", "contrast", "colours"] }
   ]
 }

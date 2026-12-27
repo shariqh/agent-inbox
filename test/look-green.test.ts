@@ -201,9 +201,12 @@ describe('the allow tables (P14)', () => {
     expect(json.allow).toEqual(Object.fromEntries(Object.entries(FAMILY_TOKENS).map(([family, names]) => [family, readersOf(css, names)])))
     expect(validateCase(json)).toEqual([])
   })
-  it('measures the green marks of Just landed and the ribbon in look-agents only', () => {
+  it('measures the green marks and the project discs in look-agents only', () => {
     const marks = (name: string) => JSON.parse(readRepo(caseFile(name))).marks
-    expect(marks('look-agents')).toEqual(['.dashboard-outcome .ok-tick', '.landed-count .ok-tick', '.dash-ribbon-mark.outcome', '.dash-ribbon-key-outcome'])
+    // a disc must stand 3 to 1 on its ground; an answered row's disc is a kept dim, excepted in the case
+    expect(marks('look-agents')).toEqual([
+      '.dashboard-outcome .ok-tick', '.landed-count .ok-tick', '.dash-ribbon-mark.outcome', '.dash-ribbon-key-outcome', '.project-disc:not(.nrow.answered *)',
+    ])
     for (const name of CASE_NAMES.filter((n) => n !== 'look-agents')) expect(marks(name), name).toBeUndefined()
   })
   it('sees each new green mark before it is measured', () => {

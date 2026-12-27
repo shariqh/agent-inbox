@@ -13,6 +13,6 @@
     { "do": "picture", "name": "home" },
     { "do": "count", "selector": "#needsYouList .nrow", "equals": 0 },
     { "do": "count", "selector": "#dashboard [data-session-card]", "equals": 0 },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] }
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] }
   ]
 }

@@ -16,6 +16,6 @@
     { "do": "picture", "name": "home" },
     { "do": "see", "selector": ".calm-panel" },
     { "do": "count", "selector": "#needsYouList .nrow", "equals": 0 },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] }
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] }
   ]
 }

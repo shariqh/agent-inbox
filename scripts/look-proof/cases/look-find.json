@@ -23,7 +23,7 @@
     { "do": "see", "selector": "#findList:not([data-updating])", "text": "Which soil" },
     { "do": "see", "selector": ".find-icon[data-type=\"answer\"] > .ok-tick" },
     { "do": "picture", "name": "answer" },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "key", "key": "Backspace" },
     { "do": "key", "key": "Backspace" },
     { "do": "key", "key": "Backspace" },
@@ -32,7 +32,7 @@
     { "do": "wait", "polls": 1 },
     { "do": "see", "selector": "#findList:not([data-updating])", "text": "Spring plan" },
     { "do": "picture", "name": "plan" },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "key", "key": "Backspace" },
     { "do": "key", "key": "Backspace" },
     { "do": "key", "key": "Backspace" },
@@ -43,6 +43,6 @@
     { "do": "wait", "polls": 1 },
     { "do": "see", "selector": "#findList:not([data-updating])", "text": "Beds dug" },
     { "do": "picture", "name": "done" },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] }
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] }
   ]
 }

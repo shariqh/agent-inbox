@@ -113,7 +113,10 @@ that real input at that point reaches the control its selector names. It is reco
 control rebuilt under the pointer is never hidden. The live test checks both sides on a small page
 whose button is built again on the pointer's move onto it, before the press (`takes a press on a
 button built again under the pointer before the click as landed, and records rebuilt`, and `reports
-a press as not landed when the button built again no longer matches the selector`).
+a press as not landed when the button built again no longer matches the selector`). A control that
+moves under the pointer is not that case: a tab strip whose Find tab shifts 36 px right when a count
+is shown on the pointer's move leaves the aimed point in a gap, and the press is reported as not
+landed (`reports a press as not landed when a count shown on the move moves the tab`).
 
 ## The two commands
 

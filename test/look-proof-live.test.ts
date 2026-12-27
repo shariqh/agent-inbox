@@ -4,7 +4,8 @@
 // (scripts/look-proof/views.mjs), and a page case in the other-mac view alone. `-t "<case>"` runs one case.
 // The others prove, on small pages, that a press on a button rebuilt between the press and the release is reported
 // as not landed, that one built again before the press is taken as landed on the fresh button only while it still
-// matches the selector, and is recorded as rebuilt, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// matches the selector, and is recorded as rebuilt, that a press on a tab that a count shown on the move shifts away is
+// reported as not landed, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
@@ -914,6 +915,47 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(r).toEqual({
       ok: false, problems: ['the press on #b did not land: 1 click, the first on button#c'], landed: false, trusted: false, hit: true, target: 'button#c',
     })
+  }, 60_000)
+
+  // A tab strip whose Find tab moves 36 px to the right on the pointer's first move onto it, as a count shown on the
+  // Plans tab does when the page's first data is painted: the press is aimed at the centre Find had (x 198), and by
+  // the mousedown that point lies in the gap after Plans, on the strip itself. Every size is fixed, so the move is exact.
+  it('reports a press as not landed when a count shown on the move moves the tab', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0">
+<style>
+  .tabstrip{position:absolute;left:40px;top:40px;display:flex;gap:4px}
+  .tab{box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 8px;margin:0;border:0;height:28px}
+  .tab span{flex:none;height:20px}
+  .tab-count{width:20px;margin-left:8px}
+  .tab-count[hidden]{display:none}
+</style>
+<div id="tabs" class="tabstrip">
+  <button class="tab" data-tab="dashboard"><span style="width:42px">Home</span></button>
+  <button class="tab" data-tab="boards"><span style="width:42px">Plans</span><span class="tab-count" hidden>1</span></button>
+  <button class="tab" data-tab="find"><span style="width:52px">Find</span></button>
+</div>
+<script>
+  window.log = []
+  const count = document.querySelector('.tab-count')
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'pointermove']) {
+    addEventListener(type, (e) => {
+      if (type === 'pointermove' && !count.hidden) return
+      const el = e.target.closest ? e.target.closest('[data-tab], #tabs') : null
+      if (el === null) return
+      const entry = type + ' ' + (el.dataset.tab || el.id)
+      if (window.log.at(-1) !== entry) window.log.push(entry)
+    }, true)
+  }
+  document.querySelector('[data-tab="find"]').addEventListener('pointermove', () => { count.hidden = false })
+</script></body>`)
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '.tab[data-tab="find"]')
+    expect(await page.evaluate('window.log')).toEqual(['pointermove find', 'pointerdown tabs', 'mousedown tabs', 'pointerup tabs', 'mouseup tabs', 'click tabs'])
+    expect(r).toEqual({
+      ok: false, problems: ['the press on .tab[data-tab="find"] did not land: 1 click, the first on div#tabs.tabstrip'],
+      landed: false, trusted: false, hit: true, target: 'div#tabs.tabstrip',
+    })
+    expect(await page.evaluate('document.querySelector(\'.tab[data-tab="find"]\').isConnected')).toBe(true)
   }, 60_000)
 })
 

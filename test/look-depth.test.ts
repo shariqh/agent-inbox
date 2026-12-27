@@ -54,8 +54,12 @@ describe('cards (S3, S40)', () => {
   it('keeps Home\'s lanes as plain headings on the page, with no ring', () => {
     expect(rule(flat, '.dashboard .dashboard-card')).toMatch(/box-shadow: none;/)
   })
-  it.each(['.ms-review .ms-card', '#boards .stalled-fold > .board[data-form="full"]'])('draws %s, a card inside a card, as an inset', (selector) => {
-    expect(rule(flat, selector)).toBe('background: var(--app-inset); box-shadow: none;')
+  // the Stalled fold's plan sets its own inset corner here, since its full form takes the panel corner
+  it.each([
+    ['.ms-review .ms-card', 'background: var(--app-inset); box-shadow: none;'],
+    ['#boards .stalled-fold > .board[data-form="full"]', 'border-radius: var(--radius-tile); background: var(--app-inset); box-shadow: none;'],
+  ])('draws %s, a card inside a card, as an inset', (selector, body) => {
+    expect(rule(flat, selector)).toBe(body)
   })
 })
 

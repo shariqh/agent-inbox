@@ -534,8 +534,9 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
    un-marking cannot un-tell them. Not var(--app-danger): nothing failed and nothing was
    lost — this is an explanation, not the .write-error slot beside it. */
 .handled-refusal { font-size: var(--fs-meta); color: var(--app-muted); white-space: normal; overflow-wrap: anywhere; }
-/* the mark's own block in the card, beside the annotation's. Green, because it is
-   the human reporting a thing DONE, where 📝 is them reporting words said. */
+/* the mark's own block in the card, beside the annotation's. Its words are ink; the
+   drawn green tick before them is the done mark, because it is the human reporting a
+   thing DONE, where 📝 is them reporting words said. */
 .handled-mark { color: var(--app-text); }
 .reply-block { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); background: var(--app-inset); }
 .outcome-block { font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-control); background: var(--app-inset); color: var(--app-text); }
@@ -1176,7 +1177,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   text-align: center;
 }
 .tab:is(:hover, [aria-selected="true"]) .tab-count { background: var(--app-bg); }
-.tab[data-tab="dashboard"] .tab-count { background: var(--app-badge-shine), var(--app-accent-mark); color: var(--app-on-mark); box-shadow: var(--app-badge-shadow); font-weight: 600; }
+.tab[data-tab="dashboard"] .tab-count { background: var(--app-accent-mark); background-image: var(--app-badge-shine); color: var(--app-on-mark); box-shadow: var(--app-badge-shadow); font-weight: 600; }
 #rail {
   position: static;
   top: auto;
@@ -2085,7 +2086,9 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 }
 .dashboard-history-error { min-height: 120px; }
 .dashboard-activity-total { display: flex; align-items: baseline; }
-.dashboard-activity-total strong { font-size: var(--fs-display); font-weight: 500; line-height: 1.02; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+/* The figure's line is 1.02, about 4 px shorter each side than the face's ascent and descent at 46 px; the padding
+   holds them inside the box. */
+.dashboard-activity-total strong { padding-block: var(--sp-1); font-size: var(--fs-display); font-weight: 500; line-height: 1.02; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 /* #305: the Today ribbon. One thin swimlane per project; bars and markers are
    positioned by percentage. "Now" is a STATIC striped tail on a pseudo-element:
    nothing in the ribbon animates (#304: no infinite animation for activity). */
@@ -4035,7 +4038,7 @@ body.hub-reconnecting #status { display: none; }
 #boards .stalled-fold > .board[open] { padding-inline: var(--sp-4); }
 /* the Stalled fold is a card, so an expanded plan in it takes the second step: an inset, which also marks
    where it ends now that the rules on either side of it are transparent */
-#boards .stalled-fold > .board[data-form="full"] { background: var(--app-inset); box-shadow: none; }
+#boards .stalled-fold > .board[data-form="full"] { border-radius: var(--radius-tile); background: var(--app-inset); box-shadow: none; }
 @container (max-width: 560px) {
   .plan-line { gap: var(--sp-2); }
   .plan-line .board-title { min-width: 6em; flex: 1 1 0; }

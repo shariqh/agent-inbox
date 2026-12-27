@@ -74,11 +74,16 @@ not count as a bar. A bar counts only through its own paint: what a control insi
 anything inside that control, does not count. So a fixed wrapper with no background around a
 floating button is not a bar, and a control scrolled under that button is still an overlap. Two
 controls drawn over each other in one layer or one bar still overlap, and so does a control that a
-bar covers only in part, where the crossing is not wholly under the bar. The live tests `skips a
-control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each
-other`, `counts a clip where content passes the edge of a box that cuts nothing, and not a handle
-or a drawn line` and `reports a control scrolled under a floating button whose wrapper paints
-nothing, and not one under a bar that paints itself` check these rules on small pages.
+bar covers only in part, where the crossing is not wholly under the bar. A control counts only by
+the part its scroll boxes show: an ancestor whose overflow on an axis is not `visible` cuts it
+there, and a control cut away entirely is not a control. An absolutely positioned control is cut
+only by boxes on its containing-block chain; nothing above a fixed box cuts it. The live tests
+`skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over
+each other`, `counts a clip where content passes the edge of a box that cuts nothing, and not a
+handle or a drawn line`, `reports a control scrolled under a floating button whose wrapper paints
+nothing, and not one under a bar that paints itself` and `skips a control its scroll box clips
+out, and still reports two controls drawn over each other inside it` check these rules on small
+pages.
 
 ## A press on a label
 

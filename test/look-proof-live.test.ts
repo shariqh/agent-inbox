@@ -843,6 +843,31 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(named(overlappingPairs(controls))).toEqual(['button#under and button#add'])
   }, 60_000)
 
+  it('skips a control its scroll box clips out, and still reports two controls drawn over each other inside it', async () => {
+    const marks = Array.from({ length: 15 }, (_, i) => `<button id="m${i + 1}" style="display:block;width:160px;height:40px">Mark ${i + 1}</button>`).join('')
+    const page = await chromeWith(`<!doctype html><body style="margin:0">
+<div id="box" style="position:absolute;left:0;top:0;width:200px;height:120px;overflow-y:auto">${marks}</div>
+<button id="foot" style="position:absolute;left:0;top:120px;width:200px;height:40px">Foot</button>
+<div id="pair" style="position:absolute;left:300px;top:0;width:200px;height:120px;overflow:hidden">
+<button id="p1" style="position:absolute;left:10px;top:10px;width:80px;height:30px">Beds</button>
+<button id="p2" style="position:absolute;left:40px;top:10px;width:80px;height:30px">Rows</button></div>
+<div id="wrap" style="position:absolute;left:600px;top:0"><div id="cut" style="width:100px;height:50px;overflow:hidden">
+<button id="esc" style="position:absolute;left:0;top:60px">Escape</button></div></div>
+<div style="position:absolute;left:900px;top:0;width:20px;height:20px;overflow:hidden">
+<button id="float" style="position:fixed;left:800px;top:300px">Float</button></div></body>`)
+    // headless Chrome's own window is 800 px wide, which would put #float at its edge, outside
+    await page.size(1000, 700)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    const at = await page.evaluate(collectControls, 'body', [])
+    expect(at.map((c) => c.path.split(' > ').pop())).toEqual(expect.arrayContaining(['button#m1', 'button#m3', 'button#foot', 'button#esc', 'button#float']))
+    expect(at.map((c) => c.path)).not.toContainEqual(expect.stringContaining('button#m4'))
+    expect(named(overlappingPairs(at))).toEqual(['button#p1 and button#p2'])
+    await page.evaluate('document.getElementById("box").scrollTop = 20')
+    const again = await page.evaluate(collectControls, 'body', [])
+    expect(again.find((c) => c.path.endsWith('button#m4'))?.box).toEqual({ x: 0, y: 100, width: 160, height: 20 })
+    expect(named(overlappingPairs(again))).toEqual(['button#p1 and button#p2'])
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
@@ -1160,6 +1185,7 @@ describe('README', () => {
       'skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each other',
       'counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line',
       'reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself',
+      'skips a control its scroll box clips out, and still reports two controls drawn over each other inside it',
     ]) expect(part).toContain(name)
     expect(part).toContain('spillByX')
     expect(part).toContain('an absolutely positioned descendant with no text')

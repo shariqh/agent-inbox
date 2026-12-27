@@ -361,7 +361,8 @@ export function pairsTooClose(rows, exceptions = [], theme) {
 
 /**
  * Pairs of controls (`i < j`) whose boxes cross by more than `tol` both ways, unless one holds the other, or a sticky
- * or fixed bar is drawn over one of them across the whole crossing (scrolled out of view, not overlapped).
+ * or fixed bar is drawn over one of them across the whole crossing (scrolled out of view, not overlapped). Each box is
+ * already only the part its scroll boxes show (collectControls), so a control scrolled out of its box crosses nothing.
  */
 export function overlappingPairs(controls, tol = 0.5) {
   const out = []
@@ -1145,7 +1146,11 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
 
 /**
  * The controls under `scope` that are rendered, shown and inside the viewport, with their boxes (viewport
- * pixels), `within` (the indices of the other controls that contain each one) and `excepted`.
+ * pixels), `within` (the indices of the other controls that contain each one) and `excepted`. A box is the part of
+ * the control its clipping ancestors show: from its parent up to body, each ancestor whose overflow on an axis is not
+ * `visible` cuts it there by its padding box (an absolutely positioned control only by ancestors on its
+ * containing-block chain; nothing above a fixed box cuts it). A control cut away entirely is not returned, and
+ * `covered` is read on the shown part.
  * `covered`: the parts of its box that a sticky or fixed bar draws over once something under it scrolled (by
  * `elementFromPoint` at each part's centre); a bar is not a control, holds no part of it, and paints by its own layers:
  * what a control inside it paints does not count; none where the page has no `elementFromPoint`.
@@ -1209,6 +1214,32 @@ export function collectControls(win, scope, exceptions) {
     const hit = doc.elementFromPoint((left + right) / 2, (top + bottom) / 2)
     return hit && bar.contains(hit) && paints(hit, bar) ? [{ x: left, y: top, width: right - left, height: bottom - top }] : []
   })
+  // the part of `r` (the control's rect) that its clipping ancestors show, by each one's padding box on each axis whose
+  // overflow is not visible; an absolute box skips static ancestors (not on its containing-block chain), and nothing
+  // above a fixed box clips it. Positions only: a transformed ancestor is not taken as a containing block
+  const shownPart = (el, r) => {
+    let [left, top, right, bottom] = [r.left, r.top, r.right, r.bottom]
+    let mode = win.getComputedStyle(el).position
+    for (let a = el.parentElement; a && a !== doc.body && a !== doc.documentElement; a = a.parentElement) {
+      if (mode === 'fixed') break
+      const cs = win.getComputedStyle(a)
+      if (mode === 'absolute' && cs.position === 'static') continue
+      if (cs.display !== 'contents' && (cs.overflowX !== 'visible' || cs.overflowY !== 'visible')) {
+        const q = a.getBoundingClientRect()
+        const edge = (side) => parseFloat(cs[`border${side}Width`]) || 0
+        if (cs.overflowX !== 'visible') {
+          left = Math.max(left, q.left + edge('Left'))
+          right = Math.min(right, q.right - edge('Right'))
+        }
+        if (cs.overflowY !== 'visible') {
+          top = Math.max(top, q.top + edge('Top'))
+          bottom = Math.min(bottom, q.bottom - edge('Bottom'))
+        }
+      }
+      mode = cs.position
+    }
+    return { left, top, right, bottom, width: right - left, height: bottom - top }
+  }
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>
     selectors.some((s) => {
@@ -1239,8 +1270,11 @@ export function collectControls(win, scope, exceptions) {
   for (const el of found) {
     if (el.tagName === 'INPUT' && el.type === 'hidden') continue
     const cs = win.getComputedStyle(el)
-    const r = el.getBoundingClientRect()
-    if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0) || !rendered(el)) continue
+    const whole = el.getBoundingClientRect()
+    if (cs.display === 'none' || cs.visibility === 'hidden' || !(whole.width > 0 && whole.height > 0) || !rendered(el)) continue
+    // a control counts by the part its scroll boxes show, and not at all when they cut it away
+    const r = shownPart(el, whole)
+    if (!(r.width > 0 && r.height > 0)) continue
     if (r.right <= 0 || r.bottom <= 0 || r.left >= win.innerWidth || r.top >= win.innerHeight) continue
     let opacity = 1
     for (let e = el; e; e = e.parentElement) opacity *= Number(win.getComputedStyle(e).opacity)

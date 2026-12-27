@@ -843,6 +843,7 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     dock: place(600, 400, 40, 40), pin: place(600, 400, 40, 40), pinmark: place(610, 410, 20, 20), under: place(605, 405, 30, 30),
     tray: place(700, 400, 60, 40), tool: place(700, 400, 60, 40), beneath: place(705, 405, 30, 30),
     strip: place(800, 500, 80, 40), shaded: place(805, 505, 30, 30),
+    box: place(0, 600, 200, 120), m1: place(0, 600, 160, 40), m3: place(0, 680, 160, 40), m4: place(0, 720, 160, 40),
   }
   const page = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null }
   const scroll = (el: Element, top: number) => Object.defineProperty(el, 'scrollTop', { value: top, configurable: true })
@@ -943,6 +944,22 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     expect(coveredOf('open')).toEqual([])
     onTop('side')
     expect(coveredOf('free')).toEqual([{ x: 10, y: 100, width: 60, height: 30 }])
+  })
+
+  const hide = 'overflow-x: hidden; overflow-y: hidden'
+  const last = () => samples().map((c) => c.path.split(' > ').pop())
+  it('takes no control its scroll box clips out, and the shown part of one it cuts', () => {
+    document.body.innerHTML = `<div id="box" style="${hide}"><button id="m1">Garden</button><button id="m3">Kitchen</button><button id="m4">Orchard</button></div>`
+    expect(samples().map((c) => [c.path.split(' > ').pop(), (c as unknown as { box: unknown }).box]))
+      .toEqual([['button#m1', { x: 0, y: 600, width: 160, height: 40 }], ['button#m3', { x: 0, y: 680, width: 160, height: 40 }]])
+  })
+  it('lets an absolute control out of a static scroll box, and a fixed one out of any', () => {
+    document.body.innerHTML = `<div id="box" style="${hide}"><button id="m4" style="position: absolute">Out</button></div>`
+    expect(last()).toEqual(['button#m4'])
+    document.body.innerHTML = `<div id="box" style="${hide}; position: relative"><button id="m4" style="position: absolute">In</button></div>`
+    expect(samples()).toEqual([])
+    document.body.innerHTML = `<div id="box" style="${hide}; position: relative"><button id="m4" style="position: fixed">Float</button></div>`
+    expect(last()).toEqual(['button#m4'])
   })
 })
 

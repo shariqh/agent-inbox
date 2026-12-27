@@ -161,11 +161,12 @@ export const QUIET_PILLS: readonly string[] = [
   '.updates-actions .updates-review.updates-secondary', '.dash-focus-close', '.dash-focus-go', '.ms-btn', '.map-refresh',
   '.mar-more', '.chats-copy', '.keyboard-panel button', '.relay-settings button', '.connect-settings button',
   '.note-editor-actions button', '.find-slot > button', '.mac-approval-show', '.guide-button', '.guide-close', '.archive-stalled',
+  '.ask-icon',
 ]
 /** The quiet text buttons: a filter or view word in a header bar, with no edge and no fill. */
 export const QUIET_TEXT: readonly string[] = ['.header-toggle', '.relay-btn', '.queue-tools-toggle', '.triage-hold-show', '.show-more']
 /** A quiet pill on an inset ground takes the card fill: in dark the quiet fill equals the inset. */
-export const INSET_QUIET = '.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn'
+export const INSET_QUIET = '.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show'
 
 describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
   it('reads --app-outline nowhere in the app, and the token is gone', () => {

@@ -2148,7 +2148,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .nrow-card-session { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
 .nrow-show-agents { padding: 0; border: 0; background: none; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); font-weight: 600; cursor: pointer; text-decoration: underline; }
 /* #303's icons, an ask's Snooze, Pin and Open in Inbox in the session panel (#454) */
-.ask-icon { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1); font-size: var(--fs-meta); }
+.ask-icon { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .ask-icon svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.4; }
 /* #307 grown by #454, dashboard lanes design §3.6: the session panel, in the
    split it shares with the lanes (.dash-split, never inside a card a lens could
@@ -3177,7 +3177,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
 :where(body:has(#guideSheet:not([hidden]))) #needsYouList .nrow-card-compose > .actions { margin-top: var(--sp-2); justify-content: flex-start; pointer-events: auto; }
 /* A quiet pill on an inset takes the card fill (in dark the quiet fill equals the inset), and steps to the quiet
    hover fill; a destructive one keeps the card fill on hover and changes only its edge. */
-.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn { background: var(--app-surface); }
+.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show { background: var(--app-surface); }
 .relay-card .relay-open:hover, .mission-node .mission-node-open:hover, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle):hover, .sp-ask-actions button:hover, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec):hover, .sp-actions .launch-action:not(.danger):hover, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary, .connect-danger):hover, .ms-review .ms-card :is(.ms-btn, .ms-primary):hover, .sp-ask .disposition-btn:not(.decline):hover { background: var(--app-quiet-hover); }
 
 @media (max-width: 1279px) {

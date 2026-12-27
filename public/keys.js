@@ -26,7 +26,7 @@ export const KEYBOARD_COMMANDS = [
   { id: 'cards', key: 'm', prefix: 'g', display: 'G M', label: 'Agent cards', group: 'Go to', selector: '#tabs [data-tab="cards"]' },
   { id: 'setup', key: 's', prefix: 'g', display: 'G S', label: 'Settings', group: 'Go to', selector: '#gear' },
   { id: 'agents', key: 'a', prefix: 'g', display: 'G A', label: 'Agent filter', group: 'Go to', selector: '.agent-pick .tab-label' },
-  { id: 'projects', key: 'o', prefix: 'g', display: 'G O', label: 'Project picker', group: 'Go to', selector: '#projectDisclosureToggle, .sidebar-section-label' },
+  { id: 'projects', key: 'o', prefix: 'g', display: 'G O', label: 'Projects, then the arrows between them', group: 'Go to', selector: '#projectDisclosureToggle, .sidebar-section-label' },
   { id: 'sessions', key: 'l', prefix: 'g', display: 'G L', label: 'Sessions', group: 'Go to', selector: '#sessionsIndicator .si-k' },
   { id: 'next', key: 'j', display: 'J / K', label: 'Move between items (arrow keys also work)', group: 'Work through items', legacy: true },
   { id: 'open', key: 'Enter', display: 'Enter', label: 'Open the selected item or focused control', group: 'Work through items', legacy: true },
@@ -49,7 +49,9 @@ export const KEYBOARD_COMMANDS = [
   // #411: the message composer's keys, handled by the composer itself
   { id: 'messageSend', key: 'mod+Enter', display: 'Mod Enter', label: 'Send a message from its composer', group: 'Messages', legacy: true },
   { id: 'messageClose', key: 'Escape', display: 'Esc', label: 'Close the session panel from its composer: the text is kept', group: 'Messages', legacy: true },
-  { id: 'focus', key: 'Tab', display: 'Tab / Shift Tab', label: 'Move through controls; use arrows for pickers and pane dividers', group: 'Every control', legacy: true },
+  // release 2: Delete or Backspace on a focused project in the rail archives it (handled by the rail itself)
+  { id: 'archiveProject', key: 'Delete', display: 'Delete / ⌫', label: 'Archive the focused project', group: 'Every control', legacy: true },
+  { id: 'focus', key: 'Tab', display: 'Tab / Shift Tab', label: 'Move through controls; use arrows for pickers and the divider', group: 'Every control', legacy: true },
   { id: 'escape', key: 'Escape', display: 'Esc', label: 'Leave hints, cancel a shortcut, or close the current surface', group: 'Every control', legacy: true, selector: '.keyboard-close, .lb-close, .relay-close, .mission-close, .mission-detail-close, .dash-focus-close' },
 ]
 

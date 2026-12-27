@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createKeyHints } from '../public/key-hints.js'
+import { createKeyboardUI } from '../public/keyboard-ui.js'
 
 type Engine = ReturnType<typeof createKeyHints>
 type Options = NonNullable<Parameters<typeof createKeyHints>[0]>
@@ -861,5 +862,68 @@ describe('capacity and lifecycle', () => {
     expect(current.isActive()).toBe(true)
     expect(document.querySelectorAll('.key-hints-layer')).toHaveLength(1)
     expect(document.body.className).toBe(bodyClass)
+  })
+})
+
+// Release 2 (Y2): the Keys icon at the rail's foot opens the sheet, and the separate Show keys button
+// goes. createKeyboardUI must work without #keyboardHints: F and the sheet's own Show keys still toggle.
+// T8: the search field's cap always shows, so it reads as one key, ⌘K on a Mac and Ctrl K elsewhere.
+describe('createKeyboardUI without the Show keys button', () => {
+  const make = () => createKeyboardUI({ getScope: () => document.body, getActionScope: () => document.body, navigate: () => {} })
+  const press = (value: string) => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }))
+  }
+  const keysShown = () => document.documentElement.classList.contains('keys-shown')
+  const platform = (value: string) => { vi.spyOn(navigator, 'platform', 'get').mockReturnValue(value) }
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <div id="keyboardTools"><button id="keyboardHelp" type="button">Keys</button></div>
+      <div id="keyboardStatus"></div>
+      <div id="keyboardbox" hidden>
+        <div class="keyboard-backdrop"></div>
+        <div class="keyboard-panel" tabindex="-1">
+          <button class="keyboard-close" type="button">Close</button>
+          <div class="keyboard-groups"></div>
+          <button id="keyboardHintsFromHelp" type="button">Show keys</button>
+        </div>
+      </div>
+      <kbd class="floating-search-key"></kbd>`
+    layout()
+  })
+
+  afterEach(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }))
+    document.documentElement.classList.remove('keys-shown')
+  })
+
+  it('starts with no #keyboardHints, and F shows keys that Escape leaves', () => {
+    platform('MacIntel')
+    expect(document.getElementById('keyboardHints')).toBeNull()
+    expect(() => make()).not.toThrow()
+    press('f'); expect(keysShown()).toBe(true)
+    // while keys show, a letter types a hint's code, F included, so Escape is the way out
+    press('f'); expect(keysShown()).toBe(true)
+    press('Escape'); expect(keysShown()).toBe(false)
+  })
+
+  it('writes ⌘K in the field cap on a Mac', () => {
+    platform('MacIntel')
+    make()
+    expect(element('.floating-search-key').textContent).toBe('⌘K')
+  })
+
+  it('writes Ctrl K in the field cap elsewhere', () => {
+    platform('Win32')
+    make()
+    expect(element('.floating-search-key').textContent).toBe('Ctrl K')
+  })
+
+  it('the sheet’s Show keys button toggles keys', () => {
+    platform('MacIntel')
+    make()
+    const showKeys = element<HTMLButtonElement>('#keyboardHintsFromHelp')
+    showKeys.click(); expect(keysShown()).toBe(true)
+    showKeys.click(); expect(keysShown()).toBe(false)
   })
 })

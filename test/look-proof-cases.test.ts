@@ -840,7 +840,7 @@ describe('home-today.json', () => {
     const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
     expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
       'press', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
-      'press', 'count', 'hover', 'picture hover', 'measure',
+      'hover', 'picture decline-hover', 'measure', 'press', 'count', 'hover', 'picture hover', 'measure', 'hover', 'picture send-hover', 'measure',
     ])
   })
 
@@ -867,12 +867,16 @@ describe('home-today.json', () => {
     expect(steps.find((s) => s.do === 'measure')?.scope).toBe('body')
   })
 
-  it('hovers a plain answer after closing More, and measures its contrast', () => {
+  it('hovers Decline, a plain answer and Send, and measures their contrast', () => {
     const card = '#needsYouList .nrow.nrow-row .nrow-card'
     const steps = loadCase(file).steps as Array<{ do: string; selector?: string; scope?: string; checks?: string[] }>
     const hover = steps.filter((s) => s.do === 'hover')
-    expect(hover).toEqual([{ do: 'hover', selector: `${card} .opt-pill:not(.rec)` }])
-    expect(steps.at(-1)).toEqual({ do: 'measure', scope: card, checks: ['contrast'] })
+    expect(hover).toEqual([
+      { do: 'hover', selector: `${card} .disposition-btn.decline` },
+      { do: 'hover', selector: `${card} .opt-pill:not(.rec)` },
+      { do: 'hover', selector: `${card} .reply-row > button[data-press-control="send"]` },
+    ])
+    expect(steps.at(-1)).toEqual({ do: 'measure', scope: `${card} .reply-row`, checks: ['contrast'] })
   })
 })
 
@@ -1199,7 +1203,7 @@ describe('look-sheets.json', () => {
     expect(steps.filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
       '#gear', '#setup [data-guide]', '#guideSheet .guide-close', '#gear', '#keyboardHelp', '#search',
     ])
-    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['settings', 'guide', 'keys', 'search'])
+    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['settings', 'guide-hover', 'guide', 'keys', 'keys-hover', 'search'])
     expect(steps.at(-2)).toEqual({ do: 'picture', name: 'search' })
     expect(steps.at(-1)).toEqual({ do: 'measure', scope: '#search, #searchResults', checks: ['overlap', 'clip', 'contrast'] })
   })
@@ -1211,7 +1215,7 @@ describe('look-sheets.json', () => {
     // Search measures its field and results list, not the box around them: the list hangs below the box, so the clip
     // rule would count the box clipped
     expect(steps.filter((s) => s.do === 'measure').map((s) => s.scope))
-      .toEqual(['#setup, #topbar .page-heading, #gear', '#guideSheet', '#keyboardbox', '#search, #searchResults'])
+      .toEqual(['#setup, #topbar .page-heading, #gear', '#setup [data-guide]', '#guideSheet', '#keyboardbox', '#keyboardbox', '#search, #searchResults'])
   })
 
   it('look-sheets searches as Find does: one poll, then the results by text', () => {

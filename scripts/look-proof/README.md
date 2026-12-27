@@ -223,8 +223,10 @@ The findings below hold in all three views.
 
 Each finding is named with the state it shows in, which is also the picture to find it in: `home`
 (the first picture, measured over the whole page), `details` (the board row's card with its Details
-open), `more` (the same card with its More open instead) and `hover` (the same card with More closed
-again and the pointer on its plain answer, `Wait`, measured for contrast). A measure of the card
+open), `more` (the same card with its More open instead), `decline-hover` (More alone, with the
+pointer on its `Decline`, measured for contrast), `hover` (the card with More closed again and the
+pointer on its plain answer, `Wait`, measured for contrast) and `send-hover` (the card's reply row
+alone, with the pointer on `Send`, measured for contrast). A measure of the card
 alone would pass with both closed, since the card's own text and controls are always shown, so the
 case sees each one `[open]` before its picture and counts Details closed again before it opens More,
 and More closed again before the hover.
@@ -399,9 +401,11 @@ Lines in `TODAY`: 0.
 
 Settings and the sheets, with one ask in garden, in all three views, which find the same. The case
 presses the gear and sees Settings shown before the `settings` picture, then presses the guide button
-in Settings' heading and sees the guide sheet before the `guide` picture. It closes the sheet with
+in Settings' heading and sees the guide sheet before the `guide` picture; between the two, with the
+pointer on the guide button, it measures that button alone for contrast (`guide-hover`). It closes the sheet with
 its close button and Settings with the gear, counting each closed, then presses `Keyboard` and sees
-the keyboard sheet before the `keys` picture, and closes it with Escape. Last it types `soil` in the
+the keyboard sheet before the `keys` picture, measures the sheet again for contrast with the pointer
+on its `Show keys on this screen` button (`keys-hover`), and closes it with Escape. Last it types `soil` in the
 top bar's search, waits one poll, as Find does, and sees the ask in the results before the `search`
 picture. `settings` is measured over Settings' own panel (`#setup`: its heading, the guide button,
 its groups and their rows), the page heading it names (`#topbar .page-heading`, "Agent Inbox" over

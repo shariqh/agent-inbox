@@ -220,6 +220,8 @@ const MAC: Record<View, string> = { 'this-mac': 'laptop', 'other-mac': 'studio',
 // when it measured main alone, where a guest's page at 1000x700 has four (Show keys, Keyboard, Filter, and one
 // session's Open; a guest sends no messages); the whole page holds those too
 const MIN_CONTROLS: Record<View, number> = { 'this-mac': 5, 'other-mac': 5, guest: 4 }
+// the board row's card, which home-today opens and measures
+const HOME_CARD = '#needsYouList .nrow.nrow-row .nrow-card'
 // the kitchen session's card: the owner sees it on both Macs, and a guest, given garden only, never does
 const KITCHEN = { selector: '#dashboard [data-session-card][aria-label*=" in kitchen"]' }
 // what each view must see that the others do not (the see steps the case limits by view)
@@ -256,9 +258,11 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
     // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open
     expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(5).fill([true, true]))
-    // the pointer stood on a plain answer for the last measure
-    expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true])
-    for (const measure of combo.steps.filter((s) => s.do === 'measure').slice(1)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
+    // the pointer stood on Decline in More, on a plain answer and on Send, each for its own measure
+    expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true, true, true])
+    // each measure of the whole card found its text; More and the reply row, measured alone, hold fewer words, and the
+    // tool fails a contrast check that found none
+    for (const measure of combo.steps.filter((s) => s.do === 'measure' && s.scope === HOME_CARD)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
   },
 }
 

@@ -1235,10 +1235,11 @@ export function collectControls(win, scope, exceptions) {
     return { chain, mode }
   }
   // the part of `r` (the control's rect) that its clipping ancestors show, by each one's padding box on each axis whose
-  // overflow is not visible
-  const shownPart = (el, r) => {
+  // overflow is not visible; with `stop`, only the ancestors below that one
+  const shownPart = (el, r, stop) => {
     let [left, top, right, bottom] = [r.left, r.top, r.right, r.bottom]
     for (const { a, cs } of clipChain(el).chain) {
+      if (a === stop) break
       if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue
       const q = a.getBoundingClientRect()
       const edge = (side) => parseFloat(cs[`border${side}Width`]) || 0
@@ -1257,7 +1258,8 @@ export function collectControls(win, scope, exceptions) {
   // scroller: an ancestor on its chain whose overflow-y scrolls, or the page unless a fixed box holds it. The band it
   // can land in runs from the bar to the nearest other bar across the control's x range that paints its own background
   // (above the bar, else the window's top; below it, else the window's bottom), and for a box other than the page only
-  // inside that box's padding box: a control shows only where its scroll box shows it
+  // inside the part of that box's padding box its own ancestors show. What a box moves is the control as the boxes
+  // inside it cut it, so a control the box itself cuts in half still needs the scroll to bring all of it clear
   const canClear = (el, r, bar) => {
     const q = bar.getBoundingClientRect()
     const { chain, mode } = clipChain(el)
@@ -1278,14 +1280,17 @@ export function collectControls(win, scope, exceptions) {
     return scrollers.some((s) => {
       const up = s.scrollTop
       const down = Math.max(0, s.scrollHeight - s.clientHeight - s.scrollTop)
-      let [topS, bottomS] = [top0, bottom0]
+      let [topS, bottomS, m] = [top0, bottom0, r]
       if (s !== page) {
         const p = s.getBoundingClientRect()
         const cs = win.getComputedStyle(s)
-        topS = Math.max(topS, p.top + (parseFloat(cs.borderTopWidth) || 0))
-        bottomS = Math.min(bottomS, p.bottom - (parseFloat(cs.borderBottomWidth) || 0))
+        const edge = (side) => parseFloat(cs[`border${side}Width`]) || 0
+        const box = shownPart(s, { left: p.left, right: p.right, top: p.top + edge('Top'), bottom: p.bottom - edge('Bottom') })
+        topS = Math.max(topS, box.top)
+        bottomS = Math.min(bottomS, box.bottom)
+        m = shownPart(el, el.getBoundingClientRect(), s)
       }
-      return (r.height <= q.top - topS && r.bottom - q.top <= down) || (r.height <= bottomS - q.bottom && q.bottom - r.top <= up)
+      return (m.height <= q.top - topS && m.bottom - q.top <= down) || (m.height <= bottomS - q.bottom && q.bottom - m.top <= up)
     })
   }
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))

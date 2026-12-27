@@ -849,6 +849,8 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     ledge: place(600, 700, 400, 68), shelf: place(600, 400, 400, 368),
     crown: place(0, 0, 1024, 48), find: place(0, 4, 1024, 40), gem: place(600, 10, 120, 30),
     lip: place(600, 0, 400, 68), well: place(600, 0, 400, 368),
+    deep: place(600, 400, 400, 340), tail: place(600, 725, 120, 30), brim: place(600, 30, 400, 370), cap: place(600, 15, 120, 30),
+    rim: place(600, 700, 400, 68), hull: place(600, 400, 400, 368), core: place(600, 300, 400, 800), nest: place(600, 730, 120, 30),
   }
   const page = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null }
   const scroll = (el: Element, top: number) => Object.defineProperty(el, 'scrollTop', { value: top, configurable: true })
@@ -976,12 +978,12 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
   })
   // a fixed panel holding a scroll box, beside a fixed bar that holds a control of its own: the box brings `control`
   // clear only inside the part of it shown beside the bar
-  const panel = (box: string, at: number, bar: string, held: string, control: string) => {
+  const panel = (box: string, at: number, bar: string, held: string, control: string, length = 1000) => {
     document.body.innerHTML = `<aside id="card" style="position: fixed"><div id="${box}" style="overflow-x: hidden; overflow-y: auto"><button id="${control}">Send</button></div></aside>
 <footer id="${bar}" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="${held}">Sessions</button></footer>`
     const el = document.getElementById(box)!
     scroll(el, at)
-    Object.defineProperty(el, 'scrollHeight', { value: 1000, configurable: true })
+    Object.defineProperty(el, 'scrollHeight', { value: length, configurable: true })
     Object.defineProperty(el, 'clientHeight', { value: PLACES[box]!.height, configurable: true })
     onTop(bar)
     return coveredOf(control)
@@ -991,6 +993,33 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     expect(panel('shelf', 0, 'slot', 'sessions', 'send')).toEqual([{ x: 600, y: 730, width: 120, height: 30 }])
     expect(panel('lip', 200, 'crown', 'find', 'gem')).toEqual([])   // the box shows 48 to 68 below #crown: 20 for 30
     expect(panel('well', 200, 'crown', 'find', 'gem')).toEqual([{ x: 600, y: 10, width: 120, height: 30 }])
+  })
+  // #deep shows 400 to 740, so #tail (725 to 755) shows 725 to 740: freeing all of it above #slot takes 35 px of scroll
+  it('takes no fixed bar over a control its scroll box cuts in half when the box has too little left to scroll', () => {
+    expect(panel('deep', 300, 'slot', 'sessions', 'tail', 665)).toEqual([])   // 25 px left down: it stops 10 px under
+    expect(panel('deep', 300, 'slot', 'sessions', 'tail')).toEqual([{ x: 600, y: 725, width: 120, height: 15 }])
+  })
+  // #brim shows 30 to 400, so #cap (15 to 45) shows 30 to 45: freeing all of it below #crown takes 33 px of scroll
+  it('takes no fixed bar over a control cut in half at the top of its scroll box when the box has too little to scroll up', () => {
+    expect(panel('brim', 20, 'crown', 'find', 'cap')).toEqual([])   // 20 px left up: it stops 13 px under
+    expect(panel('brim', 40, 'crown', 'find', 'cap')).toEqual([{ x: 600, y: 30, width: 120, height: 15 }])
+  })
+  // a scroll box inside another: the inner box's band counts only where the outer box shows it
+  const nested = (outer: string) => {
+    document.body.innerHTML = `<aside id="card" style="position: fixed"><div id="${outer}" style="overflow-x: hidden; overflow-y: auto"><div id="core" style="overflow-x: hidden; overflow-y: auto"><button id="nest">Send</button></div></div></aside>
+<footer id="slot" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="sessions">Sessions</button></footer>`
+    for (const [id, at, size] of [[outer, 400, PLACES[outer]!.height], ['core', 0, 800]] as const) {
+      const el = document.getElementById(id)!
+      scroll(el, at)
+      Object.defineProperty(el, 'scrollHeight', { value: 2000, configurable: true })
+      Object.defineProperty(el, 'clientHeight', { value: size, configurable: true })
+    }
+    onTop('slot')
+    return coveredOf('nest')
+  }
+  it('takes no fixed bar where an outer scroll box shows less than the control of an inner one beside it', () => {
+    expect(nested('rim')).toEqual([])   // #rim shows 700 to 720 above #slot: 20 for 30, however far #core scrolls
+    expect(nested('hull')).toEqual([{ x: 600, y: 730, width: 120, height: 30 }])
   })
 
   const hide = 'overflow-x: hidden; overflow-y: hidden'

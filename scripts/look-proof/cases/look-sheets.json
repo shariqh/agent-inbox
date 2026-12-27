@@ -1,6 +1,6 @@
 {
   "name": "look-sheets",
-  "about": "Settings and the sheets over it, on this Mac and as the owner and a guest see studio's from another Mac: open Settings and measure it, open its guide sheet and measure the sheet, close both, then open the keyboard sheet and measure it, close it with Escape, and last search for an ask and measure its field and results list. The theme is never changed by a press.",
+  "about": "Settings and the sheets over it, on this Mac and as the owner and a guest see studio's from another Mac: open Settings and measure it, measure its guide button with the pointer on it, open its guide sheet and measure the sheet, close both, then open the keyboard sheet and measure it, and again with the pointer on its Show keys button, close it with Escape, and last search for an ask and measure its field and results list. The theme is never changed by a press.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".rail-badge.escalated", ".sc-asking", ".sc-bar [data-seg=\"waiting\"]", ".sp-approval-count", ".sp-asks-count", ".tab[data-tab=\"dashboard\"] .tab-count", ":is(.plan-seg, .pl-bar > i)[data-state=\"needs\"]"],
@@ -16,6 +16,9 @@
     { "do": "see", "selector": "#setup:not([hidden])" },
     { "do": "picture", "name": "settings" },
     { "do": "measure", "scope": "#setup, #topbar .page-heading, #gear", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "hover", "selector": "#setup [data-guide]" },
+    { "do": "picture", "name": "guide-hover" },
+    { "do": "measure", "scope": "#setup [data-guide]", "checks": ["contrast"] },
     { "do": "press", "selector": "#setup [data-guide]" },
     { "do": "see", "selector": "#guideSheet:not([hidden])" },
     { "do": "picture", "name": "guide" },
@@ -28,6 +31,9 @@
     { "do": "see", "selector": "#keyboardbox:not([hidden])" },
     { "do": "picture", "name": "keys" },
     { "do": "measure", "scope": "#keyboardbox", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "hover", "selector": "#keyboardHintsFromHelp" },
+    { "do": "picture", "name": "keys-hover" },
+    { "do": "measure", "scope": "#keyboardbox", "checks": ["contrast"] },
     { "do": "key", "key": "Escape" },
     { "do": "count", "selector": "#keyboardbox:not([hidden])", "equals": 0 },
     { "do": "press", "selector": "#search" },

@@ -1,6 +1,6 @@
 {
   "name": "home-today",
-  "about": "Today's Home, on this Mac and as the owner and a guest see studio's from another Mac: three asks and one board row waiting, two working sessions. Answer the soil ask and check that the other asks hold still while the page polls, that a guest never sees the kitchen project, then open the board row's Details and More and measure what they show, and last close More and measure the card's contrast with the pointer on a plain answer.",
+  "about": "Today's Home, on this Mac and as the owner and a guest see studio's from another Mac: three asks and one board row waiting, two working sessions. Answer the soil ask and check that the other asks hold still while the page polls, that a guest never sees the kitchen project, then open the board row's Details and More and measure what they show, measure More's contrast with the pointer on Decline, then close More and measure the card's contrast with the pointer on a plain answer, then the reply row's with the pointer on Send, the card's with the pointer on the recommended answer, whose key cap shows with keys hidden, and last the card's with keys shown.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".rail-badge.escalated", ".sc-asking", ".sc-bar [data-seg=\"waiting\"]", ".sp-approval-count", ".sp-asks-count", ".tab[data-tab=\"dashboard\"] .tab-count", ":is(.plan-seg, .pl-bar > i)[data-state=\"needs\"]"],
@@ -53,10 +53,26 @@
     { "do": "see", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.disposition-menu[open]" },
     { "do": "picture", "name": "more" },
     { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "hover", "selector": "#needsYouList .nrow.nrow-row .nrow-card .disposition-btn.decline" },
+    { "do": "picture", "name": "decline-hover" },
+    { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card details.disposition-menu", "checks": ["contrast"] },
     { "do": "press", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.disposition-menu > summary" },
     { "do": "count", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.disposition-menu[open]", "equals": 0 },
     { "do": "hover", "selector": "#needsYouList .nrow.nrow-row .nrow-card .opt-pill:not(.rec)" },
     { "do": "picture", "name": "hover" },
-    { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["contrast"] }
+    { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["contrast"] },
+    { "do": "hover", "selector": "#needsYouList .nrow.nrow-row .nrow-card .reply-row > button[data-press-control=\"send\"]" },
+    { "do": "picture", "name": "send-hover" },
+    { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card .reply-row", "checks": ["contrast"] },
+    { "do": "hover", "selector": "#needsYouList .nrow.nrow-row .nrow-card .opt-pill.rec" },
+    { "do": "picture", "name": "rec-hover" },
+    { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["contrast"] },
+    { "do": "see", "selector": "#needsYouList .nrow.nrow-row .nrow-card .opt-pill.rec[data-shortcut]" },
+    { "do": "key", "key": "f" },
+    { "do": "see", "selector": "html.keys-shown" },
+    { "do": "picture", "name": "keys-shown" },
+    { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["contrast"] },
+    { "do": "key", "key": "Escape" },
+    { "do": "count", "selector": "html.keys-shown", "equals": 0 }
   ]
 }

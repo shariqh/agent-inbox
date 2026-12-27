@@ -5767,9 +5767,12 @@ const REPLY_EDITOR_MAX_HEIGHT = 160
 
 function resizeReplyEditor(editor) {
   editor.style.height = 'auto'
-  const naturalHeight = editor.scrollHeight
-  if (naturalHeight > 0) editor.style.height = `${Math.min(naturalHeight, REPLY_EDITOR_MAX_HEIGHT)}px`
-  editor.style.overflowY = naturalHeight > REPLY_EDITOR_MAX_HEIGHT ? 'auto' : 'hidden'
+  // The field is border-box with a 1 px border (S33), and scrollHeight leaves the border out, so
+  // the border is added back; without it the text box is 2 px short and clips its last line.
+  const border = Math.max(0, editor.offsetHeight - editor.clientHeight)
+  const wanted = editor.scrollHeight + border
+  if (editor.scrollHeight > 0) editor.style.height = `${Math.min(wanted, REPLY_EDITOR_MAX_HEIGHT)}px`
+  editor.style.overflowY = wanted > REPLY_EDITOR_MAX_HEIGHT ? 'auto' : 'hidden'
 }
 
 function bindReplyEditor(editor, submit) {

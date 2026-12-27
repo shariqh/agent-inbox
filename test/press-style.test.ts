@@ -48,8 +48,11 @@ describe('the press feedback section of public/style.css (#669)', () => {
     expect(sent).toMatch(/opacity:\s*1/)
     expect(sent).not.toMatch(/accent|success/)
     expect(sent).not.toMatch(/animation/)
+    // the sending look is ink
     expect(rule('button[data-press="sending"]')).not.toMatch(/success/)
+    // the bar is gone once sent: a still bar along the bottom overhung the rounded corners in a real run
     expect(rules(block).some((r) => r.selector.trim() === 'button[data-press="sent"]::before')).toBe(false)
+    // an option pill also carries a tick at its right end, in the same pseudo-element, never in its label
     const tick = rule('button.opt-pill[data-press="sent"]::before')
     expect(tick).toMatch(/content:\s*'\\2713'/)
     expect(tick).toMatch(/justify-content:\s*flex-end/)

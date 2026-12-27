@@ -93,6 +93,9 @@ describe('fields (S23, K43)', () => {
       expect(r.body, r.selector).not.toMatch(/var\(--radius-control\)|var\(--app-border-strong\)/)
     }
   })
+  it('writes every field\'s placeholder in ink3, which reads 4.5 to 1 on the field fill in both themes', () => {
+    expect(rule(flat, ':is(input, textarea)::placeholder')).toBe('color: var(--app-text-soft);')
+  })
   it('draws the reply field on the field fill on Home too, and leaves the collapsed filter mark alone', () => {
     expect(rule(flat, '.nrow-card-compose .reply-input')).toBe('')
     expect(rule(flat, 'body.sidebar-collapsed #agentSelect:not(:has(option[value=""]:checked))')).toBe('border-color: var(--app-edge);\n  background: var(--app-inset);')
@@ -161,11 +164,12 @@ export const QUIET_PILLS: readonly string[] = [
   '.updates-actions .updates-review.updates-secondary', '.dash-focus-close', '.dash-focus-go', '.ms-btn', '.map-refresh',
   '.mar-more', '.chats-copy', '.keyboard-panel button', '.relay-settings button', '.connect-settings button',
   '.note-editor-actions button', '.find-slot > button', '.mac-approval-show', '.guide-button', '.guide-close', '.archive-stalled',
+  '.ask-icon',
 ]
 /** The quiet text buttons: a filter or view word in a header bar, with no edge and no fill. */
 export const QUIET_TEXT: readonly string[] = ['.header-toggle', '.relay-btn', '.queue-tools-toggle', '.triage-hold-show', '.show-more']
 /** A quiet pill on an inset ground takes the card fill: in dark the quiet fill equals the inset. */
-export const INSET_QUIET = '.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn'
+export const INSET_QUIET = '.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show'
 
 describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
   it('reads --app-outline nowhere in the app, and the token is gone', () => {
@@ -203,6 +207,14 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
     expect(declOf('.structured-code-copy', 'background')).toBe('var(--app-surface)')
     expect(rule(flat, ':is(.relay-card, .mission-node) .structured-code-copy')).toBe('background: var(--app-quiet);')
     expect(rule(flat, ':is(.relay-card, .mission-node) .structured-code-copy:hover')).toBe('background: var(--app-quiet-hover);')
+  })
+  it('steps a hand-off\'s quiet actions to the quiet hover, after the quieter actions\' hover at the same weight', () => {
+    const rest = ':is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button'
+    const quieterHover = ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover {'
+    expect(rule(flat, rest)).toBe('border-color: transparent; background: var(--app-quiet); color: var(--app-text);')
+    expect(rule(flat, `${rest}:hover`)).toBe('border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text);')
+    expect(css.indexOf(quieterHover)).toBeGreaterThan(-1)
+    expect(css.indexOf(`${rest}:hover {`)).toBeGreaterThan(css.indexOf(quieterHover))
   })
 })
 
@@ -272,8 +284,20 @@ describe('key caps (S26 changed by C2, S27)', () => {
     expect(rule(flat, ANSWER_CAP.replace('.opt-pill[', '.opt-pill.rec['))).toBe('background: var(--app-key-rec); box-shadow: var(--app-key-rec-shadow); color: var(--app-key-rec-ink);')
     expect(css.indexOf(`${ANSWER_CAP} {`)).toBeLessThan(SLICE)
   })
-  it('grows a tile with a cap by 4 px', () => {
-    expect(rule(flat, ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill[data-shortcut]')).toBe('min-height: 48px; padding-block: var(--sp-6px);')
+  it('gives a card\'s tile the cap\'s box whether or not the keyboard has numbered it: 48 px, 6 px, a 34 px column', () => {
+    const tile = rule(flat, ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill')
+    for (const d of ['display: grid;', 'grid-template-columns: minmax(0, 1fr) 34px;', 'grid-template-rows: auto auto;', 'gap: var(--sp-1) var(--sp-2);', 'min-height: 48px;', 'padding-block: var(--sp-6px);']) expect(tile).toContain(d)
+    expect(rule(flat, ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill .rec-tag')).toBe('grid-column: 1; grid-row: 2; justify-self: start; margin: 0;')
+    // no rule sizes or lays out a card's tile only once it is numbered
+    const numbered = allRules(css).filter((r) => /:is\(\.card[^)]*\) \.opt-pill(?:\.rec)?\[data-shortcut\](?!::)/.test(r.selector) || /^\.row-panel \.opt-pill/.test(r.selector))
+    for (const r of numbered) expect(r.body, r.selector).not.toMatch(/\b(?:min-height|padding|grid-template-columns|grid-template-rows|display):/)
+  })
+  it('keeps the session panel\'s chips the same width and centred whether or not they are numbered', () => {
+    expect(rule(flat, '.sp-ask .opt-pill')).toBe('display: grid; grid-template-columns: minmax(0, 1fr) var(--shortcut-room); gap: var(--sp-1) var(--sp-2); align-items: center;')
+    // after the numbered grid, whose column it replaces, and before the ask slice
+    const at = css.indexOf('\n.sp-ask .opt-pill {')
+    expect(at).toBeLessThan(SLICE)
+    expect(at).toBeGreaterThan(css.indexOf('\n.opt-pill[data-shortcut] {'))
   })
   it.each(['[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.floating-search-key', '.lb-shortcuts kbd'])('%s takes the hint material at 12 / 500', (selector) => {
     const body = rule(flat, selector)
@@ -291,8 +315,14 @@ describe('counts and the segmented control (S14, S29)', () => {
   it.each(['.queue-count', '.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a 12 px count pill', (selector) => {
     expect(rule(flat, selector)).toContain('font-size: var(--fs-small);')
   })
-  it.each(['.tab:is(:hover, [aria-selected="true"]) .tab-count', '#rail .rail-badge:not(.escalated)', '.project-disclosure-toggle .project-disclosure-count'])('gives every sidebar count a fill its ground does not have: %s', (selector) => {
+  it.each(['.tab:is(:hover, [aria-selected="true"]) .tab-count', '#rail .rail-tab:is(:hover, [aria-selected="true"]) .rail-badge:not(.escalated)', '.project-disclosure-toggle .project-disclosure-count'])('gives every sidebar count a fill its ground does not have: %s', (selector) => {
     expect(rule(flat, selector)).toBe('background: var(--app-bg);')
+  })
+  it('leaves a project count at rest on its grey pill, and gives the narrow menu\'s counts the page fill', () => {
+    expect(rule(flat, '#rail .rail-badge:not(.escalated)')).toBe('')
+    expect(rule(flat, '.rail-badge')).toBe('background: var(--app-count); color: var(--app-muted); font-size: var(--fs-small);')
+    const narrow = blocks(css).find((b) => b.head.startsWith('@media (max-width: 1279px)'))!
+    expect(rule(narrow.body, '#projectDisclosure #rail .rail-badge:not(.escalated)')).toBe('background: var(--app-bg);')
   })
   it('keeps the Home badge pink over the current tile', () => {
     expect(flat.indexOf('.tab:is(:hover, [aria-selected="true"]) .tab-count {')).toBeLessThan(flat.indexOf('.tab[data-tab="dashboard"] .tab-count {'))
@@ -320,4 +350,8 @@ describe('answers in a waiting plan step and on an inset (S42)', () => {
     expect(rule(flat, `${ON_INSET} .opt-pill.rec:hover`)).toBe('background: var(--app-step-answer-rec-hover);')
     expect(css.indexOf(`${ON_INSET} .opt-pill {`)).toBeLessThan(SLICE)
   })
+})
+
+describe('rows that hold still (S34)', () => {
+  it('keeps the Plan glyph inside the title line (S34)', () => expect(rule(flat, '.nrow-glyph')).toMatch(/font: inherit;[^}]*line-height: 1;/))
 })

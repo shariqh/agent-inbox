@@ -534,8 +534,9 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
    un-marking cannot un-tell them. Not var(--app-danger): nothing failed and nothing was
    lost — this is an explanation, not the .write-error slot beside it. */
 .handled-refusal { font-size: var(--fs-meta); color: var(--app-muted); white-space: normal; overflow-wrap: anywhere; }
-/* the mark's own block in the card, beside the annotation's. Green, because it is
-   the human reporting a thing DONE, where 📝 is them reporting words said. */
+/* the mark's own block in the card, beside the annotation's. Its words are ink; the
+   drawn green tick before them is the done mark, because it is the human reporting a
+   thing DONE, where 📝 is them reporting words said. */
 .handled-mark { color: var(--app-text); }
 .reply-block { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); background: var(--app-inset); }
 .outcome-block { font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-control); background: var(--app-inset); color: var(--app-text); }
@@ -1182,7 +1183,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   text-align: center;
 }
 .tab:is(:hover, [aria-selected="true"]) .tab-count { background: var(--app-bg); }
-.tab[data-tab="dashboard"] .tab-count { background: var(--app-badge-shine), var(--app-accent-mark); color: var(--app-on-mark); box-shadow: var(--app-badge-shadow); font-weight: 600; }
+.tab[data-tab="dashboard"] .tab-count { background: var(--app-accent-mark); background-image: var(--app-badge-shine); color: var(--app-on-mark); box-shadow: var(--app-badge-shadow); font-weight: 600; }
 #rail {
   position: static;
   top: auto;
@@ -1221,7 +1222,9 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .rail-dot:not(.project-disc) { width: 6px; height: 6px; margin-inline: var(--sp-1); }
 .rail-badge { background: var(--app-count); color: var(--app-muted); font-size: var(--fs-small); }
 .rail-badge.escalated { background: var(--app-accent-mark); color: var(--app-on-mark); font-weight: 600; }
-#rail .rail-badge:not(.escalated) { background: var(--app-bg); }
+/* A project count is a grey pill at rest on the sidebar's page fill; on the hovered or current tile,
+   whose fill is the count's own, it takes the page fill instead. */
+#rail .rail-tab:is(:hover, [aria-selected="true"]) .rail-badge:not(.escalated) { background: var(--app-bg); }
 .closed-fold > summary { border-top: 1px solid var(--app-border); color: var(--app-muted); opacity: 1; }
 .gear {
   display: flex;
@@ -1379,6 +1382,8 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
 #agentSelect { width: 100%; min-width: 0; min-height: 40px; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); font-size: var(--fs-meta); }
 .search-box { width: 100%; min-width: 0; padding: var(--sp-2) var(--sp-1); font: inherit; font-size: var(--fs-body); }
 .search-box::placeholder { color: var(--app-text-soft); }
+/* every field's placeholder reads at 4.5 to 1 on the field fill, in both themes */
+:is(input, textarea)::placeholder { color: var(--app-text-soft); }
 .search-box:focus { outline: none; }
 #agentSelect:focus { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .floating-search {
@@ -1615,6 +1620,7 @@ body.ask-front .inspector-resizer { display: block; }
   color: var(--app-text-soft);
   font: inherit;
   font-size: var(--fs-meta);
+  line-height: 1;
 }
 .chip { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); font-size: var(--fs-meta); }
 .chip > [aria-hidden="true"] { display: none; }
@@ -2089,7 +2095,9 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 }
 .dashboard-history-error { min-height: 120px; }
 .dashboard-activity-total { display: flex; align-items: baseline; }
-.dashboard-activity-total strong { font-size: var(--fs-display); font-weight: 500; line-height: 1.02; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+/* The figure's line is 1.02, about 4 px shorter each side than the face's ascent and descent at 46 px; the padding
+   holds them inside the box. */
+.dashboard-activity-total strong { padding-block: var(--sp-1); font-size: var(--fs-display); font-weight: 500; line-height: 1.02; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 /* #305: the Today ribbon. One thin swimlane per project; bars and markers are
    positioned by percentage. "Now" is a STATIC striped tail on a pseudo-element:
    nothing in the ribbon animates (#304: no infinite animation for activity). */
@@ -2147,7 +2155,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .nrow-card-session { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
 .nrow-show-agents { padding: 0; border: 0; background: none; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); font-weight: 600; cursor: pointer; text-decoration: underline; }
 /* #303's icons, an ask's Snooze, Pin and Open in Inbox in the session panel (#454) */
-.ask-icon { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1); font-size: var(--fs-meta); }
+.ask-icon { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .ask-icon svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.4; }
 /* #307 grown by #454, dashboard lanes design §3.6: the session panel, in the
    split it shares with the lanes (.dash-split, never inside a card a lens could
@@ -2860,7 +2868,11 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 body.sidebar-collapsed .tab[data-shortcut]::after,
 body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
 .opt-pill[data-shortcut] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); align-items: start; }
-:is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill[data-shortcut] { min-height: 48px; padding-block: var(--sp-6px); }
+/* The keyboard numbers an ask's answers only while that ask has the keyboard, and focus moves it, so a
+   press can number them between pointerdown and pointerup. The session panel's chips keep the cap's
+   room (the hint cap is 30 px wide) and centre their label and cap, numbered or not, so a cap that
+   comes or goes changes only paint. A card's tiles do the same in the ask slice. */
+.sp-ask .opt-pill { display: grid; grid-template-columns: minmax(0, 1fr) var(--shortcut-room); gap: var(--sp-1) var(--sp-2); align-items: center; }
 .opt-pill[data-shortcut]::after { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; }
 /* An answer's key cap (S26, C2): shown on every ask whether or not keys are shown. A pseudo-element is not
    reached by the border-box rule, so its size sets box-sizing, padding and border itself. The session
@@ -3171,7 +3183,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
 :where(body:has(#guideSheet:not([hidden]))) #needsYouList .nrow-card-compose > .actions { margin-top: var(--sp-2); justify-content: flex-start; pointer-events: auto; }
 /* A quiet pill on an inset takes the card fill (in dark the quiet fill equals the inset), and steps to the quiet
    hover fill; a destructive one keeps the card fill on hover and changes only its edge. */
-.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn { background: var(--app-surface); }
+.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show { background: var(--app-surface); }
 .relay-card .relay-open:hover, .mission-node .mission-node-open:hover, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle):hover, .sp-ask-actions button:hover, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec):hover, .sp-actions .launch-action:not(.danger):hover, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary, .connect-danger):hover, .ms-review .ms-card :is(.ms-btn, .ms-primary):hover, .sp-ask .disposition-btn:not(.decline):hover { background: var(--app-quiet-hover); }
 
 @media (max-width: 1279px) {
@@ -3528,6 +3540,8 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     letter-spacing: 0;
   }
   #projectDisclosure #rail .rail-badge { position: static; flex: 0 0 auto; margin-left: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-small); line-height: 17px; }
+  /* the narrow project menu sits on the card fill, which is the count's own in light */
+  #projectDisclosure #rail .rail-badge:not(.escalated) { background: var(--app-bg); }
   #projectDisclosure #rail .rail-filter { width: 100%; flex: 0 0 auto; margin: 0 0 var(--sp-1); }
   #projectDisclosure #rail .closed-fold { width: 100%; flex: 0 0 auto; margin: 0; }
   .workspace-shell { margin-left: 0; }
@@ -3843,7 +3857,11 @@ body.hub-reconnecting #status { display: none; }
    in full under it, wrapped, never cut: the person decides from that text. */
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .options { flex-direction: column; align-items: stretch; }
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .option { width: 100%; }
-:is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill { width: 100%; min-height: 44px; font-size: var(--fs-lead); font-weight: 600; line-height: 1.3; }
+:is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill { display: grid; grid-template-columns: minmax(0, 1fr) 34px; grid-template-rows: auto auto; gap: var(--sp-1) var(--sp-2); align-items: start; width: 100%; min-height: 48px; padding-block: var(--sp-6px); font-size: var(--fs-lead); font-weight: 600; line-height: 1.3; }
+/* An answer tile keeps one box whether or not the keyboard has numbered it (C2's cap, 34 px, spans both
+   rows): an unnumbered tile keeps the cap's column and the second row empty, so a press that numbers
+   the tiles between pointerdown and pointerup moves nothing. */
+:is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill .rec-tag { grid-column: 1; grid-row: 2; justify-self: start; margin: 0; }
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-detail { display: block; min-width: 0; margin: var(--sp-1) 0 0; padding: 0 var(--sp-1); overflow-wrap: anywhere; color: var(--app-muted); font-size: var(--fs-body); line-height: 1.4; }
 /* The answer area. The context editor waits out of sight, still in the DOM and focusable, until the person
    has worked in this ask's answer area (app.js marks it .shown after a click or on keyboard focus) or it
@@ -3859,6 +3877,7 @@ body.hub-reconnecting #status { display: none; }
 :is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm) { border-color: transparent; background: transparent; color: var(--app-muted); }
 :is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button { border-color: transparent; background: var(--app-quiet); color: var(--app-text); }
 :is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-inset); color: var(--app-text); }
+:is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
 /* The Inbox list row at rest is one line: the project dot, the title, the change marker, a chip that says
    something other than "waiting on you", and the short age. The rest is in the open card, and every part
    stays in the DOM. Scoped to the row's own lines: the open card under it and the session panel reuse
@@ -4020,11 +4039,6 @@ body.hub-reconnecting #status { display: none; }
 #boards .board-table tr:has(> .row-glyph.step-done) .row-label { color: var(--app-text-soft); }
 #boards .board-table .row-glyph :is(.step-mark) { font-size: var(--fs-meta); }
 #boards .answer-btn { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
-/* An option keeps one layout whether or not the keyboard has numbered it. A press gives the step the
-   keyboard, and the numbering used to move "recommended" to its own line: everything below shifted
-   between the press and its release. */
-.row-panel .opt-pill { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); align-items: start; }
-.row-panel .opt-pill .rec-tag { grid-column: 1; grid-row: 2; justify-self: start; margin: 0; }
 .stalled-fold { margin-top: var(--sp-5); padding: 0 var(--sp-5); border: 0; border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .stalled-fold > summary { display: flex; min-height: 52px; align-items: center; gap: var(--sp-2); cursor: pointer; }
 .stalled-title { margin: 0; color: var(--app-muted); font-size: var(--fs-body); font-weight: 600; }
@@ -4039,7 +4053,7 @@ body.hub-reconnecting #status { display: none; }
 #boards .stalled-fold > .board[open] { padding-inline: var(--sp-4); }
 /* the Stalled fold is a card, so an expanded plan in it takes the second step: an inset, which also marks
    where it ends now that the rules on either side of it are transparent */
-#boards .stalled-fold > .board[data-form="full"] { background: var(--app-inset); box-shadow: none; }
+#boards .stalled-fold > .board[data-form="full"] { border-radius: var(--radius-tile); background: var(--app-inset); box-shadow: none; }
 @container (max-width: 560px) {
   .plan-line { gap: var(--sp-2); }
   .plan-line .board-title { min-width: 6em; flex: 1 1 0; }

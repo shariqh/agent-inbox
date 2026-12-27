@@ -53,7 +53,7 @@ describe('option details (UX ask, point 2)', () => {
     expect(rule(`${scope} .options:not(.comparing) .opt-detail`)).toBe('')
     expect(rule(`${scope} .opt-detail`)).toMatch(/display:\s*block/)
     expect(rule(`${scope} .opt-detail`)).toMatch(/font-size:\s*var\(--fs-body\)/)
-    expect(rule(`${scope} .opt-pill`)).toMatch(/min-height:\s*44px;[^}]*font-size:\s*var\(--fs-lead\);[^}]*font-weight:\s*600/)
+    expect(rule(`${scope} .opt-pill`)).toMatch(/min-height:\s*48px;[^}]*font-size:\s*var\(--fs-lead\);[^}]*font-weight:\s*600/)
     expect(block).not.toMatch(/\.sp-ask/)
   })
 

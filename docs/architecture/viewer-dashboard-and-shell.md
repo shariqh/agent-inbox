@@ -27,7 +27,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
 
 - Type and spacing come from the `--fs-*`, `--sp-*` and `--lane-gap` tokens in `:root` (table in
   `DESIGN.md` Typography); new CSS takes a token, not a literal size. The Dashboard's region
-  headers (`.dashboard-card h2`) are `--fs-page` at weight 650 and the grid's regions are
+  headers (`.dashboard-card h2`) are `--fs-page` at weight 600 and the grid's regions are
   `--lane-gap` apart; the `operations-desk` container under 900px sets `--lane-gap: 40px` on
   `.dashboard-grid` and the headers to `--fs-ask-title`. Pinned in `test/dashboard-tokens.test.ts`.
 - **Home** (UX pass, slice 2) is one page: the tab `dashboard`, named Home with a house

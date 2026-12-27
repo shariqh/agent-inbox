@@ -208,6 +208,14 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
     expect(rule(flat, ':is(.relay-card, .mission-node) .structured-code-copy')).toBe('background: var(--app-quiet);')
     expect(rule(flat, ':is(.relay-card, .mission-node) .structured-code-copy:hover')).toBe('background: var(--app-quiet-hover);')
   })
+  it('steps a hand-off\'s quiet actions to the quiet hover, after the quieter actions\' hover at the same weight', () => {
+    const rest = ':is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button'
+    const quieterHover = ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover {'
+    expect(rule(flat, rest)).toBe('border-color: transparent; background: var(--app-quiet); color: var(--app-text);')
+    expect(rule(flat, `${rest}:hover`)).toBe('border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text);')
+    expect(css.indexOf(quieterHover)).toBeGreaterThan(-1)
+    expect(css.indexOf(`${rest}:hover {`)).toBeGreaterThan(css.indexOf(quieterHover))
+  })
 })
 
 /** The destructive buttons at rest: a quiet pill with red words and no visible edge. */

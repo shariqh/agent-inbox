@@ -3873,6 +3873,7 @@ body.hub-reconnecting #status { display: none; }
 :is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm) { border-color: transparent; background: transparent; color: var(--app-muted); }
 :is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button { border-color: transparent; background: var(--app-quiet); color: var(--app-text); }
 :is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-inset); color: var(--app-text); }
+:is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
 /* The Inbox list row at rest is one line: the project dot, the title, the change marker, a chip that says
    something other than "waiting on you", and the short age. The rest is in the open card, and every part
    stays in the DOM. Scoped to the row's own lines: the open card under it and the session panel reuse

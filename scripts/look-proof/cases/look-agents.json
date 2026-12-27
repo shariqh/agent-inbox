@@ -48,10 +48,10 @@
   ],
   "exceptions": {
     "contrast": [
-      { "selector": ".nrow.answered .project-disc", "reason": "A kept dim: an answered row is drawn at .7 opacity, which takes its disc under 3 to 1 and its letter under 4.5 to 1; it leaves with the other kept dims at the proof tool's last step." }
+      { "selector": ".nrow.answered .project-disc", "reason": "A kept dim (answered row): an answered row is drawn at .7 opacity, which takes its disc under 3 to 1 and its letter under 4.5 to 1. The owner sees it with the pictures and can ask for it to lose its dim." }
     ],
     "colours": [
-      { "selector": ".nrow.answered .project-disc", "reason": "A kept dim: an answered row is drawn at .7 opacity, which blends its disc's fill with the row under it; it leaves with the other kept dims at the proof tool's last step." }
+      { "selector": ".nrow.answered .project-disc", "reason": "A kept dim (answered row): an answered row is drawn at .7 opacity, which blends its disc's fill with the row under it. The owner sees it with the pictures and can ask for it to lose its dim." }
     ],
     "cvd": [
       { "a": ".project-disc[data-slot=\"1\"]:not(.nrow.answered *)", "b": ".brand-mark", "themes": ["dark"], "reason": "Told to the owner before they chose these colours: teal and pink are close for green-blind eyes (deuteranopia); a disc is also a letter." },

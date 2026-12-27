@@ -1001,6 +1001,35 @@ describe('KEPT_DIMS', () => {
     for (const kind of KEPT_DIM_KINDS) expect(KEPT_DIMS[kind].reason, kind).not.toMatch(/later step|last step|until the proof tool/i)
   })
 
+  it('no case exception promises a later step', () => {
+    for (const name of CASES) {
+      for (const check of ['contrast', 'clip', 'overlap', 'colours', 'cvd'] as const) {
+        const list = ((LOADED[name]!.exceptions ?? {}) as Record<string, { reason: string }[] | undefined>)[check] ?? []
+        for (const { reason } of list) expect(reason, `${name} ${check}`).not.toMatch(/later step|last step|leaves? in look\/1-|until the proof tool/i)
+      }
+    }
+  })
+
+  it('ties each kept-dim exception to a kind', () => {
+    const found: string[][] = []
+    for (const name of CASES) {
+      for (const check of ['contrast', 'clip', 'overlap', 'colours', 'cvd'] as const) {
+        const list = ((LOADED[name]!.exceptions ?? {}) as Record<string, { selector?: string; reason: string }[] | undefined>)[check] ?? []
+        for (const { selector, reason } of list) {
+          if (!reason.startsWith('A kept dim')) continue
+          const kind = /^A kept dim \(([^)]+)\): /.exec(reason)?.[1]
+          expect(kind, `${name} ${check} ${selector}`).toBeDefined()
+          expect(KEPT_DIM_KINDS as readonly string[], `${name} ${check} ${selector}`).toContain(kind)
+          found.push([name, check, selector!, kind!])
+        }
+      }
+    }
+    expect(found).toEqual([
+      ['look-agents', 'contrast', '.nrow.answered .project-disc', 'answered row'],
+      ['look-agents', 'colours', '.nrow.answered .project-disc', 'answered row'],
+    ])
+  })
+
   it('expects of each combination its TODAY list and its kept dims, and nothing else', () => {
     expect(expectedOf(['home-today-this-mac-dark-1440x900'])).toEqual({ 'home-today-this-mac-dark-1440x900': [] })
     const agents = expectedOf(['look-agents-this-mac-light-1440x900'])['look-agents-this-mac-light-1440x900']!
@@ -1015,11 +1044,30 @@ describe('KEPT_DIMS', () => {
 })
 
 describe('README', () => {
-  it('numbers sixteen things only a person can check, and says sixteen', () => {
+  it('numbers seventeen things only a person can check, and says seventeen', () => {
     const start = README.indexOf('## What only a person can check')
     const part = README.slice(start, README.indexOf('\n## ', start + 1))
-    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 16 }, (_, i) => i + 1))
-    expect(part).toMatch(/These\s+sixteen\s+things/)
+    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 17 }, (_, i) => i + 1))
+    expect(part).toMatch(/These\s+seventeen\s+things/)
+    const last = part.slice(part.indexOf('\n17. **')).replace(/\s+/g, ' ')
+    expect(last).toContain('kept dim')
+    expect(last).toContain('both themes')
+  })
+  it('lists each kind of kept dim with its reason and its count of lines', () => {
+    const start = README.indexOf('## Dims kept on purpose')
+    expect(start).toBeGreaterThan(-1)
+    const part = README.slice(start, README.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ')
+    for (const kind of KEPT_DIM_KINDS) {
+      const n = Object.values(KEPT_DIMS[kind].lines).reduce((total, list) => total + list.length, 0)
+      const reason = KEPT_DIMS[kind].reason.replace(/\s+/g, ' ')
+      expect(part, kind).toContain(n === 0 ? `- **${kind}**, no line: ${reason}` : `- **${kind}**, ${n} lines: ${reason}`)
+    }
+    expect(part).toContain('.nrow.answered .project-disc')
+    expect(part).toContain('https://www.w3.org/TR/WCAG22/#contrast-minimum')
+    expect(part).toContain('part of an inactive user interface component')
+    const header = readFileSync(join(REPO, 'test', 'look-proof-live.test.ts'), 'utf8').split(/^import /m)[0]!
+    expect(README).not.toMatch(/proof tool's last step|named later step/)
+    expect(header).not.toMatch(/proof tool's last step|named later step/)
   })
   it('names the live tests of the clip and overlap rules, and leaves dots and bars to the tool', () => {
     const start = README.indexOf('## What the clip and overlap checks count')

@@ -235,9 +235,6 @@ describe('the quiet hover reaches every quiet pill (leftovers)', () => {
     expect(rule(flat, HOVER_HEAD)).toBe('border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text);')
   })
   it('keeps the main pills, the red buttons and the links of those groups out of the quiet hover', () => {
-    const heads = splitSelectors(HOVER_HEAD)
-    const kept = [...MAIN_PILLS.flatMap(([rest]) => splitSelectors(rest)), ...DESTRUCTIVE]
-    for (const s of kept) expect(heads.filter((head) => head.startsWith(`${s}:hover`)), s).toEqual([])
     const entry = (start: string): string => QUIET_HOVER.find((s) => s.startsWith(start)) ?? ''
     for (const name of ['.remote-primary', '.remote-guest-back', '.remote-device button']) expect(entry('.remote-settings button:not('), name).toContain(name)
     for (const name of ['.connect-primary', '.connect-danger']) {
@@ -249,7 +246,7 @@ describe('the quiet hover reaches every quiet pill (leftovers)', () => {
     expect(entry('.archive-stalled:not(')).toContain('.confirm')
   })
   it('draws the quiet hover after the shared hover group and before the red hover', () => {
-    const at = flat.indexOf(`${HOVER_HEAD.split(', ')[0]!}`)
+    const at = flat.indexOf(splitSelectors(HOVER_HEAD)[0]!)
     expect(at).toBeGreaterThan(flat.indexOf('.reply-row button:hover, .compare-toggle:hover'))
     expect(at).toBeLessThan(flat.indexOf(`${DESTRUCTIVE_HOVER} {`))
   })

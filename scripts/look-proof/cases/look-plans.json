@@ -1,6 +1,6 @@
 {
   "name": "look-plans",
-  "about": "Plans, on this Mac and as the owner and a guest see studio's from another Mac: one plan with a step of every status, done steps shown, opened full by a press on its summary; a guest sees the owner's approval step as someone else's. Open a step's detail, then the answers of a step waiting on the reader and hover its plain answer, then the archived plans, then Plan flow, and measure each (Plan flow alone, as it covers the page).",
+  "about": "Plans, on this Mac and as the owner and a guest see studio's from another Mac: one plan with a step of every status, done steps shown, opened full by a press on its summary; a guest sees the owner's approval step as someone else's. Open a step's detail, then the answers of a step waiting on the reader and hover its plain answer, then its recommended answer, and show the keys over its panel, then the archived plans, then Plan flow, and measure each (Plan flow alone, as it covers the page).",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".rail-badge.escalated", ".sc-asking", ".sc-bar [data-seg=\"waiting\"]", ".sp-approval-count", ".sp-asks-count", ".tab[data-tab=\"dashboard\"] .tab-count", ":is(.plan-seg, .pl-bar > i)[data-state=\"needs\"]"],
@@ -45,6 +45,15 @@
     { "do": "hover", "selector": "#boards tr.board-row.needs-answer.open + tr.row-panel-row:not([hidden]) .opt-pill:not(.rec)" },
     { "do": "picture", "name": "answer-hover" },
     { "do": "measure", "scope": "body", "checks": ["contrast"] },
+    { "do": "hover", "selector": "#boards tr.board-row.needs-answer.open + tr.row-panel-row:not([hidden]) .opt-pill.rec" },
+    { "do": "picture", "name": "rec-hover" },
+    { "do": "measure", "scope": "#boards tr.board-row.needs-answer.open + tr.row-panel-row:not([hidden])", "checks": ["contrast"] },
+    { "do": "press", "selector": "#keyboardHints" },
+    { "do": "see", "selector": "html.keys-shown" },
+    { "do": "picture", "name": "keys-shown" },
+    { "do": "measure", "scope": "#boards tr.board-row.needs-answer.open + tr.row-panel-row:not([hidden])", "checks": ["contrast"] },
+    { "do": "press", "selector": "#keyboardHints" },
+    { "do": "count", "selector": "html.keys-shown", "equals": 0 },
     { "do": "press", "selector": "#plans-archived-summary" },
     { "do": "wait", "polls": 1 },
     { "do": "see", "selector": "#boards details.archived-fold[open] details.board.archived" },

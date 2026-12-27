@@ -90,9 +90,11 @@ const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>)
 )
 
 // look-plans: the plan full (plans), a step's detail open (step), a waiting step's answers open too (answers), the
-// pointer on its plain answer (answer-hover, contrast only), the archived plans open (archived), and Plan flow (flow).
-// Every state but flow is measured over the whole page, and a panel once open stays open, so most findings repeat from
-// state to state; flow measures Plan flow alone (#missionbox), which covers the page with a scrim. Since step 13 a
+// pointer on its plain answer (answer-hover, contrast only), then on its recommended answer (rec-hover) and Show keys on
+// (keys-shown), each measuring the open panel alone for contrast, the archived plans open (archived), and Plan flow
+// (flow). Every state but rec-hover, keys-shown and flow is measured over the whole page, and a panel once open stays
+// open, so most findings repeat from state to state; flow measures Plan flow alone (#missionbox), which covers the page
+// with a scrim. Since step 13 a
 // step's open button, the archived plan's summary and Plan flow's empty result are solid grey steps and pass, and since
 // step 15 a guest's step note, which names whose step it is, fits its 12em column at 1000x700, so the views find the same
 const PLAN_OPEN = ['step', 'answers', 'archived'] // a step's panel is open
@@ -256,10 +258,12 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     // the guest's page holds no kitchen card, by the selector the other views prove matches one
     const kitchen = combo.steps.filter((s) => s.do === 'count' && s.selector === KITCHEN.selector)
     expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
-    // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open
-    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(5).fill([true, true]))
-    // the pointer stood on Decline in More, on a plain answer and on Send, each for its own measure
-    expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true, true, true])
+    // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open, and
+    // Show keys was turned on and off again
+    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(7).fill([true, true]))
+    // the pointer stood on Decline in More, on a plain answer, on Send and on the recommended answer, each for its own
+    // measure
+    expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true, true, true, true])
     // each measure of the whole card found its text; More and the reply row, measured alone, hold fewer words, and the
     // tool fails a contrast check that found none
     for (const measure of combo.steps.filter((s) => s.do === 'measure' && s.scope === HOME_CARD)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)

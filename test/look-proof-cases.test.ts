@@ -804,8 +804,9 @@ describe('home-today.json', () => {
     const c = loadCase(file)
     const sees = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'see').map((s) => s.selector)
     const answered = '#needsYouList .nrow.answered[data-card-id="{soil}"]'
-    // and, in every view, the board row's Details and More open
-    const open = ['details.card-context[open]', 'details.disposition-menu[open]'].map((d) => `#needsYouList .nrow.nrow-row .nrow-card ${d}`)
+    // and, in every view, the board row's Details and More open, its recommended answer's key cap, and Show keys on
+    const open = ['details.card-context[open]', 'details.disposition-menu[open]', '.opt-pill.rec[data-shortcut]']
+      .map((d) => `#needsYouList .nrow.nrow-row .nrow-card ${d}`).concat('html.keys-shown')
     expect(sees('this-mac')).toEqual([answered, KITCHEN, ...open])
     expect(sees('guest')).toEqual([answered, 'html[data-guest]', ...open])
     expect(sees('other-mac')).toEqual([answered, '.brand-copy small', KITCHEN, ...open])
@@ -841,6 +842,7 @@ describe('home-today.json', () => {
     expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
       'press', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
       'hover', 'picture decline-hover', 'measure', 'press', 'count', 'hover', 'picture hover', 'measure', 'hover', 'picture send-hover', 'measure',
+      'hover', 'picture rec-hover', 'measure', 'see', 'press', 'see', 'picture keys-shown', 'measure', 'press', 'count',
     ])
   })
 
@@ -856,6 +858,9 @@ describe('home-today.json', () => {
       { do: 'count', selector: `${card} details.card-context[open]`, equals: 0 },
       { do: 'see', selector: `${card} details.disposition-menu[open]` },
       { do: 'count', selector: `${card} details.disposition-menu[open]`, equals: 0 },
+      { do: 'see', selector: `${card} .opt-pill.rec[data-shortcut]` },
+      { do: 'see', selector: 'html.keys-shown' },
+      { do: 'count', selector: 'html.keys-shown', equals: 0 },
     ])
     const before = (name: string) => steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]
     expect(before('details')).toBe(checks[0])
@@ -867,7 +872,7 @@ describe('home-today.json', () => {
     expect(steps.find((s) => s.do === 'measure')?.scope).toBe('body')
   })
 
-  it('hovers Decline, a plain answer and Send, and measures their contrast', () => {
+  it('hovers Decline, a plain answer, Send and the recommended answer, and measures their contrast', () => {
     const card = '#needsYouList .nrow.nrow-row .nrow-card'
     const steps = loadCase(file).steps as Array<{ do: string; selector?: string; scope?: string; checks?: string[] }>
     const hover = steps.filter((s) => s.do === 'hover')
@@ -875,8 +880,9 @@ describe('home-today.json', () => {
       { do: 'hover', selector: `${card} .disposition-btn.decline` },
       { do: 'hover', selector: `${card} .opt-pill:not(.rec)` },
       { do: 'hover', selector: `${card} .reply-row > button[data-press-control="send"]` },
+      { do: 'hover', selector: `${card} .opt-pill.rec` },
     ])
-    expect(steps.at(-1)).toEqual({ do: 'measure', scope: `${card} .reply-row`, checks: ['contrast'] })
+    expect(steps.at(-1)).toEqual({ do: 'count', selector: 'html.keys-shown', equals: 0 })
   })
 })
 
@@ -999,8 +1005,8 @@ describe('look-plans.json', () => {
   it('takes its pictures in order, each after a see that proves its surface', () => {
     const steps = loadCase(file).steps as Loose[]
     const pictures = steps.filter((s) => s.do === 'picture').map((s) => s.name)
-    expect(pictures).toEqual(['plans', 'step', 'answers', 'answer-hover', 'archived', 'flow'])
-    for (const name of pictures.filter((n) => n !== 'answer-hover')) {
+    expect(pictures).toEqual(['plans', 'step', 'answers', 'answer-hover', 'rec-hover', 'keys-shown', 'archived', 'flow'])
+    for (const name of pictures.filter((n) => n !== 'answer-hover' && n !== 'rec-hover')) {
       expect(steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]!.do, name).toBe('see')
     }
   })

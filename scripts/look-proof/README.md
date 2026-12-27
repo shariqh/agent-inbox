@@ -225,8 +225,11 @@ Each finding is named with the state it shows in, which is also the picture to f
 (the first picture, measured over the whole page), `details` (the board row's card with its Details
 open), `more` (the same card with its More open instead), `decline-hover` (More alone, with the
 pointer on its `Decline`, measured for contrast), `hover` (the card with More closed again and the
-pointer on its plain answer, `Wait`, measured for contrast) and `send-hover` (the card's reply row
-alone, with the pointer on `Send`, measured for contrast). A measure of the card
+pointer on its plain answer, `Wait`, measured for contrast), `send-hover` (the card's reply row
+alone, with the pointer on `Send`, measured for contrast), `rec-hover` (the card with the pointer on
+its recommended answer, `Order now`, measured for contrast; the case then sees that answer's key cap
+drawn while keys are hidden) and `keys-shown` (the card with `Show keys` on, measured for contrast;
+the case turns it off again and counts it off). A measure of the card
 alone would pass with both closed, since the card's own text and controls are always shown, so the
 case sees each one `[open]` before its picture and counts Details closed again before it opens More,
 and More closed again before the hover.
@@ -268,9 +271,12 @@ case's `storage`), and an archived plan, `Autumn plan`. The case opens the plan 
 its summary and sees one step of each status before it measures. Each finding is named with its
 state: `plans` (the plan full), `step` (the in-progress step's detail open), `answers` (the answers
 of `Order seeds`, a step waiting on the reader, open too), `answer-hover` (the pointer on its plain
-answer, `Wait`, measured for contrast only), `archived` (the archived plans open) and `flow` (Plan
-flow open over the page). Every state but `flow` is measured over the whole page, and a step's
-panel stays open once opened, so most findings repeat from one state to the next. Plan flow covers
+answer, `Wait`, measured for contrast only), `rec-hover` (the pointer on its recommended answer,
+`Order now`, with the open panel measured alone for contrast), `keys-shown` (`Show keys` on, the
+open panel measured alone for contrast, then turned off again), `archived` (the archived plans open)
+and `flow` (Plan flow open over the page). Every state but `rec-hover`, `keys-shown` and `flow` is
+measured over the whole page, and a step's panel stays open once opened, so most findings repeat
+from one state to the next. Plan flow covers
 the page with a scrim, so `flow` measures Plan flow alone (`#missionbox`, which holds its scrim, its
 dialog and its step detail): the page under it cannot be used, and the state before measured it. In
 the guest view the owner's approval step, `Approve the budget`, is someone else's

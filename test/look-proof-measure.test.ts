@@ -604,14 +604,11 @@ describe('colour meaning', () => {
       light,
     )
     expect(wash.unmeasured).toEqual([])
-    expect(wash.failures).toHaveLength(1)
-    expect(wash.failures[0].colour).toMatch(/^rgb\(/)
-    expect(wash.failures[0].properties).toEqual(['background-image'])
+    expect(wash.failures).toEqual([{ path: 'div > span', colour: expect.stringMatching(/^rgb\(/), properties: ['background-image'] }])
     // translucent neutral words over pink are judged as the blend they show, as before
     const words = offMeaning([entry({ property: 'color', colour: [0, 0, 0, 0.34], backgrounds: [pink] })], {}, light)
     expect(words.unmeasured).toEqual([])
-    expect(words.failures).toHaveLength(1)
-    expect(words.failures[0].properties).toEqual(['color'])
+    expect(words.failures).toEqual([{ path: 'div > span', colour: expect.stringMatching(/^rgb\(/), properties: ['color'] }])
     // a translucent neutral over backgrounds that never become opaque is reported unmeasured, in any property
     for (const property of ['background-color', 'background-image']) {
       expect(

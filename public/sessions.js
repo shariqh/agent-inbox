@@ -354,9 +354,10 @@ function attributeAsks(cards, { asks, boards, working, nowMs, viewer = null }) {
     const shown = card.base === 'working' && card.row && !card.unreported ? linkedPlan(card.row, boards, working) : null
     const plan = shown && planOwner.get(shown.id) === card ? shown
       : own.reduce((best, board) => (!best || String(board.updated_at ?? '') > String(best.updated_at ?? '') ? board : best), null)
-    // M16: the bar draws the plan's steps in step order (`states`); `planBar`'s
-    // counts stay for the bar's words
-    card.plan = plan ? { ...planBar(plan, nowMs, viewer), states: planStepStates(plan, nowMs, viewer).states } : null
+    // M16: the bar draws the plan's steps in step order (`states`), and its words
+    // come from the same `counts`, so a missing step is named missing in both
+    const steps = plan ? planStepStates(plan, nowMs, viewer) : null
+    card.plan = plan ? { ...planBar(plan, nowMs, viewer), states: steps.states, counts: steps.counts } : null
   }
   for (const entry of asks) {
     const owner = entry.kind === 'item' ? bySession.get(entry.item?.session) : planOwner.get(entry.board?.id)

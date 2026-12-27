@@ -274,7 +274,7 @@ describe('design/look-tokens.json matches public/style.css', () => {
     expect(leavingMarks(look)).toEqual(LEAVING)
   })
 
-  it('writes each leaving alias as var() of the role it stands for', () => {
+  it('marks no token as leaving, and writes any leaving alias as var() of its role in the light block only', () => {
     for (const [name, value] of Object.entries(ALIASES)) {
       expect(blocks.light[name], name).toBe(value)
       expect(blocks.dark[name], `${name} in the dark block`).toBeUndefined()

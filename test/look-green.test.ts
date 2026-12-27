@@ -168,6 +168,7 @@ const FAMILY_TOKENS: Record<string, string[]> = {
   pink: ['--app-accent-mark', '--app-accent-soft', '--app-needs-dot'],
   green: ['--app-success', '--app-success-soft', '--app-partly', '--app-half'],
   red: ['--app-danger', '--app-missing-dots'],
+  project: ['--app-p1', '--app-p2', '--app-p3', '--app-p4', '--app-p5', '--app-p6', '--app-p-stone', '--app-p1-band', '--app-p2-band', '--app-p3-band', '--app-p4-band', '--app-p5-band', '--app-p6-band', '--app-p-stone-band'],
 }
 const caseFile = (name: string): string => `scripts/look-proof/cases/${name}.json`
 

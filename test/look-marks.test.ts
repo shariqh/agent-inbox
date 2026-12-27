@@ -3,7 +3,7 @@
 // never resolves var(), so these tests read the stylesheet as text.
 import { describe, expect, it } from 'vitest'
 import { contrastRatio } from '../scripts/look-proof/measure.mjs'
-import { allRules, lookBlocks, readRepo, resolveVar, rule, stripComments, topLevel } from './look-css.js'
+import { allRules, lookBlocks, readRepo, readersOf, resolveVar, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
@@ -63,4 +63,8 @@ describe('the ribbon\'s quiet bars (M13)', () => {
       expect(contrastRatio(rgb(hex(tokenOf(slot))), rgb(hex('--app-inset'))), `${theme} ${slot} ring on track`).toBeGreaterThanOrEqual(3)
     }
   })
+})
+
+describe('the project family in the allow tables (P14)', () => {
+  it('lists the slot rules as the project family\'s readers', () => expect(readersOf(css, ['--app-p1'])).toEqual(['[data-slot="1"]']))
 })

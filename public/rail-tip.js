@@ -1,0 +1,63 @@
+// The rail's one name tip (release 2, R9). The rail shows icons and project letters, so every
+// button there carries its name in `data-tip` and, for a place, its keys in `data-keys`. One fixed
+// `#railTip` shows them beside the button under the pointer or the keyboard focus, 10 px to its
+// right, and leaves on blur, pointer leave, Escape and a scroll of `#rail`.
+//
+// The tip is `aria-hidden`: a button's own accessible name already says what the tip says. Its
+// Escape listener never prevents or stops the key, so a dialog's own Escape still runs. No timers:
+// it shows and hides on the event itself.
+
+/** The `[data-tip]` element inside `rail` that holds `node`, or null. */
+function tipped(rail, node) {
+  const el = node instanceof Element ? node.closest('[data-tip]') : null
+  return el && rail.contains(el) ? el : null
+}
+
+export function installRailTip({ rail, tip }) {
+  tip.setAttribute('aria-hidden', 'true')
+  let shownFor = null
+
+  const hide = () => {
+    tip.hidden = true
+    shownFor = null
+  }
+
+  const show = (el) => {
+    const name = el.getAttribute('data-tip') || ''
+    const keys = el.getAttribute('data-keys') || ''
+    tip.textContent = ''
+    tip.append(document.createTextNode(name))
+    if (keys) {
+      const kbd = document.createElement('kbd')
+      kbd.textContent = keys
+      tip.append(kbd)
+    }
+    tip.hidden = false
+    const rect = el.getBoundingClientRect()
+    tip.style.left = `${rect.right + 10}px`
+    tip.style.top = `${rect.top + rect.height / 2 - tip.offsetHeight / 2}px`
+    shownFor = el
+  }
+
+  const enter = (event) => {
+    const el = tipped(rail, event.target)
+    if (el) show(el)
+    else hide()
+  }
+
+  rail.addEventListener('focusin', enter)
+  rail.addEventListener('pointerover', enter)
+  rail.addEventListener('focusout', hide)
+  rail.addEventListener('pointerout', (event) => {
+    // moving between the parts of one button (its icon, its count) is not leaving it
+    if (shownFor && event.relatedTarget instanceof Node && shownFor.contains(event.relatedTarget)) return
+    hide()
+  })
+  // capture, so a handler that stops the key further in cannot leave the tip behind; never prevented
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !tip.hidden) hide()
+  }, true)
+  rail.querySelector('#rail')?.addEventListener('scroll', hide, { passive: true })
+
+  return { hide }
+}

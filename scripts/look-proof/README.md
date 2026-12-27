@@ -128,11 +128,16 @@ npm run test:look-proof
 
 # one case only, in every view it runs
 npm run test:look-proof -- -t "<case>"
+
+# the same run with forced colours emulated, its output in <out>/forced (see "Forced colours")
+node scripts/look-proof/proof.mjs run --forced --out "$TMPDIR/look-proof-out" \
+  --case scripts/look-proof/cases/home-today.json
 ```
 
 `run` takes `--case <file>` (default `cases/home-today.json`), once per case, and `--view` (`this-mac`,
 `other-mac`, `guest`), `--theme` (`dark`, `light`) and `--size` (`1440x900`, `1000x700`), each one
-or more times, to run fewer combinations. `--chrome <path>` names another Chrome. It prints one line
+or more times, to run fewer combinations. `--chrome <path>` names another Chrome. `--forced` runs
+the same combinations with forced colours emulated (see "Forced colours"); it takes no `--attach`. It prints one line
 per combination, `<id>: passed` or `<id>: failed: <first problem>`, each followed by how many
 samples it could not measure (`(0 unmeasured)`; the report lists them), then the run folder and the
 report, and exits 1 when anything failed.
@@ -621,7 +626,7 @@ check") and can ask for any dim to go; it then turns into an ink step in its own
 ## What only a person can check
 
 The cases above prove what the tool can reach: the page, in a real browser, with real input. These
-seventeen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
+eighteen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
 app and with the pictures of the build under test (pictures stay out of the repository). Each says
 what to look at and why the tool cannot.
 
@@ -699,9 +704,65 @@ what to look at and why the tool cannot.
     `look-dialogs` `review`), taken by hand for the rest. Why not the tool: whether a dim reads as
     receding on purpose, and not as broken, is a judgement of the picture, and a kind that no case
     shows has nothing to measure.
+18. **Forced colours on a real Windows theme**: on a Windows build, turn on a contrast theme and
+    look at a card, the Keys sheet, a menu, the launch dialog, the hub strip's switch and a plan's
+    step marks. The tool emulates one palette in Chrome.
 
 The archived-projects surfaces (the fold in the rail at 1440x900, the popover at 1000x700) are not
 on this list: `look-dialogs` reaches both.
+
+## Forced colours
+
+A forced-colours theme (Windows high contrast is one) replaces the page's colours with a few the
+system picks: it paints no shadow, forces every fill to `Canvas` and every border to `CanvasText`,
+and still paints an outline. The new look drew many surfaces with a fill or a shadow where the
+default branch drew a border, so under such a theme they would have no edge. The
+`@media (forced-colors: active)` block in `public/style.css`, and its twin in
+`electron/remote-offline.css`, give each of them a 1 px outline, so nothing moves. The outline
+sits inside the box, except on the open ask, where it sits just outside so its pinned head cannot
+paint over it;
+`test/look-forced.test.ts` lists them by family (`LOST`) and pins the block.
+
+`run --forced` proves it in pictures. It emulates forced colours in Chrome
+(`Emulation.setEmulatedMedia` with `forced-colors: active`, and `prefers-color-scheme` set to the
+combination's theme) before the page opens, and runs the same combinations as a run without it:
+
+- **Its own output.** Each combination's id ends in `-forced`, so its folder and its pictures do
+  too, and the run writes its pictures and `report.json` to `<out>/forced/`, apart from an ordinary
+  run into the same `--out`.
+- **Only overlap and clip.** A measure step runs only those two of its checks. The system picks
+  every colour, so contrast, marks, colours and cvd would judge the person's theme, not the app's
+  palette. A forced run still takes every step of its case, presses included, and so still proves
+  that nothing moves and nothing covers a control.
+- **Nothing in `TODAY`.** A forced run adds no list to `TODAY` and no line to any list: it is a
+  run to look at, beside its twin without `--forced`, and the lines it finds are compared with the
+  twin's by hand. A line found only in the forced run, on an element the forced block styles, is
+  fixed in the block's rule so that nothing moves; any other is looked into before it is recorded.
+- **What it cannot see.** It emulates the one palette this Chrome has for forced colours, not a
+  real Windows theme and not any other palette; and no case reaches the hub strip's switch, which
+  shows only in the desktop app's hub view. Those stay by eye (item 18 above).
+
+A later piece that takes a border away runs the finder again and extends `LOST` and the block. The
+finder is a scratch script, never committed, that compares the default branch's two stylesheets
+with the branch's own:
+
+1. Walk every block of each comment-stripped sheet. Skip `@keyframes` and the `@media` blocks for
+   `forced-colors`, `prefers-reduced-motion` and `hover: none`; enter every other at-rule. A rule
+   inside `@media (max-width: 1279px)`, at any depth, is narrow.
+2. Split each selector list, and skip a selector that holds `:hover`, `:focus` (any `:focus-*`) or
+   `:active`.
+3. For each selector, fold in sheet order `border`, `border-<side>`, `border-style`,
+   `border-width`, `border-<side>-style`, `border-<side>-width` and `outline`. A side is drawn when
+   its style is not `none` or `hidden` and its width is not 0, whatever its colour (a transparent
+   border counts, because forced colours paint it); an outline that is not `none` or 0 draws every
+   side. The wide state folds the rules outside the narrow block; the narrow state folds the narrow
+   rules on top.
+4. Print `<selector> lost` when it drew a side in the wide state on the default branch and draws
+   none now; `N <selector> lost` when that holds in the narrow state only; and `<selector> gone`
+   when it drew a side on the default branch and is no longer a selector.
+
+Each new line goes into its family in `LOST`, or into `EXCLUDED` with its reason, and its selector
+into the family's rule in the forced block.
 
 ## Which tests pin a surface
 
@@ -742,7 +803,8 @@ in `test/dom/harness.ts`, so a typo fails.
   nothing: it prints the folder's path at the end and leaves it for the workspace sweep
   (`npm run sweep`, see `docs/workspace-hygiene.md`).
 - **The output.** `--out` holds `report.json` and one picture per `picture` step, named
-  `<combination id>-<name>.png`. The tool refuses an `--out` inside the repository, and an
+  `<combination id>-<name>.png`. A `--forced` run writes the same into `<out>/forced/`, its ids
+  ending in `-forced`, so it never overwrites an ordinary run's. The tool refuses an `--out` inside the repository, and an
   `--out` or a `$TMPDIR` that resolves inside the real `~/.agent-inbox`, before it makes any
   folder or starts any process.
 - **Local paths in the records.** `report.json` and `pids.json` hold local paths: the run folder,

@@ -143,7 +143,7 @@ describe('chosen states and links in ink (K11, S16)', () => {
 })
 
 describe('focus and links (S15, S16)', () => {
-  const focusRules = () => allRules(css).filter((r) => /:focus/.test(r.selector.replace(/:not\(:focus-visible\)/g, '')))
+  const focusRules = () => allRules(css).filter((r) => /:focus/.test(r.selector.replace(/:not\(:focus(?:-visible)?\)/g, '')))
   it('draws every focus outline as the 2 px ink ring', () => {
     const odd = focusRules().filter((r) => /(?:^|[;\s])outline:/.test(r.body) && !/outline:\s*(?:none|0)\s*;/.test(r.body) && !/outline:\s*2px solid var\(--app-focus\);/.test(r.body))
     expect(odd.map((r) => r.selector)).toEqual([])

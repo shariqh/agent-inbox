@@ -26,6 +26,7 @@ Other tests:
 - `test/dashboard-tokens.test.ts`: `dashboard-tokens.`
 - `test/dead-exports.test.ts`: `dead-exports.`
 - `test/electron-theme.test.ts`: `electron-theme.`
+- `test/look-controls.test.ts`: `look-`
 - `test/look-corners.test.ts`: `look-`
 - `test/look-depth.test.ts`: `look-`
 - `test/look-green.test.ts`: `look-`
@@ -203,6 +204,7 @@ Other tests:
 - `test/critical-fixes.test.ts`: `#pauseHint`
 - `test/editorial-shell.test.ts`: `#tabs`
 - `test/issue-31-followups.test.ts`: `#pauseHint`
+- `test/look-controls.test.ts`: `.tab[data-tab=`
 - `test/look-depth.test.ts`: `#tabs`
 - `test/look-ink.test.ts`: `.tab[data-tab=`
 - `test/look-shape.test.ts`: `#tabs`
@@ -358,6 +360,7 @@ Other tests:
 - `test/guide-sheet-css.test.ts`: `#needsYouList`, `.nrow-card`
 - `test/key-hints.test.ts`: `.nrow-card`, `data-card-id`
 - `test/keys.test.ts`: `.nrow`
+- `test/look-controls.test.ts`: `.queue-tools-toggle`
 - `test/look-corners.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.calm-panel`
 - `test/look-depth.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
 - `test/look-green.test.ts`: `.calm-panel`
@@ -453,6 +456,7 @@ Other tests:
 
 - `test/critical-fixes.test.ts`: `.write-error`
 - `test/editorial-shell.test.ts`: `.opt-pill`, `.reply-row`
+- `test/look-controls.test.ts`: `.opt-pill`, `.compare-toggle`, `.reply-input`, `.reply-row`
 - `test/look-corners.test.ts`: `.opt-pill`, `.compare-toggle`, `.reply-row`
 - `test/look-ink.test.ts`: `.opt-pill`
 - `test/look-shape.test.ts`: `.opt-pill`
@@ -515,6 +519,7 @@ Other tests:
 
 - `test/badge.test.ts`: `#boards`
 - `test/hub-view.test.ts`: `#boards`
+- `test/look-controls.test.ts`: `#boards`, `.row-panel`
 - `test/look-corners.test.ts`: `#boards`
 - `test/look-depth.test.ts`: `#boards`
 - `test/look-ink.test.ts`: `.row-panel`
@@ -575,6 +580,7 @@ Other tests:
 
 - `test/dashboard-tokens.test.ts`: `.dash-ribbon`
 - `test/editorial-shell.test.ts`: `.sc-doing`, `.dashboard-outcome-list`
+- `test/look-controls.test.ts`: `.dash-focus-close`
 - `test/look-corners.test.ts`: `.agents-result`
 - `test/look-green.test.ts`: `.agents-result`
 - `test/look-type.test.ts`: `.dashboard-outcome-list`, `.dashboard-activity-total`
@@ -649,6 +655,7 @@ Other tests:
 - `test/electron-theme.test.ts`: `theme-preference`
 - `test/guide-render.test.ts`: `data-guide`
 - `test/guide-sheet-css.test.ts`: `#setup`, `#guideSheet`
+- `test/look-controls.test.ts`: `.settings-row`, `.guide-close`
 - `test/look-corners.test.ts`: `#setup`, `#guideSheet`
 - `test/look-depth.test.ts`: `#setup`
 - `test/main-ipc.test.ts`: `theme-preference`
@@ -777,6 +784,7 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/editorial-shell.test.ts`: `.triage-btn`, `.relay-btn`
+- `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`, `.relay-btn`
 - `test/look-corners.test.ts`: `.launch-dialog`
 - `test/look-depth.test.ts`: `.launch-dialog`, `.closed-fold`
 - `test/look-green.test.ts`: `.relay-btn`
@@ -823,3 +831,4 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/key-hints.test.ts`: `.key-hints-layer`
+- `test/look-controls.test.ts`: `keys-shown`

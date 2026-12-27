@@ -65,24 +65,12 @@ const inStates = (states: readonly string[], ...findings: string[]): string[] =>
 // step 14 the empty outcomes card fits its row, the ribbon's outcome key is a drawn dot and an open card's live
 // session name is ink, so no case finds them
 
-// home-today: the still step's selectors as the case writes them, so a moved box is named without its random card id
-const HOME_HELD = heldOf(LOADED['home-today']!.steps)
-const REPLY = 'div.nrow-card-compose > div.row-answer > div.reply-row > textarea.reply-input'
-// the fence and tomatoes rows move up when the soil card opens, and stay there through the polls
-const MOVED = [`moved ${HOME_HELD[1]}`, `moved ${HOME_HELD[2]}`]
-// the board row's card: its reply box is clipped wherever it is open (at home only at 1440x900, where that card is
-// open by itself)
-const CARD_CLIPPED = inStates(['details', 'more'], `clip ${REPLY}`)
-const HOME_CARD_CLIPPED = inStates(['home'], `clip ${REPLY}`)
-// the card's own text passes: its board id, the plan line in Details and its Decline button since step 13, and its
-// live session name since step 14
-// by theme and size, the same in every view
-const HOME: Record<string, string[]> = {
-  'dark-1440x900': [...HOME_CARD_CLIPPED, ...CARD_CLIPPED, ...MOVED],
-  'dark-1000x700': [...CARD_CLIPPED, ...MOVED],
-  'light-1440x900': [...HOME_CARD_CLIPPED, ...CARD_CLIPPED, ...MOVED],
-  'light-1000x700': [...CARD_CLIPPED, ...MOVED],
-}
+// home-today finds nothing, in every view, since step 22: the 44 px reply field counts its border, so the board row's
+// card no longer clips it (home, details, more), and the Plan glyph keeps its row's height, so the fence and tomatoes
+// rows hold still when the soil card opens. Its card's own text passes too: its board id, the plan line in Details and
+// its Decline button since step 13, and its live session name since step 14. The hover and keys-shown states added in
+// steps 20 and 21 (decline-hover, send-hover, rec-hover, keys-shown) find nothing either
+const HOME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 /** One case's lists in every view it runs: `byLook` gives a view's lists by `<theme>-<size>`. */
 const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>): Record<string, string[]> => Object.fromEntries(
@@ -94,18 +82,11 @@ const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>)
 // with F (keys-shown), each measuring the open panel alone for contrast, the archived plans open (archived), and Plan
 // flow (flow). Every state but rec-hover, keys-shown and flow is measured over the whole page, and a panel once open stays
 // open, so most findings repeat from state to state; flow measures Plan flow alone (#missionbox), which covers the page
-// with a scrim. Since step 13 a
-// step's open button, the archived plan's summary and Plan flow's empty result are solid grey steps and pass, and since
-// step 15 a guest's step note, which names whose step it is, fits its 12em column at 1000x700, so the views find the same
-const PLAN_OPEN = ['step', 'answers', 'archived'] // a step's panel is open
-const PANEL_REPLY = 'div.row-panel > div.row-answer > div.reply-row > textarea.reply-input'
-const PLANS_EVERY = inStates(PLAN_OPEN, `clip ${PANEL_REPLY}`)
-const PLANS: Record<string, string[]> = {
-  'dark-1440x900': PLANS_EVERY,
-  'dark-1000x700': PLANS_EVERY,
-  'light-1440x900': PLANS_EVERY,
-  'light-1000x700': PLANS_EVERY,
-}
+// with a scrim. Since step 13 a step's open button, the archived plan's summary and Plan flow's empty result are solid
+// grey steps and pass, since step 15 a guest's step note, which names whose step it is, fits its 12em column at
+// 1000x700, and since step 22 the open panel's reply field counts its border and is not clipped, so every view finds
+// nothing
+const PLANS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-find: the three searches (answer, plan, done) find the same, in every view: nothing, now that the quiet
 // project's name in the rail passes
@@ -124,12 +105,13 @@ const AGENTS_ASKS_DARK = [
     `contrast 3.21 at ${ASK_META} > time.nrow-asked`, `contrast 3.85 at ${ASK_META} > time.nrow-asked`),
   ...inStates(['home'], `contrast 4.19 at ${ASK_META} > button.nrow-dismiss`),
 ]
-// in the light theme, the message box's send button too, disabled while the box is empty
+// in the light theme, the message box's send button too, disabled while the box is empty, under a disabled button's
+// kept dim; since step 20 it stands on the quiet fill (3.54 to 1, from 3.74)
 const AGENTS_ASKS_LIGHT = [
   ...inStates(AGENT_STATES, `contrast 2.78 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
     `contrast 2.78 at ${ASK_META} > time.nrow-asked`, `contrast 3.01 at ${ASK_META} > time.nrow-asked`),
   ...inStates(['home'], `contrast 3.65 at ${ASK_META} > button.nrow-dismiss`),
-  ...inStates(['session'], `contrast 3.74 at ${MSG_SEND}`),
+  ...inStates(['session'], `contrast 3.54 at ${MSG_SEND}`),
 ]
 const GUEST_AGENTS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // the owner's views find the answered asks
@@ -150,39 +132,37 @@ const QUIET_HOME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x7
 const CARDS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-sheets: Settings (settings), measured over its own panel, the page heading and the gear, finds nothing; so do
-// its guide sheet (guide), the keyboard sheet (keys), each measured alone, and, since step 11 took the pink highlight
+// its guide button with the pointer on it (guide-hover), its guide sheet (guide), the keyboard sheet (keys), again with
+// the pointer on its Show keys button (keys-hover), each measured alone, and, since step 11 took the pink highlight
 // off a result, the search field and its results (search). The same in every view
 const SHEETS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
 // owner's views, the archived projects (archived): the rail's fold open at 1440x900, measured over the whole page, and
 // the project menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing, and a guest's deck
-// finds what the owner's does. A guest has no archived project and measures Home (home), where the ask in front's
-// card is open by itself at 1440x900, as the board row's card is in home-today, and the queue's filter buttons,
-// left open since the Review queue, fail contrast in the light theme at both sizes (the disabled Updates filter,
-// under the kept dim of a disabled button). Since step 13 the fold's closed row, its note and its Reopen glyph, and
-// the ask in front's star, are solid grey steps and pass
+// finds what the owner's does. A guest has no archived project and measures Home (home), where the queue's filter
+// buttons, left open since the Review queue, fail contrast in the light theme at both sizes (the disabled Updates
+// filter, under the kept dim of a disabled button). Since step 13 the fold's closed row, its note and its Reopen
+// glyph, and the ask in front's star, are solid grey steps and pass, and since step 22 the deck's reply field and the
+// ask in front's, open by itself at 1440x900, count their border and are not clipped
 const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
-const DECK_REPLY = 'div.card.card-question > div.options > div.reply-row > textarea.reply-input'
-const ASK_REPLY = 'div.nrow-card-compose > div.options > div.reply-row > textarea.reply-input'
 const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
-// at 1440x900 the ask in front's card is open by itself, as on Home, and its reply box is clipped
-const HOME_WIDE = (state: string) => [`${state}: clip ${ASK_REPLY}`]
-// the Review queue, the same in every view
+// the Review queue, the same in every view: its Back button, disabled on the first ask, under a disabled button's kept
+// dim; since step 20 a quiet pill on the quiet fill (2.49 to 1 dark, from 1.3; 1.86 to 1 light, from 1.21)
 const REVIEW: Record<'dark' | 'light', string[]> = {
-  dark: [`review: clip ${DECK_REPLY}`, `review: contrast 1.3 at ${DECK_PREV}`],
-  light: [`review: clip ${DECK_REPLY}`, `review: contrast 1.21 at ${DECK_PREV}`],
+  dark: [`review: contrast 2.49 at ${DECK_PREV}`],
+  light: [`review: contrast 1.86 at ${DECK_PREV}`],
 }
 const DIALOGS: Record<string, string[]> = {
-  'dark-1440x900': [...REVIEW.dark, ...HOME_WIDE('archived')],
+  'dark-1440x900': REVIEW.dark,
   'dark-1000x700': REVIEW.dark,
-  'light-1440x900': [...REVIEW.light, ...HOME_WIDE('archived'), `archived: contrast 3.21 at ${FILTERS}`],
+  'light-1440x900': [...REVIEW.light, `archived: contrast 3.21 at ${FILTERS}`],
   'light-1000x700': REVIEW.light,
 }
 const GUEST_DIALOGS: Record<string, string[]> = {
-  'dark-1440x900': [...REVIEW.dark, ...HOME_WIDE('home')],
+  'dark-1440x900': REVIEW.dark,
   'dark-1000x700': REVIEW.dark,
-  'light-1440x900': [...REVIEW.light, ...HOME_WIDE('home'), `home: contrast 3.21 at ${FILTERS}`],
+  'light-1440x900': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
   'light-1000x700': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
 }
 

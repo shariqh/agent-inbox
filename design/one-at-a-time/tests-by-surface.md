@@ -33,6 +33,7 @@ Other tests:
 - `test/look-ink.test.ts`: `look-`
 - `test/look-landing.test.ts`: `look-`
 - `test/look-marks.test.ts`: `.project-disc`, `look-`
+- `test/look-plan-picture.test.ts`: `look-`
 - `test/look-shape.test.ts`: `.project-disc`, `look-`
 - `test/look-stray.test.ts`: `look-`
 - `test/look-tokens.test.ts`: `look-`
@@ -516,7 +517,7 @@ DOM tests (`test/dom`):
 - `test/dom/text-selection.test.ts`: `#boards`
 - `test/dom/ux-ask.test.ts`: `.row-panel`
 - `test/dom/ux-plans-followups.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
-- `test/dom/ux-plans.test.ts`: `#boards`, `.board-row`, `.row-panel`, `#plans-view-toggle`, `.archived-fold`, `.row-panel-row`
+- `test/dom/ux-plans.test.ts`: `#boards`, `.board-row`, `.row-panel`, `#plans-view-toggle`, `#missionbox`, `.archived-fold`, `.row-panel-row`
 
 Other tests:
 
@@ -526,6 +527,7 @@ Other tests:
 - `test/look-corners.test.ts`: `#boards`
 - `test/look-depth.test.ts`: `#boards`
 - `test/look-ink.test.ts`: `.row-panel`
+- `test/look-plan-picture.test.ts`: `#boards`
 - `test/look-type.test.ts`: `.row-panel`
 
 ## Agents and sessions

@@ -4088,7 +4088,10 @@ body.hub-reconnecting #status { display: none; }
 .step-mark[data-state="needs"] { border-color: var(--app-accent-mark); background: var(--app-accent-mark); box-shadow: 0 0 0 4px var(--app-accent-soft); }
 .step-mark[data-state="missing"] { border-color: var(--app-danger); background: var(--app-missing-dots); }
 .mission-node-meta .step-mark { margin-right: var(--sp-1); }
-.step-missing-word { margin-left: var(--sp-2); color: var(--app-danger); font-size: var(--fs-meta); font-weight: 500; }
+.step-missing-word { margin-left: var(--sp-2); color: var(--app-danger); font-size: var(--fs-meta); font-weight: 500; flex: none; }
+/* a missing step's label takes the ellipsis, so Missing keeps its place */
+.row-label-line { display: flex; min-width: 0; }
+.row-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #boards .answer-btn { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 .stalled-fold { margin-top: var(--sp-5); padding: 0 var(--sp-5); border: 0; border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .stalled-fold > summary { display: flex; min-height: 52px; align-items: center; gap: var(--sp-2); cursor: pointer; }

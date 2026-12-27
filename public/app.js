@@ -11715,7 +11715,7 @@ function boardEl(b, archived = false, lingering = false, section = null) {
     tr.innerHTML = `
       <td class="row-num">${num}</td>
       <td class="row-glyph ${r.status} step-${mark.state}">${stepMarkHtml(mark)}</td>
-      <td class="row-label">${esc(r.label)}${mark.state === 'missing' ? '<span class="step-missing-word">Missing</span>' : ''}${who === null ? '' : `<span class="row-label-who">${who}</span>`}</td>
+      <td class="row-label">${mark.state === 'missing' ? `<span class="row-label-line"><span class="row-label-text">${esc(r.label)}</span><span class="step-missing-word">Missing</span></span>` : esc(r.label)}${who === null ? '' : `<span class="row-label-who">${who}</span>`}</td>
       <td class="row-note${who === null ? '' : ' has-who'}">${who === null ? '' : `<span class="row-who">${who}</span>`}${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">${OK_TICK_SVG}<span class="visually-hidden">done</span>${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
     const actionTd = document.createElement('td')
     actionTd.className = 'row-action'

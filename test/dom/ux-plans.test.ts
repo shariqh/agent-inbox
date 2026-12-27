@@ -412,6 +412,20 @@ describe('step marks (D4)', () => {
     expect(tinted).toEqual([rowOf('Waits').id])
   })
 
+  it('a missing step’s long label takes the ellipsis and keeps Missing in place; a step that is not missing keeps its plain label', async () => {
+    db = freshDb()
+    localStorage.setItem('agent-inbox-hide-completed', 'false')
+    const long = 'Check every seed packet against the order sheet, then write down each one that is late or missing'
+    plan(db, 'Long', [{ label: long, status: 'missing' }, tracked('Plain')])
+    const rowOf = (label: string) => getBoard(db!, 'alpha', 'Long')!.rows.find((r) => r.label === label)!
+    await bootApp(db)
+    await showPlans()
+    const cell = (label: string) => stepRow(rowOf(label).id)!.querySelector<HTMLElement>('td.row-label')!
+    expect(cell(long).innerHTML).toBe(`<span class="row-label-line"><span class="row-label-text">${long}</span><span class="step-missing-word">Missing</span></span>`)
+    expect(cell(long).textContent).toBe(`${long}Missing`)
+    expect(cell('Plain').innerHTML).toBe('Plain')
+  })
+
   it('an archived plan’s blocked step takes the to-do mark and nothing needs you', async () => {
     db = freshDb()
     const b = plan(db, 'Shelved', [asks('Waits'), tracked()])

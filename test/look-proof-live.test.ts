@@ -449,6 +449,45 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(await page.evaluate('getComputedStyle(document.body).backgroundColor')).toBe('rgb(255, 255, 255)')
   }, 60_000)
 
+  it('emulates forced colours as a real theme does', async () => {
+    const box = (id: string, left: number, css: string) => `<div id="${id}" style="position:absolute;top:20px;left:${left}px;width:40px;height:40px;${css}"></div>`
+    const page = await chromeWith(`<!doctype html><body style="margin:0;background:#fafafa">
+      ${box('shadow', 20, 'box-shadow:0 0 0 8px #f00')}
+      ${box('fill', 100, 'background:#f00')}
+      ${box('clear', 180, 'border:4px solid transparent;box-sizing:border-box')}
+      ${box('ring', 260, 'outline:4px solid #f00')}
+      ${box('canvas', 340, 'forced-color-adjust:none;background:Canvas')}
+      ${box('canvastext', 420, 'forced-color-adjust:none;background:CanvasText')}
+      <div id="done"></div></body>`, '#done')
+    // the colour of the one pixel at (x, y), as painted
+    const paintedAt = async (x: number, y: number): Promise<number[]> => {
+      const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width: 1, height: 1, scale: 1 } })
+      return page.evaluate(async (_win, b64: string) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+        const canvas = new OffscreenCanvas(1, 1)
+        const context = canvas.getContext('2d')!
+        context.drawImage(bitmap, 0, 0)
+        const [r, g, b] = context.getImageData(0, 0, 1, 1).data
+        return [r!, g!, b!]
+      }, data)
+    }
+    const style = (selector: string, property: string): Promise<string> =>
+      page.evaluate((win, s: string, p: string) => (win.getComputedStyle(win.document.querySelector(s)!) as any)[p] as string, selector, property)
+    for (const theme of ['dark', 'light'] as const) {
+      await page.scheme(theme, { forced: true })
+      expect(await page.evaluate("matchMedia('(forced-colors: active)').matches")).toBe(true)
+      const ground = await paintedAt(10, 100)
+      expect(await style('#shadow', 'boxShadow')).toBe('none')
+      expect(await style('#fill', 'backgroundColor')).toBe(await style('#canvas', 'backgroundColor'))
+      expect(await style('#clear', 'borderTopColor')).toBe(await style('#canvastext', 'backgroundColor'))
+      expect(await paintedAt(181, 40)).not.toEqual(ground) // the transparent border
+      expect(await paintedAt(257, 40)).not.toEqual(ground) // the outline
+      await page.scheme(theme)
+      expect(await page.evaluate("matchMedia('(forced-colors: active)').matches")).toBe(false)
+    }
+  }, 60_000)
+
   it('proves the offline page in both themes', async () => {
     const tmp = scratchDir('look-proof-live-')
     const out = scratchDir('look-proof-live-out-')
@@ -842,11 +881,11 @@ describe('TODAY', () => {
 })
 
 describe('README', () => {
-  it('numbers sixteen things only a person can check, and says sixteen', () => {
+  it('numbers seventeen things only a person can check, and says seventeen', () => {
     const start = README.indexOf('## What only a person can check')
     const part = README.slice(start, README.indexOf('\n## ', start + 1))
-    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 16 }, (_, i) => i + 1))
-    expect(part).toMatch(/These\s+sixteen\s+things/)
+    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 17 }, (_, i) => i + 1))
+    expect(part).toMatch(/These\s+seventeen\s+things/)
   })
   it('names the live tests of the clip and overlap rules, and leaves dots and bars to the tool', () => {
     const start = README.indexOf('## What the clip and overlap checks count')

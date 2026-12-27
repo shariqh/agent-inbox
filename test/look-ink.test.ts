@@ -143,7 +143,7 @@ describe('chosen states and links in ink (K11, S16)', () => {
 })
 
 describe('focus and links (S15, S16)', () => {
-  const focusRules = () => allRules(css).filter((r) => /:focus/.test(r.selector))
+  const focusRules = () => allRules(css).filter((r) => /:focus/.test(r.selector.replace(/:not\(:focus(?:-visible)?\)/g, '')))
   it('draws every focus outline as the 2 px ink ring', () => {
     const odd = focusRules().filter((r) => /(?:^|[;\s])outline:/.test(r.body) && !/outline:\s*(?:none|0)\s*;/.test(r.body) && !/outline:\s*2px solid var\(--app-focus\);/.test(r.body))
     expect(odd.map((r) => r.selector)).toEqual([])
@@ -172,7 +172,7 @@ describe('the Settings switch and selection (S17, S18)', () => {
     expect(rule(flat, `${sw}:checked`)).toBe('background: radial-gradient(circle at 28px 12px, var(--app-on-primary) 8px, transparent 8.5px), var(--app-primary); box-shadow: none;')
   })
   it('goes back to the native checkbox in forced colours, which paint the drawn switch as none', () => {
-    expect(collapse(blockBody(css, '@media (forced-colors: active)'))).toBe(`${sw} { appearance: auto; width: 18px; height: 18px; }`)
+    expect(rule(blockBody(css, '@media (forced-colors: active)'), sw)).toBe('appearance: auto; width: 18px; height: 18px;')
   })
   it('rings the switch on focus', () => {
     expect(rule(flat, `${sw}:focus-visible`)).toContain('outline: 2px solid var(--app-focus);')

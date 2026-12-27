@@ -461,7 +461,7 @@ describe('closed-project css (issue #32)', () => {
   })
 
   it('the compact project-menu rules live INSIDE the single @media block', () => {
-    const media = css.search(/@media\s*\(/)
+    const media = css.indexOf('@media (max-width: 1279px)')
     expect(css.indexOf('.sidebar-shell .project-disclosure', media)).toBeGreaterThan(media)
     expect(css.indexOf('.closed-projects-popover', media)).toBeGreaterThan(media)
   })

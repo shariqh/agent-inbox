@@ -382,7 +382,7 @@ describe('the strip’s look (style.css)', () => {
     expect(css).not.toContain('\n.hub-strip-switch button + button {')
   })
 
-  it('raises the chosen part in ink, with no accent, no amber and no leaving name anywhere in the strip', () => {
+  it('raises the chosen part in ink, with no accent, no amber and no removed name anywhere in the strip', () => {
     const chosen = rule('.hub-strip-switch button[aria-pressed="true"]')
     expect(chosen).toMatch(/background: var\(--app-switch-chosen\);/)
     expect(chosen).toMatch(/color: var\(--app-text\);/)

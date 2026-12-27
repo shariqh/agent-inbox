@@ -111,7 +111,7 @@ describe('rows and controls at 12, hint keys at 7 (K20, K21, S27)', () => {
   })
 })
 
-describe('the two leaving corners are gone (K3, K21)', () => {
+describe('the two removed corners are gone (K3, K21)', () => {
   it('reads --radius-card and --radius-window nowhere, and both tokens are gone', () => {
     for (const { path, text } of sheetsOf()) expect(text, path).not.toMatch(/--radius-(?:card|window)\b/)
     expect(readLookFile().corners).not.toHaveProperty('card')

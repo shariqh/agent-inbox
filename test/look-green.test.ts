@@ -107,7 +107,7 @@ describe('Just landed and the ribbon (M22, M23, S35, C12, K13)', () => {
     expect(rule(flat, '.landed-count .ok-tick')).toMatch(/width: 9px;[^}]*height: 9px;/)
     expect(rule(flat, '.dashboard-outcomes .dashboard-card-head > h2')).toBe('flex: 0 0 auto;')
   })
-  it('lets the empty list fit its 60 px row', () => {
+  it('lets the empty list take the height of its row, with no min-height of its own', () => {
     expect(rule(flat, '.dashboard-empty')).not.toMatch(/min-height/)
   })
   it('draws the ribbon key and outcome mark as 6 px dots', () => {

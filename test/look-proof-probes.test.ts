@@ -844,6 +844,7 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     tray: place(700, 400, 60, 40), tool: place(700, 400, 60, 40), beneath: place(705, 405, 30, 30),
     strip: place(800, 500, 80, 40), shaded: place(805, 505, 30, 30),
     box: place(0, 600, 200, 120), m1: place(0, 600, 160, 40), m3: place(0, 680, 160, 40), m4: place(0, 720, 160, 40),
+    top: place(0, 0, 400, 80),
   }
   const page = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null }
   const scroll = (el: Element, top: number) => Object.defineProperty(el, 'scrollTop', { value: top, configurable: true })
@@ -875,6 +876,8 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
   })
   afterEach(() => {
     delete (document.documentElement as unknown as { scrollTop?: number }).scrollTop
+    delete (document.documentElement as unknown as { scrollHeight?: number }).scrollHeight
+    delete (document.documentElement as unknown as { clientHeight?: number }).clientHeight
     const main = document.querySelector('main')
     if (main) delete (main as unknown as { scrollTop?: number }).scrollTop
     delete page.elementFromPoint
@@ -934,16 +937,38 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     expect(coveredOf('shaded')).toEqual([{ x: 805, y: 505, width: 30, height: 30 }])
   })
 
-  it('takes no bar on a page nothing scrolled, and a sticky bar only when what scrolled holds it', () => {
+  it('takes no sticky bar on a page nothing scrolled, and one only when what scrolled holds it', () => {
     scroll(document.documentElement, 0)
     const stub = onTop('key')
     expect(coveredOf('open')).toEqual([])
     expect(stub).not.toHaveBeenCalledWith(340, 35)
-    // main scrolled, the root still not: main does not hold the sticky #bar, but a fixed bar needs only some scrolled ancestor
+    // main scrolled, the root still not: main does not hold the sticky #bar
     scroll(document.querySelector('main') as Element, 50)
     expect(coveredOf('open')).toEqual([])
-    onTop('side')
+  })
+
+  const tall = (h: number) => {
+    Object.defineProperty(document.documentElement, 'scrollHeight', { value: h, configurable: true })
+    Object.defineProperty(document.documentElement, 'clientHeight', { value: 768, configurable: true })
+  }
+  it('takes a fixed bar at rest when the page can still scroll the control clear of it', () => {
+    scroll(document.documentElement, 0); tall(2000); onTop('side')   // band above #side: 90 - 60 (#bar) = 30
     expect(coveredOf('free')).toEqual([{ x: 10, y: 100, width: 60, height: 30 }])
+  })
+  it('takes no fixed bar where no scroll is left to bring the control clear, scrolled or not', () => {
+    scroll(document.documentElement, 0); tall(768); onTop('side')
+    expect(coveredOf('free')).toEqual([])
+    scroll(document.documentElement, 20)   // #free needs 50 to pass below #side
+    expect(coveredOf('free')).toEqual([])
+  })
+  it('takes no fixed bar where the only band a scroll reaches lies under another bar', () => {
+    document.body.insertAdjacentHTML('afterbegin', '<header id="top" style="position: sticky; background-color: rgb(255, 255, 255)"></header>')
+    scroll(document.documentElement, 20); tall(2000); onTop('side')   // above: 90 - 80 = 10 free; below needs 50
+    expect(coveredOf('free')).toEqual([])
+  })
+  it('takes no fixed bar over a control inside another fixed panel, which the page cannot scroll', () => {
+    tall(2000); document.querySelector('main')!.setAttribute('style', 'position: fixed'); onTop('side')
+    expect(coveredOf('free')).toEqual([])
   })
 
   const hide = 'overflow-x: hidden; overflow-y: hidden'

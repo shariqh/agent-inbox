@@ -1151,9 +1151,12 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
  * `visible` cuts it there by its padding box (an absolutely positioned control only by ancestors on its
  * containing-block chain; nothing above a fixed box cuts it). A control cut away entirely is not returned, and
  * `covered` is read on the shown part.
- * `covered`: the parts of its box that a sticky or fixed bar draws over once something under it scrolled (by
- * `elementFromPoint` at each part's centre); a bar is not a control, holds no part of it, and paints by its own layers:
- * what a control inside it paints does not count; none where the page has no `elementFromPoint`.
+ * `covered`: the parts of its box that a bar draws over (by `elementFromPoint` at each part's centre) while the control
+ * is hidden, not overlapped: under a sticky bar once something that holds the bar scrolled; under a fixed bar while a
+ * scroll can still bring it whole into the band between that bar and the nearest other painting bar across its x range
+ * (a control no scroll frees, at the page's end or inside another fixed panel, is overlapped). A bar is not a control,
+ * holds no part of it, and paints by its own layers: what a control inside it paints does not count; none where the
+ * page has no `elementFromPoint`.
  */
 export function collectControls(win, scope, exceptions) {
   const doc = win.document
@@ -1183,10 +1186,9 @@ export function collectControls(win, scope, exceptions) {
     const q = b.getBoundingClientRect()
     return q.width > 0 && q.height > 0
   })
-  // something under the bar scrolled: an ancestor of the control with a scroll offset, which for a sticky bar holds it
+  // something under a sticky bar scrolled: an ancestor of the control with a scroll offset that holds the bar
   const scrolledUnder = (el, bar) => {
-    const sticky = win.getComputedStyle(bar).position === 'sticky'
-    for (let e = el.parentElement; e; e = e.parentElement) if ((e.scrollTop > 0 || e.scrollLeft > 0) && (!sticky || e.contains(bar))) return true
+    for (let e = el.parentElement; e; e = e.parentElement) if ((e.scrollTop > 0 || e.scrollLeft > 0) && e.contains(bar)) return true
     return false
   }
   // from what was hit up to the bar, nothing is invisible and something paints a background. A bar paints by its own
@@ -1210,35 +1212,71 @@ export function collectControls(win, scope, exceptions) {
     const top = Math.max(r.top, q.top, 0)
     const right = Math.min(r.right, q.right, win.innerWidth)
     const bottom = Math.min(r.bottom, q.bottom, win.innerHeight)
-    if (!(right > left && bottom > top) || !scrolledUnder(el, bar)) return []
+    if (!(right > left && bottom > top)) return []
+    if (!(win.getComputedStyle(bar).position === 'sticky' ? scrolledUnder(el, bar) : canClear(el, r, bar))) return []
     const hit = doc.elementFromPoint((left + right) / 2, (top + bottom) / 2)
     return hit && bar.contains(hit) && paints(hit, bar) ? [{ x: left, y: top, width: right - left, height: bottom - top }] : []
   })
-  // the part of `r` (the control's rect) that its clipping ancestors show, by each one's padding box on each axis whose
-  // overflow is not visible; an absolute box skips static ancestors (not on its containing-block chain), and nothing
-  // above a fixed box clips it. Positions only: a transformed ancestor is not taken as a containing block
-  const shownPart = (el, r) => {
-    let [left, top, right, bottom] = [r.left, r.top, r.right, r.bottom]
+  // the ancestors that can clip or scroll a control: from its parent up to body, an absolute box skipping static ones
+  // (not on its containing-block chain), nothing above a fixed box, and no display: contents wrapper (it has no box);
+  // `mode` is the last position read, so 'fixed' means the page cannot scroll the control. Positions only: a
+  // transformed ancestor is not taken as a containing block
+  const clipChain = (el) => {
+    const chain = []
     let mode = win.getComputedStyle(el).position
     for (let a = el.parentElement; a && a !== doc.body && a !== doc.documentElement; a = a.parentElement) {
       if (mode === 'fixed') break
       const cs = win.getComputedStyle(a)
       if (mode === 'absolute' && cs.position === 'static') continue
-      if (cs.display !== 'contents' && (cs.overflowX !== 'visible' || cs.overflowY !== 'visible')) {
-        const q = a.getBoundingClientRect()
-        const edge = (side) => parseFloat(cs[`border${side}Width`]) || 0
-        if (cs.overflowX !== 'visible') {
-          left = Math.max(left, q.left + edge('Left'))
-          right = Math.min(right, q.right - edge('Right'))
-        }
-        if (cs.overflowY !== 'visible') {
-          top = Math.max(top, q.top + edge('Top'))
-          bottom = Math.min(bottom, q.bottom - edge('Bottom'))
-        }
-      }
+      if (cs.display !== 'contents') chain.push({ a, cs })
       mode = cs.position
     }
+    return { chain, mode }
+  }
+  // the part of `r` (the control's rect) that its clipping ancestors show, by each one's padding box on each axis whose
+  // overflow is not visible
+  const shownPart = (el, r) => {
+    let [left, top, right, bottom] = [r.left, r.top, r.right, r.bottom]
+    for (const { a, cs } of clipChain(el).chain) {
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue
+      const q = a.getBoundingClientRect()
+      const edge = (side) => parseFloat(cs[`border${side}Width`]) || 0
+      if (cs.overflowX !== 'visible') {
+        left = Math.max(left, q.left + edge('Left'))
+        right = Math.min(right, q.right - edge('Right'))
+      }
+      if (cs.overflowY !== 'visible') {
+        top = Math.max(top, q.top + edge('Top'))
+        bottom = Math.min(bottom, q.bottom - edge('Bottom'))
+      }
+    }
     return { left, top, right, bottom, width: right - left, height: bottom - top }
+  }
+  // a scroll can still bring the control (its shown part `r`) whole and clear of the fixed `bar`, vertically, by one
+  // scroller: an ancestor on its chain whose overflow-y scrolls, or the page unless a fixed box holds it. The band it
+  // can land in runs from the bar to the nearest other bar across the control's x range that paints its own background
+  // (above the bar, else the window's top; below it, else the window's bottom)
+  const canClear = (el, r, bar) => {
+    const q = bar.getBoundingClientRect()
+    const { chain, mode } = clipChain(el)
+    const scrollers = chain.filter(({ cs }) => /^(auto|scroll)$/.test(cs.overflowY)).map(({ a }) => a)
+    if (mode !== 'fixed') scrollers.push(doc.scrollingElement ?? doc.documentElement)
+    let top0 = 0
+    let bottom0 = win.innerHeight
+    for (const other of bars) {
+      if (other === bar) continue
+      const cs = win.getComputedStyle(other)
+      if (CLEAR.test(cs.backgroundColor) && cs.backgroundImage === 'none') continue
+      const p = other.getBoundingClientRect()
+      if (!(p.left < r.right && p.right > r.left)) continue
+      if (p.bottom <= q.top) top0 = Math.max(top0, p.bottom)
+      else if (p.top >= q.bottom) bottom0 = Math.min(bottom0, p.top)
+    }
+    return scrollers.some((s) => {
+      const up = s.scrollTop
+      const down = Math.max(0, s.scrollHeight - s.clientHeight - s.scrollTop)
+      return (r.height <= q.top - top0 && r.bottom - q.top <= down) || (r.height <= bottom0 - q.bottom && q.bottom - r.top <= up)
+    })
   }
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>

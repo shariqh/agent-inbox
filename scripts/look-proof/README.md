@@ -67,10 +67,15 @@ whose box or text passes that edge farthest (for text, the element holding it), 
 nothing passes or the axis was judged by size alone.
 
 The overlap check reports two controls only when both can be hit across the place where their boxes
-cross. A control that a sticky or fixed bar is drawn over there is hidden, not overlapped, but only
-once something under the bar has scrolled: a sticky bar at rest on a page nothing scrolled, a layer
-that paints nothing (transparent or `opacity: 0`) and a fixed control such as a floating button do
-not count as a bar. A bar counts only through its own paint: what a control inside it paints, or
+cross. A control that a bar is drawn over there is hidden, not overlapped, but only while a person
+could see it some other way. Under a sticky bar, that is once something under the bar has scrolled,
+something that holds the bar: a sticky bar at rest on a page nothing scrolled does not count. Under a
+fixed bar, that is while a scroll can still bring the control whole into the band between that bar
+and the nearest other bar across the control's width that paints its own background (or the
+window's edge): one box the control sits in, or the page, has that much left to scroll up or down,
+at rest or after a scroll. A control no scroll brings whole into that band, at the page's end or
+inside another fixed panel, is an overlap. A layer that paints nothing (transparent or `opacity: 0`)
+and a fixed control such as a floating button do not count as a bar. A bar counts only through its own paint: what a control inside it paints, or
 anything inside that control, does not count. So a fixed wrapper with no background around a
 floating button is not a bar, and a control scrolled under that button is still an overlap. Two
 controls drawn over each other in one layer or one bar still overlap, and so does a control that a
@@ -81,9 +86,10 @@ only by boxes on its containing-block chain; nothing above a fixed box cuts it. 
 `skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over
 each other`, `counts a clip where content passes the edge of a box that cuts nothing, and not a
 handle or a drawn line`, `reports a control scrolled under a floating button whose wrapper paints
-nothing, and not one under a bar that paints itself` and `skips a control its scroll box clips
-out, and still reports two controls drawn over each other inside it` check these rules on small
-pages.
+nothing, and not one under a bar that paints itself`, `skips a control its scroll box clips
+out, and still reports two controls drawn over each other inside it` and `skips a control under a
+fixed foot while the page can still scroll it clear, and still reports one stuck under it or inside
+a fixed panel` check these rules on small pages.
 
 ## A press on a label
 
@@ -700,7 +706,9 @@ what to look at and why the tool cannot.
     through, and nothing under it can be pressed through it. Look the same way at fixed panels, which
     never scroll clear: the ask in front at 1440x900 and the guide sheet, that no control of the page
     lies under them where a person cannot scroll it free. Why not the tool: a control under a sticky
-    or fixed bar, once the page scrolled, is hidden, so the overlap check no longer reports it.
+    bar once the page scrolled, or under a fixed bar while a scroll can still bring it whole clear of
+    that bar and the bars beside it, is hidden; the tool reports one no scroll frees, but whether a
+    bar is opaque, and a control freed only sideways, are by eye.
 16. **Content that passes only the top or the left edge of a box, and ink outside its text's
     rect**: a person looks at tight buttons, tags and counts with capitals, accents and italics. Why
     not the tool: a box's scroll size does not count what lies above or to the left of it, so a box

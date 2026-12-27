@@ -868,6 +868,22 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(named(overlappingPairs(again))).toEqual(['button#p1 and button#p2'])
   }, 60_000)
 
+  it('skips a control under a fixed foot while the page can still scroll it clear, and still reports one stuck under it or inside a fixed panel', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:2000px">
+<button id="late" style="position:absolute;left:10px;top:660px;width:100px;height:30px">Late</button>
+<button id="end" style="position:absolute;left:10px;top:1960px;width:100px;height:30px">End</button>
+<aside id="card" style="position:fixed;right:0;top:100px;width:300px;height:600px">
+<button id="send" style="position:absolute;left:0;top:560px;width:120px;height:30px">Send</button></aside>
+<footer id="slot" style="position:fixed;left:0;right:0;bottom:0;height:48px;background:#fff;z-index:30">
+<button id="sessions" style="display:block;width:100%;height:40px">Sessions</button></footer></body>`)
+    await page.size(1000, 700)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    expect(named(overlappingPairs(await page.evaluate(collectControls, 'body', [])))).toEqual(['button#send and button#sessions'])
+    await page.evaluate((win) => win.scrollTo(0, 2000))
+    expect(named(overlappingPairs(await page.evaluate(collectControls, 'body', []))))
+      .toEqual(['button#end and button#sessions', 'button#send and button#sessions'])
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
@@ -1186,6 +1202,7 @@ describe('README', () => {
       'counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line',
       'reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself',
       'skips a control its scroll box clips out, and still reports two controls drawn over each other inside it',
+      'skips a control under a fixed foot while the page can still scroll it clear, and still reports one stuck under it or inside a fixed panel',
     ]) expect(part).toContain(name)
     expect(part).toContain('spillByX')
     expect(part).toContain('an absolutely positioned descendant with no text')

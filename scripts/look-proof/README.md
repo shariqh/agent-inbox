@@ -694,7 +694,6 @@ what to look at and why the tool cannot.
     that overflows only there is never measured; and a rect is the font's ascent and descent, not
     the glyph's ink, so an accent above a capital or an italic's overhang can leave a box that
     measures as fitting.
-
 17. **Each kind of kept dim**: one picture of each kind in both themes, copied by hand from a run's
     pictures where a case shows it (an answered ask in `look-agents` `home`, `Back` in
     `look-dialogs` `review`), taken by hand for the rest. Why not the tool: whether a dim reads as

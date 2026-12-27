@@ -1,5 +1,5 @@
 import type { Page } from './cdp.mjs'
-import type { Combo, Step, Theme, View } from './cases.mjs'
+import type { Check, Combo, Step, Theme, View } from './cases.mjs'
 import type { Palette } from './measure.mjs'
 
 export type RunOptions = {
@@ -16,6 +16,8 @@ export type RunOptions = {
   attach?: number
   viewerPort?: number
   db?: string
+  /** Run mode only, and present only with --forced: forced colours emulated, overlap and clip alone, output in <out>/forced. */
+  forced?: true
 }
 
 export type StepResult = {
@@ -68,6 +70,14 @@ export type StepContext = {
 }
 
 export function parseRunArgs(argv: string[]): RunOptions
+/** A forced run's checks: `overlap` and `clip`, in their order. */
+export function clipAndOverlap(checks: readonly Check[]): Check[]
+/** The combination a forced run runs in place of `combo`: `-forced` ends its id, and `forced` is true. */
+export function forcedTwin(combo: Combo): Combo
+/** Where a run writes its pictures and report.json: `<out>/forced` in a forced run, else `out`. */
+export function outDirOf(o: RunOptions): string
+/** Forced colours with the theme in a forced run; else the theme for a page case alone; else nothing. */
+export function emulateMedia(page: Page, combo: Combo): Promise<void>
 export function pickViewerPage(list: unknown, viewerPort: number): { id: string; webSocketDebuggerUrl: string } | undefined
 export function pressStep(page: Page, selector: string): Promise<PressStepResult>
 export function hoverStep(page: Page, selector: string): Promise<HoverStepResult>

@@ -9,10 +9,11 @@ import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Page } from '../scripts/look-proof/cdp.mjs'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
+import { expandCase, loadCase } from '../scripts/look-proof/cases.mjs'
 import { armPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
 import {
-  STEPS, confirmSeeded, emptyMeasure, hubVersion, pageReadyIn, pageSource, paletteReader, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf,
-  startSource, surfacesCommand, unseenItems,
+  STEPS, clipAndOverlap, confirmSeeded, emptyMeasure, emulateMedia, forcedTwin, hubVersion, outDirOf, pageReadyIn, pageSource, paletteReader,
+  parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, surfacesCommand, unseenItems,
   type ComboResult,
 } from '../scripts/look-proof/proof.mjs'
 import { surfacesMarkdown } from '../scripts/look-proof/surfaces.mjs'
@@ -235,6 +236,10 @@ describe('the run command refuses bad arguments', () => {
     expect(none.status).toBe(1)
     expect(none.stderr).toMatch(/^look-proof: usage: /)
   })
+
+  it('names --forced in its usage', async () => {
+    expect((await run()).stderr).toContain('[--chrome <path>] [--forced], or')
+  })
 })
 
 describe('the surfaces command', () => {
@@ -282,6 +287,34 @@ describe('parseRunArgs', () => {
   it('refuses a theme or view it does not know', () => {
     expect(() => parseRunArgs(['run', '--out', OUT, '--theme', 'sepia'])).toThrow('--theme must be one of dark, light')
     expect(() => parseRunArgs(['run', '--out', OUT, '--view', 'all'])).toThrow('--view must be one of this-mac')
+  })
+
+  it('reads --forced with the filters, and leaves a run without it as it was', () => {
+    expect(parseRunArgs(['run', '--out', OUT, '--forced', '--view', 'this-mac', '--theme', 'dark', '--size', '1000x700']))
+      .toMatchObject({ mode: 'run', forced: true, views: ['this-mac'], themes: ['dark'], sizes: [[1000, 700]] })
+    expect('forced' in parseRunArgs(['run', '--out', OUT])).toBe(false)
+    expect(() => parseRunArgs(['run', '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db', '--out', OUT, '--forced']))
+      .toThrow("--forced runs in the tool's own Chrome, so it takes no --attach")
+  })
+
+  it("keeps a forced run's output apart", () => {
+    const combo = expandCase(loadCase(join(REPO, 'scripts', 'look-proof', 'cases', 'home-today.json')), { views: ['this-mac'], themes: ['dark'], sizes: [[1000, 700]] })[0]!
+    expect(forcedTwin(combo)).toEqual({ ...combo, id: 'home-today-this-mac-dark-1000x700-forced', forced: true })
+    expect(outDirOf(parseRunArgs(['run', '--out', OUT, '--forced']))).toBe(join(resolve(OUT), 'forced'))
+    expect(outDirOf(parseRunArgs(['run', '--out', OUT]))).toBe(resolve(OUT))
+  })
+
+  it('keeps only overlap and clip in a forced run', () => {
+    expect(clipAndOverlap(['overlap', 'clip', 'contrast', 'colours', 'cvd'])).toEqual(['overlap', 'clip'])
+    expect(clipAndOverlap(['contrast'])).toEqual([])
+  })
+
+  it('emulates forced colours only in a forced run, and otherwise the scheme for a page case alone', async () => {
+    const calls: unknown[][] = []
+    const page = { scheme: async (...a: unknown[]) => void calls.push(a) } as unknown as Page
+    const app = { theme: 'dark', case: {} }, file = { theme: 'light', case: { page: 'electron/remote-offline.html' } }
+    for (const c of [app, file, { ...app, forced: true }, { ...file, forced: true }]) await emulateMedia(page, c as never)
+    expect(calls).toEqual([['light'], ['dark', { forced: true }], ['light', { forced: true }]])
   })
 })
 
@@ -761,6 +794,16 @@ describe('STEPS', () => {
     const unread = await measureWith([{ ...wash, colour: null }])
     expect(unread.problems[0]).toBe('no colour under main could be read (1 found, 1 unmeasured)')
     expect(unread.unmeasured).toEqual([{ path: 'main > div#row', reason: 'a colour the tool cannot read' }])
+  })
+
+  it('a forced measure runs only overlap and clip', async () => {
+    const measureIn = async (combo: object) => {
+      const { page } = fakePage({ countOf: () => 1, collectTexts: () => [], collectControls: () => [], collectClips: () => [] })
+      const ctx = { page, refs: {}, hovering: null, combo }
+      return STEPS.measure!({ do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] }, ctx as never)
+    }
+    expect(Object.keys((await measureIn({ forced: true, case: {} })).failures as object).sort()).toEqual(['clip', 'overlap'])
+    expect(Object.keys((await measureIn({ case: {} })).failures as object)).toContain('contrast')
   })
 })
 

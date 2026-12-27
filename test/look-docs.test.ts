@@ -1,6 +1,7 @@
 // DESIGN.md states the look as built: every custom property it names is declared by
 // public/style.css, and every colour, type and corner value it states is the one
 // design/look-tokens.json holds.
+import { readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { readLookFile, readRepo } from './look-css.js'
 
@@ -75,5 +76,15 @@ describe('DESIGN.md rules of the new look', () => {
     expect(design).toMatch(/16px step mark/)
     expect(css).toMatch(/\.step-mark \{[^}]*width: 16px;/)
     for (const state of ['done', 'progress', 'needs', 'todo', 'na', 'missing']) expect(css).toContain(`[data-state="${state}"]`)
+  })
+})
+
+describe('the Guide pages', () => {
+  it('teaches no colour the look took away', () => {
+    for (const name of readdirSync(new URL('../docs/guide/', import.meta.url)).filter((file) => file.endsWith('.md'))) {
+      expect(readRepo(`docs/guide/${name}`), name).not.toMatch(/turns red|colou?red dot/i)
+    }
+    expect(readRepo('docs/guide/inbox.md')).toContain('turns pink and bold')
+    expect(readRepo('docs/guide/agent-cards.md')).toContain('Each card has a dot and a word')
   })
 })

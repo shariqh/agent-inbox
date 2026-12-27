@@ -170,18 +170,27 @@ function visibilityReader(document) {
       const padY = Math.min(2, (visible.bottom - visible.top) / 2)
       const xs = [visible.left + padX, (visible.left + visible.right) / 2, visible.right - padX]
       const ys = [visible.top + padY, (visible.top + visible.bottom) / 2, visible.bottom - padY]
+      // true: lands on the control; false: on something outside it; null: on a nested action.
+      const lands = (x, y) => {
+        if (typeof document.elementFromPoint !== 'function') return true
+        const hit = document.elementFromPoint(x, y)
+        if (!hit || !element.contains(hit)) return false
+        for (let node = hit; node && node !== element; node = node.parentElement) {
+          if (node.matches(SELECTOR) && actionKind(node)) return null
+        }
+        return true
+      }
       for (const y of ys) {
+        let corner
         for (const x of xs) {
-          if (typeof document.elementFromPoint === 'function') {
-            const hit = document.elementFromPoint(x, y)
-            if (!hit || !element.contains(hit)) continue
-            let nestedAction = false
-            for (let node = hit; node && node !== element; node = node.parentElement) {
-              if (node.matches(SELECTOR) && actionKind(node)) { nestedAction = true; break }
-            }
-            if (nestedAction) continue
-          }
-          return { x, y }
+          const landed = lands(x, y)
+          if (x === xs[0]) corner = landed
+          if (landed !== true) continue
+          // A rounded corner (a pill, a 12px radius) misses the corner probe. When the
+          // control is still hit one corner's width in, draw the tile at the corner.
+          const inner = Math.min(visible.left + (visible.bottom - visible.top) / 2, xs[1])
+          const rounded = y === ys[0] && x !== xs[0] && corner === false && lands(inner, y) === true
+          return rounded ? { x, y, at: { x: xs[0], y } } : { x, y }
         }
       }
     }
@@ -325,8 +334,9 @@ export function createKeyHints({ getScope = () => globalThis.document, onChange 
     for (const { entry, box } of measurements) {
       const width = box.width || entry.code.length * 8 + 8
       const height = box.height || 20
-      const left = `${Math.max(screen.left, Math.min(entry.point.x - 2, screen.right - width))}px`
-      const top = `${Math.max(screen.top, Math.min(entry.point.y - 2, screen.bottom - height))}px`
+      const anchor = entry.point.at ?? entry.point
+      const left = `${Math.max(screen.left, Math.min(anchor.x - 2, screen.right - width))}px`
+      const top = `${Math.max(screen.top, Math.min(anchor.y - 2, screen.bottom - height))}px`
       if (entry.badge.style.left !== left) entry.badge.style.left = left
       if (entry.badge.style.top !== top) entry.badge.style.top = top
     }

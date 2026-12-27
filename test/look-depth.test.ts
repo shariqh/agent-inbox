@@ -80,8 +80,19 @@ describe('insets, chips, counts and the page (K4)', () => {
       expect(readFileSync(join(root, 'public', file), 'utf8'), file).not.toMatch(/--app-(elevated|soft)\b/)
     }
   })
-  it.each(['.lb-owner, .relay-owner', '.nrow-owner', '.chip-neutral', '.action-owner', '.sp-child-state', '.sp-answered-tag', '.ma-badge, .map-badge', '.find-chip'])('%s is a chip on the raise step', (s) => {
+  it.each(['.lb-owner, .relay-owner', '.nrow-owner', '.chip-neutral', '.action-owner', '.sp-child-state', '.sp-answered-tag', '.ma-badge, .map-badge', '.find-chip', '.linger-badge', '.src-chip', 'button.src-activity', '.mac-chip, .project-label-chip'])('%s is a chip on the raise step', (s) => {
     expect(rule(flat, s)).toMatch(/background: var\(--app-raise\);/)
+  })
+  it.each(['.linger-badge', '.src-chip', 'button.src-activity', '.mac-chip, .project-label-chip', '.launch-modes'])('%s keeps its 1px edge, clear, so its box holds and forced colours draw it', (s) => {
+    expect(rule(flat, s)).toMatch(/(?:^|;)\s*border: 1px solid transparent;/)
+    expect(rule(flat, s)).not.toMatch(/var\(--app-border\)/)
+  })
+  it.each(['.src-chip.tone-issue', '.src-chip.tone-merged'])('%s puts no edge back', (s) => {
+    expect(rule(flat, s)).toBe('color: var(--app-muted);')
+  })
+  it('keeps the stale and the red source chip unfilled, as they were', () => {
+    expect(rule(flat, '.src-chip.tone-stale')).toBe('color: var(--app-muted); border-color: var(--app-border); opacity: .45; background: transparent;')
+    expect(rule(flat, '.src-chip.tone-bad')).toMatch(/background: transparent;$/)
   })
   it.each(['.rail-badge', '.project-disclosure-count'])('%s is a count', (s) => expect(rule(flat, s)).toMatch(/background: var\(--app-count\);/))
   it('puts the sidebar on the page ground and drops the tabs\' scroll shades', () => {
@@ -135,6 +146,12 @@ describe('shadows (S4, K9)', () => {
     const body = rule(sheet === 'flat' ? flat : narrow, selector)
     expect(body).toMatch(/box-shadow: var\(--app-float-sm\), var\(--app-rim\);/)
     expect(body).toMatch(/(?:^|;)\s*border: 0;/)
+  })
+  it('floats the age tip on an ask row with the rim, behind a clear 1px edge', () => {
+    const body = rule(flat, '.nrow-asked::after')
+    expect(body).toMatch(/border: 1px solid transparent;/)
+    expect(body).toContain('box-shadow: var(--app-float-sm), var(--app-rim);')
+    expect(body).not.toMatch(/color-mix/)
   })
   it('lifts dialogs and the Keys sheet with the deep float', () => {
     expect(rule(flat, '.lb-panel, .relay-panel, .mission-panel, .mission-detail-panel')).toMatch(/box-shadow: var\(--app-float\), var\(--app-rim\);/)

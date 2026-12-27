@@ -170,9 +170,10 @@ Find's row and chip sizes) is a named layout variable on a 4px multiple, listed 
   Drawn mark patterns are marks, not shading, and stay: the hatched quiet tail (`--app-hatch`),
   partly done marks (`--app-partly`, `--app-half`), a missing step's dot row
   (`--app-missing-dots`), the needs dot (`--app-needs-dot`) and the not-needed line
-  (`--app-na-line`). Two more drawn shapes are not shading either: the Settings switch draws its
-  knob as a hard-edged disc, and the tab strip of a narrow window fades its last 28px with a mask
-  to show that it scrolls.
+  (`--app-na-line`). Three more drawn shapes are not shading either: the Settings switch draws its
+  knob as a hard-edged disc, the tab strip of a narrow window fades its last 28px with a mask
+  to show that it scrolls, and a search field draws its clear button's cross with a mask in ink3
+  (the system's own button under forced colours).
 
 ## Information Architecture
 

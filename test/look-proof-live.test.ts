@@ -1116,6 +1116,12 @@ describe('README', () => {
     expect(dims).toContain('both themes')
     expect(part.slice(part.indexOf('\n18. **')).replace(/\s+/g, ' ')).toContain('Forced colours on a real Windows theme')
   })
+  it('names where a person finds each kept dim no case shows', () => {
+    const from = README.indexOf('**Each kind of kept dim**')
+    expect(from).toBeGreaterThan(-1)
+    const item = README.slice(from, from + README.slice(from).search(/\n\d+\. \*\*/)).replace(/\s+/g, ' ')
+    for (const words of ['the Later section', 'pinned, snoozed and stale folds', '(a staged row)', '(a stale plan group head)', '(a stale source chip)']) expect(item).toContain(words)
+  })
   it('lists each kind of kept dim with its reason and its count of lines', () => {
     const start = README.indexOf('## Dims kept on purpose')
     expect(start).toBeGreaterThan(-1)

@@ -704,7 +704,10 @@ what to look at and why the tool cannot.
     measures as fitting.
 17. **Each kind of kept dim**: one picture of each kind in both themes, copied by hand from a run's
     pictures where a case shows it (an answered ask in `look-agents` `home`, `Back` in
-    `look-dialogs` `review`), taken by hand for the rest. Why not the tool: whether a dim reads as
+    `look-dialogs` `review`), taken by hand for the rest: on Home, the Later section and the
+    pinned, snoozed and stale folds, opened, and an answer sent with one tap while its Undo stands
+    (a staged row); on Plans, a plan group whose source is out of date (a stale plan group head)
+    and a source chip whose source is out of date (a stale source chip). Why not the tool: whether a dim reads as
     receding on purpose, and not as broken, is a judgement of the picture, and a kind that no case
     shows has nothing to measure.
 18. **Forced colours on a real Windows theme**: on a Windows build, turn on a contrast theme and

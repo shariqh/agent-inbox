@@ -55,7 +55,7 @@ describe('step 26: the step marks (M20, M21, M32)', () => {
   })
   it('says Missing in red at meta size, and never lets the label push it out of sight', () => {
     expect(rule(flat, '.step-missing-word')).toBe('margin-left: var(--sp-2); color: var(--app-danger); font-size: var(--fs-meta); font-weight: 500; flex: none;')
-    expect(rule(flat, '.row-label-line')).toBe('display: flex; min-width: 0;')
+    expect(rule(flat, '.row-label-line')).toBe('display: flex; align-items: baseline; min-width: 0;')
     expect(rule(flat, '.row-label-text')).toBe('min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;')
   })
   it('tints no missing row and no Plan flow node (M21, M32)', () => {

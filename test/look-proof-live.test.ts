@@ -4,7 +4,8 @@
 // (scripts/look-proof/views.mjs), and a page case in the other-mac view alone. `-t "<case>"` runs one case.
 // The others prove, on small pages, that a press on a button rebuilt between the press and the release is reported
 // as not landed, that one built again before the press is taken as landed on the fresh button only while it still
-// matches the selector, and is recorded as rebuilt, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// matches the selector, and is recorded as rebuilt, that a press on a tab that a count shown on the move shifts away is
+// reported as not landed, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
@@ -26,11 +27,12 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { cpus } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
 import { expandCase, loadCase, stepsFor, VIEWS, type Case, type SizeName, type Step, type View } from '../scripts/look-proof/cases.mjs'
-import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
+import { busyRefusal, busyStart, commandOf, idleShare, pickPort, portIsFree, recordPid, sampleIdle, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
   boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
   offMeaning, overlappingPairs, paletteOf,
@@ -47,6 +49,10 @@ const SCRIPT = join(REPO, 'scripts', 'look-proof', 'proof.mjs')
 const README = readFileSync(join(REPO, 'scripts', 'look-proof', 'README.md'), 'utf8')
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const COMBO_MS = 120_000
+// a full run is refused when the machine was idle less than this over MIN_IDLE_MS: it would fail for the machine, not the page
+// (LOOK_PROOF_BUSY=run runs it anyway)
+const MIN_IDLE = 0.4
+const MIN_IDLE_MS = 2000
 
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
@@ -322,8 +328,16 @@ const pages: Page[] = []
 // the folders a failed test keeps: each may hold a pids.json, or a look-proof-* run folder that does
 const evidence: string[] = []
 const STOP_AND_KEEP_MS = 120_000
+// the cores' times when the test began, for the idle share it reports at its end
+let cpusAtStart = cpus()
+beforeEach(() => {
+  cpusAtStart = cpus()
+})
 afterEach(async (context) => {
   const folders = evidence.splice(0)
+  const idle = Math.round(idleShare(cpusAtStart, cpus()) * 100)
+  // the live tests only: a fast test is over in milliseconds
+  if (!off) console.info(`${context.task.name}: the machine was ${idle}% idle over the test`)
   // each stage in its own try: one that throws never skips the rest, and the error that lists what failed comes last.
   // A failed test's recorded processes are stopped before any other clean-up, so nothing is stopped or removed that
   // the record should still name.
@@ -331,7 +345,7 @@ afterEach(async (context) => {
     ['stopping the failed test\'s recorded processes', async () => {
       if (context.task.result?.state !== 'fail') return
       const { stopped, kept } = await stopAndKeep(folders)
-      console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}`)
+      console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}; the machine was ${idle}% idle over the test`)
     }],
     ['closing the pages', async () => {
       // a page of a Chrome that has already gone cannot close, and that is not a failure
@@ -488,6 +502,13 @@ async function dieMidRun(kind: 'throw' | 'stdout') {
 }
 
 describe.skipIf(off)('look-proof in a real headless Chrome', () => {
+  // a busy machine fails a run for the machine, not the page, and the run takes an hour: refuse it before it starts
+  beforeAll(async () => {
+    const { stop, warn } = busyStart(busyRefusal(await sampleIdle(MIN_IDLE_MS), MIN_IDLE, MIN_IDLE_MS), process.env)
+    if (stop !== null) throw new Error(stop)
+    if (warn !== null) console.warn(warn)
+  }, 30_000)
+
   it.each(['throw', 'stdout'] as const)('stops Chrome and the viewer when the command dies from an injected %s', async (kind) => {
     const { code, stderr, recorded } = await dieMidRun(kind)
     expect(code, stderr).toBe(1)
@@ -914,6 +935,47 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(r).toEqual({
       ok: false, problems: ['the press on #b did not land: 1 click, the first on button#c'], landed: false, trusted: false, hit: true, target: 'button#c',
     })
+  }, 60_000)
+
+  // A tab strip whose Find tab moves 36 px to the right on the pointer's first move onto it, as a count shown on the
+  // Plans tab does when the page's first data is painted: the press is aimed at the centre Find had (x 198), and by
+  // the mousedown that point lies in the gap after Plans, on the strip itself. Every size is fixed, so the move is exact.
+  it('reports a press as not landed when a count shown on the move moves the tab', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0">
+<style>
+  .tabstrip{position:absolute;left:40px;top:40px;display:flex;gap:4px}
+  .tab{box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 8px;margin:0;border:0;height:28px}
+  .tab span{flex:none;height:20px}
+  .tab-count{width:20px;margin-left:8px}
+  .tab-count[hidden]{display:none}
+</style>
+<div id="tabs" class="tabstrip">
+  <button class="tab" data-tab="dashboard"><span style="width:42px">Home</span></button>
+  <button class="tab" data-tab="boards"><span style="width:42px">Plans</span><span class="tab-count" hidden>1</span></button>
+  <button class="tab" data-tab="find"><span style="width:52px">Find</span></button>
+</div>
+<script>
+  window.log = []
+  const count = document.querySelector('.tab-count')
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'pointermove']) {
+    addEventListener(type, (e) => {
+      if (type === 'pointermove' && !count.hidden) return
+      const el = e.target.closest ? e.target.closest('[data-tab], #tabs') : null
+      if (el === null) return
+      const entry = type + ' ' + (el.dataset.tab || el.id)
+      if (window.log.at(-1) !== entry) window.log.push(entry)
+    }, true)
+  }
+  document.querySelector('[data-tab="find"]').addEventListener('pointermove', () => { count.hidden = false })
+</script></body>`)
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '.tab[data-tab="find"]')
+    expect(await page.evaluate('window.log')).toEqual(['pointermove find', 'pointerdown tabs', 'mousedown tabs', 'pointerup tabs', 'mouseup tabs', 'click tabs'])
+    expect(r).toEqual({
+      ok: false, problems: ['the press on .tab[data-tab="find"] did not land: 1 click, the first on div#tabs.tabstrip'],
+      landed: false, trusted: false, hit: true, target: 'div#tabs.tabstrip',
+    })
+    expect(await page.evaluate('document.querySelector(\'.tab[data-tab="find"]\').isConnected')).toBe(true)
   }, 60_000)
 })
 

@@ -12,7 +12,7 @@ import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.
 import { expandCase, loadCase } from '../scripts/look-proof/cases.mjs'
 import { armPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
 import {
-  STEPS, clipAndOverlap, confirmSeeded, emptyMeasure, emulateMedia, forcedTwin, hubVersion, outDirOf, pageReadyIn, pageSource, paletteReader,
+  STEPS, clipAndOverlap, confirmSeeded, emptyMeasure, emulateMedia, firstPaint, forcedTwin, hubVersion, outDirOf, pageReadyIn, pageSource, paletteReader,
   parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, surfacesCommand, unseenItems,
   type ComboResult,
 } from '../scripts/look-proof/proof.mjs'
@@ -624,6 +624,30 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
   } as unknown as Page
   return { page, calls, hovers, mice }
 }
+
+// what pollsIn answers on each ask: a count, or 'gone' for the old document going away under the ask
+const reads = (...seen: Array<number | 'gone'>) => () => {
+  const v = seen.shift()
+  if (v === 'gone') throw new Error('Runtime.evaluate: the document went away')
+  return v
+}
+
+describe('firstPaint', () => {
+  it('firstPaint waits for the second read to start, then two frames', async () => {
+    const { page, calls } = fakePage({ pollsIn: reads(-1, 'gone', 1, 1, 2) })
+    expect(await firstPaint(page, 'm')).toBeNull()
+    expect(calls).toEqual(['pollsIn', 'pollsIn', 'pollsIn', 'twoFrames', 'pollsIn', 'pollsIn', 'twoFrames'])
+  })
+  it('firstPaint takes a page that reloads in its first round as not there yet', async () => {
+    const { page, calls } = fakePage({ pollsIn: reads(1, 'gone', 0, 2) })
+    expect(await firstPaint(page, 'm')).toBeNull()
+    expect(calls).toEqual(['pollsIn', 'twoFrames', 'pollsIn', 'pollsIn', 'pollsIn', 'twoFrames'])
+  })
+  it('firstPaint names the deadline that passed', async () => {
+    expect(await firstPaint(fakePage({ pollsIn: () => -1 }).page, 'm', 0, 0)).toBe('the page did not poll within 0 s')
+    expect(await firstPaint(fakePage({ pollsIn: () => 1 }).page, 'm', 0, 0)).toBe("the page's first round did not end within 0 s")
+  })
+})
 
 describe('STEPS', () => {
   it('STEPS.seed hands the seeder the op without do, views or sizes', async () => {

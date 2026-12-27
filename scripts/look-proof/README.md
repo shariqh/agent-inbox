@@ -113,7 +113,10 @@ that real input at that point reaches the control its selector names. It is reco
 control rebuilt under the pointer is never hidden. The live test checks both sides on a small page
 whose button is built again on the pointer's move onto it, before the press (`takes a press on a
 button built again under the pointer before the click as landed, and records rebuilt`, and `reports
-a press as not landed when the button built again no longer matches the selector`).
+a press as not landed when the button built again no longer matches the selector`). A control that
+moves under the pointer is not that case: a tab strip whose Find tab shifts 36 px right when a count
+is shown on the pointer's move leaves the aimed point in a gap, and the press is reported as not
+landed (`reports a press as not landed when a count shown on the move moves the tab`).
 
 ## The two commands
 
@@ -899,6 +902,9 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,
   beside a `see` of the same selector in the views that show it, so the selector is proven to match:
   `home-today` sees the kitchen session's card in this-mac and other-mac and counts none in guest.
+- A combination's first step runs once the page's first round has ended, painted unless that round
+  failed: the tool waits for the first read of `/api/items` (30 s), then the second (33 s more),
+  which `load()` starts only when the first round ends, then two frames.
 - `exceptions`: selectors a check skips (`contrast`, `clip`, `overlap`, `colours`), each with its
   `reason`. `marks`: selectors measured at 3 to 1.
 - `pairs`: for the `cvd` check, `[{ "a": selector, "b": selector, "normal": n, "simulated": n }]`. The
@@ -1010,6 +1016,15 @@ at that moment. No pattern matching on names is ever used.
 
 ## If something is off
 
+- **"look-proof: the machine is N% idle over 2 s, under 40%"**: the live test refuses to start a
+  live run on a busy machine, because a run now would fail for the machine, not the page, and a
+  full one takes an hour. The figure is the share of all cores' time spent idle over the two seconds before
+  the first test. Run again when the machine is quiet. A person may run on a busy machine on
+  purpose with `LOOK_PROOF_BUSY=run`, which prints the same sentence as a warning and goes on; a
+  pass on a busy machine is still a pass, because no check compares a time. After each test the
+  live test prints `the machine was N% idle over the test`, and adds it to the warning of a failed
+  test: "was not ready", "did not poll" or "first round did not end" beside a low figure means the
+  machine, not the page.
 - **"no free port in 4400-4499"**, or a viewer or Chrome that "was not ready": another program
   holds the ports. Find it with `lsof -nP -iTCP:4400-4499 -sTCP:LISTEN`, and run again when it
   is done.

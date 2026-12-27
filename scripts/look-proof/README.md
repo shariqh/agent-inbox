@@ -369,12 +369,14 @@ project, so one disc, and the colours are the same at both sizes.
 Its exceptions, each with its reason in the case file:
 
 - **Colour vision, told to the owner before they chose the colours**: teal and pink, dark, for
-  green-blind eyes; teal and done green, in both themes, in normal vision; and in light, gold and
-  orange, gold and sand, sand and stone (normal vision, gold and orange for both simulations too),
-  sand and done green (green-blind) and stone and pink (red-blind).
+  green-blind eyes; and in light, gold and orange, gold and sand, sand and stone (normal vision, gold
+  and orange for both simulations too), sand and done green (green-blind), and gold and done green
+  and stone and pink (red-blind).
+- **Colour vision, named in the design's close colours**: teal and done green, in both themes, in
+  normal vision.
 - **Colour vision, shown to the owner afterwards and kept**: orange and done green, dark, for
   green-blind eyes; orange and sand, light, in normal vision; gold and done green, light, in normal
-  vision and for red-blind eyes.
+  vision (for red-blind eyes this pair was on the list the owner was told before).
 - **Contrast and colours, a kept dim**: an answered row's disc (`.nrow.answered .project-disc`),
   drawn at the row's .7 opacity, until the proof tool's last step.
 

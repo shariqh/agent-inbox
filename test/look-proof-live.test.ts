@@ -37,7 +37,7 @@ import {
   boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
   offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
-import { hoverStep, pressStep, type Report } from '../scripts/look-proof/proof.mjs'
+import { hoverStep, pressStep, scrollStep, type Report } from '../scripts/look-proof/proof.mjs'
 import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -660,6 +660,21 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(r.ok).toBe(false)
     expect(r.hit).toBe(false)
     expect(r.problems[0]).toBe('#h is covered at its centre')
+  }, 60_000)
+
+  it('scrolls a scroll box by a real wheel, and fails when the wheel cannot move it', async () => {
+    const marks = Array.from({ length: 15 }, (_, i) => `<button id="m${i + 1}" style="display:block;width:160px;height:40px">Mark ${i + 1}</button>`).join('')
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:2000px">
+<div id="list" style="position:absolute;left:0;top:0;width:200px;height:120px;overflow-y:auto">${marks}</div>
+<script>window.wheels = []; addEventListener('wheel', (e) => window.wheels.push(e.isTrusted), { capture: true, passive: true })</script></body>`)
+    const down = await scrollStep(page, '#list', 480)
+    expect(down).toMatchObject({ ok: true, problems: [], hit: true, scroller: 'div#list', before: 0 })
+    expect(down.after).toBeGreaterThan(0)
+    expect(await page.evaluate('window.wheels')).toEqual([true])
+    expect(await page.evaluate('window.scrollY')).toBe(0)
+    let last = down
+    for (let i = 0; i < 4 && last.ok; i++) last = await scrollStep(page, '#list', 480)
+    expect(last.problems).toEqual(['the wheel did not scroll div#list: scrollTop stayed 480'])
   }, 60_000)
 
   it('counts a press on a label as one landed, trusted press, though Chrome also clicks its control', async () => {

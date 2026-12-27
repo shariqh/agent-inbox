@@ -27,7 +27,7 @@ const AGENTS = ['claude-code', 'copilot', 'opencode']
 const FLAG_KINDS = ['question', 'done', 'note']
 const ROW_STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
 const ACTION_OWNERS = ['decision', 'approval']
-const STEP_DOS = ['press', 'hover', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
+const STEP_DOS = ['press', 'hover', 'scroll', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v) => typeof v === 'string' && v.trim() !== ''
@@ -185,7 +185,7 @@ function seedProblems(op, state) {
 /**
  * The problems with one step and, for a still step, the steps in during; `at` is the position prefix. `outer` is
  * the views the enclosing still step runs in (the case's views at the top level); `state.checked` holds each
- * earlier see, press or hover with the views it runs in, so a gone cannot pass on a selector that never matched.
+ * earlier see, press, hover or scroll with the views it runs in, so a gone cannot pass on a selector that never matched.
  */
 function stepProblems(step, at, caseViews, state, outer = caseViews) {
   if (!isObject(step)) return [`${at}: a step must be an object`]
@@ -208,6 +208,10 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
     case 'press':
     case 'hover':
       needSelector()
+      break
+    case 'scroll':
+      needSelector()
+      if (!Number.isInteger(step.dy) || step.dy === 0) bad('scroll needs a whole number of pixels in dy, not 0')
       break
     case 'gone': {
       needSelector()
@@ -282,14 +286,15 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
     }
   }
   // a step limited by size runs at one size only, so it cannot show a later gone that the selector ever matched
-  if ((step.do === 'see' || step.do === 'press' || step.do === 'hover') && isText(step.selector) && step.sizes === undefined) {
+  if ((step.do === 'see' || step.do === 'press' || step.do === 'hover' || step.do === 'scroll') && isText(step.selector) && step.sizes === undefined) {
     state.checked.push({ selector: step.selector, views: runsIn })
   }
-  // a hover leaves the pointer on its element in the views it runs in, until a press there; a press limited by size
-  // moves the pointer at that size only, so the hover stands, as it does for state.checked
+  // a hover leaves the pointer on its element in the views it runs in, until a press or a scroll there, which both end
+  // with the pointer at rest; one limited by size moves the pointer at that size only, so the hover stands, as it does
+  // for state.checked
   for (const v of runsIn) {
     if (step.do === 'hover') state.hovered.add(v)
-    else if (step.do === 'press' && step.sizes === undefined) state.hovered.delete(v)
+    else if ((step.do === 'press' || step.do === 'scroll') && step.sizes === undefined) state.hovered.delete(v)
   }
   return out
 }

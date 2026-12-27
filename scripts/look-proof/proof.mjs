@@ -60,6 +60,8 @@ const FIRST_ROUND_LIMIT_MS = STALL_MS + POLL_MS
 const POLL_STEP_MS = 100
 // time for the click a release makes to reach the page's listeners
 const AFTER_PRESS_MS = 150
+// how long a wheel's scroll may take to settle before the step reads where it ended
+const SCROLL_SETTLE_MS = 1_000
 const ITEMS_TIMEOUT_MS = 10_000
 // how long studio's remote entry may take to answer through the proxy once its viewer is ready
 const HUB_READY_MS = 10_000
@@ -301,6 +303,42 @@ export async function hoverStep(page, selector) {
   return { ok: problems.length === 0, problems, hit: aim.hit, hovered }
 }
 
+/**
+ * One real mouse wheel of `dy` CSS px (down when positive) at the centre of the part of the first match of `selector`
+ * inside the window, then the pointer back at rest. The scroller is the element or its nearest ancestor that scrolls,
+ * else the page (`document`). `ok` only when the scroller's `scrollTop` changed: a covered aim sends no wheel, and a
+ * scroller that left the page, or a read that is not a number, is never a pass. A pass proves the box moved by wheel,
+ * not that a child came into view.
+ */
+export async function scrollStep(page, selector, dy) {
+  const failed = (problem, rest = {}) => ({ ok: false, problems: [problem], hit: false, scroller: null, before: null, after: null, ...rest })
+  const aimed = await page.evaluate(aimScroll, selector)
+  if (aimed === null || typeof aimed !== 'object') return failed(`nothing matches ${selector}`)
+  const { aim, scroller } = aimed
+  const before = typeof aimed.top === 'number' && Number.isFinite(aimed.top) ? aimed.top : null
+  if (before === null) return failed(`${scroller} left the page during the wheel`, { scroller })
+  if (aim === null) return failed(`${selector} has no box in the window to scroll`, { scroller, before })
+  if (!aim.hit) {
+    return failed(`the centre of ${selector} (${round(aim.x)}, ${round(aim.y)}) is covered by another element`, { scroller, before })
+  }
+  await page.wheel(aim.x, aim.y, dy)
+  // read after each two frames until a number differs from before and the next read agrees, or the time is up
+  const deadline = Date.now() + SCROLL_SETTLE_MS
+  let after = before
+  let last = null
+  for (;;) {
+    await page.evaluate(twoFrames)
+    const now = await page.evaluate(scrollTopNow)
+    if (typeof now !== 'number' || !Number.isFinite(now)) return failed(`${scroller} left the page during the wheel`, { hit: true, scroller, before })
+    after = now
+    if (now !== before && now === last) break
+    last = now
+    if (Date.now() >= deadline) break
+  }
+  const problems = after === before ? [`the wheel did not scroll ${scroller}: scrollTop stayed ${before}`] : []
+  return { ok: problems.length === 0, problems, hit: true, scroller, before, after }
+}
+
 const idsIn = (list) => (Array.isArray(list) ? list.flatMap((item) => (typeof item?.id === 'string' ? [item.id] : [])) : [])
 
 /** The seeded ids that an /api/items answer does not list, in order; [] when it lists them all. */
@@ -404,6 +442,52 @@ const textOf = (win, selector) => {
   return String(el.innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 const countOf = (win, selector) => win.document.querySelectorAll(selector).length
+// The scroller of the first match of `selector`: the element or its nearest ancestor below body whose computed
+// overflow-y is auto or scroll and that has more to scroll, else the page. It marks the scroller (clearing older
+// marks; the page is marked on its scrolling element), names it as pathOf names a control, or `document`, and aims
+// at the centre of the match's part inside the window, as aimHover takes `hit`, with no scrollIntoView. Null when
+// nothing matches; `aim` is null when no part of the match is inside the window.
+const aimScroll = (win, selector) => {
+  const doc = win.document
+  for (const old of doc.querySelectorAll('[data-look-proof-scroll]')) old.removeAttribute('data-look-proof-scroll')
+  const el = doc.querySelector(selector)
+  if (!el) return null
+  let box = null
+  for (let e = el; e && e !== doc.body && e !== doc.documentElement; e = e.parentElement) {
+    if (/^(auto|scroll)$/.test(win.getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight) {
+      box = e
+      break
+    }
+  }
+  const segment = (e) => {
+    const raw = e.className && typeof e.className === 'object' ? e.className.baseVal : e.className
+    const classes = typeof raw === 'string' ? raw.split(/\s+/).filter(Boolean).slice(0, 2) : []
+    return e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + classes.map((c) => '.' + c).join('')
+  }
+  let scroller = 'document'
+  if (box !== null) {
+    const parts = []
+    for (let e = box; e && e !== doc.body && e !== doc.documentElement && parts.length < 4; e = e.parentElement) parts.unshift(segment(e))
+    scroller = parts.join(' > ')
+  }
+  const marked = box ?? doc.scrollingElement ?? doc.documentElement
+  marked.setAttribute('data-look-proof-scroll', '')
+  const r = el.getBoundingClientRect()
+  const left = Math.max(r.left, 0)
+  const top = Math.max(r.top, 0)
+  const right = Math.min(r.right, win.innerWidth)
+  const bottom = Math.min(r.bottom, win.innerHeight)
+  if (!(right > left && bottom > top)) return { aim: null, scroller, top: marked.scrollTop }
+  const x = (left + right) / 2
+  const y = (top + bottom) / 2
+  const hit = doc.elementFromPoint(x, y)
+  return { aim: { x, y, hit: Boolean(hit) && (hit === el || el.contains(hit)) }, scroller, top: marked.scrollTop }
+}
+// the marked scroller's scrollTop; null when the mark is gone (the page built the scroller again, or left)
+const scrollTopNow = (win) => {
+  const marked = win.document.querySelector('[data-look-proof-scroll]')
+  return marked ? marked.scrollTop : null
+}
 
 /**
  * What every new document in the tab runs first. On the viewer's origin only, and once per tab (a
@@ -521,6 +605,13 @@ export const STEPS = {
     // a press ends with the pointer back at its rest point, so nothing is hovered any more
     ctx.hovering = null
     return { selector, ...r }
+  },
+  async scroll(step, ctx) {
+    const selector = fill(step.selector, ctx.refs)
+    const r = await scrollStep(ctx.page, selector, step.dy)
+    // a wheel ends with the pointer back at its rest point, as a press does
+    ctx.hovering = null
+    return { selector, dy: step.dy, scroller: r.scroller, before: r.before, after: r.after, hit: r.hit, problems: r.problems }
   },
   async hover(step, ctx) {
     const selector = fill(step.selector, ctx.refs)

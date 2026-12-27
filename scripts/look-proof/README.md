@@ -875,7 +875,7 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `mesh` (turns the mesh on, once per case: it writes `mesh.json` naming one agent with no
   address, which the viewer marks invalid and never contacts, and waits up to 10 seconds for the
   viewer to read it).
-- `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `key`, `type`, `blur`, `wait` (for polls), `picture`,
+- `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
@@ -896,10 +896,10 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
   check that could measure no text (or no declared mark), a colours check that could read no colour
   (none found, or every one it found unmeasured), or an overlap check with no control.
-  A `gone` step needs an earlier `see`, `press` or `hover` of the same selector, in each view it runs in,
+  A `gone` step needs an earlier `see`, `press`, `hover` or `scroll` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.
   A step with `sizes` (`1440x900`, `1000x700`, or both) runs only at those sizes, inside `during` too, as a step
-  with `views` runs only in those views; it does not count as a `see`, `press` or `hover` for a later `gone`.
+  with `views` runs only in those views; it does not count as a `see`, `press`, `hover` or `scroll` for a later `gone`.
   A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
   only in those views: `home-today` checks `html[data-guest]` in guest only and the sidebar's
   "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,

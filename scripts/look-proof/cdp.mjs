@@ -1,6 +1,6 @@
 // scripts/look-proof/cdp.mjs: the proof tool's DevTools client. It opens or attaches to one tab over
 // Chrome's HTTP endpoints (`PUT /json/new?<url>`, `/json/list`, `/json/close/<id>`) and talks to it over
-// Node's own WebSocket: commands and events, page functions, real mouse and key input, pictures and the
+// Node's own WebSocket: commands and events, page functions, real mouse, wheel and key input, pictures and the
 // window size. The parameters follow the running browser's own /json/protocol (Chrome 159, protocol 1.3):
 // modifiers are a bit field, Alt 1, Ctrl 2, Meta 4, Shift 8. It imports nothing from src/.
 import { writeFileSync } from 'node:fs'
@@ -138,6 +138,12 @@ export async function attachPage(target) {
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
   }
 
+  // one real wheel at (x, y), `dy` CSS px down when positive, then the pointer back at REST, so no hover stays
+  async function wheel(x, y, dy) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: dy })
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...REST })
+  }
+
   async function key(spec) {
     const { key: name, alt = false, ctrl = false, meta = false, shift = false } = typeof spec === 'string' ? { key: spec } : spec
     const k = keyOf(name)
@@ -163,6 +169,7 @@ export async function attachPage(target) {
     evaluate,
     mouse,
     hover,
+    wheel,
     key,
     async type(text) {
       for (const ch of text) await key(ch)

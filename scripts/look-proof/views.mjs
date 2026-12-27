@@ -142,3 +142,17 @@ export function deskBridge(version) {
     filesAvailable: async () => ({ files: false }),
   }`
 }
+
+/**
+ * Source for a page case's start-up script that stands in for electron/remote-preload.cjs when studio does not
+ * answer: the hub view's bridge for studio, retrying, whose retry fails, so electron/remote-offline.js draws
+ * "Can’t reach studio".
+ */
+export function offlineBridge() {
+  const answer = JSON.stringify({ mode: 'hub', label: HUB_LABEL, state: 'retrying', version: null })
+  return `window.agentInboxDesk = {
+    connection: async () => (${answer}),
+    onConnection: () => () => {},
+    retry: async () => ({ ok: false }),
+  }`
+}

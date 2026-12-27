@@ -20,7 +20,7 @@ Inbox settings control how your asks and plans are ordered, grouped and aged.
 
 ## Know when things change
 
-1. The count beside a project turns red when an agent has been waiting on you for more than an hour.
+1. The count beside a project turns pink and bold when an agent has been waiting on you for more than an hour.
 2. An ask that no running session is waiting on moves to a fold after three days.
 3. A note moves to Done after seven days. These times are fixed.
 4. Pull-request status next to a plan requires the GitHub command-line tool, signed in, on the Mac that holds the Inbox. Without it, everything else still works. The [developer guide](https://github.com/shariqh/agent-inbox/blob/main/docs/dev/README.md) explains how to set it up.

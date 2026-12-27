@@ -6,24 +6,28 @@
 // with the theme set and motion calm, then runs the case's steps with real input and writes <out>/report.json
 // and <out>/<combination id>-<picture name>.png. In the this-mac view the page is the viewer's own (Mac `laptop`);
 // in other-mac and guest it is studio's, served through its real remote entry behind a stand-in for Tailscale
-// Serve, with the owner's or the guest's pairing (views.mjs). Attach mode drives a page that is already open in a
-// development copy of the app instead, in the this-mac view only.
+// Serve, with the owner's or the guest's pairing (views.mjs). A page case opens one file of the repository instead
+// (the hub view's offline page), in the other-mac view only, with no viewer and the theme as an emulated
+// prefers-color-scheme. Attach mode drives a page that is already open in a development copy of the app instead,
+// in the this-mac view only.
 //
 // Everything it starts keeps its state in one run folder that makeRun() made in $TMPDIR, and is stopped
 // by the pid it recorded; the tool deletes nothing and prints the folder at the end. Pictures and the
 // report never go inside the repository. It imports nothing from src/.
 //
-// usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>]
+// usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>] [--forced]
+//        (--forced emulates forced colours as well, runs only the overlap and clip checks, and writes to <out>/forced)
 //        proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> [--case <file>] --theme t --size WxH
 //        (attach mode runs exactly one combination, as the app's store is seeded once)
 //        proof.mjs surfaces [--write]: the tests that pin each surface, as Markdown (--write: design/one-at-a-time/tests-by-surface.md)
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { STALL_MS } from '../../public/stall.js'
 import { attachPage, closeStartTabs, openPage } from './cdp.mjs'
 import { SIZES, THEMES, VIEWS, expandCase, fill, loadCase, stepsFor } from './cases.mjs'
 import {
@@ -31,25 +35,28 @@ import {
   portIsFree, releasePorts, reportToStderr, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
-  USED_METHODS, aimPress, boxesOf, clippedText, collectClips, collectControls, collectMarks, collectTexts, contrastFailures,
-  installRecorder, markFailures, markPress, missingMethods, movedBoxes, overlappingPairs, pressResult,
+  USED_METHODS, aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts,
+  contrastFailures, cvdColour, installRecorder, isHovered, markFailures, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
+  pressResult,
 } from './measure.mjs'
 import { createSeeder } from './seed.mjs'
 import { OUTPUT_FILE, surfacesMarkdown } from './surfaces.mjs'
-import { HUB, deskBridge, newSecret, remoteSetting, startHeaderProxy } from './views.mjs'
+import { HUB, deskBridge, newSecret, offlineBridge, remoteSetting, startHeaderProxy } from './views.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, '..', '..')
 const DEFAULT_CASE = join(HERE, 'cases', 'home-today.json')
 const DEFAULT_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SIZE_NAMES = SIZES.map(([w, h]) => `${w}x${h}`)
-const USAGE = 'usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>], '
+const USAGE = 'usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>] [--forced], '
   + 'or proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> --theme t --size WxH [--case <file>], '
   + 'or proof.mjs surfaces [--write]'
 
 // the page polls with setInterval(load, 3000) (public/app.js)
 const POLL_MS = 3_000
 const FIRST_POLL_LIMIT_MS = 30_000
+// a read of the page's first round may take STALL_MS before the page cuts it, and the next one starts POLL_MS later
+const FIRST_ROUND_LIMIT_MS = STALL_MS + POLL_MS
 const POLL_STEP_MS = 100
 // time for the click a release makes to reach the page's listeners
 const AFTER_PRESS_MS = 150
@@ -57,6 +64,8 @@ const ITEMS_TIMEOUT_MS = 10_000
 // how long studio's remote entry may take to answer through the proxy once its viewer is ready
 const HUB_READY_MS = 10_000
 const HUB_STEP_MS = 100
+// how long a page case's file may take to load
+const PAGE_LOAD_MS = 10_000
 
 const message = (error) => (error instanceof Error ? error.message : String(error))
 
@@ -132,6 +141,14 @@ function guardProcess() {
 }
 const round = (n) => Math.round(n * 10) / 10
 
+function isFile(path) {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
 // macOS folders are case-insensitive by default, as env.mjs folds them
 const fold = (p) => (process.platform === 'darwin' ? p.toLowerCase() : p)
 function within(child, root) {
@@ -167,6 +184,7 @@ export function parseRunArgs(argv) {
       attach: { type: 'string' },
       'viewer-port': { type: 'string' },
       db: { type: 'string' },
+      forced: { type: 'boolean' },
     },
   })
   if (positionals.length !== 1 || positionals[0] !== 'run') throw new Error(USAGE)
@@ -187,6 +205,7 @@ export function parseRunArgs(argv) {
     chrome: values.chrome ?? DEFAULT_CHROME,
   }
   if (values.attach !== undefined) {
+    if (values.forced) throw new Error("--forced runs in the tool's own Chrome, so it takes no --attach")
     if (values['viewer-port'] === undefined || values.db === undefined) throw new Error('--attach needs --viewer-port and --db')
     return {
       ...options,
@@ -197,7 +216,23 @@ export function parseRunArgs(argv) {
     }
   }
   if (values['viewer-port'] !== undefined || values.db !== undefined) throw new Error('--viewer-port and --db go with --attach')
-  return options
+  return values.forced ? { ...options, forced: true } : options
+}
+
+/** A forced run's checks: overlap and clip, in their order; forced colours replace the colours the others judge. */
+export const clipAndOverlap = (checks) => checks.filter((check) => check === 'overlap' || check === 'clip')
+
+/** The combination a forced run runs in place of `combo`: its id, and so its folder and pictures, end in -forced. */
+export const forcedTwin = (combo) => ({ ...combo, id: `${combo.id}-forced`, forced: true })
+
+/** Where a run writes its pictures and report.json: a forced run in <out>/forced, apart from an ordinary run's. */
+export const outDirOf = (o) => (o.forced ? join(o.out, 'forced') : o.out)
+
+/** The emulated media before the page opens: forced colours (with the theme) in a forced run, else the theme for a page case alone. */
+export async function emulateMedia(page, combo) {
+  if (combo.forced) await page.scheme(combo.theme, { forced: true })
+  // a page case draws its theme from prefers-color-scheme, which the tab emulates
+  else if (combo.case.page !== undefined) await page.scheme(combo.theme)
 }
 
 const originOf = (url) => {
@@ -218,12 +253,16 @@ export function pickViewerPage(list, viewerPort) {
 
 /**
  * One press with real input on the first match of `selector`; `ok` only when exactly one click landed on it and
- * that click was trusted, so a page script calling `el.click()` never counts as a press.
+ * that click was trusted, so a page script calling `el.click()` never counts as a press. When the page built the
+ * marked node again before the click, the selector's first match then stands for it, and the result says
+ * `rebuilt: true` (scripts/look-proof/README.md, "A press on a control built again").
  */
 export async function pressStep(page, selector) {
   const missed = (problem) => ({ ok: false, problems: [problem], landed: false, trusted: false, hit: false, target: null })
-  if (!(await page.evaluate(markPress, selector))) return missed(`nothing matches ${selector}`)
-  const aim = await page.evaluate(aimPress)
+  // one page call marks and aims, so the page cannot build the control again between the two
+  const armed = await page.evaluate(armPress, selector)
+  if (!armed.marked) return missed(`nothing matches ${selector}`)
+  const aim = armed.aim
   if (aim === null || !aim.hit) {
     await page.evaluate(pressResult)
     return missed(aim === null
@@ -239,7 +278,27 @@ export async function pressStep(page, selector) {
   } else if (!r.trusted) {
     problems.push(`the click on ${selector} was not trusted: a page script clicked it, not the real press`)
   }
-  return { ok: problems.length === 0, problems, landed: r.landed, trusted: r.trusted, hit: true, target: r.target }
+  const result = { ok: problems.length === 0, problems, landed: r.landed, trusted: r.trusted, hit: true, target: r.target }
+  // a record, not a problem: the click reached the control the selector names, built again since the mark
+  if (r.rebuilt) result.rebuilt = true
+  return result
+}
+
+/**
+ * One hover with the real pointer: it moves to the centre of the first match of `selector` and stays there. `ok` only
+ * when that point is on the element and the page says the element is `:hover`. A covered element still gets the move
+ * (what the pointer then hovers is the page's own business), and a missing one does not.
+ */
+export async function hoverStep(page, selector) {
+  const aim = await page.evaluate(aimHover, selector)
+  if (aim === null) return { ok: false, problems: [`nothing to hover at ${selector}`], hit: false, hovered: false }
+  await page.hover(aim.x, aim.y)
+  await page.evaluate(twoFrames)
+  const hovered = await page.evaluate(isHovered, selector)
+  const problems = []
+  if (!aim.hit) problems.push(`${selector} is covered at its centre`)
+  if (!hovered) problems.push(`${selector} does not match :hover`)
+  return { ok: problems.length === 0, problems, hit: aim.hit, hovered }
 }
 
 const idsIn = (list) => (Array.isArray(list) ? list.flatMap((item) => (typeof item?.id === 'string' ? [item.id] : [])) : [])
@@ -278,17 +337,38 @@ const stepPassed = (step) => step.ok && (step.during ?? []).every(stepPassed)
 /**
  * The problems of a measure step that measured nothing, so a mistyped scope or a surface the tool cannot read
  * never passes: a scope that matches no element, a contrast check that measured no text (or no mark, when the
- * case declares marks), an overlap check with no control. Clipping is not here: no clipped candidate is the pass.
+ * case declares marks), a colours check that read no colour, an overlap check with no control. Clipping is not
+ * here: no clipped candidate is the pass.
  */
-export function emptyMeasure({ scope, checks, scoped, texts, unmeasuredTexts, controls, marks, unmeasuredMarks }) {
+export function emptyMeasure({ scope, checks, scoped, texts, unmeasuredTexts, controls, marks, unmeasuredMarks, colours, unmeasuredColours = 0 }) {
   if (scoped === 0) return [`nothing matches ${scope}`]
   const problems = []
   if (checks.includes('contrast')) {
     if (texts - unmeasuredTexts <= 0) problems.push(`no text under ${scope} could be measured for contrast (${texts} found, ${unmeasuredTexts} unmeasured)`)
     if (marks !== undefined && marks - unmeasuredMarks <= 0) problems.push(`no mark could be measured for contrast (${marks} found, ${unmeasuredMarks} unmeasured)`)
   }
+  if (checks.includes('colours') && colours !== undefined && colours - unmeasuredColours <= 0) {
+    problems.push(`no colour under ${scope} could be read (${colours} found, ${unmeasuredColours} unmeasured)`)
+  }
   if (checks.includes('overlap') && controls === 0) problems.push(`no control under ${scope} to check for overlap`)
   return problems
+}
+
+/**
+ * Each theme's palette from the token file: the file is read and parsed on the first call only, and each theme's
+ * palette is made once, so every call for one theme returns the same object. A missing or bad file, or one that
+ * lacks a family's token, throws on the call that needs it.
+ */
+export function paletteReader(file) {
+  let look = null
+  const palettes = new Map()
+  return (theme) => {
+    if (!palettes.has(theme)) {
+      if (look === null) look = JSON.parse(readFileSync(file, 'utf8'))
+      palettes.set(theme, paletteOf(look, theme))
+    }
+    return palettes.get(theme)
+  }
 }
 
 /** The report: each combination with its steps, the unmeasured samples lifted out with their combination id. */
@@ -349,8 +429,44 @@ ${desk ? `  ${desk}
 }
 
 /**
+ * What a page case's tab runs first in each new document: on the case's own file only (`url`), it runs `desk`
+ * (offlineBridge), stamps the marker, so pageReadyIn knows the document is this combination's, and installs the
+ * press recorder, once. The page's theme comes from the emulated prefers-color-scheme, not from storage.
+ */
+export function pageSource({ url, marker, desk }) {
+  return `(() => {
+  if (location.href !== ${JSON.stringify(url)}) return
+  ${desk}
+  window[${JSON.stringify(marker)}] = true
+  if (!window.__lookProof) (${installRecorder.toString()})(window)
+})()`
+}
+
+// a page case's document is ready once it ran this combination's start-up source and has loaded
+export const pageReadyIn = (win, marker) => win[marker] === true && win.document.readyState === 'complete'
+
+/**
+ * Waits until a page case's document (`marker`) has loaded, then two frames; throws after PAGE_LOAD_MS. As the
+ * first document loads, a protocol error from Runtime.evaluate counts as not yet, as in pollsReach; a closed
+ * connection still throws.
+ */
+async function pageLoads(page, marker) {
+  const deadline = Date.now() + PAGE_LOAD_MS
+  for (;;) {
+    const ready = await page.evaluate(pageReadyIn, marker).catch((error) => {
+      if (message(error).startsWith('Runtime.evaluate: ')) return false
+      throw error
+    })
+    if (ready) break
+    if (Date.now() > deadline) throw new Error(`the page did not load within ${PAGE_LOAD_MS / 1000} s`)
+    await delay(POLL_STEP_MS)
+  }
+  await page.evaluate(twoFrames)
+}
+
+/**
  * Waits until this combination's document (`marker`) has started `target` polls; false when `deadline`
- * passes first. Then two frames. With `settling`, as the first document loads, a protocol error from
+ * passes first. Then two frames. With `settling`, as a document loads or reloads, a protocol error from
  * Runtime.evaluate (the old document going away under it) counts as not yet; a closed connection still throws.
  */
 async function pollsReach(page, marker, target, deadline, { settling = false } = {}) {
@@ -365,6 +481,18 @@ async function pollsReach(page, marker, target, deadline, { settling = false } =
   }
   await page.evaluate(twoFrames)
   return true
+}
+
+/**
+ * Waits for the page's first round to end, then two frames: the second read of /api/items has started, and
+ * `load()` (public/app.js) starts it only once round 1 has ended, painted unless it failed. The first read has
+ * `firstMs` and the second `roundMs` more. Null when both started; else the problem that names the one that did not.
+ * A page that reloads in its first round is a new document, which must reach its own second read in the same time.
+ */
+export async function firstPaint(page, marker, firstMs = FIRST_POLL_LIMIT_MS, roundMs = FIRST_ROUND_LIMIT_MS) {
+  if (!(await pollsReach(page, marker, 1, Date.now() + firstMs, { settling: true }))) return `the page did not poll within ${firstMs / 1000} s`
+  if (!(await pollsReach(page, marker, 2, Date.now() + roundMs, { settling: true }))) return `the page's first round did not end within ${roundMs / 1000} s`
+  return null
 }
 
 const pollLimit = (n) => POLL_MS * (n + 2) + 5_000
@@ -385,11 +513,21 @@ function firstProblem(steps) {
   return null
 }
 
-const STEPS = {
+/** The step handlers by `do`; exported for the tests, which give each a stand-in page and context. */
+export const STEPS = {
   async press(step, ctx) {
     const selector = fill(step.selector, ctx.refs)
     const { ok: _ok, ...r } = await pressStep(ctx.page, selector)
+    // a press ends with the pointer back at its rest point, so nothing is hovered any more
+    ctx.hovering = null
     return { selector, ...r }
+  },
+  async hover(step, ctx) {
+    const selector = fill(step.selector, ctx.refs)
+    const { ok: _ok, ...r } = await hoverStep(ctx.page, selector)
+    // the pointer moved whenever there was a point to move to, covered or not
+    if (!r.problems[0]?.startsWith('nothing to hover at')) ctx.hovering = selector
+    return { selector, hit: r.hit, hovered: r.hovered, problems: r.problems }
   },
   async key(step, ctx) {
     await ctx.page.key({ key: step.key, meta: step.meta, ctrl: step.ctrl, shift: step.shift })
@@ -410,12 +548,23 @@ const STEPS = {
   },
   async picture(step, ctx) {
     const file = join(ctx.out, `${ctx.combo.id}-${step.name}.png`)
-    await ctx.page.picture(file)
+    if (!step.vision) {
+      await ctx.page.picture(file)
+      return { problems: [], file }
+    }
+    // the emulated vision is the page's until changed, so it ends here whatever the capture does
+    await ctx.page.vision(step.vision)
+    try {
+      await ctx.page.picture(file)
+    } finally {
+      await ctx.page.vision('none')
+    }
     return { problems: [], file }
   },
   async measure(step, ctx) {
     const { page, combo } = ctx
     const scope = fill(step.scope, ctx.refs)
+    const checks = combo.forced ? clipAndOverlap(step.checks) : step.checks
     const exceptions = combo.case.exceptions ?? {}
     const scoped = await page.evaluate(countOf, scope)
     const texts = await page.evaluate(collectTexts, scope, exceptions.contrast ?? [])
@@ -425,14 +574,17 @@ const STEPS = {
     const failures = {}
     const unmeasured = []
     const counts = { texts: texts.length, controls: controls.length, clips: clips.length }
-    const empty = { scope, checks: step.checks, scoped, texts: texts.length, unmeasuredTexts: 0, controls: controls.length }
-    if (step.checks.includes('contrast')) {
+    const empty = { scope, checks, scoped, texts: texts.length, unmeasuredTexts: 0, controls: controls.length }
+    // marks and pairs are read at rest (P6): after a hover the pointer is still on its element, which may restyle a mark
+    const atRest = ctx.hovering === null
+    const pairProblems = []
+    if (checks.includes('contrast')) {
       const text = contrastFailures(texts)
       failures.contrast = text.failures
       unmeasured.push(...text.unmeasured)
       empty.unmeasuredTexts = text.unmeasured.length
       for (const f of text.failures) problems.push(`contrast ${f.ratio} to 1 for "${f.text}" at ${f.path}`)
-      if (combo.case.marks?.length) {
+      if (atRest && combo.case.marks?.length) {
         const samples = await page.evaluate(collectMarks, combo.case.marks)
         const marks = markFailures(samples)
         counts.marks = samples.length
@@ -443,16 +595,50 @@ const STEPS = {
         for (const f of marks.failures) problems.push(`mark contrast ${f.ratio} to 1 at ${f.path}`)
       }
     }
-    problems.unshift(...emptyMeasure(empty))
-    if (step.checks.includes('overlap')) {
+    if (checks.includes('colours')) {
+      const allow = combo.case.allow ?? {}
+      const allowSelectors = [...new Set(Object.values(allow).flat())]
+      const samples = await page.evaluate(collectColours, scope, allowSelectors, exceptions.colours ?? [])
+      // a token file that cannot be read throws here, which ends the combination with its message
+      const colours = offMeaning(samples, allow, ctx.palette(combo.theme))
+      counts.colours = samples.length
+      failures.colours = colours.failures
+      unmeasured.push(...colours.unmeasured)
+      empty.colours = samples.length
+      empty.unmeasuredColours = colours.unmeasured.length
+      for (const f of colours.failures) problems.push(`colour ${f.colour} at ${f.path} (${f.properties.join(', ')})`)
+    }
+    if (checks.includes('cvd') && atRest) {
+      const rows = []
+      for (const [i, pair] of (combo.case.pairs ?? []).entries()) {
+        const a = fill(pair.a, ctx.refs)
+        const b = fill(pair.b, ctx.refs)
+        const colours = []
+        for (const selector of [a, b]) {
+          const [first] = await page.evaluate(collectMarks, [selector])
+          const colour = first ? cvdColour(first) : null
+          if (!first) pairProblems.push(`cvd pair ${i + 1}: nothing matches ${selector}`)
+          else if (!colour) pairProblems.push(`cvd pair ${i + 1}: cannot read the colour of ${selector}`)
+          colours.push(colour)
+        }
+        if (colours[0] && colours[1]) rows.push({ a, b, normal: pair.normal, simulated: pair.simulated, colourA: colours[0], colourB: colours[1] })
+      }
+      const named = (exceptions.cvd ?? []).map((e) => ({ ...e, a: fill(e.a, ctx.refs), b: fill(e.b, ctx.refs) }))
+      counts.pairs = rows.length
+      failures.cvd = pairsTooClose(rows, named, combo.theme)
+      for (const f of failures.cvd) problems.push(`cvd ${f.a} and ${f.b} ${f.distance} ${f.vision}, under ${f.target}`)
+    }
+    // the step's own problems come first, then one per failure: contrast, marks, colours, cvd, overlap, clip
+    problems.unshift(...emptyMeasure(empty), ...pairProblems)
+    if (checks.includes('overlap')) {
       failures.overlap = overlappingPairs(controls)
       for (const p of failures.overlap) problems.push(`${p.a} overlaps ${p.b} by ${round(p.width)} x ${round(p.height)} px`)
     }
-    if (step.checks.includes('clip')) {
+    if (checks.includes('clip')) {
       failures.clip = clippedText(clips)
       for (const c of failures.clip) problems.push(`${c.path} is clipped (${c.axes.join(' and ')})`)
     }
-    return { problems, scope, ...counts, failures, unmeasured }
+    return { problems, scope, atRest, ...counts, failures, unmeasured }
   },
   async still(step, ctx) {
     const { page } = ctx
@@ -497,7 +683,7 @@ const STEPS = {
     return { problems: count === step.equals ? [] : [`${count} match ${selector}, not ${step.equals}`], selector, count }
   },
   async seed(step, ctx) {
-    const { do: _do, views: _views, ...op } = step
+    const { do: _do, views: _views, sizes: _sizes, ...op } = step
     await ctx.seeder.apply(op)
     return { problems: [] }
   },
@@ -570,9 +756,16 @@ async function devtoolsJson(port, path) {
   return response.json()
 }
 
+/** The seed ops a case runs, in order: its seed list, then each seed step, one inside a still step's `during` too. */
+function seedOpsIn(c) {
+  const inSteps = (steps) => steps.flatMap((s) => [...(s.do === 'seed' ? [s.op] : []), ...(s.do === 'still' ? inSteps(s.during) : [])])
+  return [...c.seed.map((op) => op.op), ...inSteps(c.steps)]
+}
+
 /** Runs every combination of every case; returns the report it wrote. */
 async function runProof(o, log) {
-  const combos = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
+  const expanded = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
+  const combos = o.forced ? expanded.map(forcedTwin) : expanded
   if (combos.length === 0) throw new Error('no combination to run')
   // a combination's id names its folder and its pictures, so two with one id would overwrite each other
   const ids = new Set()
@@ -584,6 +777,22 @@ async function runProof(o, log) {
     ids.add(id)
   }
   const attach = o.mode === 'attach'
+  // attach mode drives the app's own page; a page case's other-mac view and two or more combinations would
+  // otherwise meet a later refusal first
+  const pageCase = combos.find((c) => c.case.page !== undefined)
+  if (attach && pageCase) throw new Error(`attach mode drives the app's own page, not the page case ${pageCase.case.name}`)
+  // a close writes to the viewer before confirmSeeded has checked that it reads --db, and a mesh op writes a mesh
+  // folder in the run folder, which the app's own viewer never reads; a seed step counts too, one in a still step's
+  // during as well
+  if (attach) {
+    for (const c of new Set(combos.map((x) => x.case))) {
+      const refused = seedOpsIn(c).find((op) => op === 'close' || op === 'mesh')
+      if (refused !== undefined) {
+        throw new Error(`attach mode runs no close or mesh op, and ${c.name} seeds ${refused}: `
+          + 'a close writes to the viewer before the tool has confirmed that it reads --db, and a mesh op writes a mesh folder the app never reads')
+      }
+    }
+  }
   // the app's store is seeded once, so a second combination would meet the first one's asks
   if (attach && combos.length !== 1) {
     throw new Error(`attach mode runs one combination on one fresh store, not ${combos.length}: `
@@ -596,6 +805,11 @@ async function runProof(o, log) {
   if (attach && !combos[0].case.seed.some((op) => op.op === 'flag')) {
     throw new UnsafeRunError(`attach mode needs a case that seeds at least one ask (a flag op), and ${combos[0].case.name} seeds none: `
       + 'without one it cannot confirm the viewer reads --db')
+  }
+  // a page case opens a file of the repository, so it is refused before anything starts when there is none
+  for (const page of new Set(combos.flatMap((c) => (c.case.page === undefined ? [] : [c.case.page])))) {
+    const file = resolve(REPO, page)
+    if (!isFile(file) || !within(resolvedPath(file), resolvedPath(REPO))) throw new Error(`the page ${page} is not a file in the repository`)
   }
   const forbidden = forbiddenRoots()
   if (attach) assertSafe(checkAttach({ db: o.db, viewerPort: o.viewerPort, devtoolsPort: o.attach, forbidden }))
@@ -613,7 +827,8 @@ async function runProof(o, log) {
     reportToStderr(text)
   }
   const ownerToken = randomBytes(16).toString('hex')
-  mkdirSync(o.out, { recursive: true })
+  const out = outDirOf(o)
+  mkdirSync(out, { recursive: true })
 
   const { track, stopAll } = makeStopper()
   const onSignal = (signal) => {
@@ -639,6 +854,8 @@ async function runProof(o, log) {
     if (missing.length > 0) throw new Error(`the browser lacks ${missing.join(', ')}`)
 
     let previous = null
+    // the design's colour families by theme, for every combination's colours check
+    const palette = paletteReader(join(REPO, 'design', 'look-tokens.json'))
     for (const combo of combos) {
       const result = { id: combo.id, gutter: null, steps: [] }
       results.push(result)
@@ -654,50 +871,56 @@ async function runProof(o, log) {
         return port
       }
       try {
-        let viewerPort
-        let env
-        let guard
-        // studio's page goes through its remote entry and the proxy in front of it
-        let proxyPort = null
-        if (attach) {
-          viewerPort = o.viewerPort
-          env = childEnv({ runRoot, combo: combo.id, mac: 'laptop', port: viewerPort, ownerToken, db: o.db })
-          guard = () => checkAttach({ db: o.db, viewerPort, devtoolsPort, forbidden })
-        } else {
-          const mac = combo.view === 'this-mac' ? 'laptop' : 'studio'
-          viewerPort = await pick()
-          // the combination's own folder holds its store, HOME, mesh folder and runtime root, so each starts empty
-          env = childEnv({ runRoot, combo: combo.id, mac, port: viewerPort, ownerToken })
-          guard = () => checkRun(env, { runRoot, forbidden })
-          mkdirSync(dirname(env.AGENT_INBOX_DB), { recursive: true })
-          let who = null
-          let remotePort = null
-          if (mac === 'studio') {
-            remotePort = await pick()
-            proxyPort = await pick()
-            const ownerSecret = newSecret()
-            const guestSecret = newSecret()
-            writeRemoteSetting(env, remoteSetting({ viewerPort, port: remotePort, ownerSecret, guestSecret, taken }), guard)
-            who = combo.view === 'guest' ? { login: HUB.guestLogin, secret: guestSecret } : { login: HUB.login, secret: ownerSecret }
+        // a page case opens one file of the repository: no store, no viewer, no proxy, no seeder, no folder
+        const pageFile = combo.case.page === undefined ? null : resolve(REPO, combo.case.page)
+        let origin = null
+        let desk
+        if (pageFile === null) {
+          let viewerPort
+          let env
+          let guard
+          // studio's page goes through its remote entry and the proxy in front of it
+          let proxyPort = null
+          if (attach) {
+            viewerPort = o.viewerPort
+            env = childEnv({ runRoot, combo: combo.id, mac: 'laptop', port: viewerPort, ownerToken, db: o.db })
+            guard = () => checkAttach({ db: o.db, viewerPort, devtoolsPort, forbidden })
+          } else {
+            const mac = combo.view === 'this-mac' ? 'laptop' : 'studio'
+            viewerPort = await pick()
+            // the combination's own folder holds its store, HOME, mesh folder and runtime root, so each starts empty
+            env = childEnv({ runRoot, combo: combo.id, mac, port: viewerPort, ownerToken })
+            guard = () => checkRun(env, { runRoot, forbidden })
+            mkdirSync(dirname(env.AGENT_INBOX_DB), { recursive: true })
+            let who = null
+            let remotePort = null
+            if (mac === 'studio') {
+              remotePort = await pick()
+              proxyPort = await pick()
+              const ownerSecret = newSecret()
+              const guestSecret = newSecret()
+              writeRemoteSetting(env, remoteSetting({ viewerPort, port: remotePort, ownerSecret, guestSecret, taken }), guard)
+              who = combo.view === 'guest' ? { login: HUB.guestLogin, secret: guestSecret } : { login: HUB.login, secret: ownerSecret }
+            }
+            const viewer = await startViewer({ repo: REPO, runRoot, env, forbidden, report, track: (child) => { viewerStop = track(() => child.stop()) } })
+            pids.push(viewer.pid)
+            if (who !== null) {
+              const proxy = await startHeaderProxy({ listenPort: proxyPort, targetPort: remotePort, who, taken })
+              proxyStop = track(() => proxy.close())
+            }
           }
-          const viewer = await startViewer({ repo: REPO, runRoot, env, forbidden, report, track: (child) => { viewerStop = track(() => child.stop()) } })
-          pids.push(viewer.pid)
-          if (who !== null) {
-            const proxy = await startHeaderProxy({ listenPort: proxyPort, targetPort: remotePort, who, taken })
-            proxyStop = track(() => proxy.close())
-          }
-        }
-        seeder = createSeeder({ repo: REPO, runRoot, env, guard, viewerPort, report })
-        seederStop = track(() => seeder.close())
-        for (const op of combo.case.seed) await seeder.apply(op)
-        // the app's viewer must read the store this run seeded, not another one
-        if (attach) await confirmSeeded(viewerPort, Object.values(seeder.refs))
+          seeder = createSeeder({ repo: REPO, runRoot, env, guard, viewerPort, report })
+          seederStop = track(() => seeder.close())
+          for (const op of combo.case.seed) await seeder.apply(op)
+          // the app's viewer must read the store this run seeded, not another one
+          if (attach) await confirmSeeded(viewerPort, Object.values(seeder.refs))
 
-        const origin = `http://127.0.0.1:${proxyPort ?? viewerPort}`
-        const desk = proxyPort === null ? undefined : deskBridge(await hubVersion(proxyPort))
+          origin = `http://127.0.0.1:${proxyPort ?? viewerPort}`
+          desk = proxyPort === null ? undefined : deskBridge(await hubVersion(proxyPort))
+        }
         let page
         if (attach) {
-          const target = pickViewerPage(await devtoolsJson(devtoolsPort, '/json/list'), viewerPort)
+          const target = pickViewerPage(await devtoolsJson(devtoolsPort, '/json/list'), o.viewerPort)
           if (!target) throw new UnsafeRunError(`no page on ${origin} to attach to`)
           page = await attachPage(target)
         } else {
@@ -711,22 +934,30 @@ async function runProof(o, log) {
         await page.send('Runtime.enable')
         await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
         await page.size(combo.width, combo.height)
+        await emulateMedia(page, combo)
         const marker = `look-proof-${randomBytes(6).toString('hex')}`
-        await page.send('Page.addScriptToEvaluateOnNewDocument', {
-          source: startSource({ origin, theme: combo.theme, storage: combo.case.storage, marker, desk }),
-        })
-        if (attach) {
-          await page.send('Page.reload')
-        } else {
-          const navigated = await page.send('Page.navigate', { url: `${origin}/` })
+        if (pageFile !== null) {
+          const url = pathToFileURL(pageFile).href
+          await page.send('Page.addScriptToEvaluateOnNewDocument', { source: pageSource({ url, marker, desk: offlineBridge() }) })
+          const navigated = await page.send('Page.navigate', { url })
           if (navigated.errorText) throw new Error(`the page did not open: ${navigated.errorText}`)
-        }
-        if (!(await pollsReach(page, marker, 1, Date.now() + FIRST_POLL_LIMIT_MS, { settling: true }))) {
-          throw new Error(`the page did not poll within ${FIRST_POLL_LIMIT_MS / 1000} s`)
+          await pageLoads(page, marker)
+        } else {
+          await page.send('Page.addScriptToEvaluateOnNewDocument', {
+            source: startSource({ origin, theme: combo.theme, storage: combo.case.storage, marker, desk }),
+          })
+          if (attach) {
+            await page.send('Page.reload')
+          } else {
+            const navigated = await page.send('Page.navigate', { url: `${origin}/` })
+            if (navigated.errorText) throw new Error(`the page did not open: ${navigated.errorText}`)
+          }
+          const unpainted = await firstPaint(page, marker)
+          if (unpainted !== null) throw new Error(unpainted)
         }
         result.gutter = await page.evaluate(gutterOf)
-        const ctx = { page, marker, combo, refs: seeder.refs, seeder, out: o.out }
-        result.steps = await runSteps(stepsFor(combo.case, combo.view), ctx)
+        const ctx = { page, marker, combo, refs: seeder === null ? {} : seeder.refs, seeder, out, hovering: null, palette }
+        result.steps = await runSteps(stepsFor(combo.case, combo.view, `${combo.width}x${combo.height}`), ctx)
       } catch (error) {
         if (error instanceof UnsafeRunError) throw error
         result.error = message(error)
@@ -757,7 +988,7 @@ async function runProof(o, log) {
     log(`run folder: ${runRoot}`)
   }
   const finished = reportOf(results, { commit: commitOf(), runRoot, pids, cleanup })
-  const file = join(o.out, 'report.json')
+  const file = join(out, 'report.json')
   writeFileSync(file, `${JSON.stringify(finished, null, 2)}\n`)
   log(`report: ${file}`)
   return finished

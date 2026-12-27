@@ -14,7 +14,7 @@ names that matched.
 
 Releases: 1
 
-Selectors: none
+Selectors: `.project-disc`
 
 DOM tests (`test/dom`):
 
@@ -26,10 +26,20 @@ Other tests:
 - `test/dashboard-tokens.test.ts`: `dashboard-tokens.`
 - `test/dead-exports.test.ts`: `dead-exports.`
 - `test/electron-theme.test.ts`: `electron-theme.`
+- `test/look-controls.test.ts`: `look-`
+- `test/look-corners.test.ts`: `look-`
+- `test/look-depth.test.ts`: `look-`
+- `test/look-docs.test.ts`: `look-`
+- `test/look-forced.test.ts`: `look-`
+- `test/look-green.test.ts`: `.project-disc`, `look-`
+- `test/look-ink.test.ts`: `look-`
 - `test/look-landing.test.ts`: `look-`
-- `test/look-shape.test.ts`: `look-`
+- `test/look-marks.test.ts`: `.project-disc`, `look-`
+- `test/look-plan-picture.test.ts`: `look-`
+- `test/look-shape.test.ts`: `.project-disc`, `look-`
 - `test/look-stray.test.ts`: `look-`
 - `test/look-tokens.test.ts`: `look-`
+- `test/look-type.test.ts`: `look-`
 - `test/plans-bars.test.ts`: `plans-bars.`
 - `test/remote-offline.test.ts`: `remote-offline.`
 - `test/theme.test.ts`: `theme.`
@@ -144,6 +154,7 @@ DOM tests (`test/dom`):
 - `test/dom/press-reason-state.test.ts`: `showInbox(`
 - `test/dom/press-rows.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/press-typed-draft.test.ts`: `showInbox(`
+- `test/dom/project-discs.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/queue-actions.test.ts`: `showInbox(`
 - `test/dom/queue-deeplink-selection.test.ts`: `showInbox(`
 - `test/dom/queue-existence.test.ts`: `#tabs`
@@ -198,13 +209,17 @@ Other tests:
 - `test/critical-fixes.test.ts`: `#pauseHint`
 - `test/editorial-shell.test.ts`: `#tabs`
 - `test/issue-31-followups.test.ts`: `#pauseHint`
+- `test/look-controls.test.ts`: `.tab[data-tab=`
+- `test/look-depth.test.ts`: `#tabs`
+- `test/look-ink.test.ts`: `.tab[data-tab=`
+- `test/look-shape.test.ts`: `#tabs`
 - `test/shell.test.ts`: `#pauseHint`
 
 ## Home's asks
 
 Releases: 6
 
-Selectors: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.nrow-dismiss`
+Selectors: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.nrow-dismiss`, `.calm-panel`, `.queue-tools-toggle`
 
 Helpers: `rows`, `row`, `rowTitles`, `collapseRow`
 
@@ -335,9 +350,9 @@ DOM tests (`test/dom`):
 - `test/dom/ux-find.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`
 - `test/dom/ux-home-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `row(`
 - `test/dom/ux-home-panel-keys.test.ts`: `#needsYouList`, `.nrow`, `row(`
-- `test/dom/ux-home.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`, `collapseRow(`
+- `test/dom/ux-home.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-tools-toggle`, `rows(`, `row(`, `collapseRow(`
 - `test/dom/ux-plans-followups.test.ts`: `data-card-id`
-- `test/dom/ux-plans.test.ts`: `#needsYouList`, `.nrow-card`, `data-card-id`, `row(`
+- `test/dom/ux-plans.test.ts`: `#needsYouList`, `.nrow-card`, `data-card-id`, `.queue-tools-toggle`, `row(`
 - `test/dom/viewer-restart.test.ts`: `.nrow-dismiss`, `row(`
 - `test/dom/working-quiet-lanes.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`
 
@@ -350,6 +365,13 @@ Other tests:
 - `test/guide-sheet-css.test.ts`: `#needsYouList`, `.nrow-card`
 - `test/key-hints.test.ts`: `.nrow-card`, `data-card-id`
 - `test/keys.test.ts`: `.nrow`
+- `test/look-controls.test.ts`: `.queue-tools-toggle`
+- `test/look-corners.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.calm-panel`
+- `test/look-depth.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
+- `test/look-forced.test.ts`: `.nrow-card`
+- `test/look-green.test.ts`: `.nrow`, `.calm-panel`
+- `test/look-ink.test.ts`: `.nrow`, `.nrow-dismiss`
+- `test/look-marks.test.ts`: `.nrow`
 - `test/poll.test.ts`: `.nrow`
 - `test/theme.test.ts`: `.nrow`, `.nrow-title`
 
@@ -441,6 +463,9 @@ Other tests:
 
 - `test/critical-fixes.test.ts`: `.write-error`
 - `test/editorial-shell.test.ts`: `.opt-pill`, `.reply-row`
+- `test/look-controls.test.ts`: `.opt-pill`, `.compare-toggle`, `.reply-input`, `.reply-row`
+- `test/look-corners.test.ts`: `.opt-pill`, `.compare-toggle`, `.reply-row`
+- `test/look-ink.test.ts`: `.opt-pill`
 - `test/look-shape.test.ts`: `.opt-pill`
 - `test/press-style.test.ts`: `.opt-pill`
 
@@ -448,152 +473,185 @@ Other tests:
 
 Releases: 7
 
-Selectors: `#boards`, `.board-row`, `.row-panel`, `#plans-view-toggle`, `#missionbox`
+Selectors: `#boards`, `.board-row`, `.row-panel`, `#plans-view-toggle`, `#missionbox`, `.plan-flow-open`, `.archived-fold`, `.row-panel-row`
 
 DOM tests (`test/dom`):
 
 - `test/dom/actionability.test.ts`: `#boards`, `.board-row`, `.row-panel`
 - `test/dom/all-chips.test.ts`: `#boards`
-- `test/dom/all-files-desk.test.ts`: `#boards`
+- `test/dom/all-files-desk.test.ts`: `#boards`, `.plan-flow-open`
 - `test/dom/all-hub-only.test.ts`: `#boards`
 - `test/dom/all-joins.test.ts`: `#boards`
-- `test/dom/all-offline.test.ts`: `#boards`
-- `test/dom/archived-plans-deeplink.test.ts`: `#boards`
-- `test/dom/archived-plans.test.ts`: `#boards`, `.board-row`, `#missionbox`
-- `test/dom/async-draft-ownership.test.ts`: `#boards`, `#missionbox`
+- `test/dom/all-offline.test.ts`: `#boards`, `.plan-flow-open`
+- `test/dom/archived-plans-deeplink.test.ts`: `#boards`, `.archived-fold`
+- `test/dom/archived-plans.test.ts`: `#boards`, `.board-row`, `#missionbox`, `.archived-fold`
+- `test/dom/async-draft-ownership.test.ts`: `#boards`, `#missionbox`, `.row-panel-row`
 - `test/dom/background-focus.test.ts`: `#boards`
 - `test/dom/boot.test.ts`: `#boards`
 - `test/dom/card-links.test.ts`: `#boards`, `.board-row`, `.row-panel`
 - `test/dom/conditional-poll.test.ts`: `#boards`
 - `test/dom/css-cascade.test.ts`: `#boards`, `#missionbox`
-- `test/dom/dashboard.test.ts`: `#boards`
-- `test/dom/deeplink-all-pages.test.ts`: `#boards`, `.board-row`
-- `test/dom/durable-drafts.test.ts`: `#boards`, `.board-row`
-- `test/dom/guest-controls.test.ts`: `#boards`, `.board-row`
+- `test/dom/dashboard.test.ts`: `#boards`, `.archived-fold`
+- `test/dom/deeplink-all-pages.test.ts`: `#boards`, `.board-row`, `.archived-fold`
+- `test/dom/durable-drafts.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
+- `test/dom/guest-controls.test.ts`: `#boards`, `.board-row`, `.archived-fold`
 - `test/dom/home-keeps-place.test.ts`: `#boards`
 - `test/dom/idle-frame.test.ts`: `#boards`
-- `test/dom/idle-panes.test.ts`: `#boards`
+- `test/dom/idle-panes.test.ts`: `#boards`, `.archived-fold`, `.row-panel-row`
 - `test/dom/issue-attention.test.ts`: `#boards`
-- `test/dom/issue-relations.test.ts`: `#boards`, `.board-row`
-- `test/dom/later-section.test.ts`: `#boards`
+- `test/dom/issue-relations.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
+- `test/dom/later-section.test.ts`: `#boards`, `.row-panel-row`
 - `test/dom/mission-focus.test.ts`: `#boards`
 - `test/dom/mission-map.test.ts`: `#boards`, `.row-panel`
 - `test/dom/option-details.test.ts`: `#boards`, `.board-row`, `.row-panel`
-- `test/dom/plan-dependencies.test.ts`: `#boards`, `.board-row`
-- `test/dom/plan-grouping.test.ts`: `#boards`, `.board-row`
+- `test/dom/plan-dependencies.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
+- `test/dom/plan-grouping.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/plans-lane.test.ts`: `#boards`
 - `test/dom/poll-concurrency.test.ts`: `#boards`
 - `test/dom/press-guard.test.ts`: `#boards`, `.row-panel`
-- `test/dom/press-rows.test.ts`: `#boards`
+- `test/dom/press-rows.test.ts`: `#boards`, `.row-panel-row`
 - `test/dom/recovery-mission-visibility.test.ts`: `#boards`
-- `test/dom/render-agreement.test.ts`: `#boards`
+- `test/dom/render-agreement.test.ts`: `#boards`, `.archived-fold`
 - `test/dom/row-handled.test.ts`: `#boards`, `.board-row`, `.row-panel`
-- `test/dom/search-index.test.ts`: `#boards`, `.board-row`, `.row-panel`
-- `test/dom/silent-send.test.ts`: `#boards`, `.row-panel`
-- `test/dom/stranded-answers.test.ts`: `#boards`, `.board-row`
+- `test/dom/search-index.test.ts`: `#boards`, `.board-row`, `.row-panel`, `.row-panel-row`
+- `test/dom/silent-send.test.ts`: `#boards`, `.row-panel`, `.archived-fold`
+- `test/dom/stranded-answers.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/structured-text.test.ts`: `#boards`, `.board-row`, `.row-panel`
 - `test/dom/text-selection.test.ts`: `#boards`
 - `test/dom/ux-ask.test.ts`: `.row-panel`
-- `test/dom/ux-plans-followups.test.ts`: `#boards`, `.board-row`
-- `test/dom/ux-plans.test.ts`: `#boards`, `.board-row`, `.row-panel`, `#plans-view-toggle`
+- `test/dom/ux-plans-followups.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
+- `test/dom/ux-plans.test.ts`: `#boards`, `.board-row`, `.row-panel`, `#plans-view-toggle`, `#missionbox`, `.archived-fold`, `.row-panel-row`
 
 Other tests:
 
 - `test/badge.test.ts`: `#boards`
 - `test/hub-view.test.ts`: `#boards`
+- `test/look-controls.test.ts`: `#boards`, `.row-panel`
+- `test/look-corners.test.ts`: `#boards`
+- `test/look-depth.test.ts`: `#boards`
+- `test/look-forced.test.ts`: `#boards`
+- `test/look-ink.test.ts`: `.row-panel`
+- `test/look-plan-picture.test.ts`: `#boards`
+- `test/look-type.test.ts`: `.row-panel`
 
 ## Agents and sessions
 
 Releases: 5
 
-Selectors: `.sc-doing`, `.dash-ribbon`, `.dash-focus-close`, `.agents-result`
+Selectors: `.sc-doing`, `.dash-ribbon`, `.dash-ribbon-bar`, `.dash-focus-close`, `.agents-result`, `.dashboard-outcome-list`, `.dashboard-activity-total`, `#dashFocus`, `data-session-card`
 
 DOM tests (`test/dom`):
 
-- `test/dom/activity-keeps-home.test.ts`: `.sc-doing`
-- `test/dom/advanced-row-repaint.test.ts`: `.sc-doing`
-- `test/dom/agents-asks.test.ts`: `.sc-doing`, `.dash-focus-close`
-- `test/dom/agents-home.test.ts`: `.sc-doing`
+- `test/dom/activity-keeps-home.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/advanced-row-repaint.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/agents-asks.test.ts`: `.sc-doing`, `.dash-focus-close`, `data-session-card`
+- `test/dom/agents-home.test.ts`: `.sc-doing`, `data-session-card`
 - `test/dom/agents-opencode.test.ts`: `.agents-result`
-- `test/dom/agents-setup.test.ts`: `.sc-doing`, `.agents-result`
-- `test/dom/all-files-desk.test.ts`: `.sc-doing`
-- `test/dom/all-hub-only.test.ts`: `.sc-doing`
-- `test/dom/all-joins.test.ts`: `.sc-doing`
-- `test/dom/all-offline.test.ts`: `.sc-doing`
-- `test/dom/card-links.test.ts`: `.sc-doing`
-- `test/dom/chats-continue.test.ts`: `.sc-doing`
-- `test/dom/dashboard-cards.test.ts`: `.sc-doing`
-- `test/dom/dashboard-focus.test.ts`: `.sc-doing`, `.dash-focus-close`
-- `test/dom/dashboard.test.ts`: `.sc-doing`
-- `test/dom/driven-sessions.test.ts`: `.sc-doing`, `.dash-focus-close`
-- `test/dom/idle-frame.test.ts`: `.sc-doing`
-- `test/dom/live-build.test.ts`: `.sc-doing`, `.dash-focus-close`
-- `test/dom/mesh-agents.test.ts`: `.sc-doing`
-- `test/dom/option-details.test.ts`: `.sc-doing`
-- `test/dom/press-panel.test.ts`: `.sc-doing`
-- `test/dom/session-decay.test.ts`: `.sc-doing`
-- `test/dom/session-messages.test.ts`: `.sc-doing`
-- `test/dom/session-presence.test.ts`: `.sc-doing`
+- `test/dom/agents-setup.test.ts`: `.sc-doing`, `.agents-result`, `data-session-card`
+- `test/dom/all-chats.test.ts`: `data-session-card`
+- `test/dom/all-chips.test.ts`: `data-session-card`
+- `test/dom/all-counts.test.ts`: `.dashboard-activity-total`, `data-session-card`
+- `test/dom/all-files-desk.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/all-hub-only.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/all-joins.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/all-offline.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/all-writes.test.ts`: `data-session-card`
+- `test/dom/archived-plans.test.ts`: `.dashboard-outcome-list`
+- `test/dom/card-links.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/chats-continue.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/chats-jump.test.ts`: `data-session-card`
+- `test/dom/closed-history.test.ts`: `.dashboard-outcome-list`
+- `test/dom/conditional-history.test.ts`: `.dash-ribbon-bar`, `.dashboard-activity-total`
+- `test/dom/dashboard-cards.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/dashboard-focus.test.ts`: `.sc-doing`, `.dash-focus-close`, `data-session-card`
+- `test/dom/dashboard-hours-tokens.test.ts`: `.dash-ribbon-bar`, `.dashboard-activity-total`
+- `test/dom/dashboard-ribbon.test.ts`: `.dash-ribbon-bar`, `.dashboard-outcome-list`, `.dashboard-activity-total`, `data-session-card`
+- `test/dom/dashboard.test.ts`: `.sc-doing`, `.dash-ribbon-bar`, `.dashboard-activity-total`, `data-session-card`
+- `test/dom/driven-sessions.test.ts`: `.sc-doing`, `.dash-focus-close`, `data-session-card`
+- `test/dom/home-keeps-place.test.ts`: `data-session-card`
+- `test/dom/idle-frame.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/live-build.test.ts`: `.sc-doing`, `.dash-focus-close`, `data-session-card`
+- `test/dom/mesh-agents.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/opencode-subagents.test.ts`: `data-session-card`
+- `test/dom/option-details.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/press-panel.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/session-decay.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/session-messages.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/session-presence.test.ts`: `.sc-doing`, `data-session-card`
 - `test/dom/setup-install.test.ts`: `.agents-result`
-- `test/dom/stranded-answers.test.ts`: `.sc-doing`
-- `test/dom/ux-home-panel-keys.test.ts`: `.dash-focus-close`
-- `test/dom/ux-home.test.ts`: `.sc-doing`, `.dash-focus-close`
-- `test/dom/working-quiet-lanes.test.ts`: `.sc-doing`, `.dash-focus-close`
+- `test/dom/stranded-answers.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/toggle-row.test.ts`: `#dashFocus`
+- `test/dom/ux-home-panel-keys.test.ts`: `.dash-focus-close`, `data-session-card`
+- `test/dom/ux-home.test.ts`: `.sc-doing`, `.dash-focus-close`, `data-session-card`
+- `test/dom/working-quiet-lanes.test.ts`: `.sc-doing`, `.dash-focus-close`, `data-session-card`
 
 Other tests:
 
+- `test/dashboard-hours-tokens-style.test.ts`: `.dash-ribbon-bar`
 - `test/dashboard-tokens.test.ts`: `.dash-ribbon`
-- `test/editorial-shell.test.ts`: `.sc-doing`
+- `test/editorial-shell.test.ts`: `.sc-doing`, `.dashboard-outcome-list`
+- `test/look-controls.test.ts`: `.dash-focus-close`
+- `test/look-corners.test.ts`: `.agents-result`
+- `test/look-green.test.ts`: `.agents-result`
+- `test/look-ink.test.ts`: `.dash-ribbon-bar`
+- `test/look-marks.test.ts`: `.dash-ribbon-bar`
+- `test/look-type.test.ts`: `.dashboard-outcome-list`, `.dashboard-activity-total`
+- `test/motion-css.test.ts`: `.dash-ribbon-bar`
 
 ## Agent cards
 
 Releases: 8
 
-Selectors: `#cards`, `data-tab="cards"`
+Selectors: `#cards`, `data-tab="cards"`, `.ma-card`, `#agentPage`, `#agentSetup`
 
 DOM tests (`test/dom`):
 
-- `test/dom/agent-cards-focus-fallback.test.ts`: `#cards`, `data-tab="cards"`
+- `test/dom/agent-cards-focus-fallback.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`, `#agentPage`
 - `test/dom/agent-cards-go-to-list.test.ts`: `data-tab="cards"`
-- `test/dom/agent-cards-keys.test.ts`: `#cards`, `data-tab="cards"`
+- `test/dom/agent-cards-keys.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
 - `test/dom/agent-cards-link-chosen-tab.test.ts`: `#cards`
 - `test/dom/agent-cards-link-failed-read.test.ts`: `#cards`
 - `test/dom/agent-cards-links.test.ts`: `#cards`, `data-tab="cards"`
-- `test/dom/agent-cards-page.test.ts`: `#cards`, `data-tab="cards"`
+- `test/dom/agent-cards-page.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
 - `test/dom/agent-setup-busy.test.ts`: `data-tab="cards"`
 - `test/dom/agent-setup-keys.test.ts`: `data-tab="cards"`
-- `test/dom/agent-setup-screens.test.ts`: `#cards`, `data-tab="cards"`
-- `test/dom/guide-entry.test.ts`: `#cards`, `data-tab="cards"`
-- `test/dom/mesh-agents.test.ts`: `#cards`, `data-tab="cards"`
+- `test/dom/agent-setup-screens.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
+- `test/dom/guide-entry.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`, `#agentPage`
+- `test/dom/mesh-agents.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
 
 Other tests:
 
 - `test/agent-cards-narrow-tab.test.ts`: `data-tab="cards"`
+- `test/look-corners.test.ts`: `.ma-card`
+- `test/look-depth.test.ts`: `.ma-card`
+- `test/look-forced.test.ts`: `.ma-card`
 - `test/shell.test.ts`: `data-tab="cards"`
 
 ## Settings and the guide sheet
 
 Releases: 3
 
-Selectors: `#gear`, `#setup`, `settings-group-`, `.settings-nav`, `.settings-row`, `theme-preference`, `#guideSheet`, `.guide-close`
+Selectors: `#gear`, `#setup`, `settings-group-`, `.settings-nav`, `.settings-row`, `theme-preference`, `#guideSheet`, `.guide-close`, `data-guide`
 
 DOM tests (`test/dom`):
 
 - `test/dom/activity-keeps-home.test.ts`: `theme-preference`
-- `test/dom/agents-setup.test.ts`: `#setup`
+- `test/dom/agent-setup-screens.test.ts`: `data-guide`
+- `test/dom/agents-setup.test.ts`: `#setup`, `data-guide`
 - `test/dom/ask-sort.test.ts`: `#setup`
 - `test/dom/build-stamp.test.ts`: `#setup`
 - `test/dom/chats-usage.test.ts`: `#setup`
 - `test/dom/copy-on-select.test.ts`: `#setup`
 - `test/dom/dashboard-hours-tokens.test.ts`: `#setup`
-- `test/dom/guide-entry.test.ts`: `#setup`, `settings-group-`, `.settings-nav`, `.guide-close`
+- `test/dom/guide-entry.test.ts`: `#setup`, `settings-group-`, `.settings-nav`, `.guide-close`, `data-guide`
 - `test/dom/guide-sheet-escape.test.ts`: `#setup`
-- `test/dom/guide-sheet.test.ts`: `#setup`, `.settings-nav`, `#guideSheet`, `.guide-close`
+- `test/dom/guide-sheet.test.ts`: `#setup`, `.settings-nav`, `#guideSheet`, `.guide-close`, `data-guide`
 - `test/dom/hub-mode.test.ts`: `#setup`, `settings-group-`
 - `test/dom/idle-frame.test.ts`: `theme-preference`
 - `test/dom/later-section.test.ts`: `#setup`, `settings-group-`
 - `test/dom/motion.test.ts`: `#setup`
 - `test/dom/plan-grouping.test.ts`: `#setup`
+- `test/dom/runtimes-setup.test.ts`: `data-guide`
 - `test/dom/settings-connect.test.ts`: `#setup`
 - `test/dom/settings-group-words.test.ts`: `#setup`, `settings-group-`, `.settings-row`
 - `test/dom/settings-groups.test.ts`: `#setup`, `settings-group-`, `.settings-nav`
@@ -609,7 +667,12 @@ Other tests:
 - `test/chat-resume.test.ts`: `theme-preference`
 - `test/electron-links.test.ts`: `theme-preference`
 - `test/electron-theme.test.ts`: `theme-preference`
+- `test/guide-render.test.ts`: `data-guide`
 - `test/guide-sheet-css.test.ts`: `#setup`, `#guideSheet`
+- `test/look-controls.test.ts`: `.settings-row`, `.guide-close`
+- `test/look-corners.test.ts`: `#setup`, `#guideSheet`
+- `test/look-depth.test.ts`: `#setup`
+- `test/look-forced.test.ts`: `#setup`
 - `test/main-ipc.test.ts`: `theme-preference`
 - `test/setup-runner.test.ts`: `theme-preference`
 
@@ -661,6 +724,7 @@ DOM tests (`test/dom`):
 - `test/dom/item-annotation-feedback.test.ts`: `openOnFind(`
 - `test/dom/later-section.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/opencode-subagents.test.ts`: `#searchResults`, `searchFor(`
+- `test/dom/project-discs.test.ts`: `findFor(`, `findRowFor(`
 - `test/dom/queue-roving.test.ts`: `#searchResults`
 - `test/dom/relay-board.test.ts`: `data-tab="find"`
 - `test/dom/relay-project-label.test.ts`: `data-tab="find"`, `.find-row`, `findFor(`, `findRowFor(`
@@ -685,33 +749,65 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/chats-style.test.ts`: `.find-row`
+- `test/look-controls.test.ts`: `.find-row`
+- `test/look-corners.test.ts`: `.find-row`
+- `test/look-depth.test.ts`: `.find-row`
 
 ## Dialogs
 
 Releases: 4, 6b
 
-Selectors: `.launch-dialog`, `#lightbox`, `#relaybox`
+Selectors: `.launch-dialog`, `#lightbox`, `#relaybox`, `.triage-btn`, `.relay-btn`, `.closed-fold`, `#closedProjectsTrigger`, `#closedProjectsPopover`
 
 DOM tests (`test/dom`):
 
-- `test/dom/actionability.test.ts`: `#lightbox`
-- `test/dom/agents-asks.test.ts`: `#lightbox`
-- `test/dom/annotation-pickup.test.ts`: `#lightbox`
-- `test/dom/archived-plans.test.ts`: `#relaybox`
-- `test/dom/card-links.test.ts`: `#lightbox`
-- `test/dom/closed-history.test.ts`: `#relaybox`
+- `test/dom/actionability.test.ts`: `#lightbox`, `.triage-btn`
+- `test/dom/agents-asks.test.ts`: `#lightbox`, `.triage-btn`
+- `test/dom/all-counts.test.ts`: `.closed-fold`
+- `test/dom/all-files-desk.test.ts`: `.relay-btn`
+- `test/dom/all-writes.test.ts`: `.closed-fold`
+- `test/dom/annotation-pickup.test.ts`: `#lightbox`, `.triage-btn`
+- `test/dom/archived-plans.test.ts`: `#relaybox`, `.relay-btn`
+- `test/dom/boot.test.ts`: `.triage-btn`
+- `test/dom/card-links.test.ts`: `#lightbox`, `.triage-btn`
+- `test/dom/closed-history.test.ts`: `#relaybox`, `.relay-btn`
+- `test/dom/closed-project-peek-escape.test.ts`: `.closed-fold`
+- `test/dom/closed-projects.test.ts`: `.closed-fold`
 - `test/dom/css-cascade.test.ts`: `#lightbox`, `#relaybox`
+- `test/dom/dashboard.test.ts`: `.relay-btn`, `.closed-fold`
 - `test/dom/driven-sessions.test.ts`: `.launch-dialog`
+- `test/dom/hub-strip-deck-keys.test.ts`: `.triage-btn`
 - `test/dom/keyboard-first.test.ts`: `#relaybox`
+- `test/dom/later-review-tab.test.ts`: `.triage-btn`
+- `test/dom/later-section.test.ts`: `.triage-btn`
+- `test/dom/note-editor.test.ts`: `.triage-btn`
 - `test/dom/option-details.test.ts`: `#lightbox`
-- `test/dom/render-agreement.test.ts`: `#lightbox`
-- `test/dom/row-handled.test.ts`: `#lightbox`
+- `test/dom/pr-preview.test.ts`: `.closed-fold`
+- `test/dom/queue-actions.test.ts`: `.triage-btn`, `.relay-btn`
+- `test/dom/relay-board.test.ts`: `.relay-btn`
+- `test/dom/relay-project-label.test.ts`: `.closed-fold`
+- `test/dom/render-agreement.test.ts`: `#lightbox`, `.triage-btn`
+- `test/dom/reserved-projects.test.ts`: `.closed-fold`
+- `test/dom/review-queue-hold.test.ts`: `.triage-btn`
+- `test/dom/row-handled.test.ts`: `#lightbox`, `.triage-btn`
 - `test/dom/search-shortcut.test.ts`: `#lightbox`
+- `test/dom/structured-text.test.ts`: `.relay-btn`
+- `test/dom/tablet-projects.test.ts`: `.closed-fold`
+- `test/dom/triage-keyboard-owner.test.ts`: `.triage-btn`
+- `test/dom/triage-quest.test.ts`: `.triage-btn`
 - `test/dom/triage-return-focus.test.ts`: `#lightbox`
+- `test/dom/ux-home.test.ts`: `.triage-btn`
 
 Other tests:
 
-None.
+- `test/editorial-shell.test.ts`: `.triage-btn`, `.relay-btn`
+- `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`, `.relay-btn`
+- `test/look-corners.test.ts`: `.launch-dialog`
+- `test/look-depth.test.ts`: `.launch-dialog`, `.closed-fold`
+- `test/look-forced.test.ts`: `.launch-dialog`
+- `test/look-green.test.ts`: `.relay-btn`
+- `test/look-ink.test.ts`: `.closed-fold`
+- `test/shell.test.ts`: `.closed-fold`
 
 ## Views
 
@@ -735,12 +831,14 @@ Other tests:
 
 - `test/find-style.test.ts`: `.mac-chip`
 - `test/guide-sheet-css.test.ts`: `.hub-strip`
+- `test/look-depth.test.ts`: `.mac-chip`
+- `test/look-type.test.ts`: `.mac-chip`
 
 ## Keys
 
 Releases: 2, 9
 
-Selectors: `#keyboardbox`, `data-go-prefix`, `keys-shown`, `.key-hints-layer`
+Selectors: `#keyboardbox`, `data-go-prefix`, `keys-shown`, `.key-hints-layer`, `#keyboardHelp`
 
 DOM tests (`test/dom`):
 
@@ -752,3 +850,4 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/key-hints.test.ts`: `.key-hints-layer`
+- `test/look-controls.test.ts`: `keys-shown`

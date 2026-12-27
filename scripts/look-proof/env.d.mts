@@ -90,3 +90,11 @@ export function startChild(o: {
 export function startViewer(o: { repo: string; runRoot: string; env: Record<string, string>; forbidden: string[]; report?: (text: string) => void; track?: (child: Started) => void }): Promise<Started>
 export function CHROME_ARGS(port: number, runRoot: string): string[]
 export function startChrome(o: { chrome: string; port: number; runRoot: string; forbidden?: string[]; report?: (text: string) => void; track?: (child: Started) => void }): Promise<Started>
+/** The idle part (0 to 1) of the time every core spent between two `os.cpus()` samples; 1 when no time passed. */
+export function idleShare(before: Array<{ times: Record<string, number> }>, after: Array<{ times: Record<string, number> }>): number
+/** The idle share of the machine over the next `ms` milliseconds (default 2000). */
+export function sampleIdle(ms?: number): Promise<number>
+/** The sentence that refuses a run when the machine was idle less than `min` over `ms`; null at or above it. */
+export function busyRefusal(idle: number, min: number, ms: number): string | null
+/** What a refusal does: `stop` is the refusal, unless env.LOOK_PROOF_BUSY is exactly "run", when `warn` is it and a note that the run goes on. */
+export function busyStart(refusal: string | null, env: Record<string, string | undefined>): { stop: string | null; warn: string | null }

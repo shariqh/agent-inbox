@@ -79,24 +79,28 @@ function noteExtra(item) {
 }
 
 // A plan's bar: from its steps, or from its progress counts while an archived plan's
-// steps are not all loaded.
+// steps are not all loaded. The counts come from planStepStates, so Find says what the
+// other three bars say; an older server's progress has no `missing` or `na` key (M17).
 function planExtra(plan, { nowMs, fromCounts, viewer = null, nameOf = null }) {
   let states
+  let counts
   let names = []
   if (fromCounts) {
     const progress = plan.progress ?? { done: 0, partial: 0, countable: 0 }
     const done = progress.done ?? 0
     const partial = progress.partial ?? 0
-    const todo = Math.max(0, (progress.countable ?? 0) - done - partial)
-    states = [...Array(done).fill('done'), ...Array(partial).fill('progress'), ...Array(todo).fill('todo')]
+    const missing = progress.missing ?? 0
+    const todo = Math.max(0, (progress.countable ?? 0) - done - partial - missing)
+    // No not-needed step is drawn from counts: they are not in `countable` and have no place.
+    states = [...Array(done).fill('done'), ...Array(partial).fill('progress'), ...Array(missing).fill('missing'), ...Array(todo).fill('todo')]
+    counts = { done, progress: partial, needs: 0, todo, na: progress.na ?? 0, missing }
   } else {
     const read = planStepStates(plan, nowMs, viewer)
     states = read.states
+    counts = read.counts
     // #701: whom a step another person sees to waits on, in the page's words
     names = (read.waitingOn ?? []).map((person) => (nameOf ? nameOf(person) : '')).filter(Boolean)
   }
-  const counts = { done: 0, progress: 0, needs: 0, todo: 0 }
-  for (const state of states) counts[state] = (counts[state] ?? 0) + 1
   const { runs, segments } = planSegments(states, BAR_STEPS)
   return { kind: 'bar', runs, segments, label: planBarLabel(counts, names) }
 }

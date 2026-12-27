@@ -19,7 +19,7 @@
 import { groupCards, laneCounts, laneOf, messageHint, sessionCards, splitLanes } from './sessions.js'
 import { deliveryState } from './messages.js'
 import { forgettable } from './launches.js'
-import { pinLaneOrder, tracePath } from './lanes.js'
+import { pinLaneOrder, planBarLabel, planSegments, tracePath } from './lanes.js'
 import { placeLine } from './place.js'
 import { guideLink } from './guide-sheet.js'
 
@@ -36,6 +36,8 @@ export const WORKING_EMPTY = 'No session in this view is working.'
 export const QUIET_EMPTY = 'No session in this view is quiet.'
 export const READING = 'Reading sessions…'
 const LANES = [['working', 'Working'], ['quiet', 'Quiet']]
+// the session card's plan bar, 74 px: one segment per step up to this many counted steps, then runs (M18)
+const SESSION_BAR_STEPS = 12
 // the Quiet table's columns (§3.4); the last is the row's actions
 const COLUMNS = ['State', 'Session', 'Branch', 'Last caption', 'Since', '']
 
@@ -476,18 +478,19 @@ export function installAgentsHome(deps) {
       }
       if (card.worktree) parts.push(make('span', 'sc-worktree', card.worktree))
       if (busy && card.plan) {
-        const { segments, done, countable, title } = card.plan
+        const { states, counts, done, countable, title } = card.plan
         const plan = make('span', 'sc-meta sc-plan')
         const bar = make('span', 'sc-bar')
         bar.setAttribute('role', 'img')
-        // #701: steps another person sees to are named only when there are some
-        const others = segments.others ? `, ${segments.others} waiting on someone else` : ''
-        bar.setAttribute('aria-label', `${title}: ${done} done, ${segments.partial} in progress, ${segments.waiting} waiting on you${others}, ${segments.todo} to do`)
-        for (const [name, value] of Object.entries(segments)) {
-          if (!value) continue
+        // the same words as the bar on Plans and in Find, read from the states the segments draw
+        bar.setAttribute('aria-label', `${title}: ${planBarLabel(counts)}`)
+        // M16: the plan's steps in step order, at most SESSION_BAR_STEPS segments, else runs
+        const drawn = planSegments(states, SESSION_BAR_STEPS)
+        bar.classList.toggle('runs', drawn.runs)
+        for (const { state, grow } of drawn.segments) {
           const segment = make('span')
-          segment.dataset.seg = name
-          segment.style.flexGrow = String(value)
+          segment.dataset.state = state
+          segment.style.flexGrow = String(grow)
           bar.append(segment)
         }
         const planText = make('span', 'sc-plan-text', `${done}/${countable} ${title}`)
@@ -596,11 +599,11 @@ export function installAgentsHome(deps) {
 
   function updateRow(el, card, granted) {
     updateShared(el, card)
-    const color = deps.projectColor?.(card.project) ?? ''
-    // a custom property reads back as written, so an unchanged colour is never rewritten
-    if (el.style.getPropertyValue('--ah-group') !== color) {
-      if (color) el.style.setProperty('--ah-group', color)
-      else el.style.removeProperty('--ah-group')
+    // the project's colour slot; an attribute is written only when it changes, so a poll never rewrites a node
+    const slot = deps.projectColor?.(card.project)?.slot ?? ''
+    if ((el.dataset.slot ?? '') !== slot) {
+      if (slot) el.dataset.slot = slot
+      else delete el.dataset.slot
     }
     // every column, since the header row is hidden from assistive tech
     // (§3.4): the origin mark from Session and the worktree from Branch included
@@ -766,7 +769,7 @@ export function installAgentsHome(deps) {
       if (!el) {
         el = make('div', 'ah-group')
         const head = make('div', 'ah-group-head')
-        const dot = make('i')
+        const dot = make('i', 'project-disc')
         dot.setAttribute('aria-hidden', 'true')
         head.append(dot, make('span', 'ah-group-name'), make('small', 'ah-group-count'))
         const cardsEl = make('div', 'ah-cards')
@@ -777,11 +780,15 @@ export function installAgentsHome(deps) {
       setText(el.querySelector('.ah-group-name'), group.label)
       // sessions only: the Needs you chip counts the asks, once (dashboard lanes design §3.1)
       setText(el.querySelector('.ah-group-count'), plural(group.cards.length, 'session'))
-      const color = deps.projectColor ? deps.projectColor(group.key) : ''
-      if (el.style.getPropertyValue('--ah-group') !== color) {
-        if (color) el.style.setProperty('--ah-group', color)
-        else el.style.removeProperty('--ah-group')
+      // the head's disc: slot and letter are written only when they change; with no projectColor it stays stone
+      const disc = el.querySelector('.ah-group-head i')
+      const color = deps.projectColor?.(group.key)
+      const slot = color?.slot ?? ''
+      if ((disc.dataset.slot ?? '') !== slot) {
+        if (slot) disc.dataset.slot = slot
+        else delete disc.dataset.slot
       }
+      setText(disc, color?.letter ?? '')
       paintCards(el.querySelector('.ah-cards'), group.cards, granted, { pulse, open: true })
       return el
     })

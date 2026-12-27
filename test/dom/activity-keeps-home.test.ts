@@ -139,7 +139,7 @@ describe('Home still rebuilds for what it shows (#747)', () => {
     expect(row(id)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
   })
 
-  it('repaints its project colours when the OS switches theme with no input', async () => {
+  it("repaints the sidebar and keeps a row's slot when the OS switches theme with no input", async () => {
     const d = open()
     const id = insertItem(d, { ...AGENT, kind: 'question', title: 'Colour me' })
     await bootApp(d)
@@ -150,14 +150,15 @@ describe('Home still rebuilds for what it shows (#747)', () => {
     await showInbox()
     await pollTick()
     await pollTick()
-    const dot = () => (row(id)?.querySelector('.pdot') as HTMLElement | null)?.style.background
-    const wash = () => row(id)?.style.getPropertyValue('--wash')
-    const light = [dot(), wash()]
-    expect(light[0]).toBeTruthy()
-    expect(light[1]).toBeTruthy()
+    const dot = () => { const d = row(id)?.querySelector<HTMLElement>('.pdot'); return d ? `${d.dataset.slot} ${d.textContent} ${d.style.background}` : undefined }
+    const sig = () => document.getElementById('rail')!.dataset.sig
+    const light = dot()
+    expect(light).toMatch(/^(?:[1-6]|stone) a $/)
+    const before = sig()
     setSystemDark(true)
     await settle()
     expect(document.documentElement.dataset.theme).toBe('dark')
-    expect([dot(), wash()], 'rows kept the old theme’s project colours').not.toEqual(light)
+    expect(sig(), 'the theme change never reached the idle page').not.toBe(before)
+    expect(dot(), 'a theme switch never moves a project to another slot').toBe(light)
   })
 })

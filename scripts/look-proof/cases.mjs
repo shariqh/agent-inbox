@@ -4,23 +4,68 @@
 // expands it into the combinations to run (view, theme, size) and fills in the ids a seed made.
 // It reads nothing but the case file and imports nothing from src/.
 import { readFileSync } from 'node:fs'
+import { FAMILIES } from './measure.mjs'
 
 export const THEMES = Object.freeze(['dark', 'light'])
 export const SIZES = Object.freeze([Object.freeze([1440, 900]), Object.freeze([1000, 700])])
+const SIZE_NAMES = SIZES.map(([w, h]) => `${w}x${h}`)
 // this Mac's own Inbox; studio's Inbox seen by the owner from another Mac; and studio's seen by a guest (views.mjs)
 export const VIEWS = Object.freeze(['this-mac', 'other-mac', 'guest'])
 
 const NAME = /^[a-z0-9-]{1,40}$/
-const CHECKS = ['overlap', 'clip', 'contrast']
-const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap']
-const CASE_KEYS = ['name', 'about', 'views', 'storage', 'exceptions', 'marks', 'seed', 'steps']
-const AGENTS = ['claude-code', 'copilot']
-const STEP_DOS = ['press', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
+const CHECKS = ['overlap', 'clip', 'contrast', 'colours', 'cvd']
+const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap', 'colours', 'cvd']
+const CASE_KEYS = ['name', 'about', 'views', 'page', 'storage', 'exceptions', 'marks', 'allow', 'pairs', 'seed', 'steps']
+// a page case's page: a path inside the repository, relative, with no `..` segment and no backslash, ending .html
+const PAGE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+\.html$/
+// the steps that need the app's polls (a recorder counting them) or its store, which a page case does not have
+const APP_ONLY_DOS = ['wait', 'still', 'seed']
+const VISIONS = ['protanopia', 'deuteranopia']
+// the colour families a case may allow, by the names measure.mjs gives them
+const FAMILY_NAMES = Object.keys(FAMILIES)
+const AGENTS = ['claude-code', 'copilot', 'opencode']
+const FLAG_KINDS = ['question', 'done', 'note']
+const ROW_STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
+const ACTION_OWNERS = ['decision', 'approval']
+const STEP_DOS = ['press', 'hover', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v) => typeof v === 'string' && v.trim() !== ''
 const isWhole = (v, min) => Number.isInteger(v) && v >= min
+/**
+ * The problem with a selector the page code reads a trailing ::before or ::after from, or null. The page code splits only
+ * that suffix off, so a list before it ("a, b::after") would be read as a list whose last entry alone has the suffix, and
+ * a one-colon suffix matches no element. A comma inside brackets, parentheses or quotes is not a list.
+ */
+function suffixProblem(selector, at) {
+  const colon = /(?:^|[^:\\]):(before|after)\s*$/i.exec(selector)
+  if (colon) return `${at}: a selector ending in :${colon[1].toLowerCase()} with one colon matches nothing; write ::${colon[1].toLowerCase()}`
+  if (!/::(?:before|after)\s*$/i.test(selector)) return null
+  let depth = 0
+  let quote = null
+  for (let i = 0; i < selector.length; i++) {
+    const ch = selector[i]
+    if (ch === '\\') i++
+    else if (quote !== null) {
+      if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'") quote = ch
+    else if (ch === '(' || ch === '[') depth++
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1)
+    else if (ch === ',' && depth === 0) return `${at}: a selector ending in ::before or ::after is one selector, not a list; write one selector per entry`
+  }
+  return null
+}
+
 const refsIn = (text) => [...text.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1])
+
+/** The board a session's project holds under this title (made empty when `make` is set), or null; boards are kept per project. */
+function boardOf(state, session, title, make = false) {
+  const project = state.sessions.get(session)
+  if (project === undefined) return null
+  const key = `${project}\u0000${title}`
+  if (make && !state.boards.has(key)) state.boards.set(key, { labels: new Set(), archived: false })
+  return state.boards.get(key) ?? null
+}
 
 /** The problems with one seed op, without a position prefix; `state` tracks sessions and flag refs so far. */
 function seedProblems(op, state) {
@@ -32,25 +77,85 @@ function seedProblems(op, state) {
   const needSession = () => {
     if (isText(op.session) && !state.sessions.has(op.session)) out.push(`session "${op.session}" has no status before it`)
   }
+  // the store reopens a closed project when an item or a board is made in it after the close; an unknown session says nothing here
+  const needOpen = () => {
+    const project = isText(op.session) ? state.sessions.get(op.session) : undefined
+    if (project !== undefined && state.closed.has(project)) out.push(`${op.op} in ${project} comes after its close, which would reopen it`)
+  }
   switch (op.op) {
     case 'status':
       needText('session', 'project', 'doing')
       if (op.agent !== undefined && !AGENTS.includes(op.agent)) out.push(`status agent must be ${AGENTS.join(' or ')}`)
-      if (out.length === 0) state.sessions.add(op.session)
+      if (out.length === 0) state.sessions.set(op.session, op.project)
       break
-    case 'flag':
-    case 'row':
-      needText('session', ...(op.op === 'flag' ? ['ref', 'title'] : ['board', 'label']))
-      if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
-        out.push(`${op.op} needs 2 to 4 options`)
+    case 'flag': {
+      const kind = op.kind ?? 'question'
+      if (!FLAG_KINDS.includes(kind)) {
+        out.push('flag kind must be question, done or note')
+        break
       }
+      if (kind === 'question') {
+        needText('session', 'ref', 'title')
+        if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
+          out.push('flag needs 2 to 4 options')
+        }
+      } else {
+        // a done or note flag takes no options, and its ref is optional
+        needText('session', 'title')
+        if (op.ref !== undefined) needText('ref')
+        if (op.options !== undefined) out.push('flag options are only for a question')
+      }
+      if (op.outcome !== undefined && (kind !== 'done' || !isText(op.outcome))) out.push('flag outcome is text, and only for a done flag')
       needSession()
-      if (op.op === 'flag' && op.next_step !== undefined && !isText(op.next_step)) out.push('flag next_step must be text')
-      if (op.op === 'flag' && isText(op.ref)) {
+      needOpen()
+      if (op.next_step !== undefined && !isText(op.next_step)) out.push('flag next_step must be text')
+      if (isText(op.ref)) {
         if (state.refs.has(op.ref)) out.push(`flag ref "${op.ref}" is already used`)
         else state.refs.add(op.ref)
       }
       break
+    }
+    case 'row': {
+      needText('session', 'board', 'label')
+      needSession()
+      needOpen()
+      const status = op.status ?? 'blocked'
+      if (!ROW_STATUSES.includes(status)) {
+        out.push(`row status must be one of ${ROW_STATUSES.join(', ')}`)
+        break
+      }
+      if (status === 'blocked') {
+        if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
+          out.push('row needs 2 to 4 options')
+        }
+        if (op.action_owner !== undefined && !ACTION_OWNERS.includes(op.action_owner)) out.push('row action_owner must be decision or approval')
+      } else {
+        if (op.options !== undefined) out.push('row options are only for a blocked row')
+        if (op.action_owner !== undefined) out.push('row action_owner is only for a blocked row')
+      }
+      const board = isText(op.session) && isText(op.board) ? boardOf(state, op.session, op.board, true) : null
+      if (op.waits_on !== undefined && !(Array.isArray(op.waits_on) && op.waits_on.every(isText))) out.push('row waits_on must be a list of labels')
+      else if (board && Array.isArray(op.waits_on)) {
+        for (const label of op.waits_on) if (!board.labels.has(label)) out.push(`row waits_on "${label}" names no earlier row of ${op.board}`)
+      }
+      if (board && isText(op.label)) {
+        if (board.archived) out.push(`row on ${op.board} comes after its archive`)
+        else if (board.labels.has(op.label)) out.push(`row "${op.label}" is already on ${op.board}`)
+        else board.labels.add(op.label)
+      }
+      break
+    }
+    case 'archive': {
+      needText('session', 'board')
+      needSession()
+      if (isText(op.session) && isText(op.board)) {
+        const board = boardOf(state, op.session, op.board)
+        if (!board) out.push(`archive needs an earlier row on ${op.board} in the same project`)
+        else if (board.archived) out.push(`${op.board} is already archived`)
+        else board.archived = true
+      }
+      break
+    }
     case 'reply':
       needText('ref', 'text')
       if (isText(op.ref) && !state.refs.has(op.ref)) out.push(`reply needs a flag with ref "${op.ref}" before it`)
@@ -59,6 +164,17 @@ function seedProblems(op, state) {
       needText('session')
       if (!isWhole(op.minutes, 1) || op.minutes > 29) out.push('age minutes must be 1 to 29')
       needSession()
+      break
+    case 'close':
+      needText('project')
+      if (isText(op.project)) {
+        if (![...state.sessions.values()].includes(op.project)) out.push(`close needs a session in ${op.project} before it`)
+        else state.closed.add(op.project)
+      }
+      break
+    case 'mesh':
+      if (state.mesh) out.push('mesh is seeded once')
+      state.mesh = true
       break
     default:
       out.push(`unknown op ${JSON.stringify(op.op)}`)
@@ -69,7 +185,7 @@ function seedProblems(op, state) {
 /**
  * The problems with one step and, for a still step, the steps in during; `at` is the position prefix. `outer` is
  * the views the enclosing still step runs in (the case's views at the top level); `state.checked` holds each
- * earlier see or press with the views it runs in, so a gone cannot pass on a selector that never matched.
+ * earlier see, press or hover with the views it runs in, so a gone cannot pass on a selector that never matched.
  */
 function stepProblems(step, at, caseViews, state, outer = caseViews) {
   if (!isObject(step)) return [`${at}: a step must be an object`]
@@ -80,19 +196,24 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
     const ok = Array.isArray(step.views) && step.views.length > 0 && step.views.every((v) => caseViews.includes(v))
     if (!ok) bad('views must name views the case runs')
   }
+  if (step.sizes !== undefined) {
+    const ok = Array.isArray(step.sizes) && step.sizes.length > 0 && step.sizes.every((n) => SIZE_NAMES.includes(n))
+    if (!ok) bad(`sizes must name ${SIZE_NAMES.join(' or ')}`)
+  }
   const runsIn = outer.filter((v) => !Array.isArray(step.views) || step.views.includes(v))
   const needSelector = () => {
     if (!isText(step.selector)) bad(`${step.do} needs a selector`)
   }
   switch (step.do) {
     case 'press':
+    case 'hover':
       needSelector()
       break
     case 'gone': {
       needSelector()
       if (!isText(step.selector)) break
       const unchecked = runsIn.filter((v) => !state.checked.some((c) => c.selector === step.selector && c.views.includes(v)))
-      if (unchecked.length > 0) bad(`gone needs an earlier see or press of ${step.selector} in view ${unchecked.join(', ')}`)
+      if (unchecked.length > 0) bad(`gone needs an earlier see, press or hover of ${step.selector} in view ${unchecked.join(', ')}`)
       break
     }
     case 'key':
@@ -109,11 +230,16 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
       break
     case 'picture':
       if (!NAME.test(step.name ?? '')) bad('picture needs a name of 1 to 40 of a-z, 0-9 and -')
+      if (step.vision !== undefined && !VISIONS.includes(step.vision)) bad('picture vision must be protanopia or deuteranopia')
       break
     case 'measure':
       if (!isText(step.scope)) bad('measure needs a scope')
       if (!Array.isArray(step.checks) || step.checks.length === 0 || !step.checks.every((c) => CHECKS.includes(c))) {
         bad(`measure needs checks from ${CHECKS.join(', ')}`)
+      } else if (step.checks.includes('cvd')) {
+        if (!state.pairs) bad('cvd needs pairs in the case')
+        // the run reads no pairs while the pointer stands on a hovered element, so the check would measure nothing
+        else if (runsIn.some((v) => state.hovered.has(v))) bad('cvd needs the pointer at rest; press something after the hover first')
       }
       break
     case 'see':
@@ -155,7 +281,16 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
       for (const ref of refsIn(sel)) if (!state.refs.has(ref)) bad(`unknown ref {${ref}}`)
     }
   }
-  if ((step.do === 'see' || step.do === 'press') && isText(step.selector)) state.checked.push({ selector: step.selector, views: runsIn })
+  // a step limited by size runs at one size only, so it cannot show a later gone that the selector ever matched
+  if ((step.do === 'see' || step.do === 'press' || step.do === 'hover') && isText(step.selector) && step.sizes === undefined) {
+    state.checked.push({ selector: step.selector, views: runsIn })
+  }
+  // a hover leaves the pointer on its element in the views it runs in, until a press there; a press limited by size
+  // moves the pointer at that size only, so the hover stands, as it does for state.checked
+  for (const v of runsIn) {
+    if (step.do === 'hover') state.hovered.add(v)
+    else if (step.do === 'press' && step.sizes === undefined) state.hovered.delete(v)
+  }
   return out
 }
 
@@ -175,9 +310,46 @@ export function validateCase(json) {
   if (json.storage !== undefined && !(isObject(json.storage) && Object.values(json.storage).every((v) => typeof v === 'string'))) {
     out.push('storage: expected text values')
   }
+  const pushSuffix = (at, selector) => {
+    const problem = suffixProblem(selector, at)
+    if (problem !== null) out.push(problem)
+  }
   if (json.marks !== undefined) {
-    if (Array.isArray(json.marks)) json.marks.forEach((m, i) => isText(m) || out.push(`marks ${i + 1}: a selector is required`))
-    else out.push('marks: expected a list of selectors')
+    if (Array.isArray(json.marks)) {
+      json.marks.forEach((m, i) => {
+        if (!isText(m)) out.push(`marks ${i + 1}: a selector is required`)
+        else pushSuffix(`marks ${i + 1}`, m)
+      })
+    } else out.push('marks: expected a list of selectors')
+  }
+  if (json.allow !== undefined) {
+    if (!isObject(json.allow)) out.push('allow: expected an object')
+    else {
+      for (const [family, list] of Object.entries(json.allow)) {
+        if (!FAMILY_NAMES.includes(family)) out.push(`allow: unknown family ${JSON.stringify(family)}`)
+        else if (!Array.isArray(list)) out.push(`allow.${family}: expected a list of selectors`)
+        else {
+          list.forEach((s, i) => {
+            if (!isText(s)) out.push(`allow.${family} ${i + 1}: a selector is required`)
+            else pushSuffix(`allow.${family} ${i + 1}`, s)
+          })
+        }
+      }
+    }
+  }
+  if (json.pairs !== undefined) {
+    if (Array.isArray(json.pairs)) {
+      json.pairs.forEach((p, i) => {
+        if (!isObject(p) || !isText(p.a) || !isText(p.b)) out.push(`pairs ${i + 1}: a and b are required`)
+        else if (!(Number.isFinite(p.normal) && p.normal > 0) || !(Number.isFinite(p.simulated) && p.simulated > 0)) {
+          out.push(`pairs ${i + 1}: normal and simulated must be numbers above 0`)
+        }
+        if (isObject(p) && isText(p.a) && isText(p.b)) {
+          pushSuffix(`pairs ${i + 1} a`, p.a)
+          pushSuffix(`pairs ${i + 1} b`, p.b)
+        }
+      })
+    } else out.push('pairs: expected a list')
   }
   if (json.exceptions !== undefined) {
     if (!isObject(json.exceptions)) out.push('exceptions: expected an object')
@@ -185,9 +357,19 @@ export function validateCase(json) {
       for (const [kind, list] of Object.entries(json.exceptions)) {
         if (!EXCEPTION_KINDS.includes(kind)) out.push(`exceptions: unknown kind ${JSON.stringify(kind)}`)
         else if (!Array.isArray(list)) out.push(`exceptions.${kind}: expected a list`)
-        else {
+        else if (kind === 'cvd') {
+          list.forEach((e, i) => {
+            if (!isObject(e) || !isText(e.a) || !isText(e.b)) out.push(`exceptions.cvd ${i + 1}: a and b are required`)
+            if (!isObject(e) || !isText(e.reason)) out.push(`exceptions.cvd ${i + 1}: a reason is required`)
+            if (isObject(e) && e.themes !== undefined && !(Array.isArray(e.themes) && e.themes.length > 0 && e.themes.every((t) => THEMES.includes(t)))) {
+              out.push(`exceptions.cvd ${i + 1}: themes must name dark or light`)
+            }
+          })
+        } else {
           list.forEach((e, i) => {
             if (!isObject(e) || !isText(e.selector)) out.push(`exceptions.${kind} ${i + 1}: a selector is required`)
+            // contrast and colours exceptions read a trailing suffix; clip and overlap ones do not
+            else if (kind === 'contrast' || kind === 'colours') pushSuffix(`exceptions.${kind} ${i + 1}`, e.selector)
             if (!isObject(e) || !isText(e.reason)) out.push(`exceptions.${kind} ${i + 1}: a reason is required`)
           })
         }
@@ -195,7 +377,21 @@ export function validateCase(json) {
     }
   }
 
-  const state = { sessions: new Set(), refs: new Set(), checked: [] }
+  // a page case opens one repository page in the other-mac view: no store, no viewer, no polls
+  if (json.page !== undefined) {
+    if (typeof json.page !== 'string' || !PAGE_PATH.test(json.page)) out.push('page: expected a repository path to an .html file')
+    if (Array.isArray(json.seed) && json.seed.length > 0) out.push('page: a page case seeds nothing')
+    if (json.storage !== undefined) out.push('page: a page case sets no storage')
+    if (!(Array.isArray(json.views) && json.views.length === 1 && json.views[0] === 'other-mac')) out.push('page: a page case runs only the other-mac view')
+    if (Array.isArray(json.steps)) {
+      json.steps.forEach((s, i) => {
+        if (isObject(s) && APP_ONLY_DOS.includes(s.do)) out.push(`step ${i + 1}: ${s.do} needs the app's polls, which a page case does not have`)
+      })
+    }
+  }
+
+  // `pairs` is whether the case lists pairs, which a cvd check needs; `hovered` the views where a hover left the pointer
+  const state = { sessions: new Map(), boards: new Map(), refs: new Set(), closed: new Set(), mesh: false, checked: [], pairs: Array.isArray(json.pairs) && json.pairs.length > 0, hovered: new Set() }
   if (!Array.isArray(json.seed)) out.push('seed: expected a list')
   else json.seed.forEach((op, i) => out.push(...seedProblems(op, state).map((m) => `seed ${i + 1}: ${m}`)))
   if (!Array.isArray(json.steps) || json.steps.length === 0) out.push('steps: at least one step is required')
@@ -219,11 +415,14 @@ export function expandCase(c, filter = {}) {
   return combos
 }
 
-/** The case's steps for one view: a step whose `views` leaves it out is dropped, inside `during` too. */
-export function stepsFor(c, view) {
+/**
+ * The case's steps for one view and size: a step whose `views` leaves the view out, or whose `sizes` leaves the size
+ * out, is dropped, inside `during` too. With no size, a step limited by size is kept.
+ */
+export function stepsFor(c, view, size) {
   const keep = (steps) =>
     steps
-      .filter((s) => !s.views || s.views.includes(view))
+      .filter((s) => (!s.views || s.views.includes(view)) && (size === undefined || !s.sizes || s.sizes.includes(size)))
       .map((s) => (s.do === 'still' ? { ...s, during: keep(s.during) } : s))
   return keep(c.steps)
 }

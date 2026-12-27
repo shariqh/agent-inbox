@@ -193,9 +193,9 @@ describe('the tab’s home (D2)', () => {
     expect(add.disabled).toBe(false)
     const css = readFileSync(resolve(import.meta.dirname, '..', '..', 'public', 'style.css'), 'utf8')
     const mine = css.slice(css.indexOf('agent setup in the app (step 2b)'), css.indexOf('/* Run history (cards view V5d)'))
-    // a secondary button: the outline token for the border, ink for the text (accent is not for small text)
-    expect(mine).toMatch(/\.ms-add-agent \{ border-color: var\(--app-outline\); color: var\(--app-text\); \}/)
-    expect(css).toMatch(/\.tab\[aria-selected="true"\] \{[^}]*var\(--app-accent\)/)
+    // a secondary button: the fill is .ms-btn's quiet fill, no visible edge, ink for the text (accent is not for small text)
+    expect(mine).toMatch(/\.ms-add-agent \{ border-color: transparent; color: var\(--app-text\); \}/)
+    expect(css).toMatch(/\.tab\[aria-selected="true"\] \{[^}]*background: var\(--app-rail-current\);/)
   })
 })
 

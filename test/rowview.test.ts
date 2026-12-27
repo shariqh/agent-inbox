@@ -96,11 +96,8 @@ describe('rowModel', () => {
     }, { agents: new Map([['web', 3]]) })
     expect(m.agent).toBe('codex')
   })
-  // §2: color is never the only carrier — the All view labels the dot
-  it('carries a project monogram only while no project filter is active', () => {
-    expect(rowModel(entry(), { showProject: true }).projectLabel).toBe('AP')
-    expect(rowModel(entry(), { showProject: false }).projectLabel).toBe('')
-    expect(rowModel(entry()).projectLabel).toBe('AP')
+  it('has no project label any more (M11)', () => {
+    expect(rowModel(entry(), { showProject: true })).not.toHaveProperty('projectLabel')
   })
   it('maps a blocked board row to a row model carrying the board link', () => {
     const m = rowModel({

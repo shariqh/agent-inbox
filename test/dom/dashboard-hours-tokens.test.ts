@@ -114,6 +114,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
   it('says what the total is and lists each tool with time, in order', async () => {
     await boot()
     expect(total()).toBe('2h 20m of agent time · 1.1M tokens')
+    expect(document.querySelector('.dashboard-activity-total strong')!.innerHTML).toBe('2<span class="fig-unit">h</span> 20<span class="fig-unit">m</span>')
     expect(tools()).toEqual([
       'Claude Code 1h · 1.1M tokens',
       'Copilot 40m · counted when chats end',

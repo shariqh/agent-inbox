@@ -115,7 +115,7 @@ const wakeAdapter = wakeAdapterFromEnv(process.env)
 const THEME_SOURCE_VALUES = new Set(['light', 'dark', 'system'])
 const THEME_BACKGROUND_COLORS = {
   light: '#efefef',
-  dark: '#181818',
+  dark: '#0a0a0a',
 }
 let setupInstallEnabled = false
 let setupInstallWebContentsId = null

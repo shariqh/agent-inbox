@@ -23,12 +23,12 @@ const sectionOf = (sections: Record<string, Array<{ id: string }>>, id: string) 
   Object.entries(sections).find(([, plans]) => plans.some((p) => p.id === id))?.[0]
 
 describe('planStepStates', () => {
-  it('keeps step order, leaves na out, and names each state in the one vocabulary', () => {
+  it('keeps step order with not needed in place (uncounted), missing as its own state, in the one vocabulary', () => {
     const { states, counts } = planStepStates(plan('p', [
       row('done'), row('na'), row('partial'), ask(), row('tracked'), row('missing'),
     ]), NOW)
-    expect(states).toEqual(['done', 'progress', 'needs', 'todo', 'todo'])
-    expect(counts).toEqual({ done: 1, progress: 1, needs: 1, todo: 2 })
+    expect(states).toEqual(['done', 'na', 'progress', 'needs', 'todo', 'missing'])
+    expect(counts).toEqual({ done: 1, progress: 1, needs: 1, todo: 1, na: 1, missing: 1 })
   })
 
   it('counts a blocked step that is answered, snoozed or pinned as to do', () => {
@@ -47,6 +47,10 @@ describe('planStepStates', () => {
     expect(states).toEqual(['done', 'todo'])
     expect(planBarLabel(counts)).toBe('1 of 2 steps done')
     expect(planBarLabel(counts)).not.toMatch(/needs you/)
+  })
+
+  it('keeps missing and not needed on an archived plan, and its blocked step is to do', () => {
+    expect(planStepStates(plan('p', [row('missing'), row('na'), ask()], { status: 'archived' }), NOW).states).toEqual(['missing', 'na', 'todo'])
   })
 })
 
@@ -75,14 +79,36 @@ describe('planSegments', () => {
   it('a plan with no counted steps has no segment', () => {
     expect(planSegments([], 24)).toEqual({ runs: false, segments: [] })
   })
+
+  it('compares only counted steps with maxPerStep, and never draws more segments than it (M14)', () => {
+    expect(planSegments(['na', 'done', 'na', 'todo'], 4)).toEqual({ runs: false, segments: [
+      { state: 'na', grow: 1 }, { state: 'done', grow: 1 }, { state: 'na', grow: 1 }, { state: 'todo', grow: 1 }] })
+    expect(planSegments(['na', 'done', 'na', 'todo'], 2)).toEqual({ runs: false, segments: [{ state: 'done', grow: 1 }, { state: 'todo', grow: 1 }] })
+    expect(planSegments(['done', 'done', 'na', 'na', 'todo'], 2)).toEqual({ runs: true, segments: [
+      { state: 'done', grow: 2 }, { state: 'na', grow: 2 }, { state: 'todo', grow: 1 }] })
+    const many = planSegments([...Array(20).fill('na'), 'done', 'todo'] as StepState[], 12)
+    expect(many).toEqual({ runs: false, segments: [{ state: 'done', grow: 1 }, { state: 'todo', grow: 1 }] })
+  })
+
+  it('draws nothing for a plan with no counted step', () => {
+    expect(planSegments(['na', 'na'], 5)).toEqual({ runs: false, segments: [] })
+    expect(planSegments([], 5)).toEqual({ runs: false, segments: [] })
+  })
 })
 
 describe('planBarLabel', () => {
   it('says done of counted, then needs you and in progress, leaving zero parts out', () => {
-    expect(planBarLabel({ done: 3, progress: 1, needs: 1, todo: 2 })).toBe('3 of 7 steps done, 1 needs you, 1 in progress')
-    expect(planBarLabel({ done: 3, progress: 0, needs: 2, todo: 2 })).toBe('3 of 7 steps done, 2 need you')
-    expect(planBarLabel({ done: 0, progress: 0, needs: 0, todo: 4 })).toBe('0 of 4 steps done')
-    expect(planBarLabel({ done: 0, progress: 0, needs: 0, todo: 0 })).toBe('No steps to count')
+    expect(planBarLabel({ done: 3, progress: 1, needs: 1, todo: 2, na: 0, missing: 0 })).toBe('3 of 7 steps done, 1 needs you, 1 in progress')
+    expect(planBarLabel({ done: 3, progress: 0, needs: 2, todo: 2, na: 0, missing: 0 })).toBe('3 of 7 steps done, 2 need you')
+    expect(planBarLabel({ done: 0, progress: 0, needs: 0, todo: 4, na: 0, missing: 0 })).toBe('0 of 4 steps done')
+    expect(planBarLabel({ done: 0, progress: 0, needs: 0, todo: 0, na: 0, missing: 0 })).toBe('No steps to count')
+  })
+
+  it('says how many steps are missing, after in progress, and leaves not needed out (M15)', () => {
+    expect(planBarLabel({ done: 3, progress: 1, needs: 1, todo: 1, na: 1, missing: 1 })).toBe('3 of 7 steps done, 1 needs you, 1 in progress, 1 missing')
+    expect(planBarLabel({ done: 0, progress: 0, needs: 0, todo: 0, na: 0, missing: 2 })).toBe('0 of 2 steps done, 2 missing')
+    expect(planBarLabel({ done: 1, progress: 0, needs: 0, todo: 0, na: 0, missing: 1, others: 1 }, ['Friend'])).toBe('1 of 3 steps done, 1 waiting on Friend, 1 missing')
+    expect(planBarLabel({ done: 0, progress: 0, needs: 0, todo: 0, na: 2, missing: 0 })).toBe('No steps to count')
   })
 })
 
@@ -182,7 +208,7 @@ describe('whose steps need the reader (#701, task 4.3)', () => {
   it('the owner\'s steps need the owner; the friend\'s wait on the friend', () => {
     const { states, counts, waitingOn } = planStepStates(shared(), NOW, OWNER)
     expect(states).toEqual(['done', 'needs', 'others', 'others', 'todo'])
-    expect(counts).toEqual({ done: 1, progress: 0, needs: 1, todo: 1, others: 2 })
+    expect(counts).toEqual({ done: 1, progress: 0, needs: 1, todo: 1, na: 0, missing: 0, others: 2 })
     expect(waitingOn).toEqual([FRIEND])
     expect(planBar(shared(), NOW, OWNER).segments).toEqual({ done: 1, partial: 0, waiting: 1, others: 2, todo: 1 })
   })
@@ -194,8 +220,8 @@ describe('whose steps need the reader (#701, task 4.3)', () => {
   })
 
   it('says whom the others wait on', () => {
-    expect(planBarLabel({ done: 1, progress: 0, needs: 1, todo: 1, others: 2 }, ['Friend'])).toBe('1 of 5 steps done, 1 needs you, 2 waiting on Friend')
-    expect(planBarLabel({ done: 0, progress: 0, needs: 0, todo: 0, others: 1 }, [])).toBe('0 of 1 steps done, 1 waiting on someone else')
+    expect(planBarLabel({ done: 1, progress: 0, needs: 1, todo: 1, na: 0, missing: 0, others: 2 }, ['Friend'])).toBe('1 of 5 steps done, 1 needs you, 2 waiting on Friend')
+    expect(planBarLabel({ done: 0, progress: 0, needs: 0, todo: 0, na: 0, missing: 0, others: 1 }, [])).toBe('0 of 1 steps done, 1 waiting on someone else')
   })
 
   it('a plan waiting only on another person is not in Needs you; one with the reader\'s own step is', () => {

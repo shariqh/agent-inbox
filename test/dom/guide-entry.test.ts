@@ -52,7 +52,7 @@ describe('no message names a repo file or a variable', () => {
   const FILE = /docs\/[\w-]+\.md/
   const VARIABLE = /[A-Z]{2,}_[A-Z0-9_]+/
   // a sentence, not a key: only strings with a space are read. Each entry here is a string a person never reads.
-  const ALLOWED = new Set<string>([' is not one of PROJECT_HUES']) // a thrown developer error, never drawn
+  const ALLOWED = new Set<string>()
 
   it('holds across public/*.js', () => {
     const dir = resolve(__dirname, '../../public')

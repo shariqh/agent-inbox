@@ -259,8 +259,8 @@ describe('the friend\'s page names whose each thing is (task 4.1)', () => {
   it('carries the who line under each step label for narrow widths; an owner-only plan has none', async () => {
     db = freshDb()
     const friend = upsertPerson(db, 'friend@example.com', 'Friend')
-    upsertBoard(db, { project: 'garden', ...A, title: 'Seed catalogue', rows: [{ label: 'Collect the seeds', status: 'partial' }] } as never)
-    db.prepare(`UPDATE board_rows SET person = ? WHERE label = 'Collect the seeds'`).run(friend)
+    upsertBoard(db, { project: 'garden', ...A, title: 'Seed catalogue', rows: [{ label: 'Collect the seeds', status: 'partial' }, { label: 'Sow the beds', status: 'missing' }] } as never)
+    db.prepare(`UPDATE board_rows SET person = ? WHERE label IN ('Collect the seeds', 'Sow the beds')`).run(friend)
     upsertBoard(db, { project: 'kitchen', ...A, title: 'Pans', rows: [{ label: 'Wash the pans', status: 'partial' }] } as never)
     await boot(db, undefined)
     click(document.querySelector('.tab[data-tab="boards"]'))
@@ -273,6 +273,10 @@ describe('the friend\'s page names whose each thing is (task 4.1)', () => {
     const label = (text: string) => [...document.querySelectorAll<HTMLElement>('#boards tr.board-row .row-label')].find((td) => td.textContent?.startsWith(text))!
     expect(label('Collect the seeds').querySelector('.row-label-who')?.textContent).toBe('Friend · Claude Code')
     expect(label('Collect the seeds').closest('tr')!.querySelector('.row-note .row-who')?.textContent).toBe('Friend · Claude Code')
+    // a missing step: the label and Missing share one line, and the who line stays after it
+    expect([...label('Sow the beds').children].map((el) => el.className)).toEqual(['row-label-line', 'row-label-who'])
+    expect(label('Sow the beds').querySelector('.row-label-line')!.textContent).toBe('Sow the bedsMissing')
+    expect(label('Sow the beds').querySelector('.row-label-who')?.textContent).toBe('Friend · Claude Code')
     // owner-only: the label cell is the label alone, as before
     expect(label('Wash the pans').innerHTML).toBe('Wash the pans')
     const css = readFileSync(resolve('public/style.css'), 'utf8')

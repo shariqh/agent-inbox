@@ -318,6 +318,36 @@ describe('the strip that says whose Inbox is on screen', () => {
     expect(strip()?.querySelector('.hub-strip-state')?.textContent).toBe(word)
   })
 
+  // the state word names its state for the stylesheet's mark, and only while it says something
+  const mark = () => strip()?.querySelector('.hub-strip-state')?.getAttribute('data-state') ?? null
+
+  it.each<[State, string | null, string | null]>([
+    ['online', null, null],
+    ['retrying', 'connecting', 'connecting'],
+    ['retrying', 'stopped', 'retrying'],
+    ['retrying', null, 'retrying'],
+    ['retrying', 'unreachable', 'retrying'],
+    ['refused', 'refused', 'refused'],
+    ['refused', 'node_changed', 'refused'],
+    [null, null, 'checking'],
+  ])('marks %s (%s) with data-state %s', async (state, reason, expected) => {
+    install(connectBridge(view(ID, hub(state, reason))))
+    await flush()
+    expect(strip()).not.toBeNull()
+    expect(mark()).toBe(expected)
+  })
+
+  it('drops the mark when the hub is online again', async () => {
+    const api = connectBridge(view(ID, hub('retrying', 'unreachable')))
+    install(api)
+    await flush()
+    expect(mark()).toBe('retrying')
+    api.set(view(ID, hub('online')))
+    await flush()
+    expect(strip()?.querySelector('.hub-strip-state')?.textContent).toBe('')
+    expect(strip()?.querySelector('.hub-strip-state')?.hasAttribute('data-state')).toBe(false)
+  })
+
   it('sets the label as text', async () => {
     const label = '<img src=x onerror="globalThis.pwned=1">'
     install(connectBridge(view(ID, hub('online', null, { label }))))

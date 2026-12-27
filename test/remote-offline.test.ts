@@ -115,4 +115,21 @@ describe('remote-offline.html', () => {
     expect(css).toMatch(/@media \(prefers-color-scheme: dark\)/)
     expect(css).not.toMatch(/data-theme|var\(--theme/)
   })
+
+  const rule = (selector: string): string =>
+    css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.:[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
+
+  it('draws Retry as a quiet pill with no border, and reads no --line', () => {
+    expect(css).toMatch(/font: 14px\/1\.5 /)
+    expect(rule('h1')).toMatch(/font-size: 17px;/)
+    expect(rule('h1')).toMatch(/font-weight: 600;/)
+    const button = rule('button')
+    expect(button).toMatch(/height: 40px;/)
+    expect(button).toMatch(/border: 0;/)
+    expect(button).toMatch(/border-radius: 999px;/)
+    expect(button).toMatch(/background: var\(--button\);/)
+    expect(button).toMatch(/color: var\(--ink\);/)
+    expect(rule('button:disabled')).toMatch(/opacity: 0\.6;/)
+    expect(css).not.toMatch(/--line\b/)
+  })
 })

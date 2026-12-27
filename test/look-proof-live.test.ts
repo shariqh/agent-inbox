@@ -1,33 +1,44 @@
-// test/look-proof-live.test.ts: the proof tool (scripts/look-proof/) against a real headless Chrome. The first
-// three tests run the command on today's Home in both themes and both sizes, one view each: This Mac, the owner's
-// other Mac and a guest, the last two on studio's Inbox through its real remote entry (scripts/look-proof/views.mjs).
-// The others prove, on small pages, that a press on a button rebuilt under the pointer is reported as not landed,
-// that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// test/look-proof-live.test.ts: the proof tool (scripts/look-proof/) against a real headless Chrome. One test per case in
+// CASES and view its file runs (`proves <case> in <view>`) runs the command on that case in both themes and both sizes:
+// This Mac, the owner's other Mac and a guest, the last two on studio's Inbox through its real remote entry
+// (scripts/look-proof/views.mjs), and a page case in the other-mac view alone. `-t "<case>"` runs one case.
+// The others prove, on small pages, that a press on a button rebuilt between the press and the release is reported
+// as not landed, that one built again before the press is taken as landed on the fresh button only while it still
+// matches the selector, and is recorded as rebuilt, that a press on a tab that a count shown on the move shifts away is
+// reported as not landed, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
 // pids.json) lies inside it and afterEach removes it; the tool itself deletes nothing.
 //
-// Today's app fails some of the Home case's checks. TODAY lists each one exactly, with the state it shows in
-// (the picture taken before its measure step), so this test passes on today's app and fails on any new,
-// changed or fixed finding: when release 1 fixes one, it comes off the list (scripts/look-proof/README.md lists
-// the same ones). No check is loosened and the case has no exception.
+// TODAY lists, by combination, each finding today's app still has, with the state it shows in (the picture taken
+// before its measure step). Every list is empty since the proof tool's step that named the kept dims: release 1 fixed
+// the rest. KEPT_DIMS lists, by kind and with a reason for each, what stays faint on purpose (an answered row, a
+// disabled control): text that measures under the floor, which the tool still reports. A combination must find its
+// TODAY list and its kept dims exactly, so this test passes on today's app and fails on any new, changed or fixed
+// finding, and on any line in neither list (scripts/look-proof/README.md states how many lines each case has in TODAY).
+// No check is loosened for them. A case may list an exception only for a pair of colours the owner approved, or a kept
+// dim (`KEPT_DIMS`); each has its reason in the case file.
 //
 // A test that fails or times out first stops the proof command and waits for it, then every process recorded in
 // its run folders, through the tool's own stopRecorded, then keeps its folders and prints where (stopAndKeep,
 // test/look-proof-keep.ts).
-// The `stopAndKeep` block at the end is a fast test that runs without the switch.
+// The `TODAY`, `KEPT_DIMS`, `runEveryStage` and `stopAndKeep` blocks at the end are fast tests that run without the switch.
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { cpus } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
-import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
+import { expandCase, loadCase, stepsFor, VIEWS, type Case, type SizeName, type Step, type View } from '../scripts/look-proof/cases.mjs'
+import { busyRefusal, busyStart, commandOf, idleShare, pickPort, portIsFree, recordPid, sampleIdle, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
-  boxesOf, clippedText, collectClips, collectControls, collectTexts, contrastFailures, installRecorder, overlappingPairs,
+  boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
+  offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
-import { pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
+import { hoverStep, pressStep, type Report } from '../scripts/look-proof/proof.mjs'
+import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -35,65 +46,233 @@ import { waitUntil } from './wait.js'
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const REPO = resolve(import.meta.dirname, '..')
 const SCRIPT = join(REPO, 'scripts', 'look-proof', 'proof.mjs')
+const README = readFileSync(join(REPO, 'scripts', 'look-proof', 'README.md'), 'utf8')
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const COMBO_MS = 120_000
-const CASE = JSON.parse(readFileSync(join(REPO, 'scripts', 'look-proof', 'cases', 'home-today.json'), 'utf8')) as {
-  steps: Array<{ do: string; selectors?: string[]; name?: string }>
+// a full run is refused when the machine was idle less than this over MIN_IDLE_MS: it would fail for the machine, not the page
+// (LOOK_PROOF_BUSY=run runs it anyway)
+const MIN_IDLE = 0.4
+const MIN_IDLE_MS = 2000
+
+// the cases the live test runs, in run order
+const CASES: readonly string[] = [
+  'home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline',
+]
+const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
+const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
+
+// what today's app fails, by combination id; each entry takes one of the forms findingsOf writes
+// (test/look-proof-findings.ts): `<state>: contrast <ratio> at <path>`, `<state>: clip <path>`,
+// `<state>: overlap <a> and <b>`, `<state>: mark <ratio> at <path>`, `<state>: colour <family or rgb(r, g, b)> at <path>`,
+// `<state>: cvd <a> and <b> <distance> <normal|protan|deutan>` or `moved <selector as the case writes it>`
+
+/** Each finding in each of the states, as `<state>: <finding>`. */
+const inStates = (states: readonly string[], ...findings: string[]): string[] => states.flatMap((state) => findings.map((f) => `${state}: ${f}`))
+
+// what every page around the cases shares, without its state. Since step 13 the rail's quiet names are a solid grey
+// step and pass, and since step 11 the count of a project with an escalated ask is the pink mark and passes, so no
+// case finds the rail; since the sidebar stands on the page ground, no case finds the tab strip at 1000x700. Since
+// step 14 the empty outcomes card fits its row, the ribbon's outcome key is a drawn dot and an open card's live
+// session name is ink, so no case finds them
+
+// home-today finds nothing, in every view, since step 22: the 44 px reply field counts its border, so the board row's
+// card no longer clips it (home, details, more), and the Plan glyph keeps its row's height, so the fence and tomatoes
+// rows hold still when the soil card opens. Its card's own text passes too: its board id, the plan line in Details and
+// its Decline button since step 13, and its live session name since step 14. The hover and keys-shown states added in
+// steps 20 and 21 (decline-hover, send-hover, rec-hover, keys-shown) find nothing either
+const HOME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+
+/** One case's lists in every view it runs: `byLook` gives a view's lists by `<theme>-<size>`. */
+const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>): Record<string, string[]> => Object.fromEntries(
+  (LOADED[name]!.views ?? VIEWS).flatMap((view) => Object.entries(byLook(view)).map(([look, list]) => [`${name}-${view}-${look}`, list])),
+)
+
+// look-plans: the plan full (plans), a step's detail open (step), a waiting step's answers open too (answers), the
+// pointer on its plain answer (answer-hover, contrast only), then on its recommended answer (rec-hover) and keys shown
+// with F (keys-shown), each measuring the open panel alone for contrast, the archived plans open (archived), and Plan
+// flow (flow). Every state but rec-hover, keys-shown and flow is measured over the whole page, and a panel once open stays
+// open, so most findings repeat from state to state; flow measures Plan flow alone (#missionbox), which covers the page
+// with a scrim. Since step 13 a step's open button, the archived plan's summary and Plan flow's empty result are solid
+// grey steps and pass, since step 15 a guest's step note, which names whose step it is, fits its 12em column at
+// 1000x700, and since step 22 the open panel's reply field counts its border and is not clipped, so every view finds
+// nothing
+const PLANS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+
+// look-find: the three searches (answer, plan, done) find the same, in every view: nothing, now that the quiet
+// project's name in the rail passes
+const FIND: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// look-agents: the home with seven sessions at work, Just landed and the ribbon (home), and the first session's panel
+// open beside its card (session). The two answered asks, in cellar and attic, are not a guest's, given garden only
+const AGENT_STATES = ['home', 'session']
+const ASK_META = 'div.nrow.nrow-item > div.nrow-l1 > div.nrow-meta'
+const MSG_SEND = 'div.dash-focus-composer > div.msg-composer > div.msg-actions > button.msg-send'
+// since step 14 the green of the outcomes (each outcome's arrow in Just landed, the ribbon's key and its outcome marks)
+// is drawn ticks and dots, so a guest finds nothing; what the owner's views find is all kept dims (KEPT_DIMS), so no
+// view leaves a line in TODAY
+const AGENTS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// each answered ask's muted chip and its time, in both states, and its dismiss button at home, all under the answered
+// row's kept dim
+const AGENTS_ASKS_DARK = [
+  ...inStates(AGENT_STATES, `contrast 3.21 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.85 at ${ASK_META} > span.chip.chip-muted`,
+    `contrast 3.21 at ${ASK_META} > time.nrow-asked`, `contrast 3.85 at ${ASK_META} > time.nrow-asked`),
+  ...inStates(['home'], `contrast 4.19 at ${ASK_META} > button.nrow-dismiss`),
+]
+const AGENTS_ASKS_LIGHT = [
+  ...inStates(AGENT_STATES, `contrast 2.78 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
+    `contrast 2.78 at ${ASK_META} > time.nrow-asked`, `contrast 3.01 at ${ASK_META} > time.nrow-asked`),
+  ...inStates(['home'], `contrast 3.65 at ${ASK_META} > button.nrow-dismiss`),
+]
+// the owner's views find the answered asks
+const AGENTS: Record<string, string[]> = {
+  'dark-1440x900': AGENTS_ASKS_DARK,
+  'dark-1000x700': AGENTS_ASKS_DARK,
+  'light-1440x900': AGENTS_ASKS_LIGHT,
+  'light-1000x700': AGENTS_ASKS_LIGHT,
 }
-// the still step's selectors as the case writes them, so a moved box is named without its random card id
-const HELD = CASE.steps.find((s) => s.do === 'still')!.selectors!
-// each measure step's state: the name of the picture taken just before it (home, details, more)
-const STATES: string[] = []
-{
-  let shown = ''
-  for (const step of CASE.steps) {
-    if (step.do === 'picture') shown = step.name!
-    if (step.do === 'measure') STATES.push(shown)
-  }
+// in the light theme, the owner's views also find the message box's send button, disabled while the box is empty,
+// under a disabled button's kept dim; since step 20 it stands on the quiet fill (3.54 to 1, from 3.74)
+const AGENTS_SEND: Record<string, string[]> = {
+  'light-1440x900': inStates(['session'], `contrast 3.54 at ${MSG_SEND}`),
+  'light-1000x700': inStates(['session'], `contrast 3.54 at ${MSG_SEND}`),
 }
 
-// what today's app fails, by combination; each entry is `<state>: contrast <ratio> at <path>`, `<state>: clip <path>`,
-// `<state>: overlap <a> and <b>`, `<state>: mark <ratio> at <path>` or `moved <selector as the case writes it>`
-const BOARD_ID = 'div.lb-row-card > details.card-context > div.meta > span.board-id'
-const OUTCOMES = 'section#dashboard.panel > div.dashboard > div.dashboard-grid > section.dashboard-card.dashboard-outcomes'
-const OUTCOME_LIST = 'div.dashboard > div.dashboard-grid > section.dashboard-card.dashboard-outcomes > div.dashboard-outcome-list'
-const REPLY = 'div.nrow-card-compose > div.row-answer > div.reply-row > textarea.reply-input'
-const GLYPH = 'div.nrow.nrow-row > div.nrow-l1 > div.nrow-primary > button.nrow-glyph'
-const PLAN_META = 'div.nrow-card-scroll > div.lb-row-card > details.card-context > div.meta'
-const DECLINE = 'div.row-answer > details.disposition-menu > div.disposition-actions > button.disposition-btn.decline'
-// the fence and tomatoes rows move up 2.3 px when the soil card opens, and stay there through the polls
-const MOVED = [`moved ${HELD[1]}`, `moved ${HELD[2]}`]
-// the outcomes card is clipped at home; the reply box is clipped wherever the board row's card is open (at home only
-// at 1440x900, where that card is open by itself)
-const OUTCOMES_CLIPPED = [`home: clip ${OUTCOMES}`, `home: clip ${OUTCOME_LIST}`]
-const CARD_REPLY = [`details: clip ${REPLY}`, `more: clip ${REPLY}`]
-// by theme and size; each view starts from these
-const HOME: Record<string, string[]> = {
-  'dark-1440x900': [...OUTCOMES_CLIPPED, `home: clip ${REPLY}`, `details: contrast 3.2 at ${BOARD_ID}`, ...CARD_REPLY, ...MOVED],
-  'dark-1000x700': [...OUTCOMES_CLIPPED, `details: contrast 3.2 at ${BOARD_ID}`, ...CARD_REPLY, ...MOVED],
-  'light-1440x900': [
-    `home: contrast 4.26 at ${GLYPH}`, ...OUTCOMES_CLIPPED, `home: clip ${REPLY}`,
-    `details: contrast 3.86 at ${PLAN_META}`, `details: contrast 2.62 at ${BOARD_ID}`, `more: contrast 4.44 at ${DECLINE}`, ...CARD_REPLY, ...MOVED,
-  ],
-  'light-1000x700': [
-    `home: contrast 4.26 at ${GLYPH}`, ...OUTCOMES_CLIPPED,
-    `details: contrast 3.86 at ${PLAN_META}`, `details: contrast 2.62 at ${BOARD_ID}`, `more: contrast 4.44 at ${DECLINE}`, ...CARD_REPLY, ...MOVED,
-  ],
+// Home with nothing open, measured over the whole page (home), finds nothing since step 14: the empty outcomes card
+// fits its row and the ribbon's outcome key is a drawn dot. look-calm finds this in every view, and so does a guest's
+// look-cards
+const QUIET_HOME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+
+// look-cards: in the owner's views, the Agent cards grid (cards) and one agent's page (agent), which find nothing now
+// that the rail's quiet name passes; a guest has no cards tab and measures Home (QUIET_HOME)
+const CARDS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+
+// look-sheets: Settings (settings), measured over its own panel, the page heading and the gear, finds nothing; so do
+// its guide button with the pointer on it (guide-hover), its guide sheet (guide), the keyboard sheet (keys), again with
+// the pointer on its Show keys button (keys-hover), each measured alone, and, since step 11 took the pink highlight
+// off a result, the search field and its results (search). The same in every view
+const SHEETS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+
+// look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
+// owner's views, the archived projects (archived): the rail's fold open at 1440x900, measured over the whole page, and
+// the project menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing, and a guest's deck
+// finds what the owner's does. A guest has no archived project and measures Home (home), where the queue's filter
+// buttons, left open since the Review queue, fail contrast in the light theme at both sizes (the disabled Updates
+// filter, under the kept dim of a disabled button). Since step 13 the fold's closed row, its note and its Reopen
+// glyph, and the ask in front's star, are solid grey steps and pass, and since step 22 the deck's reply field and the
+// ask in front's, open by itself at 1440x900, count their border and are not clipped
+const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
+const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
+// the Review queue, the same in every view: its Back button, disabled on the first ask, under a disabled button's kept
+// dim; since step 20 a quiet pill on the quiet fill (2.49 to 1 dark, from 1.3; 1.86 to 1 light, from 1.21)
+const REVIEW: Record<'dark' | 'light', string[]> = {
+  dark: [`review: contrast 2.49 at ${DECK_PREV}`],
+  light: [`review: contrast 1.86 at ${DECK_PREV}`],
 }
-type View = 'this-mac' | 'other-mac' | 'guest'
-const VIEW_FINDINGS: Record<View, Record<string, string[]>> = {
-  'this-mac': HOME,
-  'other-mac': HOME,
-  guest: HOME,
+// the owner's views find the Review queue's Back button, and in the light theme at 1440x900 the queue's filter
+// buttons, left open since the Review queue, in the archived projects; a guest's light theme finds the filter buttons
+// at both sizes; all under the kept dim of a disabled button (KEPT_DIMS), so no view leaves a line in TODAY
+const DIALOGS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+const DIALOGS: Record<string, string[]> = {
+  'dark-1440x900': REVIEW.dark,
+  'dark-1000x700': REVIEW.dark,
+  'light-1440x900': [...REVIEW.light, `archived: contrast 3.21 at ${FILTERS}`],
+  'light-1000x700': REVIEW.light,
 }
-const TODAY: Record<string, string[]> = Object.fromEntries(
-  Object.entries(VIEW_FINDINGS).flatMap(([view, byLook]) => Object.entries(byLook).map(([look, list]) => [`home-today-${view}-${look}`, list])),
-)
+const GUEST_DIALOGS: Record<string, string[]> = {
+  'dark-1440x900': REVIEW.dark,
+  'dark-1000x700': REVIEW.dark,
+  'light-1440x900': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
+  'light-1000x700': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
+}
+
+// look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
+// (QUIET_HOME). look-empty: Home on an empty store (home), the same in every view, finds nothing since step 14, when
+// the empty outcomes card came to fit its row
+const EMPTY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// look-offline: the offline page (offline) finds nothing
+const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+
+const TODAY: Record<string, string[]> = {
+  ...listsOf('home-today', () => HOME),
+  ...listsOf('look-plans', () => PLANS),
+  ...listsOf('look-find', () => FIND),
+  ...listsOf('look-agents', () => AGENTS_TODAY),
+  ...listsOf('look-cards', (view) => (view === 'guest' ? QUIET_HOME : CARDS)),
+  ...listsOf('look-sheets', () => SHEETS),
+  ...listsOf('look-dialogs', () => DIALOGS_TODAY),
+  ...listsOf('look-calm', () => QUIET_HOME),
+  ...listsOf('look-empty', () => EMPTY),
+  ...listsOf('look-offline', () => OFFLINE),
+}
+
+/** Each combination's list in TODAY; a combination with none fails here, before its run starts. */
+function todayOf(ids: string[]): Record<string, string[]> {
+  const missing = ids.filter((id) => !Object.hasOwn(TODAY, id))
+  if (missing.length > 0) {
+    throw new Error(`TODAY has no list for ${missing.join(', ')}: add one (empty until a run finds something) before running its case`)
+  }
+  return Object.fromEntries(ids.map((id) => [id, TODAY[id]!]))
+}
+
+// what stays faint on purpose: each kind of dim the design keeps, with its reason, the element paths its lines may
+// name (`at`) and its lines by combination id, in the forms TODAY takes. The text under each measures under 4.5 to 1,
+// so the tool reports it and the live test expects it, as it expects TODAY's lines
+type KeptDimKind = 'answered row' | 'disabled control' | 'folded section' | 'staged row' | 'stale plan group head' | 'stale source chip'
+const KEPT_DIM_KINDS: readonly KeptDimKind[] = ['answered row', 'disabled control', 'folded section', 'staged row', 'stale plan group head', 'stale source chip']
+type KeptDim = { reason: string; at: readonly string[]; lines: Record<string, string[]> }
+const KEPT_DIMS: Record<KeptDimKind, KeptDim> = {
+  'answered row': {
+    reason: 'An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design\'s choice, not an inactive control.',
+    at: [`${ASK_META} > span.chip.chip-muted`, `${ASK_META} > time.nrow-asked`, `${ASK_META} > button.nrow-dismiss`],
+    lines: listsOf('look-agents', (view) => (view === 'guest' ? {} : AGENTS)),
+  },
+  'disabled control': {
+    reason: 'A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.',
+    at: [MSG_SEND, DECK_PREV, FILTERS],
+    lines: {
+      ...listsOf('look-agents', (view) => (view === 'guest' ? {} : AGENTS_SEND)),
+      ...listsOf('look-dialogs', (view) => (view === 'guest' ? GUEST_DIALOGS : DIALOGS)),
+    },
+  },
+  'folded section': {
+    reason: 'The Later, pinned and snoozed folds (.78) and the stale fold (.6) recede on purpose, so open work leads.',
+    at: [],
+    lines: {},
+  },
+  'staged row': {
+    reason: 'An answer just sent with one tap is faded while its Undo stands, so it reads as not yet landed.',
+    at: [],
+    lines: {},
+  },
+  'stale plan group head': {
+    reason: 'A plan group whose source is out of date is faded, so current plans lead.',
+    at: [],
+    lines: {},
+  },
+  'stale source chip': {
+    reason: 'A link to a source that is out of date is faded, so current links lead.',
+    at: [],
+    lines: {},
+  },
+}
+
+/** The id's kept dims, over every kind. */
+const keptOf = (id: string): string[] => KEPT_DIM_KINDS.flatMap((kind) => KEPT_DIMS[kind].lines[id] ?? [])
+
+/** What each combination must find: its list in TODAY and its kept dims; throws as todayOf does. */
+function expectedOf(ids: string[]): Record<string, string[]> {
+  const today = todayOf(ids)
+  return Object.fromEntries(ids.map((id) => [id, [...today[id]!, ...keptOf(id)]]))
+}
+
+// home-today's own checks
 // the Mac whose folder each view's combinations use
 const MAC: Record<View, string> = { 'this-mac': 'laptop', 'other-mac': 'studio', guest: 'studio' }
-// the fewest controls a measure step must find under main, so it never passes on an empty page: a guest's page
-// at 1000x700 has four (Show keys, Keyboard, Filter, and one session's Open; a guest sends no messages)
+// the fewest controls home-today's first measure step must find, so it never passes on an empty page: floors from
+// when it measured main alone, where a guest's page at 1000x700 has four (Show keys, Keyboard, Filter, and one
+// session's Open; a guest sends no messages); the whole page holds those too
 const MIN_CONTROLS: Record<View, number> = { 'this-mac': 5, 'other-mac': 5, guest: 4 }
+// the board row's card, which home-today opens and measures
+const HOME_CARD = '#needsYouList .nrow.nrow-row .nrow-card'
 // the kitchen session's card: the owner sees it on both Macs, and a guest, given garden only, never does
 const KITCHEN = { selector: '#dashboard [data-session-card][aria-label*=" in kitchen"]' }
 // what each view must see that the others do not (the see steps the case limits by view)
@@ -102,49 +281,45 @@ const OWN_SEES: Record<View, Array<{ selector: string; text?: string }>> = {
   'other-mac': [KITCHEN, { selector: '.brand-copy small', text: 'studio\u2019s Inbox' }],
   guest: [{ selector: 'html[data-guest]' }],
 }
-
-type Failures = {
-  contrast?: Array<{ path: string; ratio: number }>
-  clip?: Array<{ path: string }>
-  overlap?: Array<{ a: string; b: string }>
-  marks?: Array<{ path: string; ratio: number }>
-}
-
-/** A combination's measure and still findings in TODAY's terms, sorted, without repeats. */
-function findingsOf(steps: StepResult[]): string[] {
-  const measures = steps.filter((s) => s.do === 'measure')
-  expect(measures).toHaveLength(STATES.length)
-  const still = steps.find((s) => s.do === 'still')!
-  const selectors = still.selectors as string[]
-  const moved = still.moved as Array<{ selector: string }>
-  return [...new Set([
-    ...measures.flatMap((measure, i) => {
-      const failures = measure.failures as Failures
-      const at = STATES[i]
-      return [
-        ...(failures.contrast ?? []).map((f) => `${at}: contrast ${f.ratio} at ${f.path}`),
-        ...(failures.clip ?? []).map((f) => `${at}: clip ${f.path}`),
-        ...(failures.overlap ?? []).map((f) => `${at}: overlap ${f.a} and ${f.b}`),
-        ...(failures.marks ?? []).map((f) => `${at}: mark ${f.ratio} at ${f.path}`),
-      ]
-    }),
-    ...moved.map((m) => `moved ${HELD[selectors.indexOf(m.selector)]}`),
-  ])].sort()
-}
-
-/** Every problem that is not one of findingsOf's: a press, a count, a poll, an empty measure, an error. */
-function otherProblems(steps: StepResult[], at = ''): string[] {
-  return steps.flatMap((s) => {
-    let own = s.problems
-    if (s.do === 'measure') {
-      const f = s.failures as Failures
-      // a measure step's own problems come first (emptyMeasure), then one per failure
-      own = own.slice(0, own.length - (f.contrast?.length ?? 0) - (f.clip?.length ?? 0) - (f.overlap?.length ?? 0) - (f.marks?.length ?? 0))
+type ComboReport = Report['combos'][number]
+// each case's own checks of a combination's results, beyond what proveCase checks for every case
+const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> = {
+  'home-today': (combo, view) => {
+    expect(typeof combo.gutter, combo.id).toBe('number')
+    const still = combo.steps.find((s) => s.do === 'still')!
+    const presses = (still.during ?? []).filter((s) => s.do === 'press')
+    expect(presses.map((p) => p.landed), combo.id).toEqual([true, true])
+    expect(presses.map((p) => p.trusted), combo.id).toEqual([true, true])
+    expect(still.boxes, combo.id).toHaveLength(5)
+    const measure = combo.steps.find((s) => s.do === 'measure')!
+    expect(measure.texts, combo.id).toBeGreaterThanOrEqual(20)
+    expect(measure.controls, combo.id).toBeGreaterThanOrEqual(MIN_CONTROLS[view])
+    expect(combo.steps.find((s) => s.do === 'count')!.ok, combo.id).toBe(true)
+    const sees = combo.steps.filter((s) => s.do === 'see')
+    for (const own of OWN_SEES[view]) {
+      const step = sees.find((s) => s.selector === own.selector)
+      expect(step?.ok, `${combo.id}: see ${own.selector}`).toBe(true)
+      if (own.text !== undefined) expect(step?.text, combo.id).toBe(own.text)
     }
-    if (s.do === 'still') own = own.slice(0, own.length - (s.moved as unknown[]).length - (s.during ?? []).filter((d) => !d.ok).length)
-    return [...own.map((p) => `${at}step ${s.index} ${s.do}: ${p}`), ...otherProblems(s.during ?? [], `${at}step ${s.index} during, `)]
-  })
+    // and none of another view's
+    const others = Object.values(OWN_SEES).flat().filter((s) => !OWN_SEES[view].includes(s)).map((s) => s.selector)
+    expect(sees.filter((s) => others.includes(s.selector as string)), combo.id).toEqual([])
+    // the guest's page holds no kitchen card, by the selector the other views prove matches one
+    const kitchen = combo.steps.filter((s) => s.do === 'count' && s.selector === KITCHEN.selector)
+    expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
+    // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open
+    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(5).fill([true, true]))
+    // the pointer stood on Decline in More, on a plain answer, on Send and on the recommended answer, each for its own
+    // measure
+    expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true, true, true, true])
+    // each measure of the whole card found its text; More and the reply row, measured alone, hold fewer words, and the
+    // tool fails a contrast check that found none
+    for (const measure of combo.steps.filter((s) => s.do === 'measure' && s.scope === HOME_CARD)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
+  },
 }
+
+/** The picture steps of a list, those inside a still step's `during` included. */
+const picturesIn = (steps: Step[]): number => steps.reduce((n, s) => n + (s.do === 'picture' ? 1 : 0) + (s.do === 'still' ? picturesIn(s.during) : 0), 0)
 
 const off = process.env.AGENT_INBOX_LOOK_PROOF !== '1' || !existsSync(CHROME)
 
@@ -153,8 +328,16 @@ const pages: Page[] = []
 // the folders a failed test keeps: each may hold a pids.json, or a look-proof-* run folder that does
 const evidence: string[] = []
 const STOP_AND_KEEP_MS = 120_000
+// the cores' times when the test began, for the idle share it reports at its end
+let cpusAtStart = cpus()
+beforeEach(() => {
+  cpusAtStart = cpus()
+})
 afterEach(async (context) => {
   const folders = evidence.splice(0)
+  const idle = Math.round(idleShare(cpusAtStart, cpus()) * 100)
+  // the live tests only: a fast test is over in milliseconds
+  if (!off) console.info(`${context.task.name}: the machine was ${idle}% idle over the test`)
   // each stage in its own try: one that throws never skips the rest, and the error that lists what failed comes last.
   // A failed test's recorded processes are stopped before any other clean-up, so nothing is stopped or removed that
   // the record should still name.
@@ -162,7 +345,7 @@ afterEach(async (context) => {
     ['stopping the failed test\'s recorded processes', async () => {
       if (context.task.result?.state !== 'fail') return
       const { stopped, kept } = await stopAndKeep(folders)
-      console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}`)
+      console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}; the machine was ${idle}% idle over the test`)
     }],
     ['closing the pages', async () => {
       // a page of a Chrome that has already gone cannot close, and that is not a failure
@@ -211,7 +394,7 @@ async function chromeWith(html: string, ready = 'button'): Promise<Page> {
   mkdirSync(join(runRoot, 'tmp'))
   const port = await pickPort(portIsFree, new Set())
   started.push(await startChrome({ chrome: CHROME, port, runRoot }))
-  const page = await openPage(port, `data:text/html,${encodeURIComponent(html)}`)
+  const page = await openPage(port, `data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
   pages.push(page)
   const deadline = Date.now() + 10_000
   for (;;) {
@@ -224,79 +407,70 @@ async function chromeWith(html: string, ready = 'button'): Promise<Page> {
   }
 }
 
-/** Runs the command on today's Home in one view, in both themes and both sizes, and checks what it reports. */
-async function proveView(view: View): Promise<void> {
-  const today = Object.fromEntries(Object.entries(TODAY).filter(([id]) => id.startsWith(`home-today-${view}-`)))
+/** Runs the command on one case in one view, in both themes and both sizes, and checks what it reports. */
+async function proveCase(name: string, view: View): Promise<void> {
+  const file = caseFile(name)
+  const c = LOADED[name]!
+  const isPage = c.page !== undefined
+  const combos = expandCase(c, { views: [view] })
+  const expected = expectedOf(combos.map((x) => x.id))
+  // each combination's steps, as the tool runs them at its size
+  const stepsOf = Object.fromEntries(combos.map((x) => [x.id, stepsFor(c, view, `${x.width}x${x.height}` as SizeName)]))
   const tmp = scratchDir('look-proof-live-')
   const out = scratchDir('look-proof-live-out-')
   evidence.push(tmp, out)
-  const result = await runProof(['run', '--out', out, '--view', view], tmp, 4 * COMBO_MS - 10_000)
-  const file = join(out, 'report.json')
-  expect(existsSync(file), `${result.stdout}\n${result.stderr}`).toBe(true)
-  const report = JSON.parse(readFileSync(file, 'utf8')) as Report
+  const result = await runProof(['run', '--out', out, '--case', file, '--view', view], tmp, 4 * COMBO_MS - 10_000)
+  const reportFile = join(out, 'report.json')
+  expect(existsSync(reportFile), `${result.stdout}\n${result.stderr}`).toBe(true)
+  const report = JSON.parse(readFileSync(reportFile, 'utf8')) as Report
+  // how many presses each combination made, and how many landed on a control the page built again (said, not judged)
+  for (const combo of combos) {
+    const ran = report.combos.find((x) => x.id === combo.id)
+    if (!ran) continue
+    const { presses, rebuilt } = pressesOf(ran.steps)
+    console.info(`${name} ${view} ${combo.theme} ${combo.width}x${combo.height}: ${presses} presses, ${rebuilt} rebuilt`)
+  }
 
-  // everything the tool started is stopped, whether or not the page passed
-  expect(report.pids.length).toBeGreaterThanOrEqual(4)
+  // everything the tool started is stopped, whether or not the page passed (a page case starts Chrome alone)
+  expect(report.pids.length).toBeGreaterThanOrEqual(isPage ? 1 : 4)
   await waitUntil(() => report.pids.every(gone), `the pids ${report.pids.join(', ')} to be gone`)
 
-  expect(report.combos.map((c) => c.id).sort()).toEqual(['dark-1000x700', 'dark-1440x900', 'light-1000x700', 'light-1440x900']
-    .map((look) => `home-today-${view}-${look}`))
-  expect(report.combos.flatMap((c) => [...(c.error ? [`${c.id}: ${c.error}`] : []), ...otherProblems(c.steps, `${c.id}: `)])).toEqual([])
-  expect(Object.fromEntries(report.combos.map((c) => [c.id, findingsOf(c.steps)])))
-    .toEqual(Object.fromEntries(Object.entries(today).map(([id, list]) => [id, [...new Set(list)].sort()])))
-  // the tool still fails the run while today's findings stand
-  const failing = Object.values(today).some((list) => list.length > 0)
+  expect(report.combos.map((x) => x.id).sort()).toEqual(Object.keys(expected).sort())
+  expect(report.combos.flatMap((x) => [...(x.error ? [`${x.id}: ${x.error}`] : []), ...otherProblems(x.steps, `${x.id}: `)])).toEqual([])
+  expect(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(x.steps, statesOf(stepsOf[x.id]!), heldOf(stepsOf[x.id]!))])))
+    .toEqual(Object.fromEntries(Object.entries(expected).map(([id, list]) => [id, [...new Set(list)].sort()])))
+  // the tool fails the run while any finding stands, a kept dim's included
+  const failing = Object.values(expected).some((list) => list.length > 0)
   expect(result.status, result.stderr).toBe(failing ? 1 : 0)
   expect(report.ok).toBe(!failing)
   expect(report.unmeasured).toEqual([])
 
-  // each combination had its own folder; only tmp, Chrome's profile and home, and the record are shared
-  const runs = readdirSync(tmp).filter((name) => name.startsWith('look-proof-'))
+  const runs = readdirSync(tmp).filter((entry) => entry.startsWith('look-proof-'))
   expect(runs).toHaveLength(1)
-  expect(readdirSync(join(tmp, runs[0]!)).sort()).toEqual([...Object.keys(today), 'chrome', 'chrome-home', 'pids.json', 'tmp'].sort())
-  for (const id of Object.keys(today)) expect(readdirSync(join(tmp, runs[0]!, id)), id).toEqual([MAC[view]])
-  // the Mac's folder holds its store and the MCP servers' work folders; its HOME, mesh and runtime paths are set
-  // but nothing makes them (the README says so)
-  for (const id of Object.keys(today)) expect(readdirSync(join(tmp, runs[0]!, id, MAC[view])).sort(), id).toEqual(['db', 'work'])
-  // studio's remote entry was turned on by a remote.json beside its store, readable by its owner alone
-  for (const id of Object.keys(today)) {
-    const remote = join(tmp, runs[0]!, id, MAC[view], 'db', 'remote.json')
-    expect(existsSync(remote), id).toBe(view !== 'this-mac')
-    if (view !== 'this-mac') expect(statSync(remote).mode & 0o777, id).toBe(0o600)
-  }
-
-  for (const combo of report.combos) {
-    expect(typeof combo.gutter, combo.id).toBe('number')
-    const still = combo.steps.find((s) => s.do === 'still')!
-    const presses = (still.during ?? []).filter((s) => s.do === 'press')
-    expect(presses.map((p) => p.landed), combo.id).toEqual([true, true])
-    expect(presses.map((p) => p.trusted), combo.id).toEqual([true, true])
-    expect(still.boxes, combo.id).toHaveLength(5)
-    const measure = combo.steps.find((s) => s.do === 'measure')!
-    expect(measure.texts, combo.id).toBeGreaterThanOrEqual(20)
-    expect(measure.controls, combo.id).toBeGreaterThanOrEqual(MIN_CONTROLS[view])
-    expect(combo.steps.find((s) => s.do === 'count')!.ok, combo.id).toBe(true)
-    const sees = combo.steps.filter((s) => s.do === 'see')
-    for (const own of OWN_SEES[view]) {
-      const step = sees.find((s) => s.selector === own.selector)
-      expect(step?.ok, `${combo.id}: see ${own.selector}`).toBe(true)
-      if (own.text !== undefined) expect(step?.text, combo.id).toBe(own.text)
+  const run = join(tmp, runs[0]!)
+  if (isPage) {
+    // no combination folder: a page case makes no store and starts no viewer
+    expect(readdirSync(run).sort()).toEqual(['chrome', 'chrome-home', 'pids.json', 'tmp'])
+  } else {
+    // each combination had its own folder; only tmp, Chrome's profile and home, and the record are shared
+    expect(readdirSync(run).sort()).toEqual([...Object.keys(expected), 'chrome', 'chrome-home', 'pids.json', 'tmp'].sort())
+    for (const id of Object.keys(expected)) {
+      expect(readdirSync(join(run, id)), id).toEqual([MAC[view]])
+      // the Mac's folder holds its store and what the case's seeds make; its HOME and runtime paths are set but
+      // nothing makes them (the README says so)
+      expect(readdirSync(join(run, id, MAC[view])).sort(), id).toEqual(macFolderOf(c))
+      // studio's remote entry was turned on by a remote.json beside its store, readable by its owner alone
+      const remote = join(run, id, MAC[view], 'db', 'remote.json')
+      expect(existsSync(remote), id).toBe(view !== 'this-mac')
+      if (view !== 'this-mac') expect(statSync(remote).mode & 0o777, id).toBe(0o600)
     }
-    // and none of another view's
-    const others = Object.values(OWN_SEES).flat().filter((s) => !OWN_SEES[view].includes(s)).map((s) => s.selector)
-    expect(sees.filter((s) => others.includes(s.selector as string)), combo.id).toEqual([])
-    // the guest's page holds no kitchen card, by the selector the other views prove matches one
-    const kitchen = combo.steps.filter((s) => s.do === 'count' && s.selector === KITCHEN.selector)
-    expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
-    // each disclosure of the board row's card opened with a real press, and was measured open
-    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(4).fill([true, true]))
-    for (const measure of combo.steps.filter((s) => s.do === 'measure').slice(1)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
   }
 
-  const pictures = readdirSync(out).filter((name) => name.endsWith('.png'))
-  // home, open and answered, then the board row's card with its Details open and with its More open
-  expect(pictures).toHaveLength(20)
-  for (const name of pictures) expect(startsWithPng(join(out, name)), name).toBe(true)
+  for (const combo of report.combos) EXTRA[name]?.(combo, view)
+
+  const pictures = readdirSync(out).filter((entry) => entry.endsWith('.png'))
+  expect(pictures).toHaveLength(Object.values(stepsOf).reduce((n, steps) => n + picturesIn(steps), 0))
+  for (const picture of pictures) expect(startsWithPng(join(out, picture)), picture).toBe(true)
 }
 
 /**
@@ -328,6 +502,13 @@ async function dieMidRun(kind: 'throw' | 'stdout') {
 }
 
 describe.skipIf(off)('look-proof in a real headless Chrome', () => {
+  // a busy machine fails a run for the machine, not the page, and the run takes an hour: refuse it before it starts
+  beforeAll(async () => {
+    const { stop, warn } = busyStart(busyRefusal(await sampleIdle(MIN_IDLE_MS), MIN_IDLE, MIN_IDLE_MS), process.env)
+    if (stop !== null) throw new Error(stop)
+    if (warn !== null) console.warn(warn)
+  }, 30_000)
+
   it.each(['throw', 'stdout'] as const)('stops Chrome and the viewer when the command dies from an injected %s', async (kind) => {
     const { code, stderr, recorded } = await dieMidRun(kind)
     expect(code, stderr).toBe(1)
@@ -337,11 +518,113 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     await waitUntil(() => recorded.every((r) => gone(r.pid)), `the pids ${recorded.map((r) => r.pid).join(', ')} to be gone`, 30_000)
   }, 150_000)
 
-  it("proves today's Home on This Mac", () => proveView('this-mac'), 4 * COMBO_MS)
+  // every case in every view its file runs; studio's remote entry serves the other-mac and guest views
+  it.each(CASES.flatMap((name) => (LOADED[name]!.views ?? VIEWS).map((view) => [name, view] as const)))(
+    'proves %s in %s', (name, view) => proveCase(name, view), 4 * COMBO_MS,
+  )
 
-  it("proves today's Home on the other Mac, through studio's remote entry", () => proveView('other-mac'), 4 * COMBO_MS)
+  it('emulates prefers-color-scheme', async () => {
+    const page = await chromeWith(`<!doctype html><style>body{background:#fff}@media (prefers-color-scheme: dark){body{background:#000}}</style><body></body>`, 'body')
+    await page.scheme('dark')
+    expect(await page.evaluate('getComputedStyle(document.body).backgroundColor')).toBe('rgb(0, 0, 0)')
+    await page.scheme('light')
+    expect(await page.evaluate('getComputedStyle(document.body).backgroundColor')).toBe('rgb(255, 255, 255)')
+  }, 60_000)
 
-  it("proves today's Home as a guest sees it, through studio's remote entry", () => proveView('guest'), 4 * COMBO_MS)
+  it('emulates forced colours as a real theme does', async () => {
+    const box = (id: string, left: number, css: string) => `<div id="${id}" style="position:absolute;top:20px;left:${left}px;width:40px;height:40px;${css}"></div>`
+    const page = await chromeWith(`<!doctype html><body style="margin:0;background:#fafafa">
+      ${box('shadow', 20, 'box-shadow:0 0 0 8px #f00')}
+      ${box('fill', 100, 'background:#f00')}
+      ${box('clear', 180, 'border:4px solid transparent;box-sizing:border-box')}
+      ${box('ring', 260, 'outline:4px solid #f00')}
+      ${box('canvas', 340, 'forced-color-adjust:none;background:Canvas')}
+      ${box('canvastext', 420, 'forced-color-adjust:none;background:CanvasText')}
+      <div id="done"></div></body>`, '#done')
+    // the colour of the one pixel at (x, y), as painted
+    const paintedAt = async (x: number, y: number): Promise<number[]> => {
+      const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width: 1, height: 1, scale: 1 } })
+      return page.evaluate(async (_win, b64: string) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+        const canvas = new OffscreenCanvas(1, 1)
+        const context = canvas.getContext('2d')!
+        context.drawImage(bitmap, 0, 0)
+        const [r, g, b] = context.getImageData(0, 0, 1, 1).data
+        return [r!, g!, b!]
+      }, data)
+    }
+    const style = (selector: string, property: string): Promise<string> =>
+      page.evaluate((win, s: string, p: string) => (win.getComputedStyle(win.document.querySelector(s)!) as any)[p] as string, selector, property)
+    for (const theme of ['dark', 'light'] as const) {
+      await page.scheme(theme, { forced: true })
+      expect(await page.evaluate("matchMedia('(forced-colors: active)').matches")).toBe(true)
+      const ground = await paintedAt(10, 100)
+      expect(await style('#shadow', 'boxShadow')).toBe('none')
+      expect(await style('#fill', 'backgroundColor')).toBe(await style('#canvas', 'backgroundColor'))
+      expect(await style('#clear', 'borderTopColor')).toBe(await style('#canvastext', 'backgroundColor'))
+      expect(await paintedAt(181, 40)).not.toEqual(ground) // the transparent border
+      expect(await paintedAt(257, 40)).not.toEqual(ground) // the outline
+      await page.scheme(theme)
+      expect(await page.evaluate("matchMedia('(forced-colors: active)').matches")).toBe(false)
+    }
+  }, 60_000)
+
+  it('proves the offline page in both themes', async () => {
+    const tmp = scratchDir('look-proof-live-')
+    const out = scratchDir('look-proof-live-out-')
+    const cases = scratchDir('look-proof-live-case-')
+    evidence.push(tmp, out)
+    const file = join(cases, 'offline-page.json')
+    writeFileSync(file, JSON.stringify({
+      name: 'offline-page',
+      about: 'The page the hub view shows when studio does not answer, in both themes.',
+      page: 'electron/remote-offline.html',
+      views: ['other-mac'],
+      seed: [],
+      steps: [
+        { do: 'picture', name: 'start' },
+        { do: 'see', selector: '#title', text: 'Can\u2019t reach studio', exact: true },
+        { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      ],
+    }))
+    const result = await runProof(['run', '--out', out, '--case', file, '--size', '1440x900'], tmp, 2 * COMBO_MS - 10_000)
+    const reportFile = join(out, 'report.json')
+    expect(existsSync(reportFile), `${result.stdout}\n${result.stderr}`).toBe(true)
+    const report = JSON.parse(readFileSync(reportFile, 'utf8')) as Report
+
+    // everything the tool started (Chrome alone, as a page case starts no viewer) is stopped
+    expect(report.pids.length).toBeGreaterThanOrEqual(1)
+    await waitUntil(() => report.pids.every(gone), `the pids ${report.pids.join(', ')} to be gone`)
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(report.ok).toBe(true)
+    expect(report.combos.map((c) => c.id)).toEqual(['offline-page-other-mac-dark-1440x900', 'offline-page-other-mac-light-1440x900'])
+    for (const combo of report.combos) {
+      expect(combo.steps.find((s) => s.do === 'see')!.ok, combo.id).toBe(true)
+      const measure = combo.steps.find((s) => s.do === 'measure')!
+      expect(measure.texts, combo.id).toBeGreaterThanOrEqual(3)
+      expect(measure.controls, combo.id).toBeGreaterThanOrEqual(1)
+    }
+    expect(report.unmeasured).toEqual([])
+
+    const pictures = readdirSync(out).filter((name) => name.endsWith('.png'))
+    expect(pictures).toHaveLength(2)
+    for (const name of pictures) expect(startsWithPng(join(out, name)), name).toBe(true)
+
+    // each combination draws its own theme: the page takes it from the emulated prefers-color-scheme, so
+    // a run that skipped the emulation would paint the same picture twice
+    const pictureOf = (id: string) => {
+      const step = report.combos.find((c) => c.id === id)!.steps.find((s) => s.do === 'picture')!
+      return readFileSync(String(step.file))
+    }
+    expect(pictureOf('offline-page-other-mac-dark-1440x900').equals(pictureOf('offline-page-other-mac-light-1440x900'))).toBe(false)
+
+    // no combination folder: a page case makes no store and starts no viewer
+    const runs = readdirSync(tmp).filter((name) => name.startsWith('look-proof-'))
+    expect(runs).toHaveLength(1)
+    expect(readdirSync(join(tmp, runs[0]!)).sort()).toEqual(['chrome', 'chrome-home', 'pids.json', 'tmp'])
+  }, 2 * COMBO_MS)
 
   it('reports a press on a button rebuilt on pointerdown as not landed', async () => {
     const page = await chromeWith(`<!doctype html><body style="margin:0">
@@ -360,6 +643,23 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     const r = await pressStep(page, '#b')
     expect(r.ok).toBe(false)
     expect(r.landed).toBe(false)
+  }, 60_000)
+
+  it('hover applies :hover', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0"><style>#h{background:#fff}#h:hover{background:#000;color:#fff}</style>
+<button id="h" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Plan</button></body>`)
+    expect(await hoverStep(page, '#h')).toEqual({ ok: true, problems: [], hit: true, hovered: true })
+    expect(await page.evaluate('getComputedStyle(document.getElementById("h")).backgroundColor')).toBe('rgb(0, 0, 0)')
+  }, 60_000)
+
+  it('reports a hover on a covered button', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0"><style>#h{background:#fff}#h:hover{background:#000;color:#fff}</style>
+<button id="h" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Plan</button>
+<div style="position:absolute;left:0;top:0;width:400px;height:200px"></div></body>`)
+    const r = await hoverStep(page, '#h')
+    expect(r.ok).toBe(false)
+    expect(r.hit).toBe(false)
+    expect(r.problems[0]).toBe('#h is covered at its centre')
   }, 60_000)
 
   it('counts a press on a label as one landed, trusted press, though Chrome also clicks its control', async () => {
@@ -409,6 +709,71 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(open.boxes['#hb']).not.toBeNull()
   }, 60_000)
 
+  it('colours finds a pink wash and passes an allowed pink dot', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;padding:10px;background:#EFEFEF">
+<div class="card" style="background:#fff;padding:10px">
+<div id="row" style="background:rgba(208, 80, 127, .1)">Row</div>
+<span class="dot" style="display:inline-block;width:8px;height:8px;background:#D0507F"></span>
+</div>
+<button>Plan</button></body>`)
+    const samples = await page.evaluate(collectColours, 'body', ['.dot'], [])
+    expect(samples).toContainEqual(expect.objectContaining({ path: expect.stringMatching(/span\.dot$/), allowedBy: ['.dot'] }))
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const { failures, unmeasured } = offMeaning(samples, { pink: ['.dot'] }, paletteOf(fixture, 'light'))
+    expect(unmeasured).toEqual([])
+    expect(failures).toHaveLength(1)
+    expect(failures[0]!.path).toBe('div.card > div#row')
+    expect(failures[0]!.colour).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
+  }, 60_000)
+
+  it("colours reads a glow, a gradient stop and a checkbox's accent as Chrome writes them", async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;padding:10px;background:#fff">
+<div id="glow" style="box-shadow:0 2px 8px rgba(208, 80, 127, .3);background-image:linear-gradient(#D0507F, #fff)">Glow</div>
+<input id="tick" type="checkbox" checked style="accent-color:#A63864">
+<button>Plan</button></body>`)
+    const samples = await page.evaluate(collectColours, 'body', [], [])
+    const at = (id: string, property: string) => samples.filter((s) => s.path.endsWith(id) && s.property === property)
+    const [glow] = at('div#glow', 'box-shadow')
+    // a translucent colour comes back from the canvas a step off in each channel (Chrome read 209, 79, 126)
+    for (const [i, v] of [208, 80, 127].entries()) expect(Math.abs(glow!.colour![i]! - v)).toBeLessThanOrEqual(1)
+    expect(glow?.colour?.[3]).toBeCloseTo(0.3, 2)
+    expect(at('div#glow', 'background-image').map((s) => s.colour)).toEqual([[208, 80, 127, 1], [255, 255, 255, 1]])
+    expect(at('input#tick', 'accent-color').map((s) => s.colour)).toEqual([[166, 56, 100, 1]])
+    // the button and the page set no accent, so Chrome reports theirs as auto and nothing is read
+    expect(samples.filter((s) => s.property === 'accent-color')).toHaveLength(1)
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const { failures, unmeasured } = offMeaning(samples, {}, paletteOf(fixture, 'light'))
+    expect(unmeasured).toEqual([])
+    expect(failures).toContainEqual({ path: 'div#glow', colour: 'pink', properties: ['background-image'] })
+    expect(failures.find((f) => f.path === 'div#glow' && f.properties.includes('box-shadow'))?.colour).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
+    // the old light accent is in no family
+    expect(failures).toContainEqual({ path: 'input#tick', colour: 'rgb(166, 56, 100)', properties: ['accent-color'] })
+  }, 60_000)
+
+  it('reads a key cap drawn by ::after and a ring drawn by ::before', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;padding:10px;background:#fff">
+<style>#k::after{content:attr(data-shortcut);color:#777;background:#fff;margin-left:4px} .ring::before{content:"";display:inline-block;width:8px;height:8px;border:2px solid #A91610;border-radius:50%}</style>
+<button id="k" data-shortcut="K" style="background:#fff;color:#000;border:0">Go</button><span class="ring">studio offline</span></body>`)
+    // the key cap's #777 on white is 4.48 to 1, under 4.5
+    const texts = contrastFailures(await page.evaluate(collectTexts, 'body', []))
+    expect(texts.unmeasured).toEqual([])
+    expect(texts.failures).toContainEqual({ path: expect.stringMatching(/button#k::after$/), text: 'K', ratio: 4.48 })
+    // the ring's red border on white is 7.48 to 1
+    const marks = await page.evaluate(collectMarks, ['.ring::before'])
+    expect(marks).toHaveLength(1)
+    expect(marks[0]!.path).toMatch(/span\.ring::before$/)
+    expect(markFailures(marks)).toEqual({ failures: [], unmeasured: [] })
+    // red is allowed only where the case says
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const light = paletteOf(fixture, 'light')
+    const loose = offMeaning(await page.evaluate(collectColours, 'body', [], []), {}, light)
+    const ring = loose.failures.find((f) => f.path.endsWith('span.ring::before'))
+    expect(ring?.colour).toBe('red')
+    expect(ring?.properties).toContain('border-top-color')
+    const allowed = offMeaning(await page.evaluate(collectColours, 'body', ['.ring::before'], []), { red: ['.ring::before'] }, light)
+    expect(allowed.failures.filter((f) => f.path.endsWith('span.ring::before'))).toEqual([])
+  }, 60_000)
+
   it('reports two overlapping buttons', async () => {
     const page = await chromeWith(`<!doctype html><body style="margin:0">
 <button style="position:absolute;left:40px;top:40px;width:120px;height:40px">Loam</button>
@@ -418,6 +783,375 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(controls).toHaveLength(2)
     expect(overlappingPairs(controls)).toHaveLength(1)
   }, 60_000)
+
+  it('skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each other', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:3000px">
+<header id="top" style="position:sticky;top:0;height:60px;background:#fff;z-index:20">
+<button id="keys" style="margin:10px 0 0 300px;width:100px;height:40px">Keyboard</button><button id="mine" style="margin:10px 0 0 -20px;width:80px;height:40px">Show keys</button></header>
+<button id="tuck" style="display:block;margin:-20px 0 0 310px;width:60px;height:30px">Tuck</button>
+<nav id="side" style="position:fixed;top:0;left:500px;width:150px;height:60px;background:#fff;z-index:30"><button id="menu" style="width:120px;height:40px">Menu</button></nav>
+<div id="strip" style="position:fixed;left:0;top:200px;width:120px;height:60px;z-index:40"></div>
+<div style="height:400px"></div>
+<div style="position:relative;height:60px"><button id="open" style="position:absolute;left:310px;top:0;width:60px;height:30px">Open</button>
+<button id="pick" style="position:absolute;left:510px;top:0;width:60px;height:30px">Pick</button></div>
+<div style="position:relative;height:40px"><button id="soil" style="position:absolute;left:40px;top:0;width:80px;height:30px">Soil</button>
+<button id="count" style="position:absolute;left:100px;top:-6px;width:30px;height:20px">3</button></div>
+<div style="position:relative;height:200px"><button id="a1" style="position:absolute;left:20px;top:70px;width:60px;height:30px">Beds</button>
+<button id="a2" style="position:absolute;left:70px;top:70px;width:30px;height:30px">2</button>
+<button id="row" style="position:absolute;left:200px;top:70px;width:80px;height:30px">Row</button></div>
+<button id="fab" style="position:fixed;left:250px;top:200px;width:40px;height:30px">+</button></body>`)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    // at rest nothing scrolled: Tuck, pulled under the sticky bar by a negative margin, overlaps Keyboard
+    expect(named(overlappingPairs(await page.evaluate(collectControls, 'body', [])))).toContain('button#keys and button#tuck')
+    // scrolled so Open lies under Keyboard in the sticky bar and Pick under Menu in the fixed bar; Beds and 2 cross
+    // inside the transparent fixed strip, and Row under the fixed + button
+    await page.evaluate((win) => win.scrollTo(0, 440))
+    const controls = await page.evaluate(collectControls, 'body', [])
+    expect(named(overlappingPairs(controls.map((c) => ({ ...c, covered: [] }))))).toEqual(['button#a1 and button#a2', 'button#keys and button#mine',
+      'button#keys and button#open', 'button#menu and button#pick', 'button#row and button#fab', 'button#soil and button#count'])
+    expect(named(overlappingPairs(controls))).toEqual(['button#a1 and button#a2', 'button#keys and button#mine', 'button#row and button#fab',
+      'button#soil and button#count'])
+  }, 60_000)
+
+  it('reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:3000px">
+<div style="height:400px"></div>
+<div style="position:relative;height:60px"><button id="under" style="position:absolute;left:100px;top:0;width:80px;height:30px">Beds</button>
+<button id="beneath" style="position:absolute;left:300px;top:0;width:80px;height:30px">Rows</button></div>
+<div id="dock" style="position:fixed;left:100px;top:40px;width:80px;height:30px;z-index:10"><button id="add" style="width:80px;height:30px;border:0;background:#000;color:#fff">+</button></div>
+<header id="tray" style="position:fixed;left:300px;top:40px;width:80px;height:30px;z-index:10;background:#fff"><button id="tool" style="width:80px;height:30px">Tool</button></header></body>`)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    // scrolled so Beds lies under the + button and Rows under Tool
+    await page.evaluate((win) => win.scrollTo(0, 360))
+    const controls = await page.evaluate(collectControls, 'body', [])
+    expect(named(overlappingPairs(controls.map((c) => ({ ...c, covered: [] }))))).toEqual(['button#beneath and button#tool', 'button#under and button#add'])
+    expect(named(overlappingPairs(controls))).toEqual(['button#under and button#add'])
+  }, 60_000)
+
+  it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
+    // the app's own .visually-hidden rule, as public/style.css writes it
+    const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
+    expect(rule).toMatch(/clip-path: inset\(50%\)/)
+    // pale text on white (#bbb, 1.92 to 1), hidden the app's way, beside pale text clipped by a box that does not scroll
+    const page = await chromeWith(`<!doctype html><body style="margin:0;background:#fff;color:#000"><style>${rule}</style>
+<h1 style="margin:0;font-size:16px">Plans <span id="vh" class="visually-hidden" style="color:#bbb">in garden</span></h1>
+<div id="clip" style="height:10px;overflow:hidden;color:#bbb">two<br>lines</div>
+<button>Plan</button></body>`)
+    // how Chrome writes the two clips, which the rule reads; and the span's content is larger than its box, so the
+    // clip check would read it, and it has a box Chrome takes as visible
+    expect(await page.evaluate((win) => {
+      const el = win.document.getElementById('vh')!
+      const cs = win.getComputedStyle(el)
+      return [cs.clipPath, cs.clip, cs.position, el.scrollWidth > el.clientWidth, el.checkVisibility()]
+    })).toEqual(['inset(50%)', 'rect(0px, 0px, 0px, 0px)', 'absolute', true, true])
+    const texts = await page.evaluate(collectTexts, 'body', [])
+    expect(texts.map((t) => t.text)).not.toContain('in garden')
+    expect(contrastFailures(texts).failures.map((f) => f.text)).toEqual(['two lines'])
+    expect(clippedText(await page.evaluate(collectClips, 'body', [])).map((c) => c.path)).toEqual(['div#clip'])
+  }, 60_000)
+
+  it('counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;font:14px/1.5 sans-serif">
+<style>.line::after{content:'';position:absolute;top:0;bottom:0;right:-20px;width:2px;background:#888}</style>
+<div id="handle" style="position:relative;width:200px">Garden<div style="position:absolute;top:0;bottom:0;right:-6px;width:12px"></div></div>
+<div id="line" class="line" style="position:relative;width:200px">Kitchen</div>
+<button id="spill" style="width:60px;white-space:nowrap">Compost mix for beds</button>
+<div id="wide" style="width:100px"><div style="width:150px">Loam</div></div>
+<button id="badge" style="position:relative;width:80px">Soil<span style="position:absolute;right:-14px;top:0">12</span></button>
+<div id="cut" style="width:100px;overflow:hidden;white-space:nowrap">A long note that is cut</div>
+<div id="contents" style="width:100px"><span style="display:contents"><span style="display:inline-block;width:150px">Rows</span></span></div>
+<div id="tall" style="height:30px;width:60px"><div style="height:40px">Beds</div></div>
+<div id="slack" style="height:30px;width:60px;font-size:10px;line-height:32px">Beds</div>
+<div id="top" style="position:relative;height:30px;width:60px"><div style="position:relative;top:-4px;height:20px;line-height:20px">Rows</div><div style="position:absolute;left:0;top:0;width:1px;height:40px"></div></div>
+<div id="left" style="position:relative;width:100px;white-space:nowrap"><span style="position:relative;left:-6px">Rows</span><div style="position:absolute;left:0;top:0;width:150px;height:1px"></div></div>
+<div id="dot" style="width:100px"><span style="display:inline-block;margin-left:96px;width:8px;height:8px;border-radius:50%;background:#888"></span></div>
+<div id="ghost" style="width:100px"><div style="width:150px;height:1px"></div></div></body>`)
+    expect(await page.evaluate('document.characterSet')).toBe('UTF-8')
+    const all = await page.evaluate(collectClips, 'body', [])
+    // the two that cut nothing are still collected (their content is wider than they are), with nothing past the edge
+    expect(all.filter((c) => /^div#(handle|line)/.test(c.path)).map((c) => [c.path, c.spillX])).toEqual([['div#handle', 0], ['div#line.line', 0]])
+    const found = clippedText(all)
+    expect(found.map((c) => c.path).sort()).toEqual(['button#badge', 'button#spill', 'div#contents', 'div#cut', 'div#dot', 'div#ghost', 'div#left', 'div#tall',
+      'div#top', 'div#wide'])
+    const at = (path: string) => found.find((c) => c.path === path)!
+    // an in-flow child 10 px past the bottom
+    expect([at('div#tall').axes, at('div#tall').spillY]).toEqual([['y'], 10])
+    // a 32 px line in 30 px whose text is inside: collected, nothing past the edge, not found
+    expect(all.find((c) => c.path === 'div#slack')?.spillY).toBe(0)
+    // content 4 px past the top, while an absolute empty block makes the scroll size
+    expect([at('div#top').axes, at('div#top').spillY]).toEqual([['y'], 4])
+    // text 6 px past the left edge
+    expect([at('div#left').axes, at('div#left').spillX]).toEqual([['x'], 6])
+    // an empty dot 4 px past the right edge, and an empty block 50 px past it: each counts by its box
+    expect([at('div#dot').axes, at('div#dot').spillX]).toEqual([['x'], 4])
+    expect([at('div#ghost').axes, at('div#ghost').spillX]).toEqual([['x'], 50])
+  }, 60_000)
+
+  // A page whose button is built again, at the same place, on the pointer's first move onto it: the move the press
+  // sends before it presses (cdp.mjs mouse), so the mark is on a node that has left the document by the click,
+  // while the press, the release and the click all reach the fresh node. Each event is logged with the generation
+  // of the button it reached (0 the marked one, 1 the fresh one).
+  const rebuiltOnMove = (freshId: string) => `<!doctype html><body style="margin:0">
+<button id="b" data-gen="0" style="position:absolute;left:40px;top:40px;width:120px;height:40px">More</button>
+<script>
+  window.log = []
+  const old = document.getElementById('b')
+  window.old = old
+  for (const type of ['pointermove', 'mousemove', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    addEventListener(type, (e) => {
+      const gen = e.target.dataset ? e.target.dataset.gen : undefined
+      if (gen !== undefined && window.log.at(-1) !== type + ' ' + gen) window.log.push(type + ' ' + gen)
+    }, true)
+  }
+  old.addEventListener('pointermove', () => {
+    if (!old.isConnected) return
+    const fresh = document.createElement('button')
+    fresh.id = '${freshId}'
+    fresh.dataset.gen = '1'
+    fresh.textContent = old.textContent
+    fresh.style.cssText = old.style.cssText
+    old.replaceWith(fresh)
+  })
+</script></body>`
+
+  it('takes a press on a button built again under the pointer before the click as landed, and records rebuilt', async () => {
+    const page = await chromeWith(rebuiltOnMove('b'))
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '#b')
+    // the marked button really left the document, and every event of the press after the move reached the fresh one
+    expect(await page.evaluate('[window.old.isConnected, document.getElementById("b") === window.old, document.getElementById("b").dataset.gen]'))
+      .toEqual([false, false, '1'])
+    expect(await page.evaluate('window.log')).toEqual(['pointermove 0', 'pointerdown 1', 'mousedown 1', 'pointerup 1', 'mouseup 1', 'click 1'])
+    expect(r).toEqual({ ok: true, problems: [], landed: true, trusted: true, hit: true, target: 'button#b', rebuilt: true })
+  }, 60_000)
+
+  it('reports a press as not landed when the button built again no longer matches the selector', async () => {
+    const page = await chromeWith(rebuiltOnMove('c'))
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '#b')
+    expect(await page.evaluate('[window.old.isConnected, document.getElementById("b"), document.getElementById("c").dataset.gen]'))
+      .toEqual([false, null, '1'])
+    expect(await page.evaluate('window.log')).toEqual(['pointermove 0', 'pointerdown 1', 'mousedown 1', 'pointerup 1', 'mouseup 1', 'click 1'])
+    expect(r).toEqual({
+      ok: false, problems: ['the press on #b did not land: 1 click, the first on button#c'], landed: false, trusted: false, hit: true, target: 'button#c',
+    })
+  }, 60_000)
+
+  // A tab strip whose Find tab moves 36 px to the right on the pointer's first move onto it, as a count shown on the
+  // Plans tab does when the page's first data is painted: the press is aimed at the centre Find had (x 198), and by
+  // the mousedown that point lies in the gap after Plans, on the strip itself. Every size is fixed, so the move is exact.
+  it('reports a press as not landed when a count shown on the move moves the tab', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0">
+<style>
+  .tabstrip{position:absolute;left:40px;top:40px;display:flex;gap:4px}
+  .tab{box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 8px;margin:0;border:0;height:28px}
+  .tab span{flex:none;height:20px}
+  .tab-count{width:20px;margin-left:8px}
+  .tab-count[hidden]{display:none}
+</style>
+<div id="tabs" class="tabstrip">
+  <button class="tab" data-tab="dashboard"><span style="width:42px">Home</span></button>
+  <button class="tab" data-tab="boards"><span style="width:42px">Plans</span><span class="tab-count" hidden>1</span></button>
+  <button class="tab" data-tab="find"><span style="width:52px">Find</span></button>
+</div>
+<script>
+  window.log = []
+  const count = document.querySelector('.tab-count')
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'pointermove']) {
+    addEventListener(type, (e) => {
+      if (type === 'pointermove' && !count.hidden) return
+      const el = e.target.closest ? e.target.closest('[data-tab], #tabs') : null
+      if (el === null) return
+      const entry = type + ' ' + (el.dataset.tab || el.id)
+      if (window.log.at(-1) !== entry) window.log.push(entry)
+    }, true)
+  }
+  document.querySelector('[data-tab="find"]').addEventListener('pointermove', () => { count.hidden = false })
+</script></body>`)
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '.tab[data-tab="find"]')
+    expect(await page.evaluate('window.log')).toEqual(['pointermove find', 'pointerdown tabs', 'mousedown tabs', 'pointerup tabs', 'mouseup tabs', 'click tabs'])
+    expect(r).toEqual({
+      ok: false, problems: ['the press on .tab[data-tab="find"] did not land: 1 click, the first on div#tabs.tabstrip'],
+      landed: false, trusted: false, hit: true, target: 'div#tabs.tabstrip',
+    })
+    expect(await page.evaluate('document.querySelector(\'.tab[data-tab="find"]\').isConnected')).toBe(true)
+  }, 60_000)
+})
+
+describe('TODAY', () => {
+  it('CASES names every case file in scripts/look-proof/cases/, and nothing else', () => {
+    const files = readdirSync(join(REPO, 'scripts', 'look-proof', 'cases')).filter((entry) => entry.endsWith('.json')).map((entry) => entry.slice(0, -'.json'.length))
+    expect([...CASES].sort()).toEqual(files.sort())
+  })
+
+  it('names every combination of every case, and nothing else', () => {
+    expect(Object.keys(TODAY).sort()).toEqual(CASES.flatMap((name) => expandCase(LOADED[name]!).map((x) => x.id)).sort())
+  })
+
+  it('refuses a combination with no list before a run starts, and gives each other its own', () => {
+    const id = 'home-today-this-mac-dark-1440x900'
+    expect(todayOf([id])).toEqual({ [id]: TODAY[id] })
+    expect(() => todayOf([id, 'look-attic-this-mac-dark-1440x900', 'look-attic-guest-dark-1440x900'])).toThrow(
+      'TODAY has no list for look-attic-this-mac-dark-1440x900, look-attic-guest-dark-1440x900: add one (empty until a run finds something) before running its case',
+    )
+  })
+
+  it('the README states how many lines each case has in TODAY', () => {
+    const lines = (name: string) => expandCase(LOADED[name]!).reduce((n, x) => n + new Set(TODAY[x.id] ?? []).size, 0)
+    expect(readmeCounts(README)).toEqual(Object.fromEntries(CASES.map((name) => [name, lines(name)])))
+  })
+
+  it('every TODAY list is empty: the final gate of release 1', () => {
+    expect(Object.fromEntries(Object.entries(TODAY).filter(([, list]) => list.length > 0))).toEqual({})
+  })
+})
+
+describe('KEPT_DIMS', () => {
+  // how many lines a kind keeps, over every combination
+  const count = (kind: KeptDimKind): number => Object.values(KEPT_DIMS[kind].lines).reduce((n, list) => n + list.length, 0)
+  const LINE = /^[\w-]+: contrast [\d.]+ at (.+)$/
+
+  it('holds every dim kept on purpose, by kind, 92 lines today', () => {
+    expect(Object.keys(KEPT_DIMS)).toEqual([...KEPT_DIM_KINDS])
+    expect(Object.fromEntries(KEPT_DIM_KINDS.map((kind) => [kind, count(kind)]))).toEqual({
+      'answered row': 72, 'disabled control': 20, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
+    })
+    const byCase = Object.fromEntries(CASES.map((name) => [name, expandCase(LOADED[name]!).reduce((n, x) => n + keptOf(x.id).length, 0)]))
+    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 76, 'look-dialogs': 16 } as Record<string, number>)[name] ?? 0])))
+  })
+
+  it('keeps only contrast lines, each at a path its kind names, and every path still found', () => {
+    for (const kind of KEPT_DIM_KINDS) {
+      const { at, lines } = KEPT_DIMS[kind]
+      const all = Object.values(lines).flat()
+      for (const line of all) {
+        const path = LINE.exec(line)?.[1]
+        expect(path, `${kind}: ${line}`).toBeDefined()
+        expect(at, `${kind}: ${line}`).toContain(path)
+      }
+      for (const path of at) expect(all.some((line) => LINE.exec(line)?.[1] === path), `${kind}: no line at ${path}`).toBe(true)
+    }
+    expect(KEPT_DIMS['answered row'].at).toEqual([`${ASK_META} > span.chip.chip-muted`, `${ASK_META} > time.nrow-asked`, `${ASK_META} > button.nrow-dismiss`])
+    expect(KEPT_DIMS['disabled control'].at).toEqual([MSG_SEND, DECK_PREV, FILTERS])
+  })
+
+  it('names only combinations of the cases, and no line twice', () => {
+    for (const kind of KEPT_DIM_KINDS) {
+      for (const [id, list] of Object.entries(KEPT_DIMS[kind].lines)) {
+        expect(Object.hasOwn(TODAY, id), `${kind}: ${id}`).toBe(true)
+        expect(new Set(list).size, `${kind}: ${id}`).toBe(list.length)
+      }
+    }
+    for (const id of Object.keys(TODAY)) {
+      const lists = [TODAY[id]!, ...KEPT_DIM_KINDS.map((kind) => KEPT_DIMS[kind].lines[id] ?? [])]
+      expect(new Set(TODAY[id]).size, id).toBe(TODAY[id]!.length)
+      // pairwise disjoint: the lists together hold as many distinct lines as they hold lines
+      expect(new Set(lists.flat()).size, id).toBe(lists.reduce((n, list) => n + list.length, 0))
+    }
+  })
+
+  it('gives each kind one plain reason that promises no later step', () => {
+    expect(Object.fromEntries(KEPT_DIM_KINDS.map((kind) => [kind, KEPT_DIMS[kind].reason]))).toEqual({
+      'answered row': 'An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design\'s choice, not an inactive control.',
+      'disabled control': 'A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.',
+      'folded section': 'The Later, pinned and snoozed folds (.78) and the stale fold (.6) recede on purpose, so open work leads.',
+      'staged row': 'An answer just sent with one tap is faded while its Undo stands, so it reads as not yet landed.',
+      'stale plan group head': 'A plan group whose source is out of date is faded, so current plans lead.',
+      'stale source chip': 'A link to a source that is out of date is faded, so current links lead.',
+    })
+    for (const kind of KEPT_DIM_KINDS) expect(KEPT_DIMS[kind].reason, kind).not.toMatch(/later step|last step|until the proof tool/i)
+  })
+
+  it('no case exception promises a later step', () => {
+    for (const name of CASES) {
+      for (const check of ['contrast', 'clip', 'overlap', 'colours', 'cvd'] as const) {
+        const list = ((LOADED[name]!.exceptions ?? {}) as Record<string, { reason: string }[] | undefined>)[check] ?? []
+        for (const { reason } of list) expect(reason, `${name} ${check}`).not.toMatch(/later step|last step|leaves? in look\/1-|until the proof tool/i)
+      }
+    }
+  })
+
+  it('ties each kept-dim exception to a kind', () => {
+    const found: string[][] = []
+    for (const name of CASES) {
+      for (const check of ['contrast', 'clip', 'overlap', 'colours', 'cvd'] as const) {
+        const list = ((LOADED[name]!.exceptions ?? {}) as Record<string, { selector?: string; reason: string }[] | undefined>)[check] ?? []
+        for (const { selector, reason } of list) {
+          if (!reason.startsWith('A kept dim')) continue
+          const kind = /^A kept dim \(([^)]+)\): /.exec(reason)?.[1]
+          expect(kind, `${name} ${check} ${selector}`).toBeDefined()
+          expect(KEPT_DIM_KINDS as readonly string[], `${name} ${check} ${selector}`).toContain(kind)
+          found.push([name, check, selector!, kind!])
+        }
+      }
+    }
+    expect(found).toEqual([
+      ['look-agents', 'contrast', '.nrow.answered .project-disc', 'answered row'],
+      ['look-agents', 'colours', '.nrow.answered .project-disc', 'answered row'],
+    ])
+  })
+
+  it('expects of each combination its TODAY list and its kept dims, and nothing else', () => {
+    expect(expectedOf(['home-today-this-mac-dark-1440x900'])).toEqual({ 'home-today-this-mac-dark-1440x900': [] })
+    const agents = expectedOf(['look-agents-this-mac-light-1440x900'])['look-agents-this-mac-light-1440x900']!
+    expect(agents).toHaveLength(10)
+    expect(agents).toContain(`session: contrast 3.54 at ${MSG_SEND}`)
+    const guest = expectedOf(['look-dialogs-guest-light-1000x700'])['look-dialogs-guest-light-1000x700']!
+    expect(guest).toHaveLength(2)
+    expect(guest.filter((line) => line.endsWith(` at ${DECK_PREV}`))).toHaveLength(1)
+    expect(guest.filter((line) => line.endsWith(` at ${FILTERS}`))).toHaveLength(1)
+    expect(() => expectedOf(['look-attic-this-mac-dark-1440x900'])).toThrow('TODAY has no list for look-attic-this-mac-dark-1440x900')
+  })
+})
+
+describe('README', () => {
+  it('numbers eighteen things only a person can check, and says eighteen', () => {
+    const start = README.indexOf('## What only a person can check')
+    const part = README.slice(start, README.indexOf('\n## ', start + 1))
+    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 18 }, (_, i) => i + 1))
+    expect(part).toMatch(/These\s+eighteen\s+things/)
+    const dims = part.slice(part.indexOf('\n17. **'), part.indexOf('\n18. **')).replace(/\s+/g, ' ')
+    expect(dims).toContain('kept dim')
+    expect(dims).toContain('both themes')
+    expect(part.slice(part.indexOf('\n18. **')).replace(/\s+/g, ' ')).toContain('Forced colours on a real Windows theme')
+  })
+  it('names where a person finds each kept dim no case shows', () => {
+    const from = README.indexOf('**Each kind of kept dim**')
+    expect(from).toBeGreaterThan(-1)
+    const item = README.slice(from, from + README.slice(from).search(/\n\d+\. \*\*/)).replace(/\s+/g, ' ')
+    for (const words of ['the Later section', 'pinned, snoozed and stale folds', '(a staged row)', '(a stale plan group head)', '(a stale source chip)']) expect(item).toContain(words)
+  })
+  it('lists each kind of kept dim with its reason and its count of lines', () => {
+    const start = README.indexOf('## Dims kept on purpose')
+    expect(start).toBeGreaterThan(-1)
+    const part = README.slice(start, README.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ')
+    for (const kind of KEPT_DIM_KINDS) {
+      const n = Object.values(KEPT_DIMS[kind].lines).reduce((total, list) => total + list.length, 0)
+      const reason = KEPT_DIMS[kind].reason.replace(/\s+/g, ' ')
+      expect(part, kind).toContain(n === 0 ? `- **${kind}**, no line: ${reason}` : `- **${kind}**, ${n} lines: ${reason}`)
+    }
+    expect(part).toContain('.nrow.answered .project-disc')
+    expect(part).toContain('https://www.w3.org/TR/WCAG22/#contrast-minimum')
+    expect(part).toContain('part of an inactive user interface component')
+    const header = readFileSync(join(REPO, 'test', 'look-proof-live.test.ts'), 'utf8').split(/^import /m)[0]!
+    expect(README).not.toMatch(/proof tool's last step|named later step/)
+    expect(header).not.toMatch(/proof tool's last step|named later step/)
+  })
+  it('names the live tests of the clip and overlap rules, and leaves dots and bars to the tool', () => {
+    const start = README.indexOf('## What the clip and overlap checks count')
+    const part = README.slice(start, README.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ')
+    for (const name of [
+      'skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each other',
+      'counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line',
+      'reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself',
+    ]) expect(part).toContain(name)
+    expect(part).toContain('spillByX')
+    expect(part).toContain('an absolutely positioned descendant with no text')
+    expect(part).not.toContain('an in-flow element with no text, image or control in it')
+    const item = README.slice(README.indexOf('\n14. **'), README.indexOf('\n15. **')).replace(/\s+/g, ' ')
+    expect(item).not.toMatch(/a dot, a bar or a rule/)
+  })
 })
 
 describe('runEveryStage', () => {

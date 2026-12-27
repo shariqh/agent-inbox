@@ -85,12 +85,21 @@ describe('the Today ribbon (#305)', () => {
     await bootApp(d)
 
     expect(ribbonLanes()).toEqual(['alpha', 'beta', 'gamma'])
-    const alpha = document.querySelector('[data-ribbon-project="alpha"]')!
+    const alpha = document.querySelector<HTMLElement>('[data-ribbon-project="alpha"]')!
+    expect(alpha.dataset.slot).toMatch(/^(?:[1-6]|stone)$/)
+    expect(alpha.style.getPropertyValue('--lane-color')).toBe('')
     expect(alpha.querySelectorAll('.dash-ribbon-bar')).toHaveLength(2)
     expect(alpha.querySelector('.dash-ribbon-bar.live')?.getAttribute('style')).toMatch(/--live-from:\s*0%/)
     expect(alpha.querySelector('.dash-ribbon-mark.outcome')?.getAttribute('title')).toMatch(/^Landed: Alpha release · /)
+    const landed = alpha.querySelector<HTMLElement>('.dash-ribbon-mark.outcome')!
+    expect(landed.textContent).toBe('')
+    expect(document.querySelector('.dash-ribbon-key-outcome')?.textContent).toBe('')
+    const count = document.querySelector<HTMLElement>('.dashboard-outcomes .dashboard-card-head > .landed-count')!
+    expect([count.hidden, count.textContent]).toEqual([false, '1 landed'])
+    expect(count.previousElementSibling?.tagName).toBe('H2')
     expect(document.querySelector('[data-ribbon-project="gamma"] .dash-ribbon-mark.ask.open')?.textContent).toBe('◆')
     expect(document.querySelector('.dashboard-activity-total strong')?.textContent).toBe('50m')
+    expect(document.querySelector('.dashboard-activity-total strong .fig-unit')?.textContent).toBe('m')
     // a mark's place is a custom property the stylesheet clamps to its track, not an inline left that can run past it
     const marks = [...document.querySelectorAll<HTMLElement>('.dash-ribbon-mark')]
     expect(marks.length).toBeGreaterThan(0)
@@ -142,9 +151,13 @@ describe('the Today ribbon (#305)', () => {
     await bootApp(d)
     const track = document.querySelector('.dash-ribbon-track')!
     const bar = track.firstElementChild
+    const figure = document.querySelector('.dashboard-activity-total strong')!
+    const digits = figure.firstChild
     insertItem(d, { ...A, project: 'beta', kind: 'note', title: 'Unrelated' })
     await pollTick()
     expect(track.firstElementChild).toBe(bar)
+    expect(figure.firstChild).toBe(digits)
+    expect(figure.querySelectorAll('.fig-unit').length).toBeGreaterThan(0)
   })
 
   // #305 review: a live bar grows with the clock; its node and data stay.
@@ -423,6 +436,34 @@ describe('Just landed (#305)', () => {
     expect(waiting.hidden).toBe(!withPr)
     if (withPr) expect(waiting.textContent).toBe('4 on PRs still waiting on you')
     expect(document.querySelector('.dashboard-outcome-list .dashboard-empty')).toBeNull()
+  })
+
+  // M22: the count is the number of rows listed, so outcomes left out for an open PR do not count.
+  it.each([false, true])('shows the count only beside listed rows (open PR on main: %s)', async (withPr) => {
+    const d = open()
+    const main = { repo: 'acme/app', stream: 'main' }
+    for (let index = 0; index < 70; index += 1) land(d, `Main ${index}`, main)
+    insertItem(d, { ...A, ...main, kind: 'question', title: 'Deploy main?' })
+    if (withPr) openPr(d, 'main')
+    await bootApp(d)
+    expect(landedTitles()).toHaveLength(withPr ? 0 : 4)
+    const count = document.querySelector<HTMLElement>('.dashboard-outcomes .dashboard-card-head > .landed-count')!
+    expect(count.hidden).toBe(withPr)
+    if (!withPr) expect(count.textContent).toBe('4 landed')
+  })
+
+  // M23: rows are reused on every poll, so the tick is added only when a row is made.
+  it('keeps one drawn tick on each Just landed row across polls', async () => {
+    const d = open()
+    land(d, 'First'); land(d, 'Second')
+    await bootApp(d)
+    for (let tick = 0; tick < 2; tick += 1) await pollTick()
+    const rows = [...document.querySelectorAll('.dashboard-outcome')]
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(row.querySelectorAll('.ok-tick')).toHaveLength(1)
+      expect(row.lastElementChild?.classList.contains('ok-tick')).toBe(true)
+    }
   })
 
   it('highlights each new outcome once, never on first paint, a poll or older history', async () => {

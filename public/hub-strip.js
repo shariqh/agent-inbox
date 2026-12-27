@@ -29,7 +29,8 @@
 // nothing about what is on top: the strip stays as it is and reads again, backing off, until main
 // answers. This Mac is never disabled: it asks main, over this Mac's own IPC, which works whether or
 // not the other Mac can be reached. All is enabled only while All's status says it is available. The
-// label is set with textContent.
+// label is set with textContent. The state word carries `data-state`, named for the state it says,
+// while it says anything, for the stylesheet's mark before it.
 import { allOfferWords } from '/all-view.js'
 import { sharedNote, sharedOf, stateWord } from '/connect-settings.js'
 import { macClock } from '/mac.js'
@@ -180,6 +181,20 @@ export function installHubStrip({
     return ''
   }
 
+  // the name of the state the word shows, for the stylesheet: the view on screen decides which table
+  function stateName(entry, hub) {
+    if (drawn !== 'hub') {
+      if (entry?.state === 'checking') return 'checking'
+      if (entry?.state === 'offline') return 'offline'
+      if (entry?.state === 'needs_update') return 'needs-update'
+      return null
+    }
+    if (hub.state === 'online') return null
+    if (hub.state === 'refused') return 'refused'
+    if (hub.state === 'retrying') return hub.reason === 'connecting' ? 'connecting' : 'retrying'
+    return 'checking'
+  }
+
   function paintChoices() {
     const hub = held.hub
     const guest = hub.guest === true || sharedOf(hub) !== null
@@ -199,6 +214,9 @@ export function installHubStrip({
     allChoice.hidden = removed
     note.textContent = guest ? sharedNote(hub).replace(/^: /, '') : ''
     word.textContent = drawn !== 'hub' ? allWord(entry, hub.label) : hub.state === 'online' ? '' : stateWord(hub)
+    // keyed on the text, so the mark and the word can never disagree
+    if (word.textContent === '') word.removeAttribute('data-state')
+    else word.setAttribute('data-state', stateName(entry, hub) ?? 'checking')
   }
 
   function paint(view) {

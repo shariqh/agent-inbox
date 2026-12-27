@@ -1013,7 +1013,7 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
       expect(css).toMatch(/@container agent-cards \(max-width: 700px\) \{\s*\.ma-grid \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); \}/)
       expect(css).toMatch(/@container agent-cards \(max-width: 460px\) \{\s*\.ma-grid \{ grid-template-columns: minmax\(0, 1fr\);/)
       expect(rule('.ma-description')).toContain('-webkit-line-clamp: 2')
-      expect(css).toContain('.ma-card[aria-current="true"] { border-color: var(--app-border-strong); }')
+      expect(css).toContain('.ma-card[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--app-edge); }')
       // exactly one responsive width query in the file; the tab's rules use no CSS order and no motion
       expect(css.match(/@media\s*\((?:max|min)-width[^)]*\)/g)).toEqual(['@media (max-width: 1279px)'])
       const mesh = css.slice(css.indexOf('/* the Agent cards tab (Agent cards step 1)'), css.indexOf('.map-panel {'))

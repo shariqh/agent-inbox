@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { readRemoteSetting } from '../src/viewer-remote.js'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
 import { startSource } from '../scripts/look-proof/proof.mjs'
-import { HUB, deskBridge, newSecret, proxiedHeaders, remoteSetting, startHeaderProxy } from '../scripts/look-proof/views.mjs'
+import { HUB, deskBridge, newSecret, offlineBridge, proxiedHeaders, remoteSetting, startHeaderProxy } from '../scripts/look-proof/views.mjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const closers: Array<() => Promise<void>> = []
@@ -171,5 +171,16 @@ describe('deskBridge', () => {
     const other = page('http://127.0.0.1:4404')
     runInNewContext(source, other)
     expect(other.agentInboxDesk).toBeUndefined()
+  })
+})
+
+describe('offlineBridge', () => {
+  it('offlineBridge names studio as retrying, with retry and onConnection', async () => {
+    const win: Record<string, any> = {}
+    new Function('window', offlineBridge())(win)
+    const desk = win.agentInboxDesk
+    expect(await desk.connection()).toEqual({ mode: 'hub', label: 'studio', state: 'retrying', version: null })
+    expect(await desk.retry()).toEqual({ ok: false })
+    expect(typeof desk.onConnection(() => {})).toBe('function')
   })
 })

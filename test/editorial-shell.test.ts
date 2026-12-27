@@ -11,8 +11,8 @@ describe('the editorial desk shell', () => {
   it('follows the system, with the suite greys and the pink accent, and uses the approved operations typography', () => {
     expect(css).toMatch(/:root\s*\{[^}]*color-scheme:\s*light\s*;/s)
     expect(html).toContain('<html lang="en" data-theme="light">')
-    expect(css).toContain('--app-bg: #181818')
-    expect(css).toContain('--app-agent: #38d6c0')
+    expect(css).toContain('--app-bg: #0a0a0a')
+    expect(css).not.toContain('--app-agent')
     expect(css).toContain('--app-accent: #eb84bb')
     expect(css).toContain('ui-sans-serif')
     expect(css).toContain('"Segoe UI Variable"')
@@ -254,7 +254,8 @@ describe('the session panel placement (#307, #454)', () => {
     // #787: plus the All view's strip (0 outside it)
     expect(panel).toMatch(/top: calc\(116px \+ var\(--hub-strip-h, 0px\)\);/)
     expect(panel).toMatch(/max-height: calc\(100vh - 116px - var\(--hub-strip-h, 0px\) - var\(--sp-4\)\);/)
-    expect(panel).not.toMatch(/position:\s*(absolute|fixed)|z-index|box-shadow|width:/)
+    expect(panel).not.toMatch(/position:\s*(absolute|fixed)|z-index|width:/)
+    expect(panel.match(/box-shadow:[^;]*/g)).toEqual(['box-shadow: var(--app-card-ring)'])
     expect(desktop).toMatch(/\.dash-split\.open \{ display: grid; grid-column: 1 \/ -1; grid-template-columns: minmax\(0, 1fr\) clamp\(360px, 34%, 460px\); column-gap: var\(--sp-4\); align-items: start; \}/)
     expect(desktop).toMatch(/\.dash-split\.open > \.agents-home \{ grid-column: 1; grid-row: 1; \}/)
     expect(desktop).toMatch(/\.dash-split\.open > \.dash-focus \{ grid-column: 2; grid-row: 1; \}/)
@@ -336,7 +337,7 @@ describe('the Working and Quiet lanes (dashboard lanes PR 4)', () => {
   })
 
   it('give a Quiet row the card’s tones and its hollow dot for an idle state', () => {
-    expect(css).toMatch(/:is\(\.sc, \.qt-row\)\.tone-parked, :is\(\.sc, \.qt-row\)\.tone-terminal \{ --sc-tone: var\(--app-warning\); \}/)
+    expect(css).toMatch(/:is\(\.sc, \.qt-row\)\.tone-parked, :is\(\.sc, \.qt-row\)\.tone-terminal \{ --sc-tone: var\(--app-text-soft\); \}/)
     expect(css).toMatch(/:is\(\.sc, \.qt-row\)\.tone-failed, :is\(\.sc, \.qt-row\)\.tone-lost \{ --sc-tone: var\(--app-danger\); \}/)
     expect(css).toMatch(/:is\(\.sc, \.qt-row\)\.tone-idle \.sc-dot, :is\(\.sc, \.qt-row\)\.tone-dormant \.sc-dot, :is\(\.sc, \.qt-row\)\.tone-ended \.sc-dot \{ border: 1\.5px solid/)
   })

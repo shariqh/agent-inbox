@@ -27,9 +27,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
 
 - Type and spacing come from the `--fs-*`, `--sp-*` and `--lane-gap` tokens in `:root` (table in
   `DESIGN.md` Typography); new CSS takes a token, not a literal size. The Dashboard's region
-  headers (`.dashboard-card h2`) are `--fs-lane` at weight 650 and the grid's regions are
-  `--lane-gap` apart; the `operations-desk` container under 900px sets `--fs-lane: 24px` and
-  `--lane-gap: 40px` on `.dashboard-grid`. Pinned in `test/dashboard-tokens.test.ts`.
+  headers (`.dashboard-card h2`) are `--fs-page` at weight 600 and the grid's regions are
+  `--lane-gap` apart; the `operations-desk` container under 900px sets `--lane-gap: 40px` on
+  `.dashboard-grid` and the headers to `--fs-ask-title`. Pinned in `test/dashboard-tokens.test.ts`.
 - **Home** (UX pass, slice 2) is one page: the tab `dashboard`, named Home with a house
   icon and the filter-blind attention count the Inbox tab carried (`tabCounts().dashboard`).
   There is no Inbox tab: `TAB_IDS` has no `needsYou`. Home shows two `main > .panel`
@@ -342,8 +342,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `@media`, no CSS `order`). A card shows the name; the state dot and word; one description line
   from the card (two lines at most, then an ellipsis; a built-in agent's own `blurb`, sent by
   the server, stands in only while no card text at all, not even a last-seen card, is known); the
-  `fix` in amber (an added agent's line as the server sends it; with `fixQuiet`, a missing card
-  copy, in the muted text colour instead); a foot with where it runs (Local, Remote · tailnet, Remote · SSH
+  `fix` in ink2 (an added agent's line as the server sends it, or with `fixQuiet` a missing card
+  copy); a foot with where it runs (Local, Remote · tailnet, Remote · SSH
   tunnel, Remote · public, never a host or port), the version and "seen 2h ago" for the last good
   card; and a tag, "Built in" or "Added by you". Its accessible name is "name, state word, tag";
   the description, fix and foot are its `aria-describedby`, ids from a counter, never a name. The
@@ -355,9 +355,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   are the button's own; J and K stay the session cards' keys. The words: Not checked yet,
   Checking…, Running for unslop and unslop-code / Reachable for request-post, Not running, Unreachable, Not an
   agent card, Card does not match this build, Endpoint not accepted, and Added for an agent the
-  add command wrote; quiet green for up, neutral grey for unchecked, checking, not running and
-  added, amber (`--app-warning`, never the attention colour) for the rest. Below the grid, "1
-  entry in mesh.json is not valid: …" with the server's `othersFix`.
+  add command wrote; an ink dot for up, a hollow ink3 ring for unchecked, checking, not running and
+  added, and an ink2 dot for the rest (never the attention colour); the state words are ink2.
+  Below the grid, "1 entry in mesh.json is not valid: …" with the server's `othersFix`.
   **An agent's page**: pressing a card opens it in the tab in the grid's place (one slot, replaced
   by the next agent), moves focus to **← Agent cards** and calls `reloadAndPaint()` once; it
   posts no check. **← Agent cards**, or Escape when focus is not in a field, goes back to the
@@ -396,7 +396,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   route sends them, so a new run inserts one row and no other row is rebuilt; the only text that
   changes in an old row is its Ended cell (clock time today, weekday and time within 6 days, else
   the date; the full start and end in `title`), rewritten by the label clock only when it
-  changes. Amber only for failed, outcome unknown, unavailable, timed out and interrupted. 50
+  changes. The outcomes failed, outcome unknown, unavailable, timed out and interrupted are ink2;
+  the rest are ink. 50
   rows, then **Show 50 more** up to the 200 returned (a count in the page's `state()`), "Older
   runs in the kept period are not shown." with `older`, an empty state, and a footer whose forget
   command is the route's `forget` text in a `<code>` with a Copy button, so no `public/` file
@@ -574,11 +575,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   closes the ask in front on a wide window) only where a session card holds the ask or its
   session is live.
   Cards (A.3, V1–V5): one quiet meta line (state
-  word, agent kind as text, an outlined "A" for started here, branch, time), what the
+  word, agent kind as text, a raised "A" chip for started here, branch, time), what the
   session is doing leading, a secondary line (worktree, a working session's plan bar, or
   when a message reaches it), the "Asking you · N" chip, and the state's one
   action as a text button; build hints are the panel's and the Sessions line's; pink only
-  for asks and green only for the working dot; group heads are small caps with a session
+  for asks (the "Asking you · N" chip's soft pink fill, its words ink) and the working dot in ink;
+  group heads are small caps with a session
   count; Ended, Dormant and Not delivered share one footer line. Under 1280px
   two columns, in a desk under 900px one, and the panel sits after its card's row
   spanning the cards' grid, so inline under its card at one column; it never moves while
@@ -789,13 +791,14 @@ These landed after v1 and still hold invariants; the release history itself is i
 
 - **Editorial desk shell** — user-facing navigation is Home / Plans / Find (Notes and History until slice 4 of the UX pass) (and Chats, #586;
   Home since slice 2 of the UX pass folded the Inbox page into the Dashboard), while
-  stored ids and API vocabulary remain `needsYou` / `boards` / `done` / `blocked`. The app is
-  light-first with a warm canvas, white surfaces, deep rose accent, Segoe UI/Aptos typography,
-  restrained borders and no gradients or glow. At 1280px+ `.nrow-card` is CSS-positioned as a
-  fixed inspector but MUST remain a descendant of its `.nrow`; moving it into a portal breaks
-  row-scoped writes, draft persistence, focus, deep links and the poll gate. `public/panes.js` is
-  the pure source of truth for adjustable widths: library 220px default / 180–320px, inspector
-  (the ask in front) 640px default / 360–720px, with at least 400px left for the queue. Preferences persist under
+  stored ids and API vocabulary remain `needsYou` / `boards` / `done` / `blocked`. The app
+  follows the system's light or dark appearance, with neutral grey surfaces (cards one step
+  above the page), pink only for what needs you, the system font, and no wash or glow
+  (`DESIGN.md`). At 1280px+ `.nrow-card` is CSS-positioned as a fixed inspector but MUST
+  remain a descendant of its `.nrow`; moving it into a portal breaks row-scoped writes, draft
+  persistence, focus, deep links and the poll gate. `public/panes.js` is the pure source of
+  truth for adjustable widths: library 220px default / 180–320px, inspector (the ask in front)
+  640px default / 360–720px, with at least 400px left for the queue. Preferences persist under
   `agent-inbox-sidebar-width` and `agent-inbox-inspector-width`; mouse drag, separator keyboard
   controls, viewport reclamping and double-click reset must update CSS and ARIA together. Inside
   the single EOF width block, `@media (max-width: 1279px)`, the splitters hide, the item card returns

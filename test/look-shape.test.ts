@@ -2,9 +2,17 @@
 // design/look-tokens.json (the --radius-*, --fs-* and --sp-* variables, plus the named layout variables).
 // A raw border-radius, a raw font-size or an off-scale margin, padding or gap fails here.
 import { describe, expect, it } from 'vitest'
-import { readRepo, stripComments } from './look-css.js'
+import { allRules, readLookFile, readRepo, scaleEntries, stripComments } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
+const look = readLookFile()
+
+const DRAWN_LETTER = ['.project-disc'] // M31: the disc's 9 px letter, design 5's one size under the 11 px floor
+
+/** A --radius-* or --fs-* use of a name the token file holds; no `g` flag, so `.test()` keeps no state. */
+const RADIUS = new RegExp(`var\\(--radius-(?:${scaleEntries(look.corners).map(([name]) => name).join('|')})\\)`)
+const SIZE = new RegExp(`var\\(--fs-(?:${scaleEntries(look.type).map(([name]) => name).join('|')})\\)`)
+const withoutRadius = (value: string): string => value.replace(new RegExp(RADIUS, 'g'), '').replace(/\b0\b/g, '').replace(/50%/g, '').replace(/\s+/g, '')
 
 /** Every declaration of the properties matching `property`, as `line: property: value`. */
 function declarationsOf(property: RegExp): { line: number; name: string; value: string }[] {
@@ -16,30 +24,51 @@ function declarationsOf(property: RegExp): { line: number; name: string; value: 
   return out
 }
 
+/** The size a rule body ends on: the last `font-size` value or the `var(--fs-*)` inside the last `font` shorthand, whichever comes later; null when neither. */
+function sizeOf(body: string): string | null {
+  let found: string | null = null
+  let at = -1
+  for (const match of body.matchAll(/(?<![\w-])font-size\s*:\s*([^;{}]+)/g)) {
+    if (match.index! > at) { at = match.index!; found = match[1]!.trim() }
+  }
+  for (const match of body.matchAll(/(?<![\w-])font\s*:\s*([^;{}]+)/g)) {
+    const size = /var\(--fs-[\w-]+\)/.exec(match[1]!)
+    if (size && match.index! > at) { at = match.index!; found = size[0] }
+  }
+  return found
+}
+
 const show = (found: { line: number; name: string; value: string }[]): string[] =>
   found.map((d) => `${d.line}: ${d.name}: ${d.value}`)
 
 describe('corners', () => {
   it('every border-radius is a --radius-* token, 50% for dots and avatars, or 0 for a square join', () => {
-    const bad = declarationsOf(/border(?:-[a-z]+)*-radius/).filter((d) => {
-      const rest = d.value.replace(/var\(--radius-(?:control|card|window|pill)\)/g, '').replace(/\b0\b/g, '').replace(/50%/g, '')
-      return rest.replace(/\s+/g, '') !== ''
-    })
+    const bad = declarationsOf(/border(?:-[a-z]+)*-radius/).filter((d) => withoutRadius(d.value) !== '')
     expect(show(bad)).toEqual([])
   })
 
   it('a raw radius is caught', () => {
-    const sample = 'a { border-radius: 7px; } b { border-radius: var(--radius-card) } c { border-radius: 0 999px 999px 0; }'
+    const sample = 'a { border-radius: 7px; } b { border-radius: var(--radius-panel) } c { border-radius: 0 999px 999px 0; }'
     const raw = [...sample.matchAll(/border-radius:\s*([^;}]+)/g)].map((m) => m[1]!.trim())
-      .filter((v) => v.replace(/var\(--radius-(?:control|card|window|pill)\)/g, '').replace(/\b0\b/g, '').replace(/50%/g, '').replace(/\s+/g, '') !== '')
+      .filter((v) => withoutRadius(v) !== '')
     expect(raw).toEqual(['7px', '0 999px 999px 0'])
+  })
+
+  it('a radius or size name the token file does not hold is caught, the two removed corners among them', () => {
+    expect(withoutRadius('var(--radius-gone)')).toBe('var(--radius-gone)')
+    expect(withoutRadius('var(--radius-card)')).toBe('var(--radius-card)')
+    expect(withoutRadius('var(--radius-window)')).toBe('var(--radius-window)')
+    expect(withoutRadius('var(--radius-panel)')).toBe('')
+    expect(SIZE.test('var(--fs-gone)')).toBe(false)
+    expect(SIZE.test('var(--fs-ask-title)')).toBe(true)
   })
 })
 
 describe('type', () => {
-  it('every font-size is a --fs-* token, inherit or 0', () => {
-    const bad = declarationsOf(/font-size/).filter((d) => !/^(?:var\(--fs-(?:tag|meta|body|lead|title|page|lane)\)|inherit|0)$/.test(d.value))
-    expect(show(bad)).toEqual([])
+  it('every font-size is a --fs-* token, inherit or 0, but the drawn letter', () => {
+    const bad = declarationsOf(/font-size/).filter((d) => !new RegExp(`^(?:${SIZE.source}|inherit|0)$`).test(d.value))
+    expect(bad.map((d) => d.value)).toEqual(DRAWN_LETTER.map(() => '9px'))
+    for (const selector of DRAWN_LETTER) expect(allRules(css).find((r) => r.selector === selector)?.body).toMatch(/font-size: 9px;/)
   })
 
   it('the font shorthand takes its size from a token too', () => {
@@ -48,8 +77,48 @@ describe('type', () => {
   })
 
   it('nothing is below 11px', () => {
-    const type = JSON.parse(readRepo('design/look-tokens.json')).type as Record<string, number | string>
-    for (const [name, size] of Object.entries(type)) if (name !== 'about') expect(Number(size), name).toBeGreaterThanOrEqual(11)
+    for (const [name, size] of scaleEntries(look.type)) expect(Number(size), name).toBeGreaterThanOrEqual(11)
+  })
+})
+
+type SmallKind = 'count' | 'count pill' | 'hint key'
+/** The only rules whose text may be under 13 px (K19; design 5 "Below 13 only: the count, hint keys and count pills"), by what each holds. */
+const SMALL_TYPE: Record<string, SmallKind> = {
+  '.board-table .row-num': 'count',
+  'body.sidebar-collapsed #tabs .tab-count, body.sidebar-collapsed #rail .rail-badge': 'count',
+  '.tab-count': 'count pill',
+  '.rail-badge': 'count pill',
+  '#projectDisclosure #rail .rail-badge': 'count pill',
+  '.project-disclosure-count': 'count pill',
+  '.relay-count': 'count pill',
+  '.queue-count': 'count pill',
+  '.sp-approval-count': 'count pill',
+  '.sp-asks-count': 'count pill',
+  '.plan-section-count': 'count pill',
+  '.landed-count': 'count pill',
+  '.floating-search-key': 'hint key',
+  '[data-shortcut]::after, .keyboard-panel kbd': 'hint key',
+  '.lb-shortcuts kbd': 'hint key',
+  '.key-hint': 'hint key',
+}
+const SMALL_SIZE: Record<SmallKind, string> = { count: 'var(--fs-count)', 'count pill': 'var(--fs-small)', 'hint key': 'var(--fs-small)' }
+
+describe('small type (K19)', () => {
+  it('sizeOf reads the size a rule ends on', () => {
+    expect(sizeOf('font: inherit; font-size: var(--fs-small);')).toBe('var(--fs-small)')
+    expect(sizeOf('font: 550 var(--fs-small)/1.4 ui-monospace, monospace;')).toBe('var(--fs-small)')
+    expect(sizeOf('font-size: var(--fs-meta); font: 600 var(--fs-count)/1.2 monospace;')).toBe('var(--fs-count)')
+    expect(sizeOf('color: var(--app-text);')).toBeNull()
+  })
+  it('text is under 13px only on SMALL_TYPE, at the size its kind takes (K19)', () => {
+    const small = allRules(css).filter((r) => /^var\(--fs-(?:count|small)\)$/.test(sizeOf(r.body) ?? ''))
+    expect(small.filter((r) => !(r.selector in SMALL_TYPE)).map((r) => r.selector)).toEqual([])
+    for (const r of small) expect(sizeOf(r.body), r.selector).toBe(SMALL_SIZE[SMALL_TYPE[r.selector]!])
+  })
+  it('every SMALL_TYPE selector is drawn at its size', () => {
+    for (const [selector, kind] of Object.entries(SMALL_TYPE)) {
+      expect(allRules(css).some((r) => r.selector === selector && sizeOf(r.body) === SMALL_SIZE[kind]), selector).toBe(true)
+    }
   })
 })
 
@@ -104,37 +173,40 @@ describe('buttons', () => {
     expect(bad).toEqual([])
   })
 
-  it('a secondary button draws its edge with the outline token, and the outline token is not a text field edge', () => {
+  it('a secondary button draws no visible outline, and no rule reads the outline token', () => {
     for (const selector of ['.secondary-btn', '.opt-pill', '.copy-btn', '.updates-actions button']) {
       const rule = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
-      expect(rule, selector).toMatch(/border(?:-color)?:[^;]*var\(--app-outline\)/)
+      expect(rule, selector).toMatch(/border(?:-color)?:[^;]*transparent/)
     }
+    expect(css).not.toMatch(/--app-outline\b/)
   })
 })
 
 describe('accent', () => {
   // The accent colours selection, focus, unread, links and toggles, and never text below 13px. The only rules that
   // paint text in it are these (all 13px and up, or an icon), so a new small pink label fails here.
-  const ALLOWED_ACCENT_TEXT = [
-    '.runtimes-actions .runtimes-remove-btn',
-    '.tab[aria-selected="true"]',
-    '.gear.active',
-    '.settings-tab[aria-selected="true"]',
-    '.settings-segment input:checked + span',
-    '.hub-strip-switch button[aria-pressed="true"]',
-    '.settings-link, .connect-settings button.connect-link, .runtimes-actions .runtimes-remove-btn',
-  ]
+  const ALLOWED_ACCENT_TEXT: string[] = []
 
   it('text is coloured with the accent only in the rules that are 13px and up', () => {
     const found: string[] = []
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const color = /(?:^|[;\s])color:\s*([^;]+)/.exec(body!)?.[1]
-      if (color && /var\(--app-(?:accent|link|attention|action-secondary)\)|color-mix\([^)]*--app-(?:accent|link|attention)/.test(color)) {
+      if (color && /var\(--app-(?:accent|attention)\)|color-mix\([^)]*--app-(?:accent|attention)\b(?!-)/.test(color)) {
         const name = selector!.replace(/\s+/g, ' ').trim()
         if (!name.startsWith(':root')) found.push(name)
       }
     }
     expect(found.filter((name) => !ALLOWED_ACCENT_TEXT.includes(name))).toEqual([])
+  })
+
+  const TOKEN_BLOCKS = [':root', ':root[data-theme="dark"]'] // only the two token blocks, never :root[data-motion=...] or :root:not(...)
+  it('no rule outside the token blocks reads --app-accent or --app-attention (K11)', () => {
+    const readers: string[] = []
+    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const name = selector!.replace(/\s+/g, ' ').trim()
+      if (!TOKEN_BLOCKS.includes(name) && /var\(--app-(?:accent|attention)\)/.test(body!)) readers.push(name)
+    }
+    expect(readers).toEqual([])
   })
 
   it('a small link keeps an underline in ink, and the unread mark is a dot', () => {
@@ -145,6 +217,6 @@ describe('accent', () => {
     }
     const unseen = css.match(/\n\.unseen\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(unseen).toMatch(/border-radius:\s*50%/)
-    expect(unseen).toMatch(/background:\s*var\(--app-accent\)/)
+    expect(unseen).toMatch(/background:\s*var\(--app-muted\)/)
   })
 })

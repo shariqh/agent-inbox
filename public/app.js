@@ -10,7 +10,7 @@ import {
   countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
 } from '/attention.js'
 import { DEFAULT_TAB, TAB_IDS, tabCounts } from '/tabs.js'
-import { projectColor } from '/colors.js'
+import { knownProjectColor, projectColor } from '/colors.js'
 import {
   PRESS_GRACE_MS, SCROLL_IDLE_MS, pressHeld, scrollActive, shouldDeferRender,
   suspendHint, pinOrder, reconcileOpenRow, pollMaySkipPaint, sameInputs, draftInUse, recentInput,
@@ -113,6 +113,9 @@ import { stallLimited } from '/stall.js'
 import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
 import { DRAFTS_KEY, draftEntry, draftExpired, draftKey, mergeDrafts, readDrafts } from '/drafts.js'
+
+// The green tick, drawn: one string for every place a word means done (look rule M26).
+const OK_TICK_SVG = '<svg class="ok-tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'
 
 void paginateGroups // kept exported+tested (spec §15); the viewer no longer calls it
 
@@ -3043,6 +3046,12 @@ function setHidden(el, hidden) {
   if (el.hidden !== hidden) el.hidden = hidden
 }
 
+// A display figure's text as HTML: each maximal run of ASCII letters (the units "h", "m", "M") is wrapped in
+// .fig-unit so the stylesheet can draw it small and grey. Spaces and figures stay text, so textContent is the input.
+function figureHtml(text) {
+  return String(text).split(/([A-Za-z]+)/).map((part, i) => i % 2 ? `<span class="fig-unit">${esc(part)}</span>` : esc(part)).join('')
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 // relMs says "moments" under a minute; a chip says "<1m".
 const ageText = (ms) => relMs(ms) === 'moments' ? '<1m' : relMs(ms)
@@ -3122,7 +3131,7 @@ const agentsHome = installAgentsHome({
   }),
   launches: () => (launchesOn() ? launchUi : null),
   hasDraft: (session) => messageDrafts.has(session),
-  projectColor: (project) => pcolor(project).dot,
+  projectColor: (project) => pcolor(project),
   scrollBehavior: () => motion.scrollBehavior(),
   pulse: (el) => { if (dashboardMotion()) playOnce(el, 'pulse', 'dash-lane-pulse') },
   paintUndelivered,
@@ -3145,7 +3154,7 @@ const agentsHome = installAgentsHome({
 const plansLane = installPlansLane({
   open: (id) => focusItem(id),
   openAll: () => selectTab('boards'),
-  projectColor: (project) => pcolor(project).dot,
+  projectColor: (project) => pcolor(project),
   scrollBehavior: () => motion.scrollBehavior(),
 })
 
@@ -3986,7 +3995,7 @@ function dashRibbonEl() {
   panel.className = 'dashboard-card dashboard-activity'
   panel.innerHTML = `
     <div class="dashboard-card-head"><h2 class="dash-ribbon-title"></h2></div>
-    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-sum"></span><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome">●</span> landed</span></div>
+    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-sum"></span><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome"></span> landed</span></div>
     <div class="dash-ribbon-tools"></div>
     <div class="dash-ribbon"></div>
     <div class="dash-ribbon-axis"><span class="dash-ribbon-from" aria-hidden="true"></span><span class="dash-ribbon-note"></span><span aria-hidden="true">now</span></div>
@@ -4170,7 +4179,9 @@ function renderDashRibbon(panel, model) {
   if (failed) setAttr(notice, 'title', history.message ?? '')
   panel.classList.toggle('is-empty', Boolean(kind))
   for (const part of ['.dashboard-activity-total', '.dash-ribbon', '.dash-ribbon-axis']) setHidden(panel.querySelector(part), Boolean(kind))
-  setText(panel.querySelector('.dashboard-activity-total strong'), formatDuration(ribbon.totalMs))
+  const totalEl = panel.querySelector('.dashboard-activity-total strong')
+  const totalText = formatDuration(ribbon.totalMs)
+  if (totalEl.textContent !== totalText) totalEl.innerHTML = figureHtml(totalText)
   if (!kind) dashUsage.poke()
   const times = agentTime(spans, endMs - dashboardRangeMs, endMs)
   const { timeline, failed: readFailed } = dashUsage.view(RANGE_KEYS.get(dashboardRangeMs))
@@ -4244,8 +4255,8 @@ function renderDashRibbon(panel, model) {
 }
 
 function updateRibbonLane(el, lane, use, mode, timeline) {
-  const color = pcolor(lane.project).dot
-  if (el.style.getPropertyValue('--lane-color') !== color) el.style.setProperty('--lane-color', color)
+  const { slot } = pcolor(lane.project)
+  if (el.dataset.slot !== slot) el.dataset.slot = slot
   setText(el.querySelector('.dash-ribbon-name'), displayProject(lane.project))
   const figure = figureFor({ mode, timeline, project: lane.project, tools: use?.tools })
   setText(el.querySelector('.dash-ribbon-tail'), laneTail(lane.workMs, figure))
@@ -4267,7 +4278,7 @@ function updateRibbonLane(el, lane, use, mode, timeline) {
     track.dataset.key = shape
     track.innerHTML = [
       ...lane.bars.map((bar) => `<span class="dash-ribbon-bar${bar.liveFrom != null ? ' live' : ''}"></span>`),
-      ...lane.marks.map((mark) => `<span class="dash-ribbon-mark ${mark.kind}${mark.open ? ' open' : ''}">${mark.kind === 'ask' ? '◆' : '●'}</span>`),
+      ...lane.marks.map((mark) => `<span class="dash-ribbon-mark ${mark.kind}${mark.open ? ' open' : ''}">${mark.kind === 'ask' ? '◆' : ''}</span>`),
     ].join('')
   }
   const nodes = track.children
@@ -4356,6 +4367,12 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
     setText(waiting, hidden ? `${hidden} on ${hidden === 1 ? 'a PR' : 'PRs'} still waiting on you` : '')
     setHidden(waiting, !hidden)
   }
+  // M22: how many rows are listed, shown only once the list is proven and has rows
+  const count = list.parentElement?.querySelector('.landed-count')
+  if (count) {
+    setText(count.querySelector('.landed-count-n'), String(entries.length))
+    setHidden(count, !complete || entries.length === 0)
+  }
   const existing = new Map([...list.querySelectorAll('.dashboard-outcome')]
     .map((row) => [row.dataset.dashboardFocusKey, row]))
   const active = activeFocusElement()?.closest?.('.dashboard-outcome')
@@ -4373,6 +4390,8 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
       row.className = 'dashboard-outcome'
       row.dataset.dashboardFocusKey = key
       row.append(document.createElement('strong'), document.createElement('span'), document.createElement('small'))
+      // M23: the green tick where the arrow was, added once, as a reused row keeps it
+      row.insertAdjacentHTML('beforeend', OK_TICK_SVG)
       row.addEventListener('click', () => {
         if (entry.kind === 'item') focusItem(entry.item.id)
         else focusItem(entry.board.id, { rowId: entry.row.id })
@@ -4506,7 +4525,7 @@ function renderDashboard(model) {
 
   const outcomes = document.createElement('section')
   outcomes.className = 'dashboard-card dashboard-outcomes'
-  outcomes.innerHTML = '<div class="dashboard-card-head"><h2 id="dashLandedTitle" tabindex="-1">Just landed</h2></div>'
+  outcomes.innerHTML = `<div class="dashboard-card-head"><h2 id="dashLandedTitle" tabindex="-1">Just landed</h2><span class="landed-count" hidden>${OK_TICK_SVG}<span class="landed-count-n"></span><span class="visually-hidden"> landed</span></span></div>`
   const outcomeList = document.createElement('div')
   outcomeList.className = 'dashboard-outcome-list'
   outcomes.appendChild(outcomeList)
@@ -4715,7 +4734,7 @@ function listInputs() {
     ...lastData.reads, JSON.stringify(lastData.closed), navigationKey(), openRowId,
     focusSession, outsideChanges, liveVersion, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(),
     triageHeld,
-    // project colours are inline styles picked for the theme
+    // a theme switch repaints the page: the sidebar's signature holds the theme too
     renderedTheme,
     // an ask held back while the lanes were in use comes forward on the tick after they no longer are
     frontWaitsOnLanes && (lanesHoldFocus() || lanesUnderPointer()),
@@ -5748,9 +5767,12 @@ const REPLY_EDITOR_MAX_HEIGHT = 160
 
 function resizeReplyEditor(editor) {
   editor.style.height = 'auto'
-  const naturalHeight = editor.scrollHeight
-  if (naturalHeight > 0) editor.style.height = `${Math.min(naturalHeight, REPLY_EDITOR_MAX_HEIGHT)}px`
-  editor.style.overflowY = naturalHeight > REPLY_EDITOR_MAX_HEIGHT ? 'auto' : 'hidden'
+  // The field is border-box with a 1 px border (S33), and scrollHeight leaves the border out, so
+  // the border is added back; without it the text box is 2 px short and clips its last line.
+  const border = Math.max(0, editor.offsetHeight - editor.clientHeight)
+  const wanted = editor.scrollHeight + border
+  if (editor.scrollHeight > 0) editor.style.height = `${Math.min(wanted, REPLY_EDITOR_MAX_HEIGHT)}px`
+  editor.style.overflowY = wanted > REPLY_EDITOR_MAX_HEIGHT ? 'auto' : 'hidden'
 }
 
 function bindReplyEditor(editor, submit) {
@@ -6294,7 +6316,7 @@ function rowHumanStateHtml(r, project) {
     parts.push(`<div class="annotation">${replyLabelHtml(project, r.annotation_by, r.annotation_kind, label)} ${esc(r.annotation ?? '')}${pickupMarkHtml(r.annotation_seen_at, r.annotation_seen_by)}</div>`)
   }
   const handledBy = handledByLabel(project, r.handled_by)
-  if (r.handled_at) parts.push(`<div class="annotation handled-mark">✓ ${esc(handledBy ?? 'You marked your part done')} ${esc(rel(r.handled_at))} ago${pickupMarkHtml(r.handled_seen_at, r.handled_seen_by)}</div>`)
+  if (r.handled_at) parts.push(`<div class="annotation handled-mark">${OK_TICK_SVG} ${esc(handledBy ?? 'You marked your part done')} ${esc(rel(r.handled_at))} ago${pickupMarkHtml(r.handled_seen_at, r.handled_seen_by)}</div>`)
   return parts.join('')
 }
 
@@ -6686,7 +6708,7 @@ function relayCardEl(entry, lane) {
     <h3>${esc(relayTitle(entry))}</h3>
     ${summary ? `<div class="relay-summary-text">${renderStructuredText(summary, plainText)}</div>` : ''}
     ${outcome ? `<div class="relay-result">${renderStructuredText(outcome, plainText)}</div>` : ''}
-    <div class="relay-state"><span class="relay-baton"></span><span class="relay-chip ${esc(status.tone)}">${esc(status.text)}</span></div>`
+    <div class="relay-state"><span class="relay-baton"></span><span class="relay-chip ${esc(status.tone)}">${status.tone === 'outcome' ? `${OK_TICK_SVG} ` : ''}${esc(status.text)}</span></div>`
   const open = btn(lane === 'human' ? 'Open action' : lane === 'agent' ? 'Open receipt' : 'View outcome', () => {
     focusRelayEntry(entry, lane)
   })
@@ -6910,8 +6932,13 @@ function missionPathEl(path, board) {
   // shared project: another person's step or plan shows its paths as plain text
   const there = macElsewhere(row, board)
   const plainText = plainFiles(row, board) ? { files: false } : there ? { fileOn: there } : allView.on() ? { mac: 'this' } : {}
+  // the step's mark, as the Plans page draws it; an archived plan's ask is to do, and another person's ask is theirs
+  const archived = board.status === 'archived'
+  const needs = !archived && isBlockedRowAttention(row, Date.now())
+  const others = needs && !countsHere(row, board.project)
+  const mark = stepMark(row, needs, archived, others ? personName(row.person) : null)
   action.innerHTML = `
-    <span class="mission-node-meta">${esc(owner)}</span>
+    <span class="mission-node-meta">${stepMarkHtml(mark)}${esc(owner)}</span>
     <strong>${esc(row.label)}</strong>
     ${row.note ? `<div class="mission-node-summary">${renderStructuredText(row.note, plainText)}</div>` : ''}
     ${missionDepsHtml(path, board)}
@@ -7142,11 +7169,40 @@ const dashboardClosedProjects = () => (lastData.closed ?? []).filter((key) => !p
 const dashboardClosedSet = () => new Set(dashboardClosedProjects())
 const themeName = () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
 
-// spec §2: color persistence. Every caller that paints a project dot/wash goes
-// through THIS, never projectColor() directly — passing localStorage is what
-// lets assignedHue() persist a hue across reloads and nudge a collision once,
-// instead of re-hashing (and potentially re-colliding) on every render.
-const pcolor = (name) => projectColor(name, themeName(), localStorage)
+// One colour slot per project key, kept in this view's storage and painted by
+// the stylesheet, so the theme no longer changes the answer. The letter is that
+// of the name a person reads: the connector key shown as "Duet" has the letter d.
+// Issue 844: only a place that shows current work hands a slot out. Find and
+// history pass { read: true }: they read the stored slot, or draw stone, and
+// store nothing.
+const pcolor = (name, { read = false } = {}) => ({
+  ...(read ? knownProjectColor : projectColor)(name, localStorage),
+  letter: projectColor(displayProject(name)).letter,
+})
+
+// A project's mark is a lettered disc, painted by its slot (style.css `.project-disc` and
+// `[data-slot]`). It is hidden from speech: the name beside it, or its title, says the project.
+function discHtml(project, className, title = '', { read = false } = {}) {
+  const { slot, letter } = pcolor(project, { read })
+  return `<span class="${className} project-disc" data-slot="${slot}" aria-hidden="true"${title ? ` title="${esc(title)}"` : ''}>${esc(letter)}</span>`
+}
+
+// The same disc on a node the page keeps. With no project (All, an unknown row) it is the
+// plain `className` dot, with no slot and no letter. Only a changed value is written.
+function paintDisc(el, className, project, { read = false } = {}) {
+  el.style.removeProperty('background')
+  if (!project) {
+    if (el.className !== className) el.className = className
+    el.removeAttribute('data-slot')
+    setText(el, '')
+    return
+  }
+  const { slot, letter } = pcolor(project, { read })
+  if (el.className !== `${className} project-disc`) el.className = `${className} project-disc`
+  setAttr(el, 'data-slot', slot)
+  setAttr(el, 'aria-hidden', 'true')
+  setText(el, letter)
+}
 
 // typed rail filter; only rendered when the rail is long enough to need it
 let railQuery = ''
@@ -7371,9 +7427,7 @@ function updateProjectDisclosure(entry) {
   name.textContent = label
   count.textContent = entry.total ? String(entry.total) : ''
   count.hidden = !entry.total
-  dot.className = entry.key === '__all__' ? 'rail-dot all' : 'rail-dot'
-  dot.style.background = ''
-  if (entry.key !== '__all__' && !entry.unknown) dot.style.background = pcolor(entry.key).dot
+  paintDisc(dot, entry.key === '__all__' ? 'rail-dot all' : 'rail-dot', entry.key === '__all__' || entry.unknown ? null : entry.key)
   toggle.setAttribute('aria-label', `Choose project, current ${label}`)
   toggle.dataset.project = entry.key
 }
@@ -7506,17 +7560,15 @@ function railRowEl(e, { withFilter, closed = false }) {
   const selected = e.key === '__all__' ? !projectFilter : projectFilter === e.key
   b.setAttribute('aria-selected', String(selected))
   if (!e.total) b.classList.add('quiet')
-  const color = e.key === '__all__' || e.unknown ? null : pcolor(e.key)
   if (e.unknown) b.classList.add('unknown')
   // The untouched name always stays reachable on title/aria-label. Compact mode
   // only turns slug separators into spaces, while the unknown hint wins here.
   b.title = e.unknown ? 'Project inference failed for these agents — a register() call fixes their scope.' : e.label
   b.setAttribute('aria-label', e.label)
-  // selection is a soft wash of the project's own color; no stripe anywhere
-  if (selected && color) b.style.background = color.wash
   const dot = document.createElement('span')
-  dot.className = e.key === '__all__' ? 'rail-dot all' : 'rail-dot'
-  if (color) dot.style.background = color.dot
+  // the collapsed sidebar hides the name; the button's title and label still carry it
+  // an archived row reads its slot: only current work hands one out (issue 844)
+  paintDisc(dot, e.key === '__all__' ? 'rail-dot all' : 'rail-dot', e.key === '__all__' || e.unknown ? null : e.key, { read: closed })
   const name = document.createElement('span')
   name.className = 'rail-name'
   // The long-rail filter keeps canonical names so search results stay exact;
@@ -7808,8 +7860,7 @@ function closedProjectEntryEl(entry) {
   peek.setAttribute('aria-pressed', String(projectFilter === entry.key))
 
   const dot = document.createElement('span')
-  dot.className = 'rail-dot'
-  if (!entry.unknown) dot.style.background = pcolor(entry.key).dot
+  paintDisc(dot, 'rail-dot', entry.unknown ? null : entry.key, { read: true })
   const name = document.createElement('span')
   name.className = 'closed-project-name'
   name.textContent = railLabel(entry.label, 'narrow')
@@ -7970,9 +8021,14 @@ function renderRail() {
     closedFoldOpen
     || (!!forcedOpenKey && (!tablet || tabletDismissedOpenKey !== forcedOpenKey))
   )
+  // the theme stays in the signature, so a theme switch an idle page held back still rebuilds it (#298)
   const th = themeName()
+  // each drawn row's slot, so a slot another window changed or a repair moved repaints the rail
+  const slotOf = (e, read) => e.key === '__all__' || e.unknown ? '' : pcolor(e.key, { read }).slot
   const sig = JSON.stringify([closedEntries, tablet ? null : foldOpen,
     entries,
+    entries.map((e) => slotOf(e, false)),
+    closedEntries.map((e) => slotOf(e, true)),
     projectFilter,
     th,
     withFilter,
@@ -9270,7 +9326,7 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const opts = {
     streams: streamCounts(entities),
     agents: agentCounts(entities),
-    showProject: !projectFilter, // a single selected project needs no monogram (§2)
+    showProject: !projectFilter, // kept for rowModel's callers; the row's disc carries the project (M11)
     lastVisitAt,
   }
   const { visible, remaining } = paginateNeedsYou(entries, protectedIds)
@@ -9720,7 +9776,6 @@ function needsRowEl(m, entry, nowMs) {
   el.tabIndex = -1
   const chip = urgencyChip(m, nowMs)
   el.setAttribute('aria-label', needsRowAriaLabel(m, entry, chip))
-  const color = pcolor(m.project)
   const glyph = m.kind === 'row' ? `<button class="nrow-glyph" title="Open plan: ${esc(m.boardTitle ?? '')}">Plan</button>` : ''
   // Items only. Board rows deliberately have no line-level ✕: their expanded
   // card owns the truthful dispositions (snooze, clarify, decline, or do/answer).
@@ -9732,7 +9787,6 @@ function needsRowEl(m, entry, nowMs) {
     ? `<button class="nrow-wake" title="Return to Needs you now">${m.later === 'pinned' || laterSection ? 'Back to inbox' : 'Wake now'}</button>`
     : ''
   const shownProject = entry.kind === 'row' ? displayProject(m.project) : itemProjectLabel(entry.item)
-  const projBit = m.projectLabel ? `<span class="nrow-proj" title="${esc(shownProject)}">${esc(m.projectLabel)}</span>` : ''
   // shared project: whose card or step, then its agent, where the page names people
   const who = whoHtml(m.project, m.person, entry.kind === 'row' ? entry.row.action_agent ?? entry.board.agent : entry.item.agent)
   const agentBit = who !== null ? `<span class="nrow-who">${who}</span>` : m.agent ? `<span class="nrow-agent">${esc(m.agent)}</span>` : ''
@@ -9756,8 +9810,7 @@ function needsRowEl(m, entry, nowMs) {
   el.innerHTML = `
     <div class="nrow-l1">
       <div class="nrow-primary">
-        <span class="pdot" style="background:${color.dot}" title="${esc(shownProject)}"></span>
-        ${projBit}
+        ${discHtml(m.project, 'pdot', shownProject)}
         ${glyph}
         <span class="nrow-title" title="${esc(m.originalTitle)}">${esc(m.title)}</span>
       </div>
@@ -9777,7 +9830,6 @@ function needsRowEl(m, entry, nowMs) {
       </div>
     </div>
     ${l2}`
-  el.style.setProperty('--wash', color.wash)
   const boardBtn = el.querySelector('.nrow-glyph')
   // the plan wherever it sits (past the page, closed, in the Stalled fold), this step open, the lens kept
   if (boardBtn) boardBtn.addEventListener('click', (ev) => { ev.stopPropagation(); focusItem(m.boardId, { rowId: m.id, keepLens: true }) })
@@ -10123,7 +10175,6 @@ let findEntryTouch = false     // the last press on the tab strip was a touch
 let findPointerIn = false      // the pointer rests on the list: a poll then keeps the painted order
 
 const FIND_ICONS = {
-  answer: '<circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.6a2.4 2.4 0 1 1 3.6 2.1c-.8.5-1.2 1-1.2 1.9"></path><path d="M12 17h.01"></path>',
   note: '<circle cx="12" cy="12" r="9"></circle><path d="M12 11v5.5"></path><path d="M12 7.5h.01"></path>',
   plan: '<path d="M4 7h7"></path><path d="M14 7h6"></path><path d="M4 12h4"></path><path d="M11 12h9"></path><path d="M4 17h10"></path><path d="M17 17h3"></path>',
   finished: '<circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.5l2.5 2.5 4.5-5"></path>',
@@ -10342,8 +10393,13 @@ function fillFindMain(main, row, nowMs, mac = null, lastRead = null) {
   icon.setAttribute('role', 'img')
   // a chat's icon tells Claude Code from Copilot, and says so
   icon.setAttribute('aria-label', chat ? `${row.label} chat` : row.label)
-  const glyph = chat ? FIND_ICONS[row.tool === 'copilot' ? 'chat-copilot' : 'chat-claude'] : FIND_ICONS[row.type]
-  icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${glyph ?? FIND_ICONS.finished}</svg>`
+  if (row.type === 'answer') {
+    // an answer is done work: the drawn green tick, not a glyph in the 24 box
+    icon.innerHTML = OK_TICK_SVG
+  } else {
+    const glyph = chat ? FIND_ICONS[row.tool === 'copilot' ? 'chat-copilot' : 'chat-claude'] : FIND_ICONS[row.type]
+    icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${glyph ?? FIND_ICONS.finished}</svg>`
+  }
   const title = document.createElement('span')
   title.className = 'find-title'
   title.textContent = row.title
@@ -10378,9 +10434,7 @@ function fillFindMain(main, row, nowMs, mac = null, lastRead = null) {
     const shown = itemProjectLabel({ project: row.project, relay_project: row.entity?.relay_project })
     project.title = shown
     const dot = document.createElement('span')
-    dot.className = 'find-dot'
-    dot.setAttribute('aria-hidden', 'true')
-    dot.style.background = pcolor(row.project).dot
+    paintDisc(dot, 'find-dot', row.project, { read: true })
     const name = document.createElement('span')
     name.className = 'find-project-name'
     name.textContent = shown
@@ -10419,7 +10473,7 @@ function updateFindRow(el, row, nowMs, mac = null, grey = null) {
   const open = findRowOpen(row)
   const isNew = row.type === 'note' && Boolean(findNewIds?.has(row.id))
   const signature = JSON.stringify([row.type, row.label, row.title, row.extra, row.project,
-    row.stamp ? findAge(nowMs - row.stamp) : '', isNew, row.project ? pcolor(row.project).dot : '',
+    row.stamp ? findAge(nowMs - row.stamp) : '', isNew, row.project ? pcolor(row.project, { read: true }).slot : '',
     row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null,
     // #787: a row with no Mac chip and no grey keeps the signature it had before All
     ...(mac || grey ? [mac, grey] : [])])
@@ -11013,29 +11067,35 @@ const STATUS_LABEL = {
   blocked: 'Needs input',
 }
 
-// UX pass, slice 3: a step's mark on the Plans page, in the bar's vocabulary
-// (done, in progress, needs you, to do). Missing and not applicable keep their
-// marks. A blocked step that does not need the person (answered, set aside,
-// pinned) is a ring that says why; on an archived plan it is to do.
+// UX pass, slice 3: a step's mark on the Plans page, in the bar's states
+// (done, in progress, needs you, to do, missing, not applicable). A blocked
+// step that does not need the person (answered, set aside, pinned) is to do
+// with a label that says why; on an archived plan it is to do.
 // waitingOn names another person whose ask this is (task 4.3): the step asks, but not this reader
 function stepMark(r, needs, archived, waitingOn = null) {
   if (r.status === 'blocked' && !archived) {
-    if (needs && waitingOn !== null) return { glyph: '●', state: 'others', label: `Waiting on ${waitingOn}` }
-    if (needs) return { glyph: '●', state: 'needs', label: 'Needs you' }
+    if (needs && waitingOn !== null) return { state: 'others', label: `Waiting on ${waitingOn}` }
+    if (needs) return { state: 'needs', label: 'Needs you' }
     const later = laterReason(r)
     const why = later === 'pinned' ? 'Pinned for later'
       : later === 'snoozed' ? `Set aside until ${new Date(r.snoozed_until).toLocaleString()}`
         : 'Answered, waiting for the agent'
     const unseen = humanActedOnRow(r) && !rowPickup(r).pickedUp
-    return { glyph: '◯', state: 'todo', label: `${why}${unseen ? ' · not yet delivered' : ''}` }
+    return { state: 'todo', label: `${why}${unseen ? ' · not yet delivered' : ''}` }
   }
   const marks = {
-    done: { glyph: '✓', state: 'done', label: 'Done' },
-    partial: { glyph: '◐', state: 'progress', label: 'In progress' },
-    missing: { glyph: '×', state: 'todo', label: 'Missing' },
-    na: { glyph: '—', state: 'na', label: 'Not applicable' },
+    done: { state: 'done', label: 'Done' },
+    partial: { state: 'progress', label: 'In progress' },
+    missing: { state: 'missing', label: 'Missing' },
+    na: { state: 'na', label: 'Not applicable' },
   }
-  return marks[r.status] ?? { glyph: '○', state: 'todo', label: 'To do' }
+  return marks[r.status] ?? { state: 'todo', label: 'To do' }
+}
+
+// step 26: the mark is drawn by its state (a 16 px disc, ring or tick); it holds
+// no text, only the done tick, and says its label to a screen reader
+function stepMarkHtml(mark) {
+  return `<span class="step-mark" data-state="${mark.state}" role="img" aria-label="${esc(mark.label)}" title="${esc(mark.label)}">${mark.state === 'done' ? OK_TICK_SVG : ''}</span>`
 }
 
 // boards where the human clicked "show" on hidden done rows, overriding the
@@ -11560,10 +11620,9 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   el.open = form !== 'closed'
   const brief = form === 'brief'
   const stream = b.stream ? ` · ${esc(ownStream(b))}` : ''
-  const c = pcolor(b.project)
   const hidden = hiddenDoneCount(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
   const { states, counts, waitingOn = [] } = planStepStates(b, Date.now(), countReader())
-  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? '<span class="complete-badge">✓ complete</span>' : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
+  el.innerHTML = `<summary class="card-summary plan-line">${discHtml(b.project, 'proj-dot', displayProject(b.project), { read: archived })}<span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? `<span class="complete-badge">${OK_TICK_SVG} complete</span>` : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
   // The person's own click is the only writer of a plan's choice; the native
   // toggle never is (every programmatic open fires it). A full plan collapses (to
   // brief or closed, by the rule in planForm) and closes its open steps; any other
@@ -11655,9 +11714,9 @@ function boardEl(b, archived = false, lingering = false, section = null) {
     const who = whoHtml(b.project, r.person, r.action_agent ?? b.agent)
     tr.innerHTML = `
       <td class="row-num">${num}</td>
-      <td class="row-glyph ${r.status} step-${mark.state}"><span class="step-mark" role="img" aria-label="${esc(mark.label)}" title="${esc(mark.label)}">${mark.glyph}</span></td>
-      <td class="row-label">${esc(r.label)}${who === null ? '' : `<span class="row-label-who">${who}</span>`}</td>
-      <td class="row-note${who === null ? '' : ' has-who'}">${who === null ? '' : `<span class="row-who">${who}</span>`}${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">✓${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
+      <td class="row-glyph ${r.status} step-${mark.state}">${stepMarkHtml(mark)}</td>
+      <td class="row-label">${mark.state === 'missing' ? `<span class="row-label-line"><span class="row-label-text">${esc(r.label)}</span><span class="step-missing-word">Missing</span></span>` : esc(r.label)}${who === null ? '' : `<span class="row-label-who">${who}</span>`}</td>
+      <td class="row-note${who === null ? '' : ' has-who'}">${who === null ? '' : `<span class="row-who">${who}</span>`}${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">${OK_TICK_SVG}<span class="visually-hidden">done</span>${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
     const actionTd = document.createElement('td')
     actionTd.className = 'row-action'
     const toggle = () => {
@@ -13317,11 +13376,12 @@ async function submitItemReply(
 }
 
 // One option's pill. The compact surface (the session panel's asks, #454)
-// marks the recommendation with ★ and keeps the word for assistive technology.
+// drops the recommendation's word from sight (the tile itself is the brighter one) and keeps it
+// for assistive technology.
 function optionPillHtml(option, surface = null) {
   if (!option.recommended) return esc(option.label)
   return surface
-    ? `<span class="rec-star" aria-hidden="true">★</span>${esc(option.label)}<span class="rec-tag visually-hidden">recommended</span>`
+    ? `${esc(option.label)}<span class="rec-tag visually-hidden">recommended</span>`
     : `${esc(option.label)}<span class="rec-tag">recommended</span>`
 }
 
@@ -14532,7 +14592,7 @@ function agentLine(host, label, mark) {
   const state = document.createElement('span')
   state.className = 'agents-mark'
   if (mark.set) {
-    state.textContent = '✓'
+    state.innerHTML = OK_TICK_SVG
     state.setAttribute('role', 'img')
     state.setAttribute('aria-label', 'set up')
   } else {

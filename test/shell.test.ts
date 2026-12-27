@@ -128,10 +128,15 @@ describe('shell css', () => {
   // on the block's own explanatory comment mentioning "@media block").
   // #302 added the one other @media rule, the reduced-motion block, which is
   // not responsive and sits before this one (test/motion-css.test.ts pins it).
+  // The look's forced-colours block (the Settings switch, test/look-ink.test.ts pins it) is not
+  // responsive either, and sits before it too, with the one block that draws the search fields'
+  // clear cross while forced colours are off.
   it('has exactly one responsive @media rule, appended at EOF', () => {
     const mediaRules = css.match(/@media\s*\([^)]*\)\s*\{/g) ?? []
-    expect(mediaRules.filter((rule) => !/prefers-reduced-motion/.test(rule))).toEqual(['@media (max-width: 1279px) {'])
+    expect(mediaRules.filter((rule) => !/prefers-reduced-motion|forced-colors/.test(rule))).toEqual(['@media (max-width: 1279px) {'])
     expect(mediaRules.filter((rule) => /prefers-reduced-motion/.test(rule)).length).toBe(1)
+    expect(mediaRules.filter((rule) => /forced-colors/.test(rule))).toEqual(['@media (forced-colors: none) {', '@media (forced-colors: active) {'])
+    expect(css.search(/@media\s*\(forced-colors/)).toBeLessThan(css.indexOf('@media (max-width: 1279px)'))
     const idx = css.indexOf('@media (max-width: 1279px)')
     expect(css.search(/@media\s*\(prefers-reduced-motion/)).toBeLessThan(idx)
     expect(idx).toBeGreaterThan(-1)
@@ -457,7 +462,7 @@ describe('closed-project css (issue #32)', () => {
   })
 
   it('the compact project-menu rules live INSIDE the single @media block', () => {
-    const media = css.search(/@media\s*\(/)
+    const media = css.indexOf('@media (max-width: 1279px)')
     expect(css.indexOf('.sidebar-shell .project-disclosure', media)).toBeGreaterThan(media)
     expect(css.indexOf('.closed-projects-popover', media)).toBeGreaterThan(media)
   })

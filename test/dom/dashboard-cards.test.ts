@@ -122,6 +122,13 @@ describe('session cards carry the lanes (#304, #454)', () => {
     expect(card('mine')!.querySelector('.sc-state')?.textContent).toBe('Working')
     expect(card('mine')!.querySelector('.sc-asking')?.textContent).toBe('Asking you · 1')
     expect(card('mine')!.querySelector('.sc-plan-text')?.textContent).toBe('1/4 Cards plan')
+    // M16: the card's bar draws the plan's steps in step order, each named by data-state
+    const bar = card('mine')!.querySelector<HTMLElement>('.sc-bar')!
+    expect([...bar.children].map((el) => (el as HTMLElement).dataset['state'])).toEqual(['done', 'progress', 'missing', 'needs'])
+    expect(bar.querySelector('[data-seg]')).toBeNull()
+    expect(bar.classList.contains('runs')).toBe(false)
+    expect([...bar.children].map((el) => (el as HTMLElement).style.flexGrow)).toEqual(['1', '1', '1', '1'])
+    expect(bar.getAttribute('aria-label')).toBe('Cards plan: 1 of 4 steps done, 1 needs you, 1 in progress, 1 missing')
     expect(card('theirs')!.querySelector('.sc-plan')).toBeNull()
     expect(laneIds()).toHaveLength(1)
     // the chips count the lanes: working sessions and the attention set
@@ -131,6 +138,20 @@ describe('session cards carry the lanes (#304, #454)', () => {
     for (const heading of document.querySelectorAll('#dashboard .dashboard-card-head h2')) {
       expect(heading.textContent).not.toMatch(/\d/)
     }
+  })
+
+  it('draws a long plan on a working card as runs, not one sliver per step (M16)', async () => {
+    const d = open()
+    upsertBoard(d, { ...A, title: 'Long plan', rows: Array.from({ length: 13 }, (_, i) => ({ label: `Step ${i + 1}`, status: 'tracked' })) })
+    work(d, 'mine', 'Writing the steps')
+    await bootApp(d)
+
+    const bar = card('mine')!.querySelector<HTMLElement>('.sc-bar')!
+    expect(bar.classList.contains('runs')).toBe(true)
+    expect(bar.children).toHaveLength(1)
+    const run = bar.children[0] as HTMLElement
+    expect(run.dataset['state']).toBe('todo')
+    expect(run.style.flexGrow).toBe('13')
   })
 })
 

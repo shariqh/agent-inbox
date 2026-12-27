@@ -40,7 +40,7 @@ describe('compact project menu', () => {
     await settle()
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
     expect(name().textContent).toBe('alpha project')
-    expect(document.getElementById('projectDisclosureDot')?.getAttribute('style')).toContain('background')
+    expect(document.getElementById('projectDisclosureDot')?.dataset.slot).toMatch(/^(?:[1-6]|stone)$/)
     expect(toggle().getAttribute('aria-label')).toBe('Choose project, current alpha project')
     expect(document.activeElement).toBe(toggle())
 

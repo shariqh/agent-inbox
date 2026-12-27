@@ -17,13 +17,13 @@ Agent Inbox is one local place where those agents bring what needs a person: que
 handoffs, notes and milestones. It shows what each session is doing and what is waiting, and an
 answer typed in the app reaches the agent that asked.
 
-- **The Inbox.** Home lists the asks waiting on you, with the first one open in front. Answers,
-  snooze, pin for later, clarify and decline are all there. Find holds your answers, notes, plans
-  and finished work.
+- **The Inbox.** Home puts one ask in front, with the others queued beside it, so you answer one
+  at a time. Answers, snooze, pin for later, clarify and decline are all there. Find holds your
+  answers, notes, plans and finished work.
 - **Plans.** An agent keeps a plan as rows with a status, a next step and an outcome, and you
   answer the rows that wait on you.
-- **Sessions.** Each running session has a card with its work, its plan and a place to message it.
-  The app can also start and drive a Copilot session.
+- **Sessions.** Each running session shows its work, its plan and a place to message it. The app
+  can also start and drive a Copilot session.
 - **Agent cards.** Helper agents your chats can call, built in or added by you, each with its
   state and its recent runs.
 - **Other Macs.** Pair your own Macs over Tailscale to use this Inbox from another one.

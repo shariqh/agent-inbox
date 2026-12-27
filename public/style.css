@@ -336,7 +336,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .launch-field-hint, .launch-mode-copy { color: var(--app-muted); font-size: var(--fs-meta); }
 .launch-field input, .launch-field select, .launch-prompt { min-height: 40px; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-field-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; }
 .launch-prompt { min-height: 96px; resize: vertical; }
-.launch-modes { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--sp-2); border: 1px solid var(--app-border); border-radius: var(--radius-tile); }
+.launch-modes { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-tile); }
 .launch-mode { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-2); }
 .launch-mode .launch-mode-copy { grid-column: 2; }
 .launch-warning { margin: 0; color: var(--app-text); font-size: var(--fs-meta); }
@@ -754,9 +754,10 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
   width: max-content;
   max-width: min(280px, 80vw);
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid color-mix(in srgb, var(--app-text) 20%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-small);
   background: var(--app-surface);
+  box-shadow: var(--app-float-sm), var(--app-rim);
   color: var(--app-text);
   content: attr(data-exact);
   font-size: var(--fs-meta);
@@ -950,7 +951,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .board.archived:not(.lingering) .complete-badge, .board.archived:not(.lingering) .plan-count { color: inherit; }
 /* A plan lingering in Plans is also .archived; it keeps full strength, only the archived fold is grey. */
 .board.lingering { color: inherit; }
-.linger-badge { margin-left: var(--sp-2); font-size: var(--fs-meta); color: var(--app-text-soft); border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
+.linger-badge { margin-left: var(--sp-2); font-size: var(--fs-meta); color: var(--app-text-soft); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-raise); padding: 0 var(--sp-2); }
 
 /* ── focus + keyboard selection (spec §13) ───────────────────────────────── */
 :where(button, a, [tabindex]):focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; border-radius: var(--radius-control); }
@@ -963,12 +964,12 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
    Ambient by design: these chips are information, never attention. Nothing here
    borrows the var(--app-danger) of an urgency chip for a red CI — a failing check is the
    agent's problem, not a reason to pull the human's eye. */
-.src-chip { font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-pill); white-space: nowrap; text-decoration: none; border: 1px solid color-mix(in srgb, var(--app-text) 16%, transparent); color: var(--app-muted); }
+.src-chip { font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-pill); white-space: nowrap; text-decoration: none; border: 1px solid transparent; background: var(--app-raise); color: var(--app-muted); }
 a.src-chip:hover { color: var(--app-text); text-decoration: underline; }
-.src-chip.tone-issue { color: var(--app-muted); border-color: var(--app-border); }
-.src-chip.tone-merged { color: var(--app-muted); border-color: var(--app-border); }
+.src-chip.tone-issue { color: var(--app-muted); }
+.src-chip.tone-merged { color: var(--app-muted); }
 .src-chip.tone-good { color: var(--app-text); }
-.src-chip.tone-bad { color: color-mix(in srgb, var(--app-danger) 70%, var(--app-text)); border-color: color-mix(in srgb, var(--app-danger) 38%, transparent); }
+.src-chip.tone-bad { color: color-mix(in srgb, var(--app-danger) 70%, var(--app-text)); border-color: color-mix(in srgb, var(--app-danger) 38%, transparent); background: transparent; }
 .src-chip.tone-neutral { color: var(--app-muted); }
 .src-chip.tone-muted { color: var(--app-text-soft); }
 
@@ -987,7 +988,7 @@ a.src-chip:hover { color: var(--app-text); text-decoration: underline; }
    GitHub's hierarchy beside the source chips. Ambient like them: neutral tones
    only, never the danger colour or a blocked mark, and a stale answer is dimmed
    rather than hidden. A plan's progress bar still measures its own rows. */
-.src-chip.tone-stale { color: var(--app-muted); border-color: var(--app-border); opacity: .45; }
+.src-chip.tone-stale { color: var(--app-muted); border-color: var(--app-border); opacity: .45; background: transparent; }
 .src-sep { font-size: var(--fs-meta); color: var(--app-text-soft); }
 .src-progress { color: var(--app-muted); }
 .src-mark { display: inline-block; width: 1.1em; font-size: var(--fs-meta); text-align: center; color: var(--app-muted); }
@@ -998,7 +999,7 @@ a.src-chip:hover { color: var(--app-text); text-decoration: underline; }
 .src-child { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .src-child .src-tldr { flex: 1 1 12em; min-width: 0; }
 .src-activity { font-size: var(--fs-meta); color: var(--app-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 24em; }
-button.src-activity { padding: 0 var(--sp-2); border: 1px solid color-mix(in srgb, var(--app-text) 16%, transparent); border-radius: var(--radius-pill); background: transparent; color: var(--app-muted); font-family: inherit; cursor: pointer; }
+button.src-activity { padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-muted); font-family: inherit; cursor: pointer; }
 button.src-activity:hover { color: var(--app-text); text-decoration: underline; }
 .src-more { font-size: var(--fs-meta); color: var(--app-text-soft); }
 .board-issues { padding: 0 var(--sp-3) var(--sp-1); }
@@ -1526,7 +1527,7 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
   background: var(--app-hint);
   box-shadow: var(--app-hint-shadow);
   color: var(--app-hint-ink);
-  font: 500 var(--fs-small)/1.2 Consolas, "Courier New", Courier, monospace;
+  font: 500 var(--fs-small)/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
   text-align: center;
 }
 main { width: 100%; max-width: 1460px; margin: 0 auto; padding: 0 var(--sp-6) var(--page-end); }
@@ -1748,7 +1749,6 @@ a.link-file-action { text-decoration: none; }
 }
 .item { padding: var(--sp-3) var(--sp-4); }
 .board { padding: var(--sp-4); }
-.board-id { font-family: Consolas, "Courier New", Courier, monospace; }
 .bar { height: 5px; background: var(--app-inset); }
 .bar-fill, .board.complete .bar-fill { background: var(--app-success); }
 .complete-badge { color: var(--app-text); }
@@ -2237,7 +2237,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sp-worktree-box dt { color: var(--app-text-soft); }
 .sp-worktree-box dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .sp-worktree-box .mono, .sp-appr-title.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.sp-transcript h3 small { color: var(--app-text-soft); font-weight: 500; letter-spacing: 0; text-transform: none; }
+.sp-transcript h3 small { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 500; letter-spacing: 0; text-transform: none; }
 .sp-transcript h3:focus { outline: none; }
 .sp-transcript-box { max-height: 240px; overflow: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-2); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); }
 .sp-transcript-status { color: var(--app-muted); font-size: var(--fs-meta); }
@@ -4261,7 +4261,7 @@ body.hub-reconnecting #status { display: none; }
 .not-yours-label { font-weight: 600; }
 
 /* #787 All view: the Mac that holds a record, where two Macs' records need telling apart (public/mac.js macChips) */
-.mac-chip, .project-label-chip { display: inline-flex; flex: none; align-items: center; height: 18px; padding: 0 var(--sp-2); border: 1px solid color-mix(in srgb, var(--app-text) 16%, transparent); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 4%, transparent); color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 500; line-height: 1; white-space: nowrap; }
+.mac-chip, .project-label-chip { display: inline-flex; flex: none; align-items: center; height: 18px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 500; line-height: 1; white-space: nowrap; }
 /* A connector question's own project on its row, drawn as the Mac chip is; a long one is cut, never the title */
 .project-label-chip { max-width: 16ch; }
 .project-label-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

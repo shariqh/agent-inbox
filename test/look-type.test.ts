@@ -92,3 +92,16 @@ describe('the activity figure (S37)', () => {
     expect(app).not.toContain("setText(panel.querySelector('.dashboard-activity-total strong')")
   })
 })
+
+describe('faces and small words (leftovers)', () => {
+  it('names no typewriter face in any sheet the app ships', () => {
+    for (const { path, text } of sheetsOf()) expect(text, path).not.toMatch(/Courier/)
+  })
+  it("sets the plan id in the code face and the search key cap in the key hint's face", () => {
+    expect(rule(flat, '.board-id')).toContain('font-family: ui-monospace, SFMono-Regular, Menlo, monospace;')
+    expect(rule(flat, '.floating-search-key')).toContain('font: 500 var(--fs-small)/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;')
+  })
+  it("sizes the transcript heading's small words at meta", () => {
+    expect(rule(flat, '.sp-transcript h3 small')).toMatch(/font-size: var\(--fs-meta\);/)
+  })
+})

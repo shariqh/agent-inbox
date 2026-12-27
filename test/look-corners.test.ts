@@ -66,6 +66,7 @@ describe('insets and answer tiles at 18 (K20, K21, S26)', () => {
     ['.relay-empty', [TILE]], ['.mission-result', [TILE]], ['.setup-body pre', [TILE]], ['.agents-result.success', [TILE]],
     ['.agents-result.failure', [TILE]], ['.runtimes-result.success', [TILE]], ['.runtimes-result.failure', [TILE]],
     ['.structured-code', [TILE]], ['.ma-json-text', [TILE]], ['.guide-log', [TILE]], ['.opt-pill', [TILE, TILE]], ['.launch-modes', [TILE]],
+    ['#boards .stalled-fold > .board[data-form="full"]', [TILE]],
   ] as const)('%s takes the tile corner', (selector, want) => {
     expect(cornersOf(selector)).toEqual(want)
   })

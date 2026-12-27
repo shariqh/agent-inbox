@@ -4002,7 +4002,7 @@ body.hub-reconnecting #status { display: none; }
 #boards .stalled-fold > .board[open] { padding-inline: var(--sp-4); }
 /* the Stalled fold is a card, so an expanded plan in it takes the second step: an inset, which also marks
    where it ends now that the rules on either side of it are transparent */
-#boards .stalled-fold > .board[data-form="full"] { background: var(--app-inset); box-shadow: none; }
+#boards .stalled-fold > .board[data-form="full"] { border-radius: var(--radius-tile); background: var(--app-inset); box-shadow: none; }
 @container (max-width: 560px) {
   .plan-line { gap: var(--sp-2); }
   .plan-line .board-title { min-width: 6em; flex: 1 1 0; }

@@ -29,6 +29,7 @@ Other tests:
 - `test/look-controls.test.ts`: `look-`
 - `test/look-corners.test.ts`: `look-`
 - `test/look-depth.test.ts`: `look-`
+- `test/look-docs.test.ts`: `look-`
 - `test/look-forced.test.ts`: `look-`
 - `test/look-green.test.ts`: `.project-disc`, `look-`
 - `test/look-ink.test.ts`: `look-`

@@ -201,13 +201,13 @@ If something's off:
 
 ## What each case fails on look/1
 
-The command fails on today's app, and that is expected until release 1 fixes these. The live test
-lists each finding exactly, by combination (`TODAY` in `test/look-proof-live.test.ts`), so it passes
-on today's app and fails on any new, changed or fixed finding. When a release fixes one, take it off
-both lists. No check is loosened for them. A case may list an exception only for a pair of colours
-the owner approved, a kept dim until the proof tool's last step, or a finding a named later step
-removes; each has its reason in the case file. From `look/1-strip` on, no pull request may add a line
-to `TODAY`, and every list is empty before `look/1` reaches the default branch.
+The live test lists each finding exactly, by combination (`TODAY` and `KEPT_DIMS` in
+`test/look-proof-live.test.ts`), so it passes on today's app and fails on any new, changed or fixed
+finding, and on any line in neither list. When a release fixes one, take it off its list. No check is
+loosened for them. A case may list an exception only for a pair of colours the owner approved, or a
+kept dim (see "Dims kept on purpose"); each has its reason in the case file. No pull request may add
+a line to `TODAY`: every `TODAY` list is empty since the step that named the kept dims, and a test
+holds it.
 
 Each case has its part below, ending with the number of lines it has in `TODAY`: over every
 combination of the case, in every view, the number of different findings in each list. The live
@@ -385,23 +385,25 @@ Its exceptions, each with its reason in the case file:
 - **Colour vision, shown to the owner afterwards and kept**: orange and done green, dark, for
   green-blind eyes; orange and sand, light, in normal vision; gold and done green, light, in normal
   vision (for red-blind eyes this pair was on the list the owner was told before).
-- **Contrast and colours, a kept dim**: an answered row's disc (`.nrow.answered .project-disc`),
-  drawn at the row's .7 opacity, until the proof tool's last step.
+- **Contrast and colours, a kept dim (answered row)**: an answered row's disc
+  (`.nrow.answered .project-disc`), drawn at the row's .7 opacity.
 
-- **Contrast, the answered asks** (in cellar and attic, so not a guest's), under the answered row's
-  dim, in both states: each ask's muted chip, 3.21 and 3.85 to 1 dark, 2.78 and 3.01 to 1 light, and
-  its time, at the same ratios. In `home`, its dismiss button, 4.19 to 1 dark and 3.65 to 1 light.
+- **Contrast, the answered asks** (in cellar and attic, so not a guest's), in both states: kept dims
+  (answered row), listed in `KEPT_DIMS`. Each ask's muted chip, 3.21 and 3.85 to 1 dark, 2.78 and
+  3.01 to 1 light, and its time, at the same ratios. In `home`, its dismiss button, 4.19 to 1 dark
+  and 3.65 to 1 light.
 - **Contrast, the session panel**, in `session`, light theme: the message box's send button,
-  disabled while the box is empty, 3.54 to 1, under a disabled button's dim.
+  disabled while the box is empty, 3.54 to 1. A kept dim (disabled control), listed in `KEPT_DIMS`.
 
 With an outcome listed, Just landed is not clipped.
 
 Gone with the depth step: a tab's name in the tab strip at 1000x700, dark, in every view and both
 states (4.25 to 1), now that the sidebar stands on the page ground and its current tab is the lifted
-tile. On the new grounds the same texts still fail with other ratios, for later steps: the rail's
-quiet names (from 2.86 dark and 2.28 light), the answered asks' chips (from 2.89 and 3.63 dark, 2.66
-light), times (from 3.56 and 4.16 dark, 2.78 light) and dismiss button (from 3.78 dark and 3.24
-light), and the session panel's `Answered` tag (from 3.74 dark and 3.4 light).
+tile. On the new grounds the same texts still fail with other ratios: the rail's quiet names (from
+2.86 dark and 2.28 light) and the session panel's `Answered` tag (from 3.74 dark and 3.4 light),
+which later steps removed, and the answered asks' chips (from 2.89 and 3.63 dark, 2.66 light), times
+(from 3.56 and 4.16 dark, 2.78 light) and dismiss button (from 3.78 dark and 3.24 light), which are
+kept dims (answered row).
 
 Gone with the colour steps: the rail's quiet names at 1440x900 (3.1 to 1 dark, 2.26 to 1 light), now
 a solid grey step in place of the .5 fade; the session panel's answered ask (4.33 to 1 dark, 3.67 to 1
@@ -417,10 +419,10 @@ the ribbon's outcome key (3.26 to 1), now a drawn green dot; and its outcome mar
 drawn dots with no character. A guest finds nothing.
 
 Changed with the controls step: the session panel's disabled send button, now a quiet pill on the
-quiet fill, reads 3.54 to 1 light (from 3.74): the same button, still failing under the kept dim, for
-a later step.
+quiet fill, reads 3.54 to 1 light (from 3.74): the same button, still failing as a kept dim
+(disabled control).
 
-Lines in `TODAY`: 76.
+Lines in `TODAY`: 0.
 
 ### look-cards
 
@@ -497,12 +499,14 @@ given garden only, has no archived project: the case counts neither the fold nor
 `Archived` button, by the selector the owner's views see, and measures Home as `home`.
 
 - **Contrast, the Review queue**, in `review`, in every view: its `Back` button, disabled on the
-  first ask, 2.49 to 1 dark and 1.86 to 1 light, under a disabled button's dim.
+  first ask, 2.49 to 1 dark and 1.86 to 1 light. A kept dim (disabled control), listed in
+  `KEPT_DIMS`.
 - **Contrast, the archived projects at 1440x900**, in `archived`, light theme: the queue tools'
-  filter buttons, left open since the Review queue (3.21 to 1: the disabled `Updates` filter, under
-  a disabled button's dim).
+  filter buttons, left open since the Review queue (3.21 to 1: the disabled `Updates` filter). A
+  kept dim (disabled control), listed in `KEPT_DIMS`.
 - **Guest**: in the light theme, at both sizes, the queue tools' filter buttons, left open since the
-  Review queue (3.21 to 1), fail contrast.
+  Review queue (3.21 to 1, the disabled `Updates` filter): kept dims (disabled control), listed in
+  `KEPT_DIMS`.
 
 Gone with the depth step: in the dark theme, the fold's `1 muted` note (4.19 to 1) and its `Reopen`
 glyph (4.35 to 1), in this-mac and other-mac, now that the sidebar stands on the page ground; and
@@ -529,10 +533,10 @@ Gone with the controls step: the deck's reply box in `review`, in every combinat
 1440x900, the reply box of the ask in front (in `archived` and the guest's `home`), whose card is
 open by itself at that size: each field is 44 px now and the app counts its border when it sizes
 it. Changed with it: the deck's disabled `Back` button, now a quiet pill on the quiet fill, reads
-2.49 to 1 dark (from 1.3) and 1.86 to 1 light (from 1.21): the same button, still failing under the
-kept dim, for a later step.
+2.49 to 1 dark (from 1.3) and 1.86 to 1 light (from 1.21): the same button, still failing as a kept
+dim (disabled control).
 
-Lines in `TODAY`: 16.
+Lines in `TODAY`: 0.
 
 ### look-calm
 
@@ -586,10 +590,43 @@ The case takes the `offline` picture, sees the title read exactly "Can’t reach
 
 Lines in `TODAY`: 0.
 
+## Dims kept on purpose
+
+A kept dim is text the design draws faint on purpose, so it measures under the contrast floor and
+the tool still reports it. No step of the look removes it, so it is not in `TODAY`: the live test
+lists it by kind in `KEPT_DIMS` (`test/look-proof-live.test.ts`), each kind with its reason, and
+expects each combination to find its `TODAY` list and its kept dims exactly. The test fails on a
+kept line that is gone as it does on a new line, and on any line in neither list, so a dim that
+stops being faint leaves the list in the same change. The six kinds, with how many lines each keeps
+over every combination of every case today:
+
+- **answered row**, 72 lines: An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design's choice, not an inactive control.
+- **disabled control**, 20 lines: A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.
+- **folded section**, no line: The Later, pinned and snoozed folds (.78) and the stale fold (.6) recede on purpose, so open work leads.
+- **staged row**, no line: An answer just sent with one tap is faded while its Undo stands, so it reads as not yet landed.
+- **stale plan group head**, no line: A plan group whose source is out of date is faded, so current plans lead.
+- **stale source chip**, no line: A link to a source that is out of date is faded, so current links lead.
+
+An answered row's disc is not measured at all: `look-agents` lists it by two case exceptions
+(`.nrow.answered .project-disc`, one for contrast and one for colours), each with its reason in the
+case file, and its marks and colour pairs are taken on the discs outside an answered row.
+
+The WCAG 2.2 text (W3C Recommendation, 12 December 2024), 1.4.3 Contrast (Minimum), says in its
+Incidental exception that text or images of text that are "part of an inactive user interface
+component ... have no contrast requirement"
+(https://www.w3.org/TR/WCAG22/#contrast-minimum). That covers a disabled control: Send with an
+empty box, Back on the first ask and Updates before a first visit, each set `disabled` by
+`public/app.js`. It does not cover an answered row, a folded section, a staged row, a stale plan
+group head or the stale source chip: each is read and still used, so each dim stays the owner's
+choice, not an exemption.
+
+The owner sees one picture of each kind at the final gate (item 17 of "What only a person can
+check") and can ask for any dim to go; it then turns into an ink step in its own change.
+
 ## What only a person can check
 
 The cases above prove what the tool can reach: the page, in a real browser, with real input. These
-seventeen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
+eighteen things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
 app and with the pictures of the build under test (pictures stay out of the repository). Each says
 what to look at and why the tool cannot.
 
@@ -662,7 +699,12 @@ what to look at and why the tool cannot.
     that overflows only there is never measured; and a rect is the font's ascent and descent, not
     the glyph's ink, so an accent above a capital or an italic's overhang can leave a box that
     measures as fitting.
-17. **Forced colours on a real Windows theme**: on a Windows build, turn on a contrast theme and
+17. **Each kind of kept dim**: one picture of each kind in both themes, copied by hand from a run's
+    pictures where a case shows it (an answered ask in `look-agents` `home`, `Back` in
+    `look-dialogs` `review`), taken by hand for the rest. Why not the tool: whether a dim reads as
+    receding on purpose, and not as broken, is a judgement of the picture, and a kind that no case
+    shows has nothing to measure.
+18. **Forced colours on a real Windows theme**: on a Windows build, turn on a contrast theme and
     look at a card, the Keys sheet, a menu, the launch dialog, the hub strip's switch and a plan's
     step marks. The tool emulates one palette in Chrome.
 
@@ -698,7 +740,7 @@ combination's theme) before the page opens, and runs the same combinations as a 
   fixed in the block's rule so that nothing moves; any other is looked into before it is recorded.
 - **What it cannot see.** It emulates the one palette this Chrome has for forced colours, not a
   real Windows theme and not any other palette; and no case reaches the hub strip's switch, which
-  shows only in the desktop app's hub view. Those stay by eye (item 17 above).
+  shows only in the desktop app's hub view. Those stay by eye (item 18 above).
 
 A later piece that takes a border away runs the finder again and extends `LOST` and the block. The
 finder is a scratch script, never committed, that compares the default branch's two stylesheets

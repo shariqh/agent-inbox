@@ -54,7 +54,7 @@ describe('corners', () => {
     expect(raw).toEqual(['7px', '0 999px 999px 0'])
   })
 
-  it('a radius or size name the token file does not hold is caught, the two leaving corners among them', () => {
+  it('a radius or size name the token file does not hold is caught, the two removed corners among them', () => {
     expect(withoutRadius('var(--radius-gone)')).toBe('var(--radius-gone)')
     expect(withoutRadius('var(--radius-card)')).toBe('var(--radius-card)')
     expect(withoutRadius('var(--radius-window)')).toBe('var(--radius-window)')

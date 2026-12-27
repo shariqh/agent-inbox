@@ -1,11 +1,10 @@
-/* The Bundle suite's look. design/look-tokens.json is the source: test/look-tokens.test.ts
+/* Agent Inbox's look. design/look-tokens.json is the source: test/look-tokens.test.ts
    fails when this file and the JSON disagree on any colour, corner, spacing, type or motion value.
-   The --app-* names are this app's own; the JSON says which role drives which name. A name marked leaving
-   in the JSON is an alias or an earlier value kept until the branch it names repoints its last use. */
+   The --app-* names are this app's own; the JSON says which role drives which name. */
 :root {
   color-scheme: light;
   --gap: 16px;
-  /* Type: one scale on the system font, nothing under 11px; tag and lane are leaving. */
+  /* Type: one scale on the system font, nothing under 11px. */
   --fs-count: 11px;
   --fs-small: 12px;
   --fs-meta: 13px;
@@ -32,7 +31,7 @@
   --sp-14px: 14px;
   --sp-18px: 18px;
   --sp-22px: 22px;
-  /* Corners: the One at a time scale; card and window are leaving. */
+  /* Corners: the One at a time scale. */
   --radius-panel: 26px;
   --radius-tile: 18px;
   --radius-menu: 16px;

@@ -156,6 +156,10 @@ describe('focus and links (S15, S16)', () => {
     expect(rule(flat, '.find-field:focus-within')).toMatch(/outline: 2px solid var\(--app-focus\);/)
     expect(rule(flat, ':where(input, select, textarea, summary):where(:focus-visible)')).toBe('outline: 2px solid var(--app-focus); outline-offset: 2px;')
   })
+  it('rings a Plan flow step only when nothing inside it shows its own ring, so a tabbed-to button has one ring', () => {
+    expect(allRules(css).filter((r) => r.selector === '.mission-node:focus-within')).toEqual([])
+    expect(rule(flat, '.mission-node:focus-within:not(:has(:focus-visible))')).toBe('outline: 2px solid var(--app-focus); outline-offset: 2px;')
+  })
   it.each(['.file-link', '.structured-link'])('%s is an ink link with an underline', (selector) => {
     expect(rule(flat, selector)).toMatch(/color: var\(--app-link\);/)
     expect(rule(flat, selector)).toMatch(/text-decoration: underline/)

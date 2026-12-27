@@ -7,7 +7,7 @@ import { allRules, readLookFile, readRepo, scaleEntries, stripComments } from '.
 const css = stripComments(readRepo('public/style.css'))
 const look = readLookFile()
 
-/** A --radius-* or --fs-* use of a name the token file holds (leaving names included); no `g` flag, so `.test()` keeps no state. */
+/** A --radius-* or --fs-* use of a name the token file holds; no `g` flag, so `.test()` keeps no state. */
 const RADIUS = new RegExp(`var\\(--radius-(?:${scaleEntries(look.corners).map(([name]) => name).join('|')})\\)`)
 const SIZE = new RegExp(`var\\(--fs-(?:${scaleEntries(look.type).map(([name]) => name).join('|')})\\)`)
 const withoutRadius = (value: string): string => value.replace(new RegExp(RADIUS, 'g'), '').replace(/\b0\b/g, '').replace(/50%/g, '').replace(/\s+/g, '')
@@ -52,8 +52,10 @@ describe('corners', () => {
     expect(raw).toEqual(['7px', '0 999px 999px 0'])
   })
 
-  it('a radius or size name the token file does not hold is caught', () => {
+  it('a radius or size name the token file does not hold is caught, the two leaving corners among them', () => {
     expect(withoutRadius('var(--radius-gone)')).toBe('var(--radius-gone)')
+    expect(withoutRadius('var(--radius-card)')).toBe('var(--radius-card)')
+    expect(withoutRadius('var(--radius-window)')).toBe('var(--radius-window)')
     expect(withoutRadius('var(--radius-panel)')).toBe('')
     expect(SIZE.test('var(--fs-gone)')).toBe(false)
     expect(SIZE.test('var(--fs-ask-title)')).toBe(true)

@@ -181,10 +181,7 @@
     "seg": 3,
     "field": 20,
     "reply": 22,
-    "pill": 999,
-    "card": 12,
-    "window": 16,
-    "leaving": {"card": "look/1-corners", "window": "look/1-corners"}
+    "pill": 999
   },
   "spacing": {
     "about": "px; CSS --sp-<name>. Every margin, padding and gap is 0, 1px or one of these. The steps named by their size sit between the 4-pt steps.",

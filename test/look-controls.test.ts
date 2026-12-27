@@ -303,8 +303,14 @@ describe('counts and the segmented control (S14, S29)', () => {
   it.each(['.queue-count', '.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a 12 px count pill', (selector) => {
     expect(rule(flat, selector)).toContain('font-size: var(--fs-small);')
   })
-  it.each(['.tab:is(:hover, [aria-selected="true"]) .tab-count', '#rail .rail-badge:not(.escalated)', '.project-disclosure-toggle .project-disclosure-count'])('gives every sidebar count a fill its ground does not have: %s', (selector) => {
+  it.each(['.tab:is(:hover, [aria-selected="true"]) .tab-count', '#rail .rail-tab:is(:hover, [aria-selected="true"]) .rail-badge:not(.escalated)', '.project-disclosure-toggle .project-disclosure-count'])('gives every sidebar count a fill its ground does not have: %s', (selector) => {
     expect(rule(flat, selector)).toBe('background: var(--app-bg);')
+  })
+  it('leaves a project count at rest on its grey pill, and gives the narrow menu\'s counts the page fill', () => {
+    expect(rule(flat, '#rail .rail-badge:not(.escalated)')).toBe('')
+    expect(rule(flat, '.rail-badge')).toBe('background: var(--app-count); color: var(--app-muted); font-size: var(--fs-small);')
+    const narrow = blocks(css).find((b) => b.head.startsWith('@media (max-width: 1279px)'))!
+    expect(rule(narrow.body, '#projectDisclosure #rail .rail-badge:not(.escalated)')).toBe('background: var(--app-bg);')
   })
   it('keeps the Home badge pink over the current tile', () => {
     expect(flat.indexOf('.tab:is(:hover, [aria-selected="true"]) .tab-count {')).toBeLessThan(flat.indexOf('.tab[data-tab="dashboard"] .tab-count {'))

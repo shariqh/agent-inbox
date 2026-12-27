@@ -1216,7 +1216,9 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .rail-dot { width: 7px; height: 7px; }
 .rail-badge { background: var(--app-count); color: var(--app-muted); font-size: var(--fs-small); }
 .rail-badge.escalated { background: var(--app-accent-mark); color: var(--app-on-mark); font-weight: 600; }
-#rail .rail-badge:not(.escalated) { background: var(--app-bg); }
+/* A project count is a grey pill at rest on the sidebar's page fill; on the hovered or current tile,
+   whose fill is the count's own, it takes the page fill instead. */
+#rail .rail-tab:is(:hover, [aria-selected="true"]) .rail-badge:not(.escalated) { background: var(--app-bg); }
 .closed-fold > summary { border-top: 1px solid var(--app-border); color: var(--app-muted); opacity: 1; }
 .gear {
   display: flex;
@@ -3532,6 +3534,8 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     letter-spacing: 0;
   }
   #projectDisclosure #rail .rail-badge { position: static; flex: 0 0 auto; margin-left: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-small); line-height: 17px; }
+  /* the narrow project menu sits on the card fill, which is the count's own in light */
+  #projectDisclosure #rail .rail-badge:not(.escalated) { background: var(--app-bg); }
   #projectDisclosure #rail .rail-filter { width: 100%; flex: 0 0 auto; margin: 0 0 var(--sp-1); }
   #projectDisclosure #rail .closed-fold { width: 100%; flex: 0 0 auto; margin: 0; }
   .workspace-shell { margin-left: 0; }

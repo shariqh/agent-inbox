@@ -220,7 +220,9 @@ function familyOf(rgb, palette) {
 
 /**
  * The colours that are neither neutral nor an allowed family member. A translucent colour is judged as it
- * shows, over its settled backgrounds. One failure per path and colour, listing each property that gave it.
+ * shows, over its settled backgrounds; a translucent neutral is a veil (a shine, a shade, a hatch) with no hue
+ * of its own, so it is passed and the colour under it answers as its own sample. One failure per path and
+ * colour, listing each property that gave it.
  */
 export function offMeaning(entries, allow, palette) {
   const failures = []
@@ -233,6 +235,7 @@ export function offMeaning(entries, allow, palette) {
       continue
     }
     if (e.colour[3] === 0) continue
+    if (e.colour[3] < 1 && isNeutral(e.colour)) continue
     let shown = e.colour
     if (e.colour[3] < 1) {
       const under = settle(e.backgrounds)

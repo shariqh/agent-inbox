@@ -572,6 +572,25 @@ describe('colour meaning', () => {
     )
     expect(result).toEqual({ failures: [], unmeasured: [] })
   })
+
+  it('passes a neutral veil over a colour, and still judges the colour under it', () => {
+    const pink: RGBA = [208, 80, 127, 1]
+    // a white shine, a black shade and a grey hatch, each laid over the pink mark
+    const veils = [
+      entry({ property: 'background-image', colour: [255, 255, 255, 0.34], backgrounds: [pink] }),
+      entry({ property: 'background-image', colour: [0, 0, 0, 0.06], backgrounds: [pink] }),
+      entry({ property: 'background-image', colour: [103, 103, 103, 0.34], backgrounds: [pink] }),
+    ]
+    expect(offMeaning(veils, {}, light)).toEqual({ failures: [], unmeasured: [] })
+    // the pink under them is its own sample, and fails where nothing allows it
+    expect(offMeaning([entry({ colour: pink }), ...veils], {}, light).failures).toEqual([
+      { path: 'div > span', colour: 'pink', properties: ['background-color'] },
+    ])
+    // a veil over nothing opaque has no hue to add either
+    expect(offMeaning([entry({ colour: [255, 255, 255, 0.5], backgrounds: [[255, 255, 255, 0.5]] })], {}, light)).toEqual({ failures: [], unmeasured: [] })
+    // a translucent colour with a hue of its own is still judged as it shows
+    expect(offMeaning([entry({ colour: [208, 80, 127, 0.34], backgrounds: [[255, 255, 255, 1]] })], {}, light).failures).toHaveLength(1)
+  })
 })
 
 describe('colour vision', () => {

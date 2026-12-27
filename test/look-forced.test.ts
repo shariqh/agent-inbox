@@ -1,0 +1,98 @@
+// The forced-colours check: a forced-colours theme (Windows high contrast) paints no shadow and forces
+// every fill to Canvas, so a surface the new look drew with a shadow, a fill or a gradient instead of a
+// border has no edge there. `LOST` lists every selector that drew a border or an outline on main and
+// draws none now, sorted into families; the forced block in public/style.css gives each family one
+// edge. The lists come from a finder that compares the two stylesheets and is never committed; run it
+// again when a piece takes an edge away. jsdom never matches @media, so these tests read the sheets as text.
+import { describe, expect, it } from 'vitest'
+import { allRules, blockBody, blocks, collapse, readRepo, rule, splitSelectors, stripComments } from './look-css.js'
+
+const css = stripComments(readRepo('public/style.css'))
+const offline = stripComments(readRepo('electron/remote-offline.css'))
+const FORCED = '@media (forced-colors: active)'
+const forced = blockBody(css, FORCED)
+const narrow = blockBody(forced, '@container compact-masthead (min-width: 0px)')
+
+/** Every selector that lost its edge, by family, each in the order its forced rule lists it. */
+const LOST: Record<'surface' | 'held' | 'menu' | 'switch' | 'offline', string[]> = {
+  // cards, insets and floating things
+  surface: [
+    '#setup', '.item', '.nrow-card', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc',
+    '.stalled-fold',
+    '.card-context', '.connect-confirm', '.ma-json-text', '.mac-approval', '.rs-confirm', '.rs-made', '.sp-appr', '.sp-ask',
+    '.sp-transcript-box', '.structured-code',
+    '.launch-dialog', '.lb-panel', '.relay-panel', '.mission-panel', '.mission-detail-panel', '.search-results', '.dash-ribbon-tip',
+    '.keyboard-status', '.selection-copy-status', '.link-open-status', '.guide-sheet',
+  ],
+  // its `:focus { outline: none; }` shows no ring, so its edge stays on while it holds focus
+  held: ['.keyboard-panel'],
+  // the project menus of the narrow layout only
+  menu: ['.closed-projects-popover', '#projectDisclosure #rail'],
+  // the hub strip's switch, shown only in the desktop app's hub view, so checked by eye
+  switch: ['.hub-strip-switch', '.hub-strip-switch button'],
+  // the offline page's one button, Retry
+  offline: ['button'],
+}
+
+/** Selectors the finder prints that keep the edge they had on main, with the reason. */
+const EXCLUDED: Record<string, string> = {
+  '.board': 'the full board, `#boards .board[data-form="full"]`, keeps the 1 px top border it had on main, transparent, which forced colours paint, and had no side edges there either',
+  '.dashboard-card': '`.dashboard .dashboard-card` set `border: 0` on main',
+}
+
+/** The step marks and the logo, which keep their own colours in forced colours. */
+const MARKS = ['.step-mark', '.brand-mark']
+
+const OUTLINE = (c: string): string => `outline: 1px solid ${c} !important; outline-offset: -1px !important;`
+
+/** The heads of the blocks directly in `sheet`. */
+const heads = (sheet: string): string[] => blocks(sheet).map((b) => b.head)
+
+/** The selectors inside the first `:where( )` of `head`, or none. */
+function whereList(head: string): string[] {
+  const at = head.indexOf(':where(')
+  if (at < 0) return []
+  const open = at + ':where'.length
+  let depth = 0
+  for (let i = open; i < head.length; i++) {
+    if (head[i] === '(') depth++
+    else if (head[i] === ')' && --depth === 0) return splitSelectors(head.slice(open + 1, i))
+  }
+  return []
+}
+
+/** Every selector of `sheet`, its forced block cut out. */
+function selectorsOf(sheet: string): Set<string> {
+  const cut = blocks(sheet).filter((b) => b.head === FORCED).reverse()
+    .reduce((s, b) => s.slice(0, b.start) + s.slice(b.end), sheet)
+  return new Set(allRules(cut).flatMap((r) => splitSelectors(r.selector)))
+}
+
+describe('what lost its edge', () => {
+  it.each(Object.keys(LOST))('lists %s selectors the stylesheet holds', (name) => {
+    const list = LOST[name as keyof typeof LOST]
+    expect(list.length).toBeGreaterThan(0)
+    for (const s of list) expect(selectorsOf(name === 'offline' ? offline : css).has(s), s).toBe(true)
+  })
+  it('lists each selector once, and none of them excluded', () => {
+    const all = [...Object.values(LOST).flat(), ...Object.keys(EXCLUDED)]
+    expect(new Set(all).size).toBe(all.length)
+  })
+  it('draws each family with one rule', () => {
+    const one = (sheet: string, list: string[], body: string) => blocks(sheet).filter((b) => b.head.endsWith(':not(:focus-visible)')
+      && whereList(b.head).join() === list.join() && collapse(b.body) === body)
+    expect(one(forced, LOST.surface, OUTLINE('CanvasText'))).toHaveLength(1)
+    expect(one(forced, LOST.switch, OUTLINE('ButtonBorder'))).toHaveLength(1)
+    expect(one(narrow, LOST.menu, OUTLINE('CanvasText'))).toHaveLength(1)
+    expect(rule(forced, LOST.held[0]!)).toBe(OUTLINE('CanvasText'))
+    expect(rule(blockBody(offline, FORCED), 'button:not(:focus-visible)')).toBe('outline: 1px solid ButtonBorder; outline-offset: -1px;')
+  })
+  it('is the one forced block, before the width query, and the offline page has one', () => {
+    expect(css.match(/@media \(forced-colors: active\)/g)).toHaveLength(1)
+    expect(css.indexOf(FORCED)).toBeLessThan(css.indexOf('@media (max-width: 1279px)'))
+    expect(offline.match(/@media \(forced-colors: active\)/g)).toHaveLength(1)
+  })
+  it('keeps every pseudo-element out of :where()', () => {
+    for (const h of [...heads(forced), ...heads(narrow)]) expect(whereList(h).filter((s) => s.includes('::')), h).toEqual([])
+  })
+})

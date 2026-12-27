@@ -356,8 +356,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   Checking…, Running for unslop and unslop-code / Reachable for request-post, Not running, Unreachable, Not an
   agent card, Card does not match this build, Endpoint not accepted, and Added for an agent the
   add command wrote; an ink dot for up, a hollow ink3 ring for unchecked, checking, not running and
-  added, and an ink2 dot for the rest (never the attention colour); the state words are ink2. Below the grid, "1
-  entry in mesh.json is not valid: …" with the server's `othersFix`.
+  added, and an ink2 dot for the rest (never the attention colour); the state words are ink2.
+  Below the grid, "1 entry in mesh.json is not valid: …" with the server's `othersFix`.
   **An agent's page**: pressing a card opens it in the tab in the grid's place (one slot, replaced
   by the next agent), moves focus to **← Agent cards** and calls `reloadAndPaint()` once; it
   posts no check. **← Agent cards**, or Escape when focus is not in a field, goes back to the

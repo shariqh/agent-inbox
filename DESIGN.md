@@ -35,8 +35,9 @@ and 3).
 Each colour means one thing:
 
 - **Pink** means only "needs you": the logo, waiting counts, the "Needs you" and "Asking you"
-  pills, the waiting plan step, the open-ask rail and the dot before "waiting on you". It is never
-  words and never a card fill. A waiting count is `--app-on-mark` on the pink mark in both themes.
+  pills and the waiting plan step; the open-ask rail (release 5) and the dot before "waiting on
+  you" (release 6) come later. It is never words and never a card fill. A waiting count is
+  `--app-on-mark` on the pink mark in both themes.
 - **A project's hue** means that project: lettered discs, working dots and chips, timeline pills
   (drawn as quiet bars), the by-project bar, and a project's 24-hour bars and by-tool steps. It is
   never a plan mark, words, a card fill, a border or a button. Slots 1 to 6 go to projects in
@@ -63,7 +64,7 @@ words, and a destructive one keeps red words.
 | Ink, ink2, ink3 (`--app-text`, `--app-muted`, `--app-text-soft`) | `#F1F1F1`, `#B4B4B4`, `#989898` | `#1B1B1B`, `#525252`, `#676767` | Words, strongest first; focus (`--app-focus`) and links (`--app-link`) are ink |
 | Figure unit (`--app-figure-unit`) | `#8A8A8A` | `#707070` | A display figure's grey units |
 | Primary, onPrimary (`--app-primary`, `--app-on-primary`) | `#F1F1F1`, `#181818` | `#1B1B1B`, `#FFFFFF` | A primary button |
-| Pink mark (`--app-accent-mark`) | `#EB84BB` | `#D0507F` | The logo, waiting counts, the open-ask rail |
+| Pink mark (`--app-accent-mark`) | `#EB84BB` | `#D0507F` | The logo, waiting counts, the waiting plan step; the open-ask rail from release 5 |
 | Pink (`--app-accent`, `--app-attention`) | `#EB84BB` | `#A63864` | The suite's accent, kept for the suite; no rule draws with it |
 | Soft pink (`--app-accent-soft`) | `#4F253C` | `#FCDFE9` | The fill of "Needs you" and "Asking you" pills |
 | Green (`--app-success`) | `#7BC27E` | `#4D9351` | Done and landed marks |
@@ -139,7 +140,7 @@ Find's row and chip sizes) is a named layout variable on a 4px multiple, listed 
 - Corners come from the `--radius-*` scale above: panels, cards and lists 26px; insets and
   answer tiles 18; menus 16; result rows 14; controls and rows 12; answer keys 11; the logo and
   tips 10; hint keys 7; timeline pills 6; plan segments 3; fields 20 (22 beside a tall pill);
-  pills 999. `50%` stays for discs, dots and a toggle's knob, and the guide sheet is square.
+  pills 999. `50%` stays for discs, dots and round icon buttons, and the guide sheet is square.
 - Cards sit one step above the page (`--app-surface` on `--app-bg`) with no hairline and no
   shadow; in light a card keeps a 4.5% ring (`--app-card-ring`). Insets (`--app-inset`) are a
   second step.
@@ -148,7 +149,7 @@ Find's row and chip sizes) is a named layout variable on a 4px multiple, listed 
 - Floating things take one deep soft shadow with a rim: menus, popovers, tips and search results
   `--app-float-sm`, dialogs and the Keys sheet `--app-float`, each with `--app-rim`; the guide
   sheet takes `--app-sheet-shadow`. Every scrim is `--app-scrim` with `--app-scrim-filter`. Never
-  a coloured halo.
+  a coloured glow.
 - The selected queue row and the rail's current page are neutral lifted tiles
   (`--app-row-selected`, `--app-rail-current`), never pink.
 - Each card has one bright element: the main pill, or on an ask the recommended answer, whose key
@@ -162,7 +163,7 @@ Find's row and chip sizes) is a named layout variable on a 4px multiple, listed 
   (`--app-edge`); not needed a thin edge-grey line (`--app-na-line`); missing a red edge on a red
   dot row (`--app-danger`, `--app-missing-dots`), and the step's row says "Missing" in red. A
   step's 16px step mark is a disc: done solid green with a tick, partly done half green
-  (`--app-half`), needs you pink with a soft pink halo, missing red dots in a red ring, and any
+  (`--app-half`), needs you pink in a soft pink ring, missing red dots in a red ring, and any
   other step an empty edge ring.
 - No gradient as a surface fill, wash or glow. Only key caps (`--app-key`, `--app-key-rec`,
   `--app-hint`), the logo (`--app-logo-shine`) and the rail badge (`--app-badge-shine`) shine.
@@ -274,7 +275,7 @@ next paint.
 step (a row neither done nor na), from the plans already loaded. A row shows the plan's
 title (on one line, the whole of it in its tooltip), its project's dot and name with All
 projects, a bar of done out of countable steps with the numbers beside it ("7/15"), the
-rows waiting on you in pink ("2 need you", only above 0), and when the plan last changed,
+rows waiting on you in ink ("2 need you", only above 0), and when the plan last changed,
 with the exact time in its tooltip. The numbers are the ones the Working card's plan bar
 and the Plans tab show. Plans with a row waiting on you come first, then the newest change;
 the order holds while the pointer or keyboard focus is in the lane, as the session lanes' does. Six
@@ -409,8 +410,9 @@ pointers, and trackpad momentum survive polling.
 - Color is always paired with text, glyph, position, or shape.
 - Green always has a tick or a word, pink a count, words or a dot, and a project's hue its name.
 - Under forced colours, cards, insets, menus and floating panels keep a 1px outline in `CanvasText`,
-  switches and the offline page's button in `ButtonBorder`, because the system removes the fills
-  and shadows that draw their edges; focus rings take `Highlight`.
+  the Mac switch and the offline page's button in `ButtonBorder`, because the system removes the
+  fills and shadows that draw their edges; the Settings switch falls back to the system checkbox,
+  and focus rings take `Highlight`.
 - Body and secondary text meet WCAG AA in both themes.
 - Controls retain visible focus and truthful disabled/refusal states.
 - Touch targets in the mobile action footer are at least 44px high.

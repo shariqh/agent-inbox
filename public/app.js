@@ -10,7 +10,7 @@ import {
   countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
 } from '/attention.js'
 import { DEFAULT_TAB, TAB_IDS, tabCounts } from '/tabs.js'
-import { projectColor } from '/colors.js'
+import { knownProjectColor, projectColor } from '/colors.js'
 import {
   PRESS_GRACE_MS, SCROLL_IDLE_MS, pressHeld, scrollActive, shouldDeferRender,
   suspendHint, pinOrder, reconcileOpenRow, pollMaySkipPaint, sameInputs, draftInUse, recentInput,
@@ -7172,18 +7172,24 @@ const themeName = () => document.documentElement.dataset.theme === 'dark' ? 'dar
 // One colour slot per project key, kept in this view's storage and painted by
 // the stylesheet, so the theme no longer changes the answer. The letter is that
 // of the name a person reads: the connector key shown as "Duet" has the letter d.
-const pcolor = (name) => ({ ...projectColor(name, localStorage), letter: projectColor(displayProject(name)).letter })
+// Issue 844: only a place that shows current work hands a slot out. Find and
+// history pass { read: true }: they read the stored slot, or draw stone, and
+// store nothing.
+const pcolor = (name, { read = false } = {}) => ({
+  ...(read ? knownProjectColor : projectColor)(name, localStorage),
+  letter: projectColor(displayProject(name)).letter,
+})
 
 // A project's mark is a lettered disc, painted by its slot (style.css `.project-disc` and
 // `[data-slot]`). It is hidden from speech: the name beside it, or its title, says the project.
-function discHtml(project, className, title = '') {
-  const { slot, letter } = pcolor(project)
+function discHtml(project, className, title = '', { read = false } = {}) {
+  const { slot, letter } = pcolor(project, { read })
   return `<span class="${className} project-disc" data-slot="${slot}" aria-hidden="true"${title ? ` title="${esc(title)}"` : ''}>${esc(letter)}</span>`
 }
 
 // The same disc on a node the page keeps. With no project (All, an unknown row) it is the
 // plain `className` dot, with no slot and no letter. Only a changed value is written.
-function paintDisc(el, className, project) {
+function paintDisc(el, className, project, { read = false } = {}) {
   el.style.removeProperty('background')
   if (!project) {
     if (el.className !== className) el.className = className
@@ -7191,7 +7197,7 @@ function paintDisc(el, className, project) {
     setText(el, '')
     return
   }
-  const { slot, letter } = pcolor(project)
+  const { slot, letter } = pcolor(project, { read })
   if (el.className !== `${className} project-disc`) el.className = `${className} project-disc`
   setAttr(el, 'data-slot', slot)
   setAttr(el, 'aria-hidden', 'true')
@@ -7561,7 +7567,8 @@ function railRowEl(e, { withFilter, closed = false }) {
   b.setAttribute('aria-label', e.label)
   const dot = document.createElement('span')
   // the collapsed sidebar hides the name; the button's title and label still carry it
-  paintDisc(dot, e.key === '__all__' ? 'rail-dot all' : 'rail-dot', e.key === '__all__' || e.unknown ? null : e.key)
+  // an archived row reads its slot: only current work hands one out (issue 844)
+  paintDisc(dot, e.key === '__all__' ? 'rail-dot all' : 'rail-dot', e.key === '__all__' || e.unknown ? null : e.key, { read: closed })
   const name = document.createElement('span')
   name.className = 'rail-name'
   // The long-rail filter keeps canonical names so search results stay exact;
@@ -7853,7 +7860,7 @@ function closedProjectEntryEl(entry) {
   peek.setAttribute('aria-pressed', String(projectFilter === entry.key))
 
   const dot = document.createElement('span')
-  paintDisc(dot, 'rail-dot', entry.unknown ? null : entry.key)
+  paintDisc(dot, 'rail-dot', entry.unknown ? null : entry.key, { read: true })
   const name = document.createElement('span')
   name.className = 'closed-project-name'
   name.textContent = railLabel(entry.label, 'narrow')
@@ -8016,8 +8023,12 @@ function renderRail() {
   )
   // the theme stays in the signature, so a theme switch an idle page held back still rebuilds it (#298)
   const th = themeName()
+  // each drawn row's slot, so a slot another window changed or a repair moved repaints the rail
+  const slotOf = (e, read) => e.key === '__all__' || e.unknown ? '' : pcolor(e.key, { read }).slot
   const sig = JSON.stringify([closedEntries, tablet ? null : foldOpen,
     entries,
+    entries.map((e) => slotOf(e, false)),
+    closedEntries.map((e) => slotOf(e, true)),
     projectFilter,
     th,
     withFilter,
@@ -10423,7 +10434,7 @@ function fillFindMain(main, row, nowMs, mac = null, lastRead = null) {
     const shown = itemProjectLabel({ project: row.project, relay_project: row.entity?.relay_project })
     project.title = shown
     const dot = document.createElement('span')
-    paintDisc(dot, 'find-dot', row.project)
+    paintDisc(dot, 'find-dot', row.project, { read: true })
     const name = document.createElement('span')
     name.className = 'find-project-name'
     name.textContent = shown
@@ -10462,7 +10473,7 @@ function updateFindRow(el, row, nowMs, mac = null, grey = null) {
   const open = findRowOpen(row)
   const isNew = row.type === 'note' && Boolean(findNewIds?.has(row.id))
   const signature = JSON.stringify([row.type, row.label, row.title, row.extra, row.project,
-    row.stamp ? findAge(nowMs - row.stamp) : '', isNew, row.project ? pcolor(row.project).slot : '',
+    row.stamp ? findAge(nowMs - row.stamp) : '', isNew, row.project ? pcolor(row.project, { read: true }).slot : '',
     row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null,
     // #787: a row with no Mac chip and no grey keeps the signature it had before All
     ...(mac || grey ? [mac, grey] : [])])
@@ -11611,7 +11622,7 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   const stream = b.stream ? ` · ${esc(ownStream(b))}` : ''
   const hidden = hiddenDoneCount(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
   const { states, counts, waitingOn = [] } = planStepStates(b, Date.now(), countReader())
-  el.innerHTML = `<summary class="card-summary plan-line">${discHtml(b.project, 'proj-dot', displayProject(b.project))}<span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? `<span class="complete-badge">${OK_TICK_SVG} complete</span>` : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
+  el.innerHTML = `<summary class="card-summary plan-line">${discHtml(b.project, 'proj-dot', displayProject(b.project), { read: archived })}<span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? `<span class="complete-badge">${OK_TICK_SVG} complete</span>` : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
   // The person's own click is the only writer of a plan's choice; the native
   // toggle never is (every programmatic open fires it). A full plan collapses (to
   // brief or closed, by the rule in planForm) and closes its open steps; any other

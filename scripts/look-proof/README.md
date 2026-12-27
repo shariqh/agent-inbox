@@ -223,18 +223,23 @@ The findings below hold in all three views.
 
 Each finding is named with the state it shows in, which is also the picture to find it in: `home`
 (the first picture, measured over the whole page), `details` (the board row's card with its Details
-open), `more` (the same card with its More open instead) and `hover` (the same card with More closed
-again and the pointer on its plain answer, `Wait`, measured for contrast). A measure of the card
+open), `more` (the same card with its More open instead), `decline-hover` (More alone, with the
+pointer on its `Decline`, measured for contrast), `hover` (the card with More closed again and the
+pointer on its plain answer, `Wait`, measured for contrast), `send-hover` (the card's reply row
+alone, with the pointer on `Send`, measured for contrast), `rec-hover` (the card with the pointer on
+its recommended answer, `Order now`, measured for contrast; the case then sees that answer numbered
+(`[data-shortcut]`) while keys are hidden, and the picture shows whether its cap is drawn, since the
+cap is a pseudo-element the tool does not see) and `keys-shown` (the card with keys shown, measured
+for contrast).
+Keys are shown with `F` and hidden again with Escape, and counted hidden, not with the top bar's
+`Show keys` button: at 1000x700 the page has scrolled the card into view and the button lies under
+the masthead, where no press can reach it. A measure of the card
 alone would pass with both closed, since the card's own text and controls are always shown, so the
 case sees each one `[open]` before its picture and counts Details closed again before it opens More,
 and More closed again before the hover.
 
-- **Contrast**: nothing.
-- **Clipping**: the board row's card, wherever it is open: its reply box (`textarea.reply-input`),
-  36 px of content in 34 px, in `details` and `more` at both sizes, and in `home` at 1440x900, where
-  that card is open by itself.
-- **Holding still**: the fence and tomatoes asks move up 0.9 px when the soil ask opens, and stay
-  there through the three polls, in every combination (between the `home` and `open` pictures).
+- **Contrast, clipping and holding still**: nothing, in every state, including the four the controls
+  step added (`decline-hover`, `send-hover`, `rec-hover`, `keys-shown`).
 
 Gone with the depth step: the sidebar's tab strip at 1000x700 (a tab's count, 3.54 to 1 dark and
 4.41 to 1 light, and a tab's name in the dark theme, 4.25 to 1), now that the sidebar stands on the
@@ -257,7 +262,14 @@ key (`●`, 3.26 to 1 light, in `home` at 1000x700), now a drawn green dot with 
 the empty `Just landed` list fits its 60 px row now that it holds no 110 px floor, so the list holds
 60 px in 60 and the card 90 in 90.
 
-Lines in `TODAY`: 54.
+Gone with the controls step: the board row's reply box (`textarea.reply-input`), 36 px of content in
+34 px, in `details` and `more` at both sizes and in `home` at 1440x900, where that card is open by
+itself, now that the field is 44 px and the app counts its 2 px of border when it sizes it; and the
+fence and tomatoes asks, which moved up by 3.9 px when the soil ask opened and stayed there through
+the three polls, in every combination, now that the board row's `Plan` glyph keeps a line height of
+1 and no longer makes the row taller while it shows.
+
+Lines in `TODAY`: 0.
 
 ### look-plans
 
@@ -266,17 +278,18 @@ case's `storage`), and an archived plan, `Autumn plan`. The case opens the plan 
 its summary and sees one step of each status before it measures. Each finding is named with its
 state: `plans` (the plan full), `step` (the in-progress step's detail open), `answers` (the answers
 of `Order seeds`, a step waiting on the reader, open too), `answer-hover` (the pointer on its plain
-answer, `Wait`, measured for contrast only), `archived` (the archived plans open) and `flow` (Plan
-flow open over the page). Every state but `flow` is measured over the whole page, and a step's
-panel stays open once opened, so most findings repeat from one state to the next. Plan flow covers
+answer, `Wait`, measured for contrast only), `rec-hover` (the pointer on its recommended answer,
+`Order now`, with the open panel measured alone for contrast), `keys-shown` (keys shown with `F`,
+the open panel measured alone for contrast, then hidden with Escape), `archived` (the archived plans open)
+and `flow` (Plan flow open over the page). Every state but `rec-hover`, `keys-shown` and `flow` is
+measured over the whole page, and a step's panel stays open once opened, so most findings repeat
+from one state to the next. Plan flow covers
 the page with a scrim, so `flow` measures Plan flow alone (`#missionbox`, which holds its scrim, its
 dialog and its step detail): the page under it cannot be used, and the state before measured it. In
 the guest view the owner's approval step, `Approve the budget`, is someone else's
 (`tr.board-row.waits-other`); the owner's views count none.
 
-- **Contrast**: nothing.
-- **Clipping**: the open panel's reply box (`textarea.reply-input`) in `step`, `answers` and
-  `archived`.
+- **Contrast and clipping**: nothing, in every state, including `rec-hover` and `keys-shown`.
 
 Measured alone, Plan flow overlaps nothing.
 
@@ -298,7 +311,11 @@ Gone with the type step: in the guest view at 1000x700, each step's note, which 
 is (`td.row-note.has-who`), in every state but `answer-hover` and `flow` (15 lines in each theme),
 now that the guest's who column is 12em under 1280 px and holds the name.
 
-Lines in `TODAY`: 36.
+Gone with the controls step: the open panel's reply box (`textarea.reply-input`) in `step`, `answers`
+and `archived`, in every combination, now that the field is 44 px and the app counts its border when
+it sizes it.
+
+Lines in `TODAY`: 0.
 
 ### look-find
 
@@ -338,7 +355,7 @@ Both states are measured over the whole page.
   dim, in both states: each ask's muted chip, 3.21 and 3.85 to 1 dark, 2.78 and 3.01 to 1 light, and
   its time, at the same ratios. In `home`, its dismiss button, 4.19 to 1 dark and 3.65 to 1 light.
 - **Contrast, the session panel**, in `session`, light theme: the message box's send button,
-  disabled while the box is empty, 3.74 to 1.
+  disabled while the box is empty, 3.54 to 1, under a disabled button's dim.
 
 With an outcome listed, Just landed is not clipped.
 
@@ -361,6 +378,10 @@ Gone with the green step, in the light theme, in every view and both states: eac
 Just landed (`button.dashboard-outcome::after`, 3.26 to 1), now a drawn green tick at the row's end;
 the ribbon's outcome key (3.26 to 1), now a drawn green dot; and its outcome marks (3.35 to 1), now
 drawn dots with no character. A guest finds nothing.
+
+Changed with the controls step: the session panel's disabled send button, now a quiet pill on the
+quiet fill, reads 3.54 to 1 light (from 3.74): the same button, still failing under the kept dim, for
+a later step.
 
 Lines in `TODAY`: 76.
 
@@ -399,9 +420,11 @@ Lines in `TODAY`: 0.
 
 Settings and the sheets, with one ask in garden, in all three views, which find the same. The case
 presses the gear and sees Settings shown before the `settings` picture, then presses the guide button
-in Settings' heading and sees the guide sheet before the `guide` picture. It closes the sheet with
+in Settings' heading and sees the guide sheet before the `guide` picture; between the two, with the
+pointer on the guide button, it measures that button alone for contrast (`guide-hover`). It closes the sheet with
 its close button and Settings with the gear, counting each closed, then presses `Keyboard` and sees
-the keyboard sheet before the `keys` picture, and closes it with Escape. Last it types `soil` in the
+the keyboard sheet before the `keys` picture, measures the sheet again for contrast with the pointer
+on its `Show keys on this screen` button (`keys-hover`), and closes it with Escape. Last it types `soil` in the
 top bar's search, waits one poll, as Find does, and sees the ask in the results before the `search`
 picture. `settings` is measured over Settings' own panel (`#setup`: its heading, the guide button,
 its groups and their rows), the page heading it names (`#topbar .page-heading`, "Agent Inbox" over
@@ -437,13 +460,10 @@ given garden only, has no archived project: the case counts neither the fold nor
 `Archived` button, by the selector the owner's views see, and measures Home as `home`.
 
 - **Contrast, the Review queue**, in `review`, in every view: its `Back` button, disabled on the
-  first ask, 1.3 to 1 dark and 1.21 to 1 light.
+  first ask, 2.49 to 1 dark and 1.86 to 1 light, under a disabled button's dim.
 - **Contrast, the archived projects at 1440x900**, in `archived`, light theme: the queue tools'
   filter buttons, left open since the Review queue (3.21 to 1: the disabled `Updates` filter, under
   a disabled button's dim).
-- **Clipping**: the deck's reply box in `review`, in every combination. At 1440x900, in
-  `archived` and in the guest's `home`, the reply box of the ask in front, whose card is open by
-  itself at that size, as on Home.
 - **Guest**: in the light theme, at both sizes, the queue tools' filter buttons, left open since the
   Review queue (3.21 to 1), fail contrast.
 
@@ -468,7 +488,14 @@ clipped while empty, in `archived` and the guest's `home` at 1440x900 and in the
 1000x700: the empty `Just landed` list fits its 60 px row now that it holds no 110 px floor, so the
 list holds 60 px in 60 and the card 90 in 90.
 
-Lines in `TODAY`: 34.
+Gone with the controls step: the deck's reply box in `review`, in every combination, and, at
+1440x900, the reply box of the ask in front (in `archived` and the guest's `home`), whose card is
+open by itself at that size: each field is 44 px now and the app counts its border when it sizes
+it. Changed with it: the deck's disabled `Back` button, now a quiet pill on the quiet fill, reads
+2.49 to 1 dark (from 1.3) and 1.86 to 1 light (from 1.21): the same button, still failing under the
+kept dim, for a later step.
+
+Lines in `TODAY`: 16.
 
 ### look-calm
 

@@ -53,7 +53,7 @@ describe('option details (UX ask, point 2)', () => {
     expect(rule(`${scope} .options:not(.comparing) .opt-detail`)).toBe('')
     expect(rule(`${scope} .opt-detail`)).toMatch(/display:\s*block/)
     expect(rule(`${scope} .opt-detail`)).toMatch(/font-size:\s*var\(--fs-body\)/)
-    expect(rule(`${scope} .opt-pill`)).toMatch(/min-height:\s*44px;[^}]*font-size:\s*var\(--fs-lead\);[^}]*font-weight:\s*600/)
+    expect(rule(`${scope} .opt-pill`)).toMatch(/min-height:\s*48px;[^}]*font-size:\s*var\(--fs-lead\);[^}]*font-weight:\s*600/)
     expect(block).not.toMatch(/\.sp-ask/)
   })
 
@@ -268,7 +268,7 @@ describe('the answer area (UX ask, point 3)', () => {
     expect(buttonLabelled('I’ve done my part', replyRow)?.className).toBe('handled-btn')
     // where it is drawn is where it is in the DOM: no rule reorders the line
     expect(rule('.reply-row > .handled-btn:not(.undo-btn)')).not.toMatch(/order:/)
-    expect(rule('.reply-row > .handled-btn:not(.undo-btn)')).toMatch(/background:\s*var\(--app-text\)/)
+    expect(rule('.reply-row > .handled-btn:not(.undo-btn)')).toMatch(/background:\s*var\(--app-primary\)/)
   })
 
   it('keeps the undo of I’ve done my part after Send', async () => {
@@ -321,7 +321,7 @@ describe('the answer area (UX ask, point 3)', () => {
     const actions = row(id)!.querySelector('.nrow-card-compose > .actions')!
     expect([...actions.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Resolve', 'Dismiss', 'Note'])
     expect(actions.querySelector('[data-shortcut-id="resolve"]')).not.toBeNull()
-    expect(rule(':is(.lb-card > .card, .nrow-card-compose) > .actions button')).toMatch(/border-color:\s*transparent/)
+    expect(rule(':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm)')).toMatch(/border-color:\s*transparent/)
   })
 })
 
@@ -526,7 +526,7 @@ describe('the inspector head (UX ask, point 6)', () => {
 describe('shortcut tiles (UX ask, point 7)', () => {
   const keysShown = () => document.documentElement.classList.contains('keys-shown')
 
-  it('draws no tile at rest and every tile while Show keys is on, the shortcuts decorated either way', async () => {
+  it('draws the answer tiles at rest and every other tile only while Show keys is on, the shortcuts decorated either way', async () => {
     db = freshDb()
     const id = question(db)
     attachStylesheet()
@@ -534,7 +534,7 @@ describe('shortcut tiles (UX ask, point 7)', () => {
     await showInbox()
     click(row(id))
     await settle()
-    expect(rule(':root:not(.keys-shown) [data-shortcut]::after')).toMatch(/display:\s*none/)
+    expect(rule(':root:not(.keys-shown) [data-shortcut]:not(.opt-pill)::after')).toMatch(/display:\s*none/)
     expect(rule(':root:not(.keys-shown) .floating-search-key')).toMatch(/display:\s*none/)
     expect(keysShown()).toBe(false)
     const pills = [...row(id)!.querySelectorAll('.opt-pill')]

@@ -88,6 +88,10 @@ const SMALL_TYPE: Record<string, SmallKind> = {
   '#projectDisclosure #rail .rail-badge': 'count pill',
   '.project-disclosure-count': 'count pill',
   '.relay-count': 'count pill',
+  '.queue-count': 'count pill',
+  '.sp-approval-count': 'count pill',
+  '.sp-asks-count': 'count pill',
+  '.plan-section-count': 'count pill',
   '.landed-count': 'count pill',
   '.floating-search-key': 'hint key',
   '[data-shortcut]::after, .keyboard-panel kbd': 'hint key',
@@ -166,11 +170,12 @@ describe('buttons', () => {
     expect(bad).toEqual([])
   })
 
-  it('a secondary button draws its edge with the outline token, and the outline token is not a text field edge', () => {
+  it('a secondary button draws no visible outline, and no rule reads the outline token', () => {
     for (const selector of ['.secondary-btn', '.opt-pill', '.copy-btn', '.updates-actions button']) {
       const rule = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
-      expect(rule, selector).toMatch(/border(?:-color)?:[^;]*var\(--app-outline\)/)
+      expect(rule, selector).toMatch(/border(?:-color)?:[^;]*transparent/)
     }
+    expect(css).not.toMatch(/--app-outline\b/)
   })
 })
 

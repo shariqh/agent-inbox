@@ -128,7 +128,7 @@ describe('chosen states and links in ink (K11, S16)', () => {
     const readers = allRules(css).filter((r) => r.selector !== ':root' && r.selector !== ':root[data-theme="dark"]' && /var\(--app-accent-soft\)/.test(r.body)).map((r) => r.selector)
     expect(readers.filter((selector) => !SOFT.includes(selector))).toEqual([])
   })
-  it.each(['.settings-tab[aria-selected="true"]', '.settings-segment input:checked + span', '.header-toggle.active', '.sp-option.rec'])('%s is ink words on the inset fill', (selector) => {
+  it.each(['.settings-tab[aria-selected="true"]', '.header-toggle.active', '.sp-option.rec'])('%s is ink words on the inset fill', (selector) => {
     expect(rule(flat, selector)).toMatch(/background: var\(--app-inset\);[^}]*color: var\(--app-text\);/)
   })
   it('underlines the Settings links in ink, and Remove is red', () => {
@@ -184,8 +184,8 @@ describe('the Settings switch and selection (S17, S18)', () => {
 })
 
 describe('dimmed words as grey steps (S19)', () => {
-  const ink2 = ['.lb-row-card .lb-context', '.wait-stop-note', '.reply-context', '.detail, .annotation', '.board-table .row-note', '.row-context-body', '.src-chip', '.src-tldr', '.src-activity', 'button.src-activity']
-  const ink3 = ['.meta', '.empty', '.rec-tag', '.board-meta', '.bar-label', '.board-table .row-num', '.nrow-asked', '.prog-secondary', '.src-chip.tone-muted', '.card-source-label', '.src-sep', '.src-more', '.reply-source', '.setup-hint']
+  const ink2 = ['.lb-row-card .lb-context', '.wait-stop-note', '.reply-context', '.detail, .annotation', '.board-table .row-note', '.row-context-body', '.src-chip', '.src-tldr', '.src-activity', 'button.src-activity', '.rec-tag']
+  const ink3 = ['.meta', '.empty', '.board-meta', '.bar-label', '.board-table .row-num', '.nrow-asked', '.prog-secondary', '.src-chip.tone-muted', '.card-source-label', '.src-sep', '.src-more', '.reply-source', '.setup-hint']
   it.each(ink2)('%s is ink2 at full opacity', (selector) => {
     expect(rule(flat, selector)).toContain('color: var(--app-muted);')
     expect(rule(flat, selector)).not.toMatch(/opacity:/)
@@ -206,8 +206,8 @@ describe('dimmed words as grey steps (S19)', () => {
     expect(rule(flat, '.board.archived:not(.lingering) .complete-badge, .board.archived:not(.lingering) .plan-count')).toBe('color: inherit;')
     expect(allRules(css).filter((r) => /\.board\.archived \.(?:complete-badge|plan-count)/.test(r.selector))).toEqual([])
   })
-  it('keeps the recommended word full strength on the filled answer pill', () => {
-    expect(rule(flat, ':is(.nrow-card-compose, .lb-card, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag')).toBe('color: inherit;')
+  it('keeps the recommended word ink2 on the recommended tile', () => {
+    expect(rule(flat, ':is(.nrow-card-compose, .lb-card, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag')).toBe('color: var(--app-muted);')
   })
 })
 

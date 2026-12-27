@@ -5767,9 +5767,12 @@ const REPLY_EDITOR_MAX_HEIGHT = 160
 
 function resizeReplyEditor(editor) {
   editor.style.height = 'auto'
-  const naturalHeight = editor.scrollHeight
-  if (naturalHeight > 0) editor.style.height = `${Math.min(naturalHeight, REPLY_EDITOR_MAX_HEIGHT)}px`
-  editor.style.overflowY = naturalHeight > REPLY_EDITOR_MAX_HEIGHT ? 'auto' : 'hidden'
+  // The field is border-box with a 1 px border (S33), and scrollHeight leaves the border out, so
+  // the border is added back; without it the text box is 2 px short and clips its last line.
+  const border = Math.max(0, editor.offsetHeight - editor.clientHeight)
+  const wanted = editor.scrollHeight + border
+  if (editor.scrollHeight > 0) editor.style.height = `${Math.min(wanted, REPLY_EDITOR_MAX_HEIGHT)}px`
+  editor.style.overflowY = wanted > REPLY_EDITOR_MAX_HEIGHT ? 'auto' : 'hidden'
 }
 
 function bindReplyEditor(editor, submit) {
@@ -13337,11 +13340,12 @@ async function submitItemReply(
 }
 
 // One option's pill. The compact surface (the session panel's asks, #454)
-// marks the recommendation with ★ and keeps the word for assistive technology.
+// drops the recommendation's word from sight (the tile itself is the brighter one) and keeps it
+// for assistive technology.
 function optionPillHtml(option, surface = null) {
   if (!option.recommended) return esc(option.label)
   return surface
-    ? `<span class="rec-star" aria-hidden="true">★</span>${esc(option.label)}<span class="rec-tag visually-hidden">recommended</span>`
+    ? `${esc(option.label)}<span class="rec-tag visually-hidden">recommended</span>`
     : `${esc(option.label)}<span class="rec-tag">recommended</span>`
 }
 

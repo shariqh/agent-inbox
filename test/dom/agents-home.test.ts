@@ -158,7 +158,7 @@ describe('the Agents home (#454)', () => {
     expect(asks).toEqual(['Approve it.'])
     expect(card('session:k1')?.querySelector('.sc-asking')?.textContent).toBe(`Asking you · ${asks.length}`)
     expect(card('session:k1')?.classList.contains('sel')).toBe(true)
-    expect([...aside.querySelectorAll('.dash-focus-asks .opt-pill')].map((el) => el.textContent)).toEqual(['★Approverecommended', 'Hold'])
+    expect([...aside.querySelectorAll('.dash-focus-asks .opt-pill')].map((el) => el.textContent)).toEqual(['Approverecommended', 'Hold'])
     click(card('session:c1')?.querySelector('.sc-doing'))
     expect(aside.hidden).toBe(false)
     expect(aside.dataset.session).toBe('c1')

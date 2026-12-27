@@ -152,7 +152,7 @@ export function allRules(source: string): { selector: string; body: string }[] {
 }
 
 /** Splits a selector list at the commas that sit outside every ( ) and [ ]. */
-function splitSelectors(list: string): string[] {
+export function splitSelectors(list: string): string[] {
   const parts: string[] = []
   let depth = 0
   let from = 0

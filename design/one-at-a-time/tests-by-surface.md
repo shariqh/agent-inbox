@@ -749,6 +749,7 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/chats-style.test.ts`: `.find-row`
+- `test/look-controls.test.ts`: `.find-row`
 - `test/look-corners.test.ts`: `.find-row`
 - `test/look-depth.test.ts`: `.find-row`
 
@@ -830,6 +831,7 @@ Other tests:
 
 - `test/find-style.test.ts`: `.mac-chip`
 - `test/guide-sheet-css.test.ts`: `.hub-strip`
+- `test/look-depth.test.ts`: `.mac-chip`
 - `test/look-type.test.ts`: `.mac-chip`
 
 ## Keys

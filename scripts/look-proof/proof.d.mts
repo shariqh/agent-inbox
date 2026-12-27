@@ -113,6 +113,11 @@ export function surfacesCommand(argv: string[], print?: (text: string) => void):
 export function main(argv: string[]): Promise<void>
 /** The recorder's poll count, or -1 unless the document ran the start-up source stamped with `marker`. */
 export function pollsIn(win: object, marker: string): number
+/**
+ * Waits until the page's first round has ended: the second read of /api/items has started (the first within `firstMs`, the second
+ * within `roundMs` more), then two frames. Null when it has; else the problem that names the deadline that passed.
+ */
+export function firstPaint(page: Page, marker: string, firstMs?: number, roundMs?: number): Promise<string | null>
 /** What every new document in the tab runs first; it stamps `marker` on each document on `origin`, and runs `desk` (deskBridge) there first. */
 export function startSource(opts: { origin: string; theme: Theme; storage?: Record<string, string>; marker: string; desk?: string }): string
 /** What a page case's tab runs first: on the document at `url` only, it runs `desk` (offlineBridge), stamps `marker` and installs the press recorder once. */

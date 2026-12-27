@@ -840,6 +840,9 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,
   beside a `see` of the same selector in the views that show it, so the selector is proven to match:
   `home-today` sees the kitchen session's card in this-mac and other-mac and counts none in guest.
+- A combination's first step runs once the page's first round has ended, painted unless that round
+  failed: the tool waits for the first read of `/api/items` (30 s), then the second (33 s more),
+  which `load()` starts only when the first round ends, then two frames.
 - `exceptions`: selectors a check skips (`contrast`, `clip`, `overlap`, `colours`), each with its
   `reason`. `marks`: selectors measured at 3 to 1.
 - `pairs`: for the `cvd` check, `[{ "a": selector, "b": selector, "normal": n, "simulated": n }]`. The

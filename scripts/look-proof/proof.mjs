@@ -27,6 +27,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { STALL_MS } from '../../public/stall.js'
 import { attachPage, closeStartTabs, openPage } from './cdp.mjs'
 import { SIZES, THEMES, VIEWS, expandCase, fill, loadCase, stepsFor } from './cases.mjs'
 import {
@@ -54,6 +55,8 @@ const USAGE = 'usage: proof.mjs run --out <dir> [--case <file>]... [--view v]...
 // the page polls with setInterval(load, 3000) (public/app.js)
 const POLL_MS = 3_000
 const FIRST_POLL_LIMIT_MS = 30_000
+// a read of the page's first round may take STALL_MS before the page cuts it, and the next one starts POLL_MS later
+const FIRST_ROUND_LIMIT_MS = STALL_MS + POLL_MS
 const POLL_STEP_MS = 100
 // time for the click a release makes to reach the page's listeners
 const AFTER_PRESS_MS = 150
@@ -478,6 +481,17 @@ async function pollsReach(page, marker, target, deadline, { settling = false } =
   }
   await page.evaluate(twoFrames)
   return true
+}
+
+/**
+ * Waits for the page's first round to end, then two frames: the second read of /api/items has started, and
+ * `load()` (public/app.js) starts it only once round 1 has ended, painted unless it failed. The first read has
+ * `firstMs` and the second `roundMs` more. Null when both started; else the problem that names the one that did not.
+ */
+export async function firstPaint(page, marker, firstMs = FIRST_POLL_LIMIT_MS, roundMs = FIRST_ROUND_LIMIT_MS) {
+  if (!(await pollsReach(page, marker, 1, Date.now() + firstMs, { settling: true }))) return `the page did not poll within ${firstMs / 1000} s`
+  if (!(await pollsReach(page, marker, 2, Date.now() + roundMs))) return `the page's first round did not end within ${roundMs / 1000} s`
+  return null
 }
 
 const pollLimit = (n) => POLL_MS * (n + 2) + 5_000
@@ -937,9 +951,8 @@ async function runProof(o, log) {
             const navigated = await page.send('Page.navigate', { url: `${origin}/` })
             if (navigated.errorText) throw new Error(`the page did not open: ${navigated.errorText}`)
           }
-          if (!(await pollsReach(page, marker, 1, Date.now() + FIRST_POLL_LIMIT_MS, { settling: true }))) {
-            throw new Error(`the page did not poll within ${FIRST_POLL_LIMIT_MS / 1000} s`)
-          }
+          const unpainted = await firstPaint(page, marker)
+          if (unpainted !== null) throw new Error(unpainted)
         }
         result.gutter = await page.evaluate(gutterOf)
         const ctx = { page, marker, combo, refs: seeder === null ? {} : seeder.refs, seeder, out, hovering: null, palette }

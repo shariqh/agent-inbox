@@ -199,9 +199,10 @@ If something's off:
 The command fails on today's app, and that is expected until release 1 fixes these. The live test
 lists each finding exactly, by combination (`TODAY` in `test/look-proof-live.test.ts`), so it passes
 on today's app and fails on any new, changed or fixed finding. When a release fixes one, take it off
-both lists. No check is loosened for them and no case has an exception. From `look/1-strip` on, no
-pull request may add a line to `TODAY`, and every list is empty before `look/1` reaches the default
-branch.
+both lists. No check is loosened for them. A case may list an exception only for a pair of colours
+the owner approved, a kept dim until the proof tool's last step, or a finding a named later step
+removes; each has its reason in the case file. From `look/1-strip` on, no pull request may add a line
+to `TODAY`, and every list is empty before `look/1` reaches the default branch.
 
 Each case has its part below, ending with the number of lines it has in `TODAY`: over every
 combination of the case, in every view, the number of different findings in each list. The live
@@ -289,6 +290,12 @@ dialog and its step detail): the page under it cannot be used, and the state bef
 the guest view the owner's approval step, `Approve the budget`, is someone else's
 (`tr.board-row.waits-other`); the owner's views count none.
 
+Its exceptions, each with its reason in the case file, are `colours` ones for two rules that
+`look/1-plan-marks` deletes: the missing step's words, a 70% mix of red and ink
+(`.board-table tr .missing ~ td` and `.board-table tr:has(.missing) .row-label`), in every state with
+the plan open; and Plan flow's blocked and done steps' edges, 34% red and 28% green
+(`.mission-node.mission-blocked` and `.mission-node.mission-done`), in `flow`.
+
 - **Contrast and clipping**: nothing, in every state, including `rec-hover` and `keys-shown`.
 
 Measured alone, Plan flow overlaps nothing.
@@ -350,6 +357,28 @@ session cards for the owner and one for a guest, given garden only. Then it sees
 the ribbon and `Beds dug` in Just landed shown, not only built, before the `home` picture. Then it
 presses the first session card and sees its panel (`#dashFocus`) shown before the `session` picture.
 Both states are measured over the whole page.
+
+In the owner's views it also sees a stone disc before the `home` picture: on a fresh profile the
+seven projects take the six colour slots and stone, whatever order they are first painted in. The
+project discs are marks, measured at 3 to 1 on their ground (`.project-disc:not(.nrow.answered *)`).
+After the `home` measure, in the owner's views at 1440x900, a `cvd` step measures 35 pairs: every
+two of the seven slots' discs (10 apart in normal vision, 6 under each simulation), and each disc
+with the pink brand mark and with the ribbon's green outcome mark (12 and 6). A guest sees one
+project, so one disc, and the colours are the same at both sizes.
+
+Its exceptions, each with its reason in the case file:
+
+- **Colour vision, told to the owner before they chose the colours**: teal and pink, dark, for
+  green-blind eyes; and in light, gold and orange, gold and sand, sand and stone (normal vision, gold
+  and orange for both simulations too), sand and done green (green-blind), and gold and done green
+  and stone and pink (red-blind).
+- **Colour vision, named in the design's close colours**: teal and done green, in both themes, in
+  normal vision.
+- **Colour vision, shown to the owner afterwards and kept**: orange and done green, dark, for
+  green-blind eyes; orange and sand, light, in normal vision; gold and done green, light, in normal
+  vision (for red-blind eyes this pair was on the list the owner was told before).
+- **Contrast and colours, a kept dim**: an answered row's disc (`.nrow.answered .project-disc`),
+  drawn at the row's .7 opacity, until the proof tool's last step.
 
 - **Contrast, the answered asks** (in cellar and attic, so not a guest's), under the answered row's
   dim, in both states: each ask's muted chip, 3.21 and 3.85 to 1 dark, 2.78 and 3.01 to 1 light, and
@@ -739,7 +768,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
   outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes,
   and the `accent-color` of a checkbox, radio, range or progress bar whose accent is not `auto`,
-  checked or not), as it shows over what lies under it. Every colour that is not neutral (its largest and smallest
+  checked or not), as it shows over what lies under it. A translucent neutral gradient layer, at most 40%
+  (a shine, a shade, a hatch), is a veil with no hue of its own: it is passed, and the colour under it is
+  judged as its own sample. A stronger translucent neutral, or one in any other property, is judged as it
+  shows.
+  Every colour that is not neutral (its largest and smallest
   channel within 3) must equal a token of one of the design's families (`pink`, `green`, `red`,
   `project`, read from `design/look-tokens.json` for the theme), on an element inside a selector
   the case's `allow` gives that family; anything else fails as `colour <family or rgb(r, g, b)> at

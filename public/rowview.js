@@ -3,7 +3,6 @@
 // vocabulary stay unit-testable; app.js only turns these models into elements.
 import { canUndo, starOption } from './star.js'
 import { attentionEntries, classifyLiveness, countsForReader, humanActedOnRow, sortNeedsYou, ESCALATE_MS } from './attention.js'
-import { projectMonogram } from './colors.js'
 import { actionCategory, actionOwnerLabel, agentFollowupChip, changeKind } from './action.js'
 import { actionPresentation } from './card.js'
 
@@ -201,7 +200,6 @@ export function rowModel(entry, {
       // shared project: whose step it is, a person id, or null for the hub's owner
       person: row.person ?? null,
       project: board.project,
-      projectLabel: showProject ? projectMonogram(board.project) : '',
       mac: macChip ? macChip(board) : null,
       stale: macGrey ? macGrey(board) : null,
       stream: (streams.get(board.project) ?? 0) > 1 ? (board.stream ?? '') : '',
@@ -243,7 +241,6 @@ export function rowModel(entry, {
     // shared project: whose card it is, a person id, or null for the hub's owner
     person: it.person ?? null,
     project: it.project,
-    projectLabel: showProject ? projectMonogram(it.project) : '',
     mac: macChip ? macChip(it) : null,
     stale: macGrey ? macGrey(it) : null,
     stream: (streams.get(it.project) ?? 0) > 1 ? (it.stream ?? '') : '',

@@ -15,7 +15,8 @@
 // by the pid it recorded; the tool deletes nothing and prints the folder at the end. Pictures and the
 // report never go inside the repository. It imports nothing from src/.
 //
-// usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>]
+// usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>] [--forced]
+//        (--forced emulates forced colours as well, runs only the overlap and clip checks, and writes to <out>/forced)
 //        proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> [--case <file>] --theme t --size WxH
 //        (attach mode runs exactly one combination, as the app's store is seeded once)
 //        proof.mjs surfaces [--write]: the tests that pin each surface, as Markdown (--write: design/one-at-a-time/tests-by-surface.md)
@@ -46,7 +47,7 @@ const REPO = resolve(HERE, '..', '..')
 const DEFAULT_CASE = join(HERE, 'cases', 'home-today.json')
 const DEFAULT_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SIZE_NAMES = SIZES.map(([w, h]) => `${w}x${h}`)
-const USAGE = 'usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>], '
+const USAGE = 'usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>] [--forced], '
   + 'or proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> --theme t --size WxH [--case <file>], '
   + 'or proof.mjs surfaces [--write]'
 
@@ -180,6 +181,7 @@ export function parseRunArgs(argv) {
       attach: { type: 'string' },
       'viewer-port': { type: 'string' },
       db: { type: 'string' },
+      forced: { type: 'boolean' },
     },
   })
   if (positionals.length !== 1 || positionals[0] !== 'run') throw new Error(USAGE)
@@ -200,6 +202,7 @@ export function parseRunArgs(argv) {
     chrome: values.chrome ?? DEFAULT_CHROME,
   }
   if (values.attach !== undefined) {
+    if (values.forced) throw new Error("--forced runs in the tool's own Chrome, so it takes no --attach")
     if (values['viewer-port'] === undefined || values.db === undefined) throw new Error('--attach needs --viewer-port and --db')
     return {
       ...options,
@@ -210,7 +213,23 @@ export function parseRunArgs(argv) {
     }
   }
   if (values['viewer-port'] !== undefined || values.db !== undefined) throw new Error('--viewer-port and --db go with --attach')
-  return options
+  return values.forced ? { ...options, forced: true } : options
+}
+
+/** A forced run's checks: overlap and clip, in their order; forced colours replace the colours the others judge. */
+export const clipAndOverlap = (checks) => checks.filter((check) => check === 'overlap' || check === 'clip')
+
+/** The combination a forced run runs in place of `combo`: its id, and so its folder and pictures, end in -forced. */
+export const forcedTwin = (combo) => ({ ...combo, id: `${combo.id}-forced`, forced: true })
+
+/** Where a run writes its pictures and report.json: a forced run in <out>/forced, apart from an ordinary run's. */
+export const outDirOf = (o) => (o.forced ? join(o.out, 'forced') : o.out)
+
+/** The emulated media before the page opens: forced colours (with the theme) in a forced run, else the theme for a page case alone. */
+export async function emulateMedia(page, combo) {
+  if (combo.forced) await page.scheme(combo.theme, { forced: true })
+  // a page case draws its theme from prefers-color-scheme, which the tab emulates
+  else if (combo.case.page !== undefined) await page.scheme(combo.theme)
 }
 
 const originOf = (url) => {
@@ -530,6 +549,7 @@ export const STEPS = {
   async measure(step, ctx) {
     const { page, combo } = ctx
     const scope = fill(step.scope, ctx.refs)
+    const checks = combo.forced ? clipAndOverlap(step.checks) : step.checks
     const exceptions = combo.case.exceptions ?? {}
     const scoped = await page.evaluate(countOf, scope)
     const texts = await page.evaluate(collectTexts, scope, exceptions.contrast ?? [])
@@ -539,11 +559,11 @@ export const STEPS = {
     const failures = {}
     const unmeasured = []
     const counts = { texts: texts.length, controls: controls.length, clips: clips.length }
-    const empty = { scope, checks: step.checks, scoped, texts: texts.length, unmeasuredTexts: 0, controls: controls.length }
+    const empty = { scope, checks, scoped, texts: texts.length, unmeasuredTexts: 0, controls: controls.length }
     // marks and pairs are read at rest (P6): after a hover the pointer is still on its element, which may restyle a mark
     const atRest = ctx.hovering === null
     const pairProblems = []
-    if (step.checks.includes('contrast')) {
+    if (checks.includes('contrast')) {
       const text = contrastFailures(texts)
       failures.contrast = text.failures
       unmeasured.push(...text.unmeasured)
@@ -560,7 +580,7 @@ export const STEPS = {
         for (const f of marks.failures) problems.push(`mark contrast ${f.ratio} to 1 at ${f.path}`)
       }
     }
-    if (step.checks.includes('colours')) {
+    if (checks.includes('colours')) {
       const allow = combo.case.allow ?? {}
       const allowSelectors = [...new Set(Object.values(allow).flat())]
       const samples = await page.evaluate(collectColours, scope, allowSelectors, exceptions.colours ?? [])
@@ -573,7 +593,7 @@ export const STEPS = {
       empty.unmeasuredColours = colours.unmeasured.length
       for (const f of colours.failures) problems.push(`colour ${f.colour} at ${f.path} (${f.properties.join(', ')})`)
     }
-    if (step.checks.includes('cvd') && atRest) {
+    if (checks.includes('cvd') && atRest) {
       const rows = []
       for (const [i, pair] of (combo.case.pairs ?? []).entries()) {
         const a = fill(pair.a, ctx.refs)
@@ -595,11 +615,11 @@ export const STEPS = {
     }
     // the step's own problems come first, then one per failure: contrast, marks, colours, cvd, overlap, clip
     problems.unshift(...emptyMeasure(empty), ...pairProblems)
-    if (step.checks.includes('overlap')) {
+    if (checks.includes('overlap')) {
       failures.overlap = overlappingPairs(controls)
       for (const p of failures.overlap) problems.push(`${p.a} overlaps ${p.b} by ${round(p.width)} x ${round(p.height)} px`)
     }
-    if (step.checks.includes('clip')) {
+    if (checks.includes('clip')) {
       failures.clip = clippedText(clips)
       for (const c of failures.clip) problems.push(`${c.path} is clipped (${c.axes.join(' and ')})`)
     }
@@ -729,7 +749,8 @@ function seedOpsIn(c) {
 
 /** Runs every combination of every case; returns the report it wrote. */
 async function runProof(o, log) {
-  const combos = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
+  const expanded = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
+  const combos = o.forced ? expanded.map(forcedTwin) : expanded
   if (combos.length === 0) throw new Error('no combination to run')
   // a combination's id names its folder and its pictures, so two with one id would overwrite each other
   const ids = new Set()
@@ -791,7 +812,8 @@ async function runProof(o, log) {
     reportToStderr(text)
   }
   const ownerToken = randomBytes(16).toString('hex')
-  mkdirSync(o.out, { recursive: true })
+  const out = outDirOf(o)
+  mkdirSync(out, { recursive: true })
 
   const { track, stopAll } = makeStopper()
   const onSignal = (signal) => {
@@ -897,10 +919,9 @@ async function runProof(o, log) {
         await page.send('Runtime.enable')
         await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
         await page.size(combo.width, combo.height)
+        await emulateMedia(page, combo)
         const marker = `look-proof-${randomBytes(6).toString('hex')}`
         if (pageFile !== null) {
-          // the page draws its theme from prefers-color-scheme, which the tab emulates
-          await page.scheme(combo.theme)
           const url = pathToFileURL(pageFile).href
           await page.send('Page.addScriptToEvaluateOnNewDocument', { source: pageSource({ url, marker, desk: offlineBridge() }) })
           const navigated = await page.send('Page.navigate', { url })
@@ -921,7 +942,7 @@ async function runProof(o, log) {
           }
         }
         result.gutter = await page.evaluate(gutterOf)
-        const ctx = { page, marker, combo, refs: seeder === null ? {} : seeder.refs, seeder, out: o.out, hovering: null, palette }
+        const ctx = { page, marker, combo, refs: seeder === null ? {} : seeder.refs, seeder, out, hovering: null, palette }
         result.steps = await runSteps(stepsFor(combo.case, combo.view, `${combo.width}x${combo.height}`), ctx)
       } catch (error) {
         if (error instanceof UnsafeRunError) throw error
@@ -953,7 +974,7 @@ async function runProof(o, log) {
     log(`run folder: ${runRoot}`)
   }
   const finished = reportOf(results, { commit: commitOf(), runRoot, pids, cleanup })
-  const file = join(o.out, 'report.json')
+  const file = join(out, 'report.json')
   writeFileSync(file, `${JSON.stringify(finished, null, 2)}\n`)
   log(`report: ${file}`)
   return finished

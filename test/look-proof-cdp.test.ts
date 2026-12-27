@@ -142,12 +142,23 @@ describe('openPage', () => {
     ])
   })
 
-  it('scheme sends prefers-color-scheme', async () => {
+  it('scheme sends prefers-color-scheme and forced-colors none', async () => {
     const devtools = await fakeDevTools()
     const page = await opened(devtools)
     await page.scheme('dark')
     expect(sent(devtools.seen.messages)).toEqual([
-      { method: 'Emulation.setEmulatedMedia', params: { features: [{ name: 'prefers-color-scheme', value: 'dark' }] } },
+      { method: 'Emulation.setEmulatedMedia', params: { features: [
+        { name: 'prefers-color-scheme', value: 'dark' }, { name: 'forced-colors', value: 'none' }] } },
+    ])
+  })
+
+  it('scheme with forced sends forced-colors active', async () => {
+    const devtools = await fakeDevTools()
+    const page = await opened(devtools)
+    await page.scheme('light', { forced: true })
+    expect(sent(devtools.seen.messages)).toEqual([
+      { method: 'Emulation.setEmulatedMedia', params: { features: [
+        { name: 'prefers-color-scheme', value: 'light' }, { name: 'forced-colors', value: 'active' }] } },
     ])
   })
 

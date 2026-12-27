@@ -1,3 +1,4 @@
+import type { ProjectColor } from './colors.js'
 import type { LaneBoard } from './lanes.js'
 
 export const PLANS_LANE_CAP: 6
@@ -46,7 +47,7 @@ export interface PlansLaneDeps {
   open(id: string): void
   /** "All plans ›": the Plans tab under the current lens */
   openAll(): void
-  projectColor?(project: string): string
+  projectColor?: (project: string) => ProjectColor
   scrollBehavior?(): ScrollBehavior
 }
 

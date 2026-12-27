@@ -1,5 +1,5 @@
 import type { AttentionEntry } from './attention.js'
-import type { LaneActivity, LaneBoard, PlanBar } from './lanes.js'
+import type { LaneActivity, LaneBoard, PlanBar, StepState } from './lanes.js'
 
 export type SessionState = 'failed' | 'lost' | 'starting' | 'stopping' | 'working' | 'idle' | 'parked' | 'terminal' | 'ended' | 'dormant'
 export type SessionPlace = 'main' | 'ended' | 'earlier' | 'dormant' | 'closed'
@@ -31,7 +31,8 @@ export interface SessionCard {
   recency: string
   lastCallAt: string | null
   worktree: string | null
-  plan: PlanBar | null
+  /** the plan's bar: its counts, and its steps' states in step order (M16) */
+  plan: (PlanBar & { states: StepState[] }) | null
   children: Array<{ name: string; doing: string; state: string }>
   trace: number[] | null
   /** the asks this card holds, in sortRail order: the Needs you lane shows them, the card counts them */

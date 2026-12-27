@@ -111,10 +111,10 @@ describe('edges (K7, K8, K43)', () => {
     expect(rule(flat, '.sp-ask:has(.sp-ask-waiting)')).toBe('')
     expect(rule(flat, '.updates-notice')).toMatch(/border-left: 3px solid var\(--app-edge\);/)
   })
-  const BORDER_STRONG_LEFT = 2 // Tasks 7, 9 and 11 change this number; they add no second count test
-  it('keeps N border-strong uses for the later steps', () => {
-    expect(css.match(/var\(--app-border-strong\)/g)).toHaveLength(BORDER_STRONG_LEFT)
+  it('reads no border-strong (K43)', () => {
+    expect(css).not.toMatch(/var\(--app-border-strong\)/)
   })
+  it('draws the All dot in the edge colour (K43)', () => expect(rule(flat, '.rail-dot.all')).toBe('background: var(--app-edge);'))
 })
 
 describe('the dead wash (M12)', () => {

@@ -13,7 +13,9 @@
 // Today's app fails some of each case's checks. TODAY lists each one exactly, by combination, with the state it
 // shows in (the picture taken before its measure step), so this test passes on today's app and fails on any new,
 // changed or fixed finding: when release 1 fixes one, it comes off the list (scripts/look-proof/README.md lists
-// the same ones, and states how many lines each case has). No check is loosened and no case has an exception.
+// the same ones, and states how many lines each case has). No check is loosened for them. A case may list an exception
+// only for a pair of colours the owner approved, a kept dim until the proof tool's last step, or a finding a named later
+// step removes; each has its reason in the case file.
 //
 // A test that fails or times out first stops the proof command and waits for it, then every process recorded in
 // its run folders, through the tool's own stopRecorded, then keeps its folders and prints where (stopAndKeep,
@@ -445,6 +447,45 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(await page.evaluate('getComputedStyle(document.body).backgroundColor')).toBe('rgb(0, 0, 0)')
     await page.scheme('light')
     expect(await page.evaluate('getComputedStyle(document.body).backgroundColor')).toBe('rgb(255, 255, 255)')
+  }, 60_000)
+
+  it('emulates forced colours as a real theme does', async () => {
+    const box = (id: string, left: number, css: string) => `<div id="${id}" style="position:absolute;top:20px;left:${left}px;width:40px;height:40px;${css}"></div>`
+    const page = await chromeWith(`<!doctype html><body style="margin:0;background:#fafafa">
+      ${box('shadow', 20, 'box-shadow:0 0 0 8px #f00')}
+      ${box('fill', 100, 'background:#f00')}
+      ${box('clear', 180, 'border:4px solid transparent;box-sizing:border-box')}
+      ${box('ring', 260, 'outline:4px solid #f00')}
+      ${box('canvas', 340, 'forced-color-adjust:none;background:Canvas')}
+      ${box('canvastext', 420, 'forced-color-adjust:none;background:CanvasText')}
+      <div id="done"></div></body>`, '#done')
+    // the colour of the one pixel at (x, y), as painted
+    const paintedAt = async (x: number, y: number): Promise<number[]> => {
+      const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width: 1, height: 1, scale: 1 } })
+      return page.evaluate(async (_win, b64: string) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+        const canvas = new OffscreenCanvas(1, 1)
+        const context = canvas.getContext('2d')!
+        context.drawImage(bitmap, 0, 0)
+        const [r, g, b] = context.getImageData(0, 0, 1, 1).data
+        return [r!, g!, b!]
+      }, data)
+    }
+    const style = (selector: string, property: string): Promise<string> =>
+      page.evaluate((win, s: string, p: string) => (win.getComputedStyle(win.document.querySelector(s)!) as any)[p] as string, selector, property)
+    for (const theme of ['dark', 'light'] as const) {
+      await page.scheme(theme, { forced: true })
+      expect(await page.evaluate("matchMedia('(forced-colors: active)').matches")).toBe(true)
+      const ground = await paintedAt(10, 100)
+      expect(await style('#shadow', 'boxShadow')).toBe('none')
+      expect(await style('#fill', 'backgroundColor')).toBe(await style('#canvas', 'backgroundColor'))
+      expect(await style('#clear', 'borderTopColor')).toBe(await style('#canvastext', 'backgroundColor'))
+      expect(await paintedAt(181, 40)).not.toEqual(ground) // the transparent border
+      expect(await paintedAt(257, 40)).not.toEqual(ground) // the outline
+      await page.scheme(theme)
+      expect(await page.evaluate("matchMedia('(forced-colors: active)').matches")).toBe(false)
+    }
   }, 60_000)
 
   it('proves the offline page in both themes', async () => {

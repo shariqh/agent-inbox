@@ -18,8 +18,11 @@ export type Page = {
   type(text: string): Promise<void>
   picture(file: string): Promise<void>
   size(width: number, height: number): Promise<void>
-  /** Emulates the media feature `prefers-color-scheme` in the page; it stays until changed. */
-  scheme(theme: 'dark' | 'light'): Promise<void>
+  /**
+   * Emulates the media features `prefers-color-scheme` and `forced-colors` (`active` with `forced`, else `none`) in the
+   * page; every call sends both, so it replaces the previous set, and it stays until changed.
+   */
+  scheme(theme: 'dark' | 'light', options?: { forced?: boolean }): Promise<void>
   /** Emulates a colour-vision deficiency in the page (`none` ends it); it stays until changed. */
   vision(type: 'none' | 'protanopia' | 'deuteranopia'): Promise<void>
   /** Closes only the connection; the tab stays. */

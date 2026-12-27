@@ -205,7 +205,7 @@ describe('an idle tick (#298)', () => {
 // in frameInputs()/pollMaySkipPaint is the only thing that brings it to screen
 // before the 30 s clock; every case below fails without its guard.
 describe('changes outside the poll still reach an idle window (#298)', () => {
-  it('paints a theme change a held press held back, once the press ends', async () => {
+  it("paints a theme change a held press held back, once the press ends, and keeps the row's slot", async () => {
     const d = open()
     const id = insertItem(d, { ...AGENT, kind: 'question', title: 'Colour me' })
     await bootApp(d)
@@ -213,22 +213,24 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     click(document.querySelector('input[name="theme-preference"][value="system"]'))
     click(document.getElementById('gear'))
     await settle()
-    const dot = () => (row(id)?.querySelector('.pdot') as HTMLElement | null)?.style.background
+    const dot = () => { const d = row(id)?.querySelector<HTMLElement>('.pdot'); return d ? `${d.dataset.slot} ${d.textContent} ${d.style.background}` : undefined }
+    const sig = () => document.getElementById('rail')!.dataset.sig
     const light = dot()
-    expect(light).toBeTruthy()
+    expect(light).toMatch(/^(?:[1-6]|stone) a $/)
+    const before = sig()
     await repaint()
     await pollTick()
     // The OS switches theme under a held press: the press holds the frame (renderDirty).
     // (Focus in Home's lanes no longer holds one: the list of asks is on the same page.)
     document.getElementById('needsYouTitle')!.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }))
     setSystemDark(true)
-    expect(dot()).toBe(light)
+    expect(document.documentElement.dataset.theme).toBe('dark') // the stylesheet repaints the slot at once
+    expect(sig(), 'the held press holds the sidebar back').toBe(before)
     // The press ends; the next tick reads only 304s.
     window.dispatchEvent(new window.PointerEvent('pointerup', { bubbles: true }))
     await pollTick()
-    expect(dot()).toBeTruthy()
-    expect(dot(), 'rows kept the old theme’s project colours').not.toBe(light)
-    expect(row(id)?.style.getPropertyValue('--wash')).toBe('')
+    expect(sig(), 'the theme change never reached the idle page').not.toBe(before)
+    expect(dot(), 'a theme switch never moves a project to another slot').toBe(light)
   })
 
   it('takes back a staged dismiss whose send failed', async () => {

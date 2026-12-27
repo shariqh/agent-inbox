@@ -2,7 +2,7 @@
   {
     "surface": "Look",
     "releases": ["1"],
-    "selectors": [],
+    "selectors": [".project-disc"],
     "helpers": [],
     "tests": ["look-", "theme.", "colors.", "plans-bars.", "electron-theme.", "remote-offline.", "dashboard-tokens.", "dead-exports."]
   },
@@ -33,7 +33,7 @@
   {
     "surface": "Agents and sessions",
     "releases": ["5"],
-    "selectors": [".sc-doing", ".dash-ribbon", ".dash-focus-close", ".agents-result", ".dashboard-outcome-list", ".dashboard-activity-total", "#dashFocus", "data-session-card"],
+    "selectors": [".sc-doing", ".dash-ribbon", ".dash-ribbon-bar", ".dash-focus-close", ".agents-result", ".dashboard-outcome-list", ".dashboard-activity-total", "#dashFocus", "data-session-card"],
     "helpers": []
   },
   {

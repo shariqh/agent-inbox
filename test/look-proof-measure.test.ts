@@ -572,6 +572,50 @@ describe('colour meaning', () => {
     )
     expect(result).toEqual({ failures: [], unmeasured: [] })
   })
+
+  it('passes a neutral veil over a colour, and still judges the colour under it', () => {
+    const pink: RGBA = [208, 80, 127, 1]
+    // a white shine, a black shade and a grey hatch, each laid over the pink mark
+    const veils = [
+      entry({ property: 'background-image', colour: [255, 255, 255, 0.34], backgrounds: [pink] }),
+      entry({ property: 'background-image', colour: [0, 0, 0, 0.06], backgrounds: [pink] }),
+      entry({ property: 'background-image', colour: [103, 103, 103, 0.34], backgrounds: [pink] }),
+    ]
+    expect(offMeaning(veils, {}, light)).toEqual({ failures: [], unmeasured: [] })
+    // the pink under them is its own sample, and fails where nothing allows it
+    expect(offMeaning([entry({ colour: pink }), ...veils], {}, light).failures).toEqual([
+      { path: 'div > span', colour: 'pink', properties: ['background-color'] },
+    ])
+    // a veil at exactly 40% is still a veil
+    expect(
+      offMeaning([entry({ property: 'background-image', colour: [255, 255, 255, 0.4], backgrounds: [pink] })], {}, light),
+    ).toEqual({ failures: [], unmeasured: [] })
+    // a translucent colour with a hue of its own is still judged as it shows
+    expect(offMeaning([entry({ colour: [208, 80, 127, 0.34], backgrounds: [[255, 255, 255, 1]] })], {}, light).failures).toHaveLength(1)
+  })
+
+  it('judges a strong neutral wash, and a translucent neutral outside a gradient, as they show', () => {
+    const pink: RGBA = [208, 80, 127, 1]
+    const allowPink = { pink: ['.mark'] }
+    // a white wash at 85% over an allowed pink shows a pale pink that is no token
+    const wash = offMeaning(
+      [entry({ property: 'background-image', colour: [255, 255, 255, 0.85], backgrounds: [pink], allowedBy: ['.mark'] })],
+      allowPink,
+      light,
+    )
+    expect(wash.unmeasured).toEqual([])
+    expect(wash.failures).toEqual([{ path: 'div > span', colour: expect.stringMatching(/^rgb\(/), properties: ['background-image'] }])
+    // translucent neutral words over pink are judged as the blend they show, as before
+    const words = offMeaning([entry({ property: 'color', colour: [0, 0, 0, 0.34], backgrounds: [pink] })], {}, light)
+    expect(words.unmeasured).toEqual([])
+    expect(words.failures).toEqual([{ path: 'div > span', colour: expect.stringMatching(/^rgb\(/), properties: ['color'] }])
+    // a translucent neutral over backgrounds that never become opaque is reported unmeasured, in any property
+    for (const property of ['background-color', 'background-image']) {
+      expect(
+        offMeaning([entry({ property, colour: [255, 255, 255, 0.5], backgrounds: [[255, 255, 255, 0.5]] })], {}, light),
+      ).toEqual({ failures: [], unmeasured: [{ path: 'div > span', reason: 'backgrounds never become opaque' }] })
+    }
+  })
 })
 
 describe('colour vision', () => {

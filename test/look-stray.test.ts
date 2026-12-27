@@ -84,7 +84,7 @@ describe('no colour literal outside the token blocks', () => {
   it('the viewer’s scripts write no colour of their own', () => {
     const dir = join(import.meta.dirname, '..', 'public')
     const hits: string[] = []
-    for (const file of readdirSync(dir).filter((name) => name.endsWith('.js') && name !== 'colors.js')) {
+    for (const file of readdirSync(dir).filter((name) => name.endsWith('.js'))) {
       let code = readRepo(`public/${file}`)
       code = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
       for (const match of code.matchAll(/['"`]#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})['"`]|:\s*#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|\b(?:rgba?|hsla?|oklch)\(/g)) {

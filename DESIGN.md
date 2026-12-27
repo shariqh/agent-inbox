@@ -10,8 +10,8 @@ It refuses equal-weight card grids, vanity metrics, fake AI summaries, decorativ
 glow, and controls that hide their real effect.
 
 The physical scene is a developer monitoring several terminal agents for long
-stretches, often beside dark editor windows. Dark is the first-run appearance;
-Light and System remain complete, supported choices.
+stretches, often beside dark editor windows. The app follows the system appearance until a
+person picks Light or Dark in Settings, and both are complete.
 
 ## Product Mode
 
@@ -136,11 +136,42 @@ Find's row and chip sizes) is a named layout variable on a 4px multiple, listed 
 
 ### Geometry and Depth
 
-- Corners are 8px on controls, 12px on cards and 16px on windows and sheets;
-  pills are reserved for short state/count tokens.
-- Use precise 1px boundaries and flat neutral layers.
-- Shadows carry a small vertical offset and blur. Never use colored halos.
-- No gradients.
+- Corners come from the `--radius-*` scale above: panels, cards and lists 26px; insets and
+  answer tiles 18; menus 16; result rows 14; controls and rows 12; answer keys 11; the logo and
+  tips 10; hint keys 7; timeline pills 6; plan segments 3; fields 20 (22 beside a tall pill);
+  pills 999. `50%` stays for discs, dots and a toggle's knob, and the guide sheet is square.
+- Cards sit one step above the page (`--app-surface` on `--app-bg`) with no hairline and no
+  shadow; in light a card keeps a 4.5% ring (`--app-card-ring`). Insets (`--app-inset`) are a
+  second step.
+- The hairlines that stay are those of `design/one-at-a-time/spec.md` 3.2 and the dividers above
+  an ask's foot, above the queue's footer and between a session's facts rows.
+- Floating things take one deep soft shadow with a rim: menus, popovers, tips and search results
+  `--app-float-sm`, dialogs and the Keys sheet `--app-float`, each with `--app-rim`; the guide
+  sheet takes `--app-sheet-shadow`. Every scrim is `--app-scrim` with `--app-scrim-filter`. Never
+  a coloured halo.
+- The selected queue row and the rail's current page are neutral lifted tiles
+  (`--app-row-selected`, `--app-rail-current`), never pink.
+- Each card has one bright element: the main pill, or on an ask the recommended answer, whose key
+  cap is white in dark and near-black in light.
+- Fields keep a recessed fill (`--app-field`) and a 3:1 edge (`--app-field-edge`).
+- Secondary words step up to ink2 on hover; a destructive button's hover changes its edge, not
+  its fill, so red words never sit on a raised grey.
+- A plan's progress has six looks, in its bar's segments: done is solid green (`--app-success`);
+  partly done a green edge on green stripes (`--app-partly`); needs you the pink mark with a
+  centre dot (`--app-accent-mark`, `--app-needs-dot`); to do an empty edge-grey outline
+  (`--app-edge`); not needed a thin edge-grey line (`--app-na-line`); missing a red edge on a red
+  dot row (`--app-danger`, `--app-missing-dots`), and the step's row says "Missing" in red. A
+  step's 16px step mark is a disc: done solid green with a tick, partly done half green
+  (`--app-half`), needs you pink with a soft pink halo, missing red dots in a red ring, and any
+  other step an empty edge ring.
+- No gradient as a surface fill, wash or glow. Only key caps (`--app-key`, `--app-key-rec`,
+  `--app-hint`), the logo (`--app-logo-shine`) and the rail badge (`--app-badge-shine`) shine.
+  Drawn mark patterns are marks, not shading, and stay: the hatched quiet tail (`--app-hatch`),
+  partly done marks (`--app-partly`, `--app-half`), a missing step's dot row
+  (`--app-missing-dots`), the needs dot (`--app-needs-dot`) and the not-needed line
+  (`--app-na-line`). Two more drawn shapes are not shading either: the Settings switch draws its
+  knob as a hard-edged disc, and the tab strip of a narrow window fades its last 28px with a mask
+  to show that it scrolls.
 
 ## Information Architecture
 
@@ -318,8 +349,8 @@ controls.
 A chat a session of this app holds (running, parked, or stopped with its session) offers
 **Show session** in place of Continue here…, which opens that session's panel on the
 Dashboard; Copy resume and Resume are off beside it ("This chat has a session here: use Show
-session, then Take over."). While that session runs, the Live cell reads "Live · here" in the
-agent color. The session panel of a continued chat says "Continued from a Copilot chat
+session, then Take over."). While that session runs, the Live cell reads "Live · here" in
+ink2. The session panel of a continued chat says "Continued from a Copilot chat
 (1a2b3c4d)", linked to Find's Chats chip.
 
 The **Continue in Agent Inbox** dialog is New session's dialog in miniature: the chat's title
@@ -376,6 +407,10 @@ pointers, and trackpad momentum survive polling.
 - Queue rows expose listbox option, selection, and expanded state.
 - Keyboard focus uses one roving tab stop.
 - Color is always paired with text, glyph, position, or shape.
+- Green always has a tick or a word, pink a count, words or a dot, and a project's hue its name.
+- Under forced colours, cards, insets, menus and floating panels keep a 1px outline in `CanvasText`,
+  switches and the offline page's button in `ButtonBorder`, because the system removes the fills
+  and shadows that draw their edges; focus rings take `Highlight`.
 - Body and secondary text meet WCAG AA in both themes.
 - Controls retain visible focus and truthful disabled/refusal states.
 - Touch targets in the mobile action footer are at least 44px high.
@@ -394,6 +429,12 @@ Terminal action labels keep the generic word ("Open in Terminal", "Take over in 
 The chosen app (Settings → Terminal, #586) is named in the control's `title` and, when it is not
 Terminal, its `aria-label`, and in main's own confirmation, so the truth reaches keyboard and
 screen-reader users too.
+
+The live picture draws only the records the One at a time design names (section 5, The live
+picture): session cards (`GET /api/activity`), claims (`GET /api/activity/history`, the
+`activity_spans` table), asks and done notes (`/api/items`, `/api/boards`), messages
+(`/api/messages`) and tokens (`/api/usage`). It adds no record, column, route or server change of
+its own.
 
 ## Anti-Patterns
 

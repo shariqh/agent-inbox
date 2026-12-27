@@ -62,3 +62,18 @@ describe('DESIGN.md against the tokens', () => {
     expect(checked).toBe(17) // 14 type rows, 3 corner rows
   })
 })
+
+describe('DESIGN.md rules of the new look', () => {
+  it('keeps the live-picture rule and drops the first-run, gradient and agent-colour words', () => {
+    expect(design).toMatch(/The live picture draws only the records/)
+    expect(design).not.toMatch(/first-run appearance/)
+    expect(design).not.toMatch(/^- No gradients\.$/m)
+    expect(design).not.toMatch(/agent colou?r/i)
+    expect(design).toMatch(/No gradient as a surface fill, wash or glow/)
+  })
+  it('names the six plan looks and the 16px step mark the stylesheet draws', () => {
+    expect(design).toMatch(/16px step mark/)
+    expect(css).toMatch(/\.step-mark \{[^}]*width: 16px;/)
+    for (const state of ['done', 'progress', 'needs', 'todo', 'na', 'missing']) expect(css).toContain(`[data-state="${state}"]`)
+  })
+})

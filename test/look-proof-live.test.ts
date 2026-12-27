@@ -13,7 +13,9 @@
 // Today's app fails some of each case's checks. TODAY lists each one exactly, by combination, with the state it
 // shows in (the picture taken before its measure step), so this test passes on today's app and fails on any new,
 // changed or fixed finding: when release 1 fixes one, it comes off the list (scripts/look-proof/README.md lists
-// the same ones, and states how many lines each case has). No check is loosened and no case has an exception.
+// the same ones, and states how many lines each case has). No check is loosened for them. A case may list an exception
+// only for a pair of colours the owner approved, a kept dim until the proof tool's last step, or a finding a named later
+// step removes; each has its reason in the case file.
 //
 // A test that fails or times out first stops the proof command and waits for it, then every process recorded in
 // its run folders, through the tool's own stopRecorded, then keeps its folders and prints where (stopAndKeep,
@@ -59,66 +61,18 @@ const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [nam
 /** Each finding in each of the states, as `<state>: <finding>`. */
 const inStates = (states: readonly string[], ...findings: string[]): string[] => states.flatMap((state) => findings.map((f) => `${state}: ${f}`))
 
-// what every page around the cases shares, without its state
-// the whole page: at 1440x900 the sidebar is too narrow for its content
-const SIDEBAR = 'div.app-shell > aside.sidebar-shell'
-const SIDEBAR_CLIPPED = `home: clip ${SIDEBAR}`
-// the tab strip at 1000x700: in the dark theme a tab's name (4.25 to 1), and where a tab shows a count ("1"), the
-// count, 3.54 to 1 dark and 4.41 to 1 light
-const TAB_COUNT = 'aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-count'
-const TAB_NAME = 'contrast 4.25 at aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-name'
-const TABS: Record<'dark' | 'light', string[]> = { dark: [`contrast 3.54 at ${TAB_COUNT}`, TAB_NAME], light: [`contrast 4.41 at ${TAB_COUNT}`] }
-// the rail at 1440x900: a quiet project's name, which a guest has only where garden is quiet, and, in the dark theme,
-// the count of a project with an escalated ask (4 to 1)
-const RAIL_NAME = 'nav#rail > div.rail-row > button.rail-tab.quiet > span.rail-name'
-const RAIL_QUIET: Record<'dark' | 'light', string> = { dark: `contrast 2.86 at ${RAIL_NAME}`, light: `contrast 2.28 at ${RAIL_NAME}` }
-const RAIL_ESCALATED = 'contrast 4 at nav#rail > div.rail-row > button.rail-tab > span.rail-badge.escalated'
-// the outcomes card on the dashboard and its list, clipped at home
-const OUTCOMES = 'section#dashboard.panel > div.dashboard > div.dashboard-grid > section.dashboard-card.dashboard-outcomes'
-const OUTCOME_LIST = 'div.dashboard > div.dashboard-grid > section.dashboard-card.dashboard-outcomes > div.dashboard-outcome-list'
-const OUTCOMES_CLIPPED = [`home: clip ${OUTCOMES}`, `home: clip ${OUTCOME_LIST}`]
-// green words in the light theme: the activity ribbon's outcome key, 3.26 to 1, wherever the ribbon is drawn
-const RIBBON_KEY = 'contrast 3.26 at section.dashboard-card.dashboard-activity > div.dashboard-activity-total > span.dash-ribbon-legend > span.dash-ribbon-key-outcome'
-// an open card's live session name, 3.74 to 1 in the light theme
-const LIVE = 'contrast 3.74 at div.nrow-card-head > div > div.nrow-card-session > span.nrow-session.live'
+// what every page around the cases shares, without its state. Since step 13 the rail's quiet names are a solid grey
+// step and pass, and since step 11 the count of a project with an escalated ask is the pink mark and passes, so no
+// case finds the rail; since the sidebar stands on the page ground, no case finds the tab strip at 1000x700. Since
+// step 14 the empty outcomes card fits its row, the ribbon's outcome key is a drawn dot and an open card's live
+// session name is ink, so no case finds them
 
-// home-today: the still step's selectors as the case writes them, so a moved box is named without its random card id
-const HOME_HELD = heldOf(LOADED['home-today']!.steps)
-const BOARD_ID = 'div.lb-row-card > details.card-context > div.meta > span.board-id'
-const REPLY = 'div.nrow-card-compose > div.row-answer > div.reply-row > textarea.reply-input'
-const CARD_CLOSE = 'div.nrow.nrow-row > div.nrow-card > div.nrow-card-head > button.nrow-card-close'
-const GLYPH = 'div.nrow.nrow-row > div.nrow-l1 > div.nrow-primary > button.nrow-glyph'
-const PLAN_META = 'div.nrow-card-scroll > div.lb-row-card > details.card-context > div.meta'
-const DECLINE = 'div.row-answer > details.disposition-menu > div.disposition-actions > button.disposition-btn.decline'
-// the fence and tomatoes rows move up when the soil card opens, and stay there through the polls
-const MOVED = [`moved ${HOME_HELD[1]}`, `moved ${HOME_HELD[2]}`]
-// the board row's card: its reply box and its close button are clipped wherever it is open (at home only at
-// 1440x900, where that card is open by itself)
-const CARD_CLIPPED = inStates(['details', 'more'], `clip ${REPLY}`, `clip ${CARD_CLOSE}`)
-const HOME_CARD_CLIPPED = inStates(['home'], `clip ${REPLY}`, `clip ${CARD_CLOSE}`)
-// the card's own text: in the dark theme its board id and its Decline button; in the light theme the board id, the
-// plan line in Details, and the live session name in every state the card is open in
-const CARD_DARK = [`details: contrast 3.45 at ${BOARD_ID}`, `more: contrast 4.25 at ${DECLINE}`]
-const CARD_LIGHT = [
-  `details: contrast 2.62 at ${BOARD_ID}`, `details: contrast 3.86 at ${PLAN_META}`, ...inStates(['details', 'hover', 'more'], LIVE),
-]
-// by theme and size; each view starts from these
-const HOME: Record<string, string[]> = {
-  'dark-1440x900': [
-    ...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, SIDEBAR_CLIPPED, `home: ${RAIL_ESCALATED}`, `home: contrast 4.38 at ${GLYPH}`,
-    ...CARD_DARK, ...CARD_CLIPPED, ...MOVED,
-  ],
-  'dark-1000x700': [...OUTCOMES_CLIPPED, ...inStates(['home'], ...TABS.dark), `home: contrast 4.38 at ${GLYPH}`, ...CARD_DARK, ...CARD_CLIPPED, ...MOVED],
-  'light-1440x900': [...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, SIDEBAR_CLIPPED, `home: ${LIVE}`, ...CARD_LIGHT, ...CARD_CLIPPED, ...MOVED],
-  'light-1000x700': [...OUTCOMES_CLIPPED, `home: ${RIBBON_KEY}`, ...inStates(['home'], ...TABS.light), ...CARD_LIGHT, ...CARD_CLIPPED, ...MOVED],
-}
-// the owner's views, on either Mac, add the quiet kitchen project's rail name, which a guest, given garden only, does
-// not have
-const OWNER_HOME: Record<string, string[]> = {
-  ...HOME,
-  'dark-1440x900': [...HOME['dark-1440x900']!, `home: ${RAIL_QUIET.dark}`],
-  'light-1440x900': [...HOME['light-1440x900']!, `home: ${RAIL_QUIET.light}`],
-}
+// home-today finds nothing, in every view, since step 22: the 44 px reply field counts its border, so the board row's
+// card no longer clips it (home, details, more), and the Plan glyph keeps its row's height, so the fence and tomatoes
+// rows hold still when the soil card opens. Its card's own text passes too: its board id, the plan line in Details and
+// its Decline button since step 13, and its live session name since step 14. The hover and keys-shown states added in
+// steps 20 and 21 (decline-hover, send-hover, rec-hover, keys-shown) find nothing either
+const HOME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 /** One case's lists in every view it runs: `byLook` gives a view's lists by `<theme>-<size>`. */
 const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>): Record<string, string[]> => Object.fromEntries(
@@ -126,210 +80,104 @@ const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>)
 )
 
 // look-plans: the plan full (plans), a step's detail open (step), a waiting step's answers open too (answers), the
-// pointer on its plain answer (answer-hover, contrast only), the archived plans open (archived), and Plan flow (flow).
-// Every state but flow is measured over the whole page, and a panel once open stays open, so most findings repeat from
-// state to state; flow measures Plan flow alone (#missionbox), which covers the page with a scrim
-const PLAN_ALL = ['plans', 'step', 'answers', 'answer-hover', 'archived'] // the states measured over the whole page
-const PLAN_FULL = ['plans', 'step', 'answers', 'archived'] // of those, the ones measured for overlap and clip too
-const PLAN_OPEN = ['step', 'answers', 'archived'] // a step's panel is open
-const PLAN_OPEN_ALL = ['step', 'answers', 'answer-hover', 'archived']
-const ROW_EXPAND = 'table.board-table.matrix > tr.board-row > td.row-action > button.row-expand'
-const ROW_EXPAND_OPEN = 'table.board-table.matrix > tr.board-row.open > td.row-action > button.row-expand'
-const PANEL_REPLY = 'div.row-panel > div.row-answer > div.reply-row > textarea.reply-input'
-const PANEL_SEND = 'div.row-panel > div.row-answer > div.reply-row > button'
-const ARCHIVED_SUMMARY = 'details.archived-fold > details.board.complete > summary.card-summary.plan-line'
-const FLOW_ROOT = 'div#missionbox > div.mission-panel > div.mission-graph > div.mission-root-column'
-const FLOW_RESULT = 'div.mission-graph > div.mission-paths > div.mission-path > div.mission-result.empty'
-const SESSIONS = 'div.app-shell > aside.sidebar-shell > button#sessionsIndicator.sessions-indicator'
-const PROJECTS_TOGGLE = 'div.app-shell > aside.sidebar-shell > div#projectDisclosure.project-disclosure.tablet-projects > button#projectDisclosureToggle.project-disclosure-toggle'
-const AGENT_SELECT = 'div.app-shell > aside.sidebar-shell > label.agent-pick > select#agentSelect'
-const KEYBOARD_HELP = 'div.workspace-shell.content > header#topbar > div#keyboardTools.keyboard-tools > button#keyboardHelp'
-// a step's note beside whose step it is, which only a guest's rows carry (a guest sees the owner named)
-const ROW_NOTE = (row: string) => `details.board > table.board-table.matrix > tr.${row} > td.row-note.has-who`
-const PLANS_EVERY = [...inStates(PLAN_OPEN, `clip ${PANEL_REPLY}`), ...inStates(['flow'], `clip ${FLOW_ROOT}`)]
-const PLANS_WIDE = [...inStates(PLAN_FULL, `clip ${SIDEBAR}`), ...inStates(['archived'], `overlap ${KEYBOARD_HELP} and ${ROW_EXPAND}`)]
-const PLANS_NARROW = inStates(['archived'], `overlap ${SESSIONS} and ${PANEL_SEND}`, `overlap ${SESSIONS} and ${PANEL_REPLY}`,
-  `overlap ${PROJECTS_TOGGLE} and ${PANEL_REPLY}`, `overlap ${AGENT_SELECT} and ${PANEL_REPLY}`)
-const PLANS_DARK = [
-  ...inStates(PLAN_ALL, `contrast 2.14 at ${ROW_EXPAND}`, `contrast 3.33 at ${ROW_EXPAND}`),
-  ...inStates(PLAN_OPEN_ALL, `contrast 3.33 at ${ROW_EXPAND_OPEN}`), ...inStates(['archived'], `contrast 4.01 at ${ARCHIVED_SUMMARY} > span.plan-count`),
-  ...inStates(['flow'], `contrast 1.92 at ${FLOW_RESULT}`),
-]
-const PLANS_LIGHT = [
-  ...inStates(PLAN_ALL, `contrast 2.21 at ${ROW_EXPAND}`, `contrast 2.45 at ${ROW_EXPAND}`),
-  ...inStates(PLAN_OPEN_ALL, `contrast 2.45 at ${ROW_EXPAND_OPEN}`),
-  ...inStates(['archived'], `contrast 2.88 at ${ARCHIVED_SUMMARY} > span.plan-count`, `contrast 2.26 at ${ARCHIVED_SUMMARY} > span.complete-badge`),
-  ...inStates(['flow'], `contrast 1.71 at ${FLOW_RESULT}`),
-]
-const PLANS: Record<string, string[]> = {
-  'dark-1440x900': [...PLANS_EVERY, ...PLANS_WIDE, ...PLANS_DARK, ...inStates(PLAN_ALL, RAIL_ESCALATED)],
-  'dark-1000x700': [...PLANS_EVERY, ...PLANS_NARROW, ...PLANS_DARK, ...inStates(PLAN_ALL, ...TABS.dark)],
-  'light-1440x900': [...PLANS_EVERY, ...PLANS_WIDE, ...PLANS_LIGHT],
-  'light-1000x700': [...PLANS_EVERY, ...PLANS_NARROW, ...PLANS_LIGHT, ...inStates(PLAN_ALL, ...TABS.light)],
-}
-// a guest's step notes, which name whose step it is, are clipped at 1000x700
-const GUEST_NOTES = [
-  ...inStates(PLAN_FULL, ...['board-row', 'board-row.needs-answer', 'board-row.waits-other'].map((row) => `clip ${ROW_NOTE(row)}`)),
-  ...inStates(PLAN_OPEN, `clip ${ROW_NOTE('board-row.open')}`),
-]
-const GUEST_PLANS: Record<string, string[]> = {
-  ...PLANS,
-  'dark-1000x700': [...PLANS['dark-1000x700']!, ...GUEST_NOTES],
-  'light-1000x700': [...PLANS['light-1000x700']!, ...GUEST_NOTES],
-}
+// pointer on its plain answer (answer-hover, contrast only), then on its recommended answer (rec-hover) and keys shown
+// with F (keys-shown), each measuring the open panel alone for contrast, the archived plans open (archived), and Plan
+// flow (flow). Every state but rec-hover, keys-shown and flow is measured over the whole page, and a panel once open stays
+// open, so most findings repeat from state to state; flow measures Plan flow alone (#missionbox), which covers the page
+// with a scrim. Since step 13 a step's open button, the archived plan's summary and Plan flow's empty result are solid
+// grey steps and pass, since step 15 a guest's step note, which names whose step it is, fits its 12em column at
+// 1000x700, and since step 22 the open panel's reply field counts its border and is not clipped, so every view finds
+// nothing
+const PLANS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
-// look-find: the three searches (answer, plan, done) find the same, in every view; the quiet project in the rail at
-// 1440x900 is garden
-const FIND_STATES = ['answer', 'plan', 'done']
-const FIND: Record<string, string[]> = {
-  'dark-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.dark),
-  'dark-1000x700': inStates(FIND_STATES, ...TABS.dark),
-  'light-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.light),
-  'light-1000x700': inStates(FIND_STATES, ...TABS.light),
-}
+// look-find: the three searches (answer, plan, done) find the same, in every view: nothing, now that the quiet
+// project's name in the rail passes
+const FIND: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // look-agents: the home with seven sessions at work, Just landed and the ribbon (home), and the first session's panel
-// open beside its card (session). The two answered asks, in cellar and attic, are not a guest's, given garden only; at
-// 1440x900 one rail line stands for every quiet project name in the rail, in every view (a guest's holds garden alone)
+// open beside its card (session). The two answered asks, in cellar and attic, are not a guest's, given garden only
 const AGENT_STATES = ['home', 'session']
 const ASK_META = 'div.nrow.nrow-item > div.nrow-l1 > div.nrow-meta'
-const FOCUS_ANSWERED = 'section.dash-focus-part.sp-asks > div.dash-focus-asks > p.sp-answered'
 const MSG_SEND = 'div.dash-focus-composer > div.msg-composer > div.msg-actions > button.msg-send'
-const OUTCOME_LINK = 'div.dashboard-grid > section.dashboard-card.dashboard-outcomes > div.dashboard-outcome-list > button.dashboard-outcome::after'
-const RIBBON_MARK = 'div.dash-ribbon > div.dash-ribbon-lane > span.dash-ribbon-track > span.dash-ribbon-mark.outcome'
-const WORKING = 'aside#dashFocus.dash-focus > div.sp-head > div.dash-focus-head > span.sp-state.tone-working'
-// in the light theme, in every view: the green of the outcomes (each outcome's link mark, the ribbon's key and its
-// outcome marks) in both states, and the session panel's working state
-const AGENTS_GREEN = [
-  ...inStates(AGENT_STATES, `contrast 3.26 at ${OUTCOME_LINK}`, RIBBON_KEY, `contrast 3.35 at ${RIBBON_MARK}`),
-  `session: contrast 3.13 at ${WORKING}`,
-]
-// each answered ask's muted chip and its time, in both states; its dismiss button at home; the session panel's answered ask
+// since step 14 the green of the outcomes (each outcome's arrow in Just landed, the ribbon's key and its outcome marks)
+// is drawn ticks and dots, so a guest finds nothing
+// each answered ask's muted chip and its time, in both states, and its dismiss button at home, all under the answered
+// row's kept dim
 const AGENTS_ASKS_DARK = [
-  ...inStates(AGENT_STATES, `contrast 2.89 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.63 at ${ASK_META} > span.chip.chip-muted`,
-    `contrast 3.56 at ${ASK_META} > time.nrow-asked`, `contrast 4.16 at ${ASK_META} > time.nrow-asked`),
-  ...inStates(['home'], `contrast 3.78 at ${ASK_META} > button.nrow-dismiss`),
-  ...inStates(['session'], `contrast 4.33 at ${FOCUS_ANSWERED} > span`, `contrast 3.74 at ${FOCUS_ANSWERED} > span.sp-answered-tag`),
+  ...inStates(AGENT_STATES, `contrast 3.21 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.85 at ${ASK_META} > span.chip.chip-muted`,
+    `contrast 3.21 at ${ASK_META} > time.nrow-asked`, `contrast 3.85 at ${ASK_META} > time.nrow-asked`),
+  ...inStates(['home'], `contrast 4.19 at ${ASK_META} > button.nrow-dismiss`),
 ]
+// in the light theme, the message box's send button too, disabled while the box is empty, under a disabled button's
+// kept dim; since step 20 it stands on the quiet fill (3.54 to 1, from 3.74)
 const AGENTS_ASKS_LIGHT = [
-  ...inStates(AGENT_STATES, `contrast 2.66 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
-    `contrast 2.78 at ${ASK_META} > time.nrow-asked`, `contrast 2.91 at ${ASK_META} > time.nrow-asked`),
-  ...inStates(['home'], `contrast 3.24 at ${ASK_META} > button.nrow-dismiss`),
-  ...inStates(['session'], `contrast 3.67 at ${FOCUS_ANSWERED} > span`, `contrast 3.4 at ${FOCUS_ANSWERED} > span.sp-answered-tag`,
-    `contrast 3.74 at ${MSG_SEND}`),
+  ...inStates(AGENT_STATES, `contrast 2.78 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
+    `contrast 2.78 at ${ASK_META} > time.nrow-asked`, `contrast 3.01 at ${ASK_META} > time.nrow-asked`),
+  ...inStates(['home'], `contrast 3.65 at ${ASK_META} > button.nrow-dismiss`),
+  ...inStates(['session'], `contrast 3.54 at ${MSG_SEND}`),
 ]
-const GUEST_AGENTS: Record<string, string[]> = {
-  'dark-1440x900': inStates(AGENT_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.dark),
-  'dark-1000x700': inStates(AGENT_STATES, TAB_NAME),
-  'light-1440x900': [...inStates(AGENT_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.light), ...AGENTS_GREEN],
-  'light-1000x700': AGENTS_GREEN,
-}
-// the owner's views add the answered asks
+const GUEST_AGENTS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// the owner's views find the answered asks
 const AGENTS: Record<string, string[]> = {
-  'dark-1440x900': [...GUEST_AGENTS['dark-1440x900']!, ...AGENTS_ASKS_DARK],
-  'dark-1000x700': [...GUEST_AGENTS['dark-1000x700']!, ...AGENTS_ASKS_DARK],
-  'light-1440x900': [...GUEST_AGENTS['light-1440x900']!, ...AGENTS_ASKS_LIGHT],
-  'light-1000x700': [...GUEST_AGENTS['light-1000x700']!, ...AGENTS_ASKS_LIGHT],
+  'dark-1440x900': AGENTS_ASKS_DARK,
+  'dark-1000x700': AGENTS_ASKS_DARK,
+  'light-1440x900': AGENTS_ASKS_LIGHT,
+  'light-1000x700': AGENTS_ASKS_LIGHT,
 }
 
-// Home with nothing open, measured over the whole page (home): the outcomes card and its list are clipped, at
-// 1440x900 the sidebar too and the quiet project names in the rail fail contrast in one line, the ribbon's outcome key
-// fails in the light theme, and a tab's name in the dark theme at 1000x700. look-calm finds this in every view, and so
-// does a guest's look-cards
-const QUIET_HOME: Record<string, string[]> = {
-  'dark-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED, `home: ${RAIL_QUIET.dark}`],
-  'dark-1000x700': [...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
-  'light-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED, `home: ${RAIL_QUIET.light}`, `home: ${RIBBON_KEY}`],
-  'light-1000x700': [...OUTCOMES_CLIPPED, `home: ${RIBBON_KEY}`],
-}
+// Home with nothing open, measured over the whole page (home), finds nothing since step 14: the empty outcomes card
+// fits its row and the ribbon's outcome key is a drawn dot. look-calm finds this in every view, and so does a guest's
+// look-cards
+const QUIET_HOME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
-// look-cards: in the owner's views, the Agent cards grid (cards) and one agent's page (agent), which fail only the
-// sidebar and the rail at 1440x900 and a tab's name in the dark theme at 1000x700; a guest has no cards tab and
-// measures Home (QUIET_HOME)
-const CARDS_STATES = ['cards', 'agent']
-const CARDS: Record<string, string[]> = {
-  'dark-1440x900': inStates(CARDS_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.dark),
-  'dark-1000x700': inStates(CARDS_STATES, TAB_NAME),
-  'light-1440x900': inStates(CARDS_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.light),
-  'light-1000x700': [],
-}
+// look-cards: in the owner's views, the Agent cards grid (cards) and one agent's page (agent), which find nothing now
+// that the rail's quiet name passes; a guest has no cards tab and measures Home (QUIET_HOME)
+const CARDS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-sheets: Settings (settings), measured over its own panel, the page heading and the gear, finds nothing; so do
-// its guide sheet (guide) and the keyboard sheet (keys), each measured alone; the search field and its results
-// (search) fail in the dark theme. The same in every view
-const SEARCH_CONTEXT = 'div#searchResults.search-results > div.search-result-group > div#search-result-0.search-result > span.search-result-context'
-const SHEETS: Record<string, string[]> = {
-  'dark-1440x900': [`search: contrast 4.38 at ${SEARCH_CONTEXT}`],
-  'dark-1000x700': [`search: contrast 4.38 at ${SEARCH_CONTEXT}`],
-  'light-1440x900': [],
-  'light-1000x700': [],
-}
+// its guide button with the pointer on it (guide-hover), its guide sheet (guide), the keyboard sheet (keys), again with
+// the pointer on its Show keys button (keys-hover), each measured alone, and, since step 11 took the pink highlight
+// off a result, the search field and its results (search). The same in every view
+const SHEETS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
 // owner's views, the archived projects (archived): the rail's fold open at 1440x900, measured over the whole page, and
 // the project menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing, and a guest's deck
-// finds what the owner's does. A guest has no archived project and measures Home (home), where the ask in front's
-// card is open by itself at 1440x900, as the board row's card is in home-today, and the queue's filter buttons,
-// left open since the Review queue, fail contrast in the light theme at both sizes
+// finds what the owner's does. A guest has no archived project and measures Home (home), where the queue's filter
+// buttons, left open since the Review queue, fail contrast in the light theme at both sizes (the disabled Updates
+// filter, under the kept dim of a disabled button). Since step 13 the fold's closed row, its note and its Reopen
+// glyph, and the ask in front's star, are solid grey steps and pass, and since step 22 the deck's reply field and the
+// ask in front's, open by itself at 1440x900, count their border and are not clipped
 const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
-const DECK_REPLY = 'div.card.card-question > div.options > div.reply-row > textarea.reply-input'
-const ASK_REPLY = 'div.nrow-card-compose > div.options > div.reply-row > textarea.reply-input'
-const ASK_CLOSE = 'div.nrow.nrow-item > div.nrow-card > div.nrow-card-head > button.nrow-card-close'
-const CLOSED_ROW = 'details.closed-fold > div.rail-row'
-const CLOSED_MUTED = 'nav#rail > details.closed-fold > summary > span.closed-muted'
-const STAR = 'div.nrow-l1 > div.nrow-meta > span.nrow-star > button.star-btn'
 const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
-const HOME_WIDE = (state: string) => [SIDEBAR, OUTCOMES, OUTCOME_LIST, ASK_REPLY, ASK_CLOSE].map((path) => `${state}: clip ${path}`)
-// the Review queue, the same in every view
+// the Review queue, the same in every view: its Back button, disabled on the first ask, under a disabled button's kept
+// dim; since step 20 a quiet pill on the quiet fill (2.49 to 1 dark, from 1.3; 1.86 to 1 light, from 1.21)
 const REVIEW: Record<'dark' | 'light', string[]> = {
-  dark: [`review: clip ${DECK_REPLY}`, `review: contrast 1.3 at ${DECK_PREV}`],
-  light: [`review: clip ${DECK_REPLY}`, `review: contrast 1.21 at ${DECK_PREV}`],
+  dark: [`review: contrast 2.49 at ${DECK_PREV}`],
+  light: [`review: contrast 1.86 at ${DECK_PREV}`],
 }
 const DIALOGS: Record<string, string[]> = {
-  'dark-1440x900': [
-    ...REVIEW.dark,
-    ...HOME_WIDE('archived'),
-    `archived: contrast 2.87 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
-    `archived: contrast 3.48 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
-    `archived: contrast 4.19 at ${CLOSED_MUTED}`,
-    `archived: contrast 4.35 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
-  ],
+  'dark-1440x900': REVIEW.dark,
   'dark-1000x700': REVIEW.dark,
-  'light-1440x900': [
-    ...REVIEW.light,
-    ...HOME_WIDE('archived'),
-    `archived: contrast 2.55 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
-    `archived: contrast 2.78 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
-    `archived: contrast 3.21 at ${FILTERS}`,
-    `archived: contrast 3.23 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
-    `archived: contrast 3.43 at ${CLOSED_MUTED}`,
-    `archived: contrast 3.55 at ${STAR}`,
-    `archived: ${LIVE}`,
-  ],
+  'light-1440x900': [...REVIEW.light, `archived: contrast 3.21 at ${FILTERS}`],
   'light-1000x700': REVIEW.light,
 }
 const GUEST_DIALOGS: Record<string, string[]> = {
-  'dark-1440x900': [...REVIEW.dark, ...HOME_WIDE('home')],
-  'dark-1000x700': [...REVIEW.dark, ...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
-  'light-1440x900': [...REVIEW.light, ...HOME_WIDE('home'), `home: contrast 3.21 at ${FILTERS}`, `home: contrast 3.55 at ${STAR}`, `home: ${LIVE}`],
-  'light-1000x700': [...REVIEW.light, ...OUTCOMES_CLIPPED, `home: contrast 3.21 at ${FILTERS}`, `home: contrast 3.55 at ${STAR}`, `home: ${RIBBON_KEY}`],
+  'dark-1440x900': REVIEW.dark,
+  'dark-1000x700': REVIEW.dark,
+  'light-1440x900': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
+  'light-1000x700': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
 }
 
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
-// (QUIET_HOME): the quiet project names in the rail are garden and kitchen for the owner, garden for a guest.
-// look-empty: Home on an empty store (home), the same in every view: the outcomes card, at 1440x900 the sidebar, and a
-// tab's name in the dark theme at 1000x700; with no project the rail holds no name, and with no outcome no ribbon key
-const EMPTY: Record<string, string[]> = {
-  'dark-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED],
-  'dark-1000x700': [...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
-  'light-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED],
-  'light-1000x700': OUTCOMES_CLIPPED,
-}
+// (QUIET_HOME). look-empty: Home on an empty store (home), the same in every view, finds nothing since step 14, when
+// the empty outcomes card came to fit its row
+const EMPTY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // look-offline: the offline page (offline) finds nothing
 const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 const TODAY: Record<string, string[]> = {
-  ...listsOf('home-today', (view) => (view === 'guest' ? HOME : OWNER_HOME)),
-  ...listsOf('look-plans', (view) => (view === 'guest' ? GUEST_PLANS : PLANS)),
+  ...listsOf('home-today', () => HOME),
+  ...listsOf('look-plans', () => PLANS),
   ...listsOf('look-find', () => FIND),
   ...listsOf('look-agents', (view) => (view === 'guest' ? GUEST_AGENTS : AGENTS)),
   ...listsOf('look-cards', (view) => (view === 'guest' ? QUIET_HOME : CARDS)),
@@ -356,6 +204,8 @@ const MAC: Record<View, string> = { 'this-mac': 'laptop', 'other-mac': 'studio',
 // when it measured main alone, where a guest's page at 1000x700 has four (Show keys, Keyboard, Filter, and one
 // session's Open; a guest sends no messages); the whole page holds those too
 const MIN_CONTROLS: Record<View, number> = { 'this-mac': 5, 'other-mac': 5, guest: 4 }
+// the board row's card, which home-today opens and measures
+const HOME_CARD = '#needsYouList .nrow.nrow-row .nrow-card'
 // the kitchen session's card: the owner sees it on both Macs, and a guest, given garden only, never does
 const KITCHEN = { selector: '#dashboard [data-session-card][aria-label*=" in kitchen"]' }
 // what each view must see that the others do not (the see steps the case limits by view)
@@ -392,9 +242,12 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
     // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open
     expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(5).fill([true, true]))
-    // the pointer stood on a plain answer for the last measure
-    expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true])
-    for (const measure of combo.steps.filter((s) => s.do === 'measure').slice(1)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
+    // the pointer stood on Decline in More, on a plain answer, on Send and on the recommended answer, each for its own
+    // measure
+    expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true, true, true, true])
+    // each measure of the whole card found its text; More and the reply row, measured alone, hold fewer words, and the
+    // tool fails a contrast check that found none
+    for (const measure of combo.steps.filter((s) => s.do === 'measure' && s.scope === HOME_CARD)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
   },
 }
 
@@ -466,7 +319,7 @@ async function chromeWith(html: string, ready = 'button'): Promise<Page> {
   mkdirSync(join(runRoot, 'tmp'))
   const port = await pickPort(portIsFree, new Set())
   started.push(await startChrome({ chrome: CHROME, port, runRoot }))
-  const page = await openPage(port, `data:text/html,${encodeURIComponent(html)}`)
+  const page = await openPage(port, `data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
   pages.push(page)
   const deadline = Date.now() + 10_000
   for (;;) {
@@ -810,6 +663,50 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(overlappingPairs(controls)).toHaveLength(1)
   }, 60_000)
 
+  it('skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each other', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:3000px">
+<header id="top" style="position:sticky;top:0;height:60px;background:#fff;z-index:20">
+<button id="keys" style="margin:10px 0 0 300px;width:100px;height:40px">Keyboard</button><button id="mine" style="margin:10px 0 0 -20px;width:80px;height:40px">Show keys</button></header>
+<button id="tuck" style="display:block;margin:-20px 0 0 310px;width:60px;height:30px">Tuck</button>
+<nav id="side" style="position:fixed;top:0;left:500px;width:150px;height:60px;background:#fff;z-index:30"><button id="menu" style="width:120px;height:40px">Menu</button></nav>
+<div id="strip" style="position:fixed;left:0;top:200px;width:120px;height:60px;z-index:40"></div>
+<div style="height:400px"></div>
+<div style="position:relative;height:60px"><button id="open" style="position:absolute;left:310px;top:0;width:60px;height:30px">Open</button>
+<button id="pick" style="position:absolute;left:510px;top:0;width:60px;height:30px">Pick</button></div>
+<div style="position:relative;height:40px"><button id="soil" style="position:absolute;left:40px;top:0;width:80px;height:30px">Soil</button>
+<button id="count" style="position:absolute;left:100px;top:-6px;width:30px;height:20px">3</button></div>
+<div style="position:relative;height:200px"><button id="a1" style="position:absolute;left:20px;top:70px;width:60px;height:30px">Beds</button>
+<button id="a2" style="position:absolute;left:70px;top:70px;width:30px;height:30px">2</button>
+<button id="row" style="position:absolute;left:200px;top:70px;width:80px;height:30px">Row</button></div>
+<button id="fab" style="position:fixed;left:250px;top:200px;width:40px;height:30px">+</button></body>`)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    // at rest nothing scrolled: Tuck, pulled under the sticky bar by a negative margin, overlaps Keyboard
+    expect(named(overlappingPairs(await page.evaluate(collectControls, 'body', [])))).toContain('button#keys and button#tuck')
+    // scrolled so Open lies under Keyboard in the sticky bar and Pick under Menu in the fixed bar; Beds and 2 cross
+    // inside the transparent fixed strip, and Row under the fixed + button
+    await page.evaluate((win) => win.scrollTo(0, 440))
+    const controls = await page.evaluate(collectControls, 'body', [])
+    expect(named(overlappingPairs(controls.map((c) => ({ ...c, covered: [] }))))).toEqual(['button#a1 and button#a2', 'button#keys and button#mine',
+      'button#keys and button#open', 'button#menu and button#pick', 'button#row and button#fab', 'button#soil and button#count'])
+    expect(named(overlappingPairs(controls))).toEqual(['button#a1 and button#a2', 'button#keys and button#mine', 'button#row and button#fab',
+      'button#soil and button#count'])
+  }, 60_000)
+
+  it('reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:3000px">
+<div style="height:400px"></div>
+<div style="position:relative;height:60px"><button id="under" style="position:absolute;left:100px;top:0;width:80px;height:30px">Beds</button>
+<button id="beneath" style="position:absolute;left:300px;top:0;width:80px;height:30px">Rows</button></div>
+<div id="dock" style="position:fixed;left:100px;top:40px;width:80px;height:30px;z-index:10"><button id="add" style="width:80px;height:30px;border:0;background:#000;color:#fff">+</button></div>
+<header id="tray" style="position:fixed;left:300px;top:40px;width:80px;height:30px;z-index:10;background:#fff"><button id="tool" style="width:80px;height:30px">Tool</button></header></body>`)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    // scrolled so Beds lies under the + button and Rows under Tool
+    await page.evaluate((win) => win.scrollTo(0, 360))
+    const controls = await page.evaluate(collectControls, 'body', [])
+    expect(named(overlappingPairs(controls.map((c) => ({ ...c, covered: [] }))))).toEqual(['button#beneath and button#tool', 'button#under and button#add'])
+    expect(named(overlappingPairs(controls))).toEqual(['button#under and button#add'])
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
@@ -830,6 +727,43 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(texts.map((t) => t.text)).not.toContain('in garden')
     expect(contrastFailures(texts).failures.map((f) => f.text)).toEqual(['two lines'])
     expect(clippedText(await page.evaluate(collectClips, 'body', [])).map((c) => c.path)).toEqual(['div#clip'])
+  }, 60_000)
+
+  it('counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;font:14px/1.5 sans-serif">
+<style>.line::after{content:'';position:absolute;top:0;bottom:0;right:-20px;width:2px;background:#888}</style>
+<div id="handle" style="position:relative;width:200px">Garden<div style="position:absolute;top:0;bottom:0;right:-6px;width:12px"></div></div>
+<div id="line" class="line" style="position:relative;width:200px">Kitchen</div>
+<button id="spill" style="width:60px;white-space:nowrap">Compost mix for beds</button>
+<div id="wide" style="width:100px"><div style="width:150px">Loam</div></div>
+<button id="badge" style="position:relative;width:80px">Soil<span style="position:absolute;right:-14px;top:0">12</span></button>
+<div id="cut" style="width:100px;overflow:hidden;white-space:nowrap">A long note that is cut</div>
+<div id="contents" style="width:100px"><span style="display:contents"><span style="display:inline-block;width:150px">Rows</span></span></div>
+<div id="tall" style="height:30px;width:60px"><div style="height:40px">Beds</div></div>
+<div id="slack" style="height:30px;width:60px;font-size:10px;line-height:32px">Beds</div>
+<div id="top" style="position:relative;height:30px;width:60px"><div style="position:relative;top:-4px;height:20px;line-height:20px">Rows</div><div style="position:absolute;left:0;top:0;width:1px;height:40px"></div></div>
+<div id="left" style="position:relative;width:100px;white-space:nowrap"><span style="position:relative;left:-6px">Rows</span><div style="position:absolute;left:0;top:0;width:150px;height:1px"></div></div>
+<div id="dot" style="width:100px"><span style="display:inline-block;margin-left:96px;width:8px;height:8px;border-radius:50%;background:#888"></span></div>
+<div id="ghost" style="width:100px"><div style="width:150px;height:1px"></div></div></body>`)
+    expect(await page.evaluate('document.characterSet')).toBe('UTF-8')
+    const all = await page.evaluate(collectClips, 'body', [])
+    // the two that cut nothing are still collected (their content is wider than they are), with nothing past the edge
+    expect(all.filter((c) => /^div#(handle|line)/.test(c.path)).map((c) => [c.path, c.spillX])).toEqual([['div#handle', 0], ['div#line.line', 0]])
+    const found = clippedText(all)
+    expect(found.map((c) => c.path).sort()).toEqual(['button#badge', 'button#spill', 'div#contents', 'div#cut', 'div#dot', 'div#ghost', 'div#left', 'div#tall',
+      'div#top', 'div#wide'])
+    const at = (path: string) => found.find((c) => c.path === path)!
+    // an in-flow child 10 px past the bottom
+    expect([at('div#tall').axes, at('div#tall').spillY]).toEqual([['y'], 10])
+    // a 32 px line in 30 px whose text is inside: collected, nothing past the edge, not found
+    expect(all.find((c) => c.path === 'div#slack')?.spillY).toBe(0)
+    // content 4 px past the top, while an absolute empty block makes the scroll size
+    expect([at('div#top').axes, at('div#top').spillY]).toEqual([['y'], 4])
+    // text 6 px past the left edge
+    expect([at('div#left').axes, at('div#left').spillX]).toEqual([['x'], 6])
+    // an empty dot 4 px past the right edge, and an empty block 50 px past it: each counts by its box
+    expect([at('div#dot').axes, at('div#dot').spillX]).toEqual([['x'], 4])
+    expect([at('div#ghost').axes, at('div#ghost').spillX]).toEqual([['x'], 50])
   }, 60_000)
 
   // A page whose button is built again, at the same place, on the pointer's first move onto it: the move the press
@@ -904,6 +838,29 @@ describe('TODAY', () => {
   it('the README states how many lines each case has in TODAY', () => {
     const lines = (name: string) => expandCase(LOADED[name]!).reduce((n, x) => n + new Set(TODAY[x.id] ?? []).size, 0)
     expect(readmeCounts(README)).toEqual(Object.fromEntries(CASES.map((name) => [name, lines(name)])))
+  })
+})
+
+describe('README', () => {
+  it('numbers sixteen things only a person can check, and says sixteen', () => {
+    const start = README.indexOf('## What only a person can check')
+    const part = README.slice(start, README.indexOf('\n## ', start + 1))
+    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 16 }, (_, i) => i + 1))
+    expect(part).toMatch(/These\s+sixteen\s+things/)
+  })
+  it('names the live tests of the clip and overlap rules, and leaves dots and bars to the tool', () => {
+    const start = README.indexOf('## What the clip and overlap checks count')
+    const part = README.slice(start, README.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ')
+    for (const name of [
+      'skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each other',
+      'counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line',
+      'reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself',
+    ]) expect(part).toContain(name)
+    expect(part).toContain('spillByX')
+    expect(part).toContain('an absolutely positioned descendant with no text')
+    expect(part).not.toContain('an in-flow element with no text, image or control in it')
+    const item = README.slice(README.indexOf('\n14. **'), README.indexOf('\n15. **')).replace(/\s+/g, ' ')
+    expect(item).not.toMatch(/a dot, a bar or a rule/)
   })
 })
 

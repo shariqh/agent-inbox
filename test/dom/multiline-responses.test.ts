@@ -119,4 +119,23 @@ describe('multiline human responses', () => {
     expect(editor.style.height).toBe('160px')
     expect(editor.style.overflowY).toBe('auto')
   })
+
+  it.each([
+    [42, '44px', 'hidden'],
+    [159, '160px', 'auto'],
+  ])('counts the editor\'s 2 px of border when it sizes it (S33): scroll height %i', async (scroll, height, overflow) => {
+    const d = open()
+    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'Name the bed' })
+    await bootApp(d)
+    attachStylesheet()
+    click(row(id))
+    await settle()
+    const editor = answerInput(id)!
+    Object.defineProperty(editor, 'scrollHeight', { value: scroll, configurable: true })
+    Object.defineProperty(editor, 'offsetHeight', { value: 44, configurable: true })
+    Object.defineProperty(editor, 'clientHeight', { value: 42, configurable: true })
+    type(editor, 'garden')
+    expect(editor.style.height).toBe(height)
+    expect(editor.style.overflowY).toBe(overflow)
+  })
 })

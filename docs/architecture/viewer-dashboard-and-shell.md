@@ -791,14 +791,14 @@ These landed after v1 and still hold invariants; the release history itself is i
 
 - **Editorial desk shell** — user-facing navigation is Home / Plans / Find (Notes and History until slice 4 of the UX pass) (and Chats, #586;
   Home since slice 2 of the UX pass folded the Inbox page into the Dashboard), while
-  stored ids and API vocabulary remain `needsYou` / `boards` / `done` / `blocked`. The app is
-  follows the system's light or dark appearance, with neutral grey surfaces (cards one step above
-  the page), pink only for what needs you, the system font, and no wash or glow (`DESIGN.md`).
-  At 1280px+ `.nrow-card` is CSS-positioned as a
-  fixed inspector but MUST remain a descendant of its `.nrow`; moving it into a portal breaks
-  row-scoped writes, draft persistence, focus, deep links and the poll gate. `public/panes.js` is
-  the pure source of truth for adjustable widths: library 220px default / 180–320px, inspector
-  (the ask in front) 640px default / 360–720px, with at least 400px left for the queue. Preferences persist under
+  stored ids and API vocabulary remain `needsYou` / `boards` / `done` / `blocked`. The app
+  follows the system's light or dark appearance, with neutral grey surfaces (cards one step
+  above the page), pink only for what needs you, the system font, and no wash or glow
+  (`DESIGN.md`). At 1280px+ `.nrow-card` is CSS-positioned as a fixed inspector but MUST
+  remain a descendant of its `.nrow`; moving it into a portal breaks row-scoped writes, draft
+  persistence, focus, deep links and the poll gate. `public/panes.js` is the pure source of
+  truth for adjustable widths: library 220px default / 180–320px, inspector (the ask in front)
+  640px default / 360–720px, with at least 400px left for the queue. Preferences persist under
   `agent-inbox-sidebar-width` and `agent-inbox-inspector-width`; mouse drag, separator keyboard
   controls, viewport reclamping and double-click reset must update CSS and ARIA together. Inside
   the single EOF width block, `@media (max-width: 1279px)`, the splitters hide, the item card returns

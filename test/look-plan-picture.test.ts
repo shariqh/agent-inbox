@@ -53,8 +53,10 @@ describe('step 26: the step marks (M20, M21, M32)', () => {
   it('ticks done in the card colour at 10 px', () => {
     expect(rule(flat, '.step-mark[data-state="done"] .ok-tick')).toBe('width: 10px; height: 10px; color: var(--app-surface);')
   })
-  it('says Missing in red at meta size', () => {
-    expect(rule(flat, '.step-missing-word')).toBe('margin-left: var(--sp-2); color: var(--app-danger); font-size: var(--fs-meta); font-weight: 500;')
+  it('says Missing in red at meta size, and never lets the label push it out of sight', () => {
+    expect(rule(flat, '.step-missing-word')).toBe('margin-left: var(--sp-2); color: var(--app-danger); font-size: var(--fs-meta); font-weight: 500; flex: none;')
+    expect(rule(flat, '.row-label-line')).toBe('display: flex; align-items: baseline; min-width: 0;')
+    expect(rule(flat, '.row-label-text')).toBe('min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;')
   })
   it('tints no missing row and no Plan flow node (M21, M32)', () => {
     expect(css).not.toMatch(/\.missing ~ td|tr:has\(\.missing\)/)

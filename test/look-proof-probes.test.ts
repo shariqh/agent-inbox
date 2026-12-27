@@ -845,6 +845,10 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     strip: place(800, 500, 80, 40), shaded: place(805, 505, 30, 30),
     box: place(0, 600, 200, 120), m1: place(0, 600, 160, 40), m3: place(0, 680, 160, 40), m4: place(0, 720, 160, 40),
     top: place(0, 0, 400, 80),
+    card: place(600, 0, 400, 768), slot: place(0, 720, 1024, 48), sessions: place(0, 724, 1024, 40), send: place(600, 730, 120, 30),
+    ledge: place(600, 700, 400, 68), shelf: place(600, 400, 400, 368),
+    crown: place(0, 0, 1024, 48), find: place(0, 4, 1024, 40), gem: place(600, 10, 120, 30),
+    lip: place(600, 0, 400, 68), well: place(600, 0, 400, 368),
   }
   const page = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null }
   const scroll = (el: Element, top: number) => Object.defineProperty(el, 'scrollTop', { value: top, configurable: true })
@@ -969,6 +973,24 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
   it('takes no fixed bar over a control inside another fixed panel, which the page cannot scroll', () => {
     tall(2000); document.querySelector('main')!.setAttribute('style', 'position: fixed'); onTop('side')
     expect(coveredOf('free')).toEqual([])
+  })
+  // a fixed panel holding a scroll box, beside a fixed bar that holds a control of its own: the box brings `control`
+  // clear only inside the part of it shown beside the bar
+  const panel = (box: string, at: number, bar: string, held: string, control: string) => {
+    document.body.innerHTML = `<aside id="card" style="position: fixed"><div id="${box}" style="overflow-x: hidden; overflow-y: auto"><button id="${control}">Send</button></div></aside>
+<footer id="${bar}" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="${held}">Sessions</button></footer>`
+    const el = document.getElementById(box)!
+    scroll(el, at)
+    Object.defineProperty(el, 'scrollHeight', { value: 1000, configurable: true })
+    Object.defineProperty(el, 'clientHeight', { value: PLACES[box]!.height, configurable: true })
+    onTop(bar)
+    return coveredOf(control)
+  }
+  it('takes no fixed bar where the scroll box shows less than the control beside it, and takes it where the box shows more', () => {
+    expect(panel('ledge', 0, 'slot', 'sessions', 'send')).toEqual([])   // the box shows 700 to 720 above #slot: 20 for 30
+    expect(panel('shelf', 0, 'slot', 'sessions', 'send')).toEqual([{ x: 600, y: 730, width: 120, height: 30 }])
+    expect(panel('lip', 200, 'crown', 'find', 'gem')).toEqual([])   // the box shows 48 to 68 below #crown: 20 for 30
+    expect(panel('well', 200, 'crown', 'find', 'gem')).toEqual([{ x: 600, y: 10, width: 120, height: 30 }])
   })
 
   const hide = 'overflow-x: hidden; overflow-y: hidden'

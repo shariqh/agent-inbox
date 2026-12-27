@@ -73,8 +73,10 @@ something that holds the bar: a sticky bar at rest on a page nothing scrolled do
 fixed bar, that is while a scroll can still bring the control whole into the band between that bar
 and the nearest other bar across the control's width that paints its own background (or the
 window's edge): one box the control sits in, or the page, has that much left to scroll up or down,
-at rest or after a scroll. A control no scroll brings whole into that band, at the page's end or
-inside another fixed panel, is an overlap. A layer that paints nothing (transparent or `opacity: 0`)
+at rest or after a scroll, and a box other than the page shows the control only inside its own
+padding box, so only the part of the band inside that box counts. A control no scroll brings whole
+into that band, at the page's end, inside another fixed panel or in a box shown too little beside
+the bar, is an overlap. A layer that paints nothing (transparent or `opacity: 0`)
 and a fixed control such as a floating button do not count as a bar. A bar counts only through its own paint: what a control inside it paints, or
 anything inside that control, does not count. So a fixed wrapper with no background around a
 floating button is not a bar, and a control scrolled under that button is still an overlap. Two

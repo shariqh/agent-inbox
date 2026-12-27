@@ -1153,8 +1153,9 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
  * `covered` is read on the shown part.
  * `covered`: the parts of its box that a bar draws over (by `elementFromPoint` at each part's centre) while the control
  * is hidden, not overlapped: under a sticky bar once something that holds the bar scrolled; under a fixed bar while a
- * scroll can still bring it whole into the band between that bar and the nearest other painting bar across its x range
- * (a control no scroll frees, at the page's end or inside another fixed panel, is overlapped). A bar is not a control,
+ * scroll can still bring it whole into the band between that bar and the nearest other painting bar across its x range,
+ * and for a scroll box other than the page into the part of that band inside the box's padding box (a control no scroll
+ * frees, at the page's end, inside another fixed panel or in a box shown too little beside the bar, is overlapped). A bar is not a control,
  * holds no part of it, and paints by its own layers: what a control inside it paints does not count; none where the
  * page has no `elementFromPoint`.
  */
@@ -1255,12 +1256,14 @@ export function collectControls(win, scope, exceptions) {
   // a scroll can still bring the control (its shown part `r`) whole and clear of the fixed `bar`, vertically, by one
   // scroller: an ancestor on its chain whose overflow-y scrolls, or the page unless a fixed box holds it. The band it
   // can land in runs from the bar to the nearest other bar across the control's x range that paints its own background
-  // (above the bar, else the window's top; below it, else the window's bottom)
+  // (above the bar, else the window's top; below it, else the window's bottom), and for a box other than the page only
+  // inside that box's padding box: a control shows only where its scroll box shows it
   const canClear = (el, r, bar) => {
     const q = bar.getBoundingClientRect()
     const { chain, mode } = clipChain(el)
     const scrollers = chain.filter(({ cs }) => /^(auto|scroll)$/.test(cs.overflowY)).map(({ a }) => a)
-    if (mode !== 'fixed') scrollers.push(doc.scrollingElement ?? doc.documentElement)
+    const page = doc.scrollingElement ?? doc.documentElement
+    if (mode !== 'fixed') scrollers.push(page)
     let top0 = 0
     let bottom0 = win.innerHeight
     for (const other of bars) {
@@ -1275,7 +1278,14 @@ export function collectControls(win, scope, exceptions) {
     return scrollers.some((s) => {
       const up = s.scrollTop
       const down = Math.max(0, s.scrollHeight - s.clientHeight - s.scrollTop)
-      return (r.height <= q.top - top0 && r.bottom - q.top <= down) || (r.height <= bottom0 - q.bottom && q.bottom - r.top <= up)
+      let [topS, bottomS] = [top0, bottom0]
+      if (s !== page) {
+        const p = s.getBoundingClientRect()
+        const cs = win.getComputedStyle(s)
+        topS = Math.max(topS, p.top + (parseFloat(cs.borderTopWidth) || 0))
+        bottomS = Math.min(bottomS, p.bottom - (parseFloat(cs.borderBottomWidth) || 0))
+      }
+      return (r.height <= q.top - topS && r.bottom - q.top <= down) || (r.height <= bottomS - q.bottom && q.bottom - r.top <= up)
     })
   }
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))

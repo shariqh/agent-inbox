@@ -218,11 +218,15 @@ function familyOf(rgb, palette) {
   return null
 }
 
+/** The strongest neutral gradient layer the colours check passes as a veil (a shine, a shade, a hatch). */
+const VEIL_ALPHA = 0.4
+
 /**
  * The colours that are neither neutral nor an allowed family member. A translucent colour is judged as it
- * shows, over its settled backgrounds; a translucent neutral is a veil (a shine, a shade, a hatch) with no hue
- * of its own, so it is passed and the colour under it answers as its own sample. One failure per path and
- * colour, listing each property that gave it.
+ * shows, over its settled backgrounds. A translucent neutral gradient layer at most VEIL_ALPHA strong is a
+ * veil (a shine, a shade, a hatch) with no hue of its own, so it is passed and the colour under it answers as
+ * its own sample; a stronger one, or a translucent neutral in any other property, is judged as it shows. One
+ * failure per path and colour, listing each property that gave it.
  */
 export function offMeaning(entries, allow, palette) {
   const failures = []
@@ -235,7 +239,7 @@ export function offMeaning(entries, allow, palette) {
       continue
     }
     if (e.colour[3] === 0) continue
-    if (e.colour[3] < 1 && isNeutral(e.colour)) continue
+    if (e.property === 'background-image' && e.colour[3] <= VEIL_ALPHA && isNeutral(e.colour)) continue
     let shown = e.colour
     if (e.colour[3] < 1) {
       const under = settle(e.backgrounds)

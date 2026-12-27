@@ -766,8 +766,10 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
   outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes,
   and the `accent-color` of a checkbox, radio, range or progress bar whose accent is not `auto`,
-  checked or not), as it shows over what lies under it. A translucent neutral (a shine, a shade, a hatch)
-  is a veil with no hue of its own: it is passed, and the colour under it is judged as its own sample.
+  checked or not), as it shows over what lies under it. A translucent neutral gradient layer, at most 40%
+  (a shine, a shade, a hatch), is a veil with no hue of its own: it is passed, and the colour under it is
+  judged as its own sample. A stronger translucent neutral, or one in any other property, is judged as it
+  shows.
   Every colour that is not neutral (its largest and smallest
   channel within 3) must equal a token of one of the design's families (`pink`, `green`, `red`,
   `project`, read from `design/look-tokens.json` for the theme), on an element inside a selector

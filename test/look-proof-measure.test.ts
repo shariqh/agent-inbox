@@ -586,10 +586,38 @@ describe('colour meaning', () => {
     expect(offMeaning([entry({ colour: pink }), ...veils], {}, light).failures).toEqual([
       { path: 'div > span', colour: 'pink', properties: ['background-color'] },
     ])
-    // a veil over nothing opaque has no hue to add either
-    expect(offMeaning([entry({ colour: [255, 255, 255, 0.5], backgrounds: [[255, 255, 255, 0.5]] })], {}, light)).toEqual({ failures: [], unmeasured: [] })
+    // a veil at exactly 40% is still a veil
+    expect(
+      offMeaning([entry({ property: 'background-image', colour: [255, 255, 255, 0.4], backgrounds: [pink] })], {}, light),
+    ).toEqual({ failures: [], unmeasured: [] })
     // a translucent colour with a hue of its own is still judged as it shows
     expect(offMeaning([entry({ colour: [208, 80, 127, 0.34], backgrounds: [[255, 255, 255, 1]] })], {}, light).failures).toHaveLength(1)
+  })
+
+  it('judges a strong neutral wash, and a translucent neutral outside a gradient, as they show', () => {
+    const pink: RGBA = [208, 80, 127, 1]
+    const allowPink = { pink: ['.mark'] }
+    // a white wash at 85% over an allowed pink shows a pale pink that is no token
+    const wash = offMeaning(
+      [entry({ property: 'background-image', colour: [255, 255, 255, 0.85], backgrounds: [pink], allowedBy: ['.mark'] })],
+      allowPink,
+      light,
+    )
+    expect(wash.unmeasured).toEqual([])
+    expect(wash.failures).toHaveLength(1)
+    expect(wash.failures[0].colour).toMatch(/^rgb\(/)
+    expect(wash.failures[0].properties).toEqual(['background-image'])
+    // translucent neutral words over pink are judged as the blend they show, as before
+    const words = offMeaning([entry({ property: 'color', colour: [0, 0, 0, 0.34], backgrounds: [pink] })], {}, light)
+    expect(words.unmeasured).toEqual([])
+    expect(words.failures).toHaveLength(1)
+    expect(words.failures[0].properties).toEqual(['color'])
+    // a translucent neutral over backgrounds that never become opaque is reported unmeasured, in any property
+    for (const property of ['background-color', 'background-image']) {
+      expect(
+        offMeaning([entry({ property, colour: [255, 255, 255, 0.5], backgrounds: [[255, 255, 255, 0.5]] })], {}, light),
+      ).toEqual({ failures: [], unmeasured: [{ path: 'div > span', reason: 'backgrounds never become opaque' }] })
+    }
   })
 })
 

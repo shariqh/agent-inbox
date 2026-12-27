@@ -676,7 +676,9 @@ system picks: it paints no shadow, forces every fill to `Canvas` and every borde
 and still paints an outline. The new look drew many surfaces with a fill or a shadow where the
 default branch drew a border, so under such a theme they would have no edge. The
 `@media (forced-colors: active)` block in `public/style.css`, and its twin in
-`electron/remote-offline.css`, give each of them a 1 px outline inside its box, so nothing moves;
+`electron/remote-offline.css`, give each of them a 1 px outline, so nothing moves. The outline
+sits inside the box, except on the open ask, where it sits just outside so its pinned head cannot
+paint over it;
 `test/look-forced.test.ts` lists them by family (`LOST`) and pins the block.
 
 `run --forced` proves it in pictures. It emulates forced colours in Chrome

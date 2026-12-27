@@ -227,8 +227,10 @@ open), `more` (the same card with its More open instead), `decline-hover` (More 
 pointer on its `Decline`, measured for contrast), `hover` (the card with More closed again and the
 pointer on its plain answer, `Wait`, measured for contrast), `send-hover` (the card's reply row
 alone, with the pointer on `Send`, measured for contrast), `rec-hover` (the card with the pointer on
-its recommended answer, `Order now`, measured for contrast; the case then sees that answer's key cap
-drawn while keys are hidden) and `keys-shown` (the card with keys shown, measured for contrast).
+its recommended answer, `Order now`, measured for contrast; the case then sees that answer numbered
+(`[data-shortcut]`) while keys are hidden, and the picture shows whether its cap is drawn, since the
+cap is a pseudo-element the tool does not see) and `keys-shown` (the card with keys shown, measured
+for contrast).
 Keys are shown with `F` and hidden again with Escape, and counted hidden, not with the top bar's
 `Show keys` button: at 1000x700 the page has scrolled the card into view and the button lies under
 the masthead, where no press can reach it. A measure of the card

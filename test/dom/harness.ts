@@ -216,8 +216,8 @@ function installStubs(): void {
   const ctor: unknown = new Function(`${src}; return uFuzzy`)()
   ;(window as unknown as Record<string, unknown>)['uFuzzy'] = ctor
 
-  // 2 · matchMedia — jsdom has none. app.js uses it for themeName() (every render,
-  //     via pcolor) and initResponsive(). The stub object per query is STABLE so
+  // 2 · matchMedia — jsdom has none. app.js uses it for themeName() (the sidebar's
+  //     signature reads it) and initResponsive(). The stub object per query is STABLE so
   //     setViewport() can mutate `matches` and fire the listener initResponsive
   //     registered, instead of swapping in a new object the listener isn't on.
   window.matchMedia = ((query: string) => {

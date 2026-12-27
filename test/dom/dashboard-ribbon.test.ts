@@ -85,7 +85,9 @@ describe('the Today ribbon (#305)', () => {
     await bootApp(d)
 
     expect(ribbonLanes()).toEqual(['alpha', 'beta', 'gamma'])
-    const alpha = document.querySelector('[data-ribbon-project="alpha"]')!
+    const alpha = document.querySelector<HTMLElement>('[data-ribbon-project="alpha"]')!
+    expect(alpha.dataset.slot).toMatch(/^(?:[1-6]|stone)$/)
+    expect(alpha.style.getPropertyValue('--lane-color')).toBe('')
     expect(alpha.querySelectorAll('.dash-ribbon-bar')).toHaveLength(2)
     expect(alpha.querySelector('.dash-ribbon-bar.live')?.getAttribute('style')).toMatch(/--live-from:\s*0%/)
     expect(alpha.querySelector('.dash-ribbon-mark.outcome')?.getAttribute('title')).toMatch(/^Landed: Alpha release · /)

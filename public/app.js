@@ -3131,7 +3131,7 @@ const agentsHome = installAgentsHome({
   }),
   launches: () => (launchesOn() ? launchUi : null),
   hasDraft: (session) => messageDrafts.has(session),
-  projectColor: (project) => pcolor(project).dot,
+  projectColor: (project) => pcolor(project),
   scrollBehavior: () => motion.scrollBehavior(),
   pulse: (el) => { if (dashboardMotion()) playOnce(el, 'pulse', 'dash-lane-pulse') },
   paintUndelivered,
@@ -3154,7 +3154,7 @@ const agentsHome = installAgentsHome({
 const plansLane = installPlansLane({
   open: (id) => focusItem(id),
   openAll: () => selectTab('boards'),
-  projectColor: (project) => pcolor(project).dot,
+  projectColor: (project) => pcolor(project),
   scrollBehavior: () => motion.scrollBehavior(),
 })
 
@@ -4255,8 +4255,8 @@ function renderDashRibbon(panel, model) {
 }
 
 function updateRibbonLane(el, lane, use, mode, timeline) {
-  const color = pcolor(lane.project).dot
-  if (el.style.getPropertyValue('--lane-color') !== color) el.style.setProperty('--lane-color', color)
+  const { slot } = pcolor(lane.project)
+  if (el.dataset.slot !== slot) el.dataset.slot = slot
   setText(el.querySelector('.dash-ribbon-name'), displayProject(lane.project))
   const figure = figureFor({ mode, timeline, project: lane.project, tools: use?.tools })
   setText(el.querySelector('.dash-ribbon-tail'), laneTail(lane.workMs, figure))
@@ -4734,7 +4734,7 @@ function listInputs() {
     ...lastData.reads, JSON.stringify(lastData.closed), navigationKey(), openRowId,
     focusSession, outsideChanges, liveVersion, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(),
     triageHeld,
-    // project colours are inline styles picked for the theme
+    // a theme switch repaints the page: the sidebar's signature holds the theme too
     renderedTheme,
     // an ask held back while the lanes were in use comes forward on the tick after they no longer are
     frontWaitsOnLanes && (lanesHoldFocus() || lanesUnderPointer()),
@@ -7164,11 +7164,34 @@ const dashboardClosedProjects = () => (lastData.closed ?? []).filter((key) => !p
 const dashboardClosedSet = () => new Set(dashboardClosedProjects())
 const themeName = () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
 
-// spec §2: color persistence. Every caller that paints a project dot/wash goes
-// through THIS, never projectColor() directly — passing localStorage is what
-// lets assignedHue() persist a hue across reloads and nudge a collision once,
-// instead of re-hashing (and potentially re-colliding) on every render.
-const pcolor = (name) => projectColor(name, themeName(), localStorage)
+// One colour slot per project key, kept in this view's storage and painted by
+// the stylesheet, so the theme no longer changes the answer. The letter is that
+// of the name a person reads: the connector key shown as "Duet" has the letter d.
+const pcolor = (name) => ({ ...projectColor(name, localStorage), letter: projectColor(displayProject(name)).letter })
+
+// A project's mark is a lettered disc, painted by its slot (style.css `.project-disc` and
+// `[data-slot]`). It is hidden from speech: the name beside it, or its title, says the project.
+function discHtml(project, className, title = '') {
+  const { slot, letter } = pcolor(project)
+  return `<span class="${className} project-disc" data-slot="${slot}" aria-hidden="true"${title ? ` title="${esc(title)}"` : ''}>${esc(letter)}</span>`
+}
+
+// The same disc on a node the page keeps. With no project (All, an unknown row) it is the
+// plain `className` dot, with no slot and no letter. Only a changed value is written.
+function paintDisc(el, className, project) {
+  el.style.removeProperty('background')
+  if (!project) {
+    if (el.className !== className) el.className = className
+    el.removeAttribute('data-slot')
+    setText(el, '')
+    return
+  }
+  const { slot, letter } = pcolor(project)
+  if (el.className !== `${className} project-disc`) el.className = `${className} project-disc`
+  setAttr(el, 'data-slot', slot)
+  setAttr(el, 'aria-hidden', 'true')
+  setText(el, letter)
+}
 
 // typed rail filter; only rendered when the rail is long enough to need it
 let railQuery = ''
@@ -7393,9 +7416,7 @@ function updateProjectDisclosure(entry) {
   name.textContent = label
   count.textContent = entry.total ? String(entry.total) : ''
   count.hidden = !entry.total
-  dot.className = entry.key === '__all__' ? 'rail-dot all' : 'rail-dot'
-  dot.style.background = ''
-  if (entry.key !== '__all__' && !entry.unknown) dot.style.background = pcolor(entry.key).dot
+  paintDisc(dot, entry.key === '__all__' ? 'rail-dot all' : 'rail-dot', entry.key === '__all__' || entry.unknown ? null : entry.key)
   toggle.setAttribute('aria-label', `Choose project, current ${label}`)
   toggle.dataset.project = entry.key
 }
@@ -7528,15 +7549,14 @@ function railRowEl(e, { withFilter, closed = false }) {
   const selected = e.key === '__all__' ? !projectFilter : projectFilter === e.key
   b.setAttribute('aria-selected', String(selected))
   if (!e.total) b.classList.add('quiet')
-  const color = e.key === '__all__' || e.unknown ? null : pcolor(e.key)
   if (e.unknown) b.classList.add('unknown')
   // The untouched name always stays reachable on title/aria-label. Compact mode
   // only turns slug separators into spaces, while the unknown hint wins here.
   b.title = e.unknown ? 'Project inference failed for these agents — a register() call fixes their scope.' : e.label
   b.setAttribute('aria-label', e.label)
   const dot = document.createElement('span')
-  dot.className = e.key === '__all__' ? 'rail-dot all' : 'rail-dot'
-  if (color) dot.style.background = color.dot
+  // the collapsed sidebar hides the name; the button's title and label still carry it
+  paintDisc(dot, e.key === '__all__' ? 'rail-dot all' : 'rail-dot', e.key === '__all__' || e.unknown ? null : e.key)
   const name = document.createElement('span')
   name.className = 'rail-name'
   // The long-rail filter keeps canonical names so search results stay exact;
@@ -7828,8 +7848,7 @@ function closedProjectEntryEl(entry) {
   peek.setAttribute('aria-pressed', String(projectFilter === entry.key))
 
   const dot = document.createElement('span')
-  dot.className = 'rail-dot'
-  if (!entry.unknown) dot.style.background = pcolor(entry.key).dot
+  paintDisc(dot, 'rail-dot', entry.unknown ? null : entry.key)
   const name = document.createElement('span')
   name.className = 'closed-project-name'
   name.textContent = railLabel(entry.label, 'narrow')
@@ -7990,6 +8009,7 @@ function renderRail() {
     closedFoldOpen
     || (!!forcedOpenKey && (!tablet || tabletDismissedOpenKey !== forcedOpenKey))
   )
+  // the theme stays in the signature, so a theme switch an idle page held back still rebuilds it (#298)
   const th = themeName()
   const sig = JSON.stringify([closedEntries, tablet ? null : foldOpen,
     entries,
@@ -9290,7 +9310,7 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const opts = {
     streams: streamCounts(entities),
     agents: agentCounts(entities),
-    showProject: !projectFilter, // a single selected project needs no monogram (§2)
+    showProject: !projectFilter, // kept for rowModel's callers; the row's disc carries the project (M11)
     lastVisitAt,
   }
   const { visible, remaining } = paginateNeedsYou(entries, protectedIds)
@@ -9740,7 +9760,6 @@ function needsRowEl(m, entry, nowMs) {
   el.tabIndex = -1
   const chip = urgencyChip(m, nowMs)
   el.setAttribute('aria-label', needsRowAriaLabel(m, entry, chip))
-  const color = pcolor(m.project)
   const glyph = m.kind === 'row' ? `<button class="nrow-glyph" title="Open plan: ${esc(m.boardTitle ?? '')}">Plan</button>` : ''
   // Items only. Board rows deliberately have no line-level ✕: their expanded
   // card owns the truthful dispositions (snooze, clarify, decline, or do/answer).
@@ -9752,7 +9771,6 @@ function needsRowEl(m, entry, nowMs) {
     ? `<button class="nrow-wake" title="Return to Needs you now">${m.later === 'pinned' || laterSection ? 'Back to inbox' : 'Wake now'}</button>`
     : ''
   const shownProject = entry.kind === 'row' ? displayProject(m.project) : itemProjectLabel(entry.item)
-  const projBit = m.projectLabel ? `<span class="nrow-proj" title="${esc(shownProject)}">${esc(m.projectLabel)}</span>` : ''
   // shared project: whose card or step, then its agent, where the page names people
   const who = whoHtml(m.project, m.person, entry.kind === 'row' ? entry.row.action_agent ?? entry.board.agent : entry.item.agent)
   const agentBit = who !== null ? `<span class="nrow-who">${who}</span>` : m.agent ? `<span class="nrow-agent">${esc(m.agent)}</span>` : ''
@@ -9776,8 +9794,7 @@ function needsRowEl(m, entry, nowMs) {
   el.innerHTML = `
     <div class="nrow-l1">
       <div class="nrow-primary">
-        <span class="pdot" style="background:${color.dot}" title="${esc(shownProject)}"></span>
-        ${projBit}
+        ${discHtml(m.project, 'pdot', shownProject)}
         ${glyph}
         <span class="nrow-title" title="${esc(m.originalTitle)}">${esc(m.title)}</span>
       </div>
@@ -10401,9 +10418,7 @@ function fillFindMain(main, row, nowMs, mac = null, lastRead = null) {
     const shown = itemProjectLabel({ project: row.project, relay_project: row.entity?.relay_project })
     project.title = shown
     const dot = document.createElement('span')
-    dot.className = 'find-dot'
-    dot.setAttribute('aria-hidden', 'true')
-    dot.style.background = pcolor(row.project).dot
+    paintDisc(dot, 'find-dot', row.project)
     const name = document.createElement('span')
     name.className = 'find-project-name'
     name.textContent = shown
@@ -10442,7 +10457,7 @@ function updateFindRow(el, row, nowMs, mac = null, grey = null) {
   const open = findRowOpen(row)
   const isNew = row.type === 'note' && Boolean(findNewIds?.has(row.id))
   const signature = JSON.stringify([row.type, row.label, row.title, row.extra, row.project,
-    row.stamp ? findAge(nowMs - row.stamp) : '', isNew, row.project ? pcolor(row.project).dot : '',
+    row.stamp ? findAge(nowMs - row.stamp) : '', isNew, row.project ? pcolor(row.project).slot : '',
     row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null,
     // #787: a row with no Mac chip and no grey keeps the signature it had before All
     ...(mac || grey ? [mac, grey] : [])])
@@ -11583,10 +11598,9 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   el.open = form !== 'closed'
   const brief = form === 'brief'
   const stream = b.stream ? ` · ${esc(ownStream(b))}` : ''
-  const c = pcolor(b.project)
   const hidden = hiddenDoneCount(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
   const { states, counts, waitingOn = [] } = planStepStates(b, Date.now(), countReader())
-  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? `<span class="complete-badge">${OK_TICK_SVG} complete</span>` : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
+  el.innerHTML = `<summary class="card-summary plan-line">${discHtml(b.project, 'proj-dot', displayProject(b.project))}<span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? `<span class="complete-badge">${OK_TICK_SVG} complete</span>` : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
   // The person's own click is the only writer of a plan's choice; the native
   // toggle never is (every programmatic open fires it). A full plan collapses (to
   // brief or closed, by the rule in planForm) and closes its open steps; any other

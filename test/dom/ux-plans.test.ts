@@ -110,7 +110,7 @@ describe('a plan is one line (D1, D2)', () => {
     await bootApp(db)
     await showPlans()
     const line = summary(b.id)
-    expect([...line.children].map((el) => el.className)).toEqual(['proj-dot', 'board-title', 'plan-bar', 'plan-count', 'plan-chevron'])
+    expect([...line.children].map((el) => el.className)).toEqual(['proj-dot project-disc', 'board-title', 'plan-bar', 'plan-count', 'plan-chevron'])
     expect(line.querySelector('.board-title')?.textContent).toBe('Staging environment')
     const bar = line.querySelector<HTMLElement>('.plan-bar')!
     expect(bar.getAttribute('role')).toBe('img')

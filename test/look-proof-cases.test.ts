@@ -1,6 +1,6 @@
 // test/look-proof-cases.test.ts: the proof tool's cases as data (scripts/look-proof/cases.mjs):
 // the validator's exact messages, the combinations a case expands to, and each case file's own shape.
-import { writeFileSync } from 'node:fs'
+import { readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { expandCase, fill, loadCase, stepsFor, validateCase } from '../scripts/look-proof/cases.mjs'
@@ -974,16 +974,16 @@ describe('look-plans.json', () => {
       { do: 'press', selector: '#boards tr.board-row:has(td.row-glyph.partial) .row-expand' },
       { do: 'see', selector: '#boards tr.row-panel-row:not([hidden])' },
       { do: 'picture', name: 'step' },
-      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
     expect(steps.slice(at + 4, at + 11)).toEqual([
       { do: 'press', selector: '#boards tr.board-row.needs-answer .answer-btn' },
       { do: 'see', selector: panel },
       { do: 'picture', name: 'answers' },
-      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
       { do: 'hover', selector: `${panel} .opt-pill:not(.rec)` },
       { do: 'picture', name: 'answer-hover' },
-      { do: 'measure', scope: 'body', checks: ['contrast'] },
+      { do: 'measure', scope: 'body', checks: ['contrast', 'colours'] },
     ])
   })
 
@@ -996,7 +996,7 @@ describe('look-plans.json', () => {
       { do: 'press', selector: '#boards details.board:not(.archived) .plan-flow-open' },
       { do: 'see', selector: '#missionbox:not([hidden])' },
       { do: 'picture', name: 'flow' },
-      { do: 'measure', scope: '#missionbox', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: '#missionbox', checks: ['overlap', 'clip', 'contrast', 'colours'] },
       { do: 'key', key: 'Escape' },
       { do: 'count', selector: '#missionbox:not([hidden])', equals: 0 },
     ])
@@ -1119,13 +1119,17 @@ describe('look-agents.json', () => {
       { do: 'see', selector: '.landed-count:not([hidden])' },
       { do: 'see', selector: '.dashboard-outcome > .ok-tick' },
       { do: 'see', selector: '.dash-ribbon-mark.outcome' },
+      // seven projects on a fresh profile give six slots and one stone, whatever order they are first painted in
+      { do: 'see', selector: '.project-disc[data-slot="stone"]', views: ['this-mac', 'other-mac'] },
     ])
-    expect(steps[home + 1]).toEqual({ do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] })
+    expect(steps[home + 1]).toEqual({ do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] })
     expect(steps.slice(home + 2)).toEqual([
+      // a guest sees one project, so one disc, and its pairs would match nothing; the colours are the same at both sizes
+      { do: 'measure', scope: 'body', checks: ['cvd'], views: ['this-mac', 'other-mac'], sizes: ['1440x900'] },
       { do: 'press', selector: CARD },
       { do: 'see', selector: '#dashFocus:not([hidden])' },
       { do: 'picture', name: 'session' },
-      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
     expect(steps.filter((s) => s.selector === '.dash-focus' || s.selector === '.dashboard-outcomes')).toEqual([])
   })
@@ -1150,7 +1154,7 @@ describe('look-cards.json', () => {
       { op: 'mesh' },
       { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
     ])
-    const measure = { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] }
+    const measure = { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] }
     expect(stepsFor(c, 'this-mac')).toEqual([
       { do: 'see', selector: TAB, views: OWNER },
       { do: 'press', selector: '.tab[data-tab="cards"]', views: OWNER },
@@ -1211,7 +1215,7 @@ describe('look-sheets.json', () => {
     ])
     expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['settings', 'guide-hover', 'guide', 'keys', 'keys-hover', 'search'])
     expect(steps.at(-2)).toEqual({ do: 'picture', name: 'search' })
-    expect(steps.at(-1)).toEqual({ do: 'measure', scope: '#search, #searchResults', checks: ['overlap', 'clip', 'contrast'] })
+    expect(steps.at(-1)).toEqual({ do: 'measure', scope: '#search, #searchResults', checks: ['overlap', 'clip', 'contrast', 'colours'] })
   })
 
   it('look-sheets measures Settings over its own panel and each sheet over itself', () => {
@@ -1285,14 +1289,14 @@ describe('look-dialogs.json', () => {
       { do: 'press', selector: FOLD },
       { do: 'see', selector: '#rail .closed-fold[open]' },
       { do: 'picture', name: 'archived' },
-      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
     // the popover lies over the page, so its state is measured over the popover alone
     expect(tail('1000x700')).toEqual([
       { do: 'press', selector: POPOVER },
       { do: 'see', selector: '#closedProjectsPopover' },
       { do: 'picture', name: 'archived' },
-      { do: 'measure', scope: '#closedProjectsPopover', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: '#closedProjectsPopover', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
   })
 
@@ -1307,13 +1311,13 @@ describe('look-dialogs.json', () => {
       { do: 'press', selector: '.triage-btn' },
       { do: 'see', selector: '#lightbox:not([hidden])' },
       { do: 'picture', name: 'review' },
-      { do: 'measure', scope: '#lightbox', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: '#lightbox', checks: ['overlap', 'clip', 'contrast', 'colours'] },
       { do: 'key', key: 'Escape' },
       { do: 'count', selector: '#lightbox:not([hidden])', equals: 0 },
       { do: 'press', selector: '.relay-btn' },
       { do: 'see', selector: '#relaybox:not([hidden])' },
       { do: 'picture', name: 'handoffs' },
-      { do: 'measure', scope: '#relaybox', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: '#relaybox', checks: ['overlap', 'clip', 'contrast', 'colours'] },
       { do: 'key', key: 'Escape' },
       { do: 'count', selector: '#relaybox:not([hidden])', equals: 0 },
     ])
@@ -1328,7 +1332,7 @@ describe('look-dialogs.json', () => {
       expect(stepsFor(c, 'guest', size).slice(13), size).toEqual([
         { do: 'count', selector: ARCHIVED, equals: 0, views: ['guest'] },
         { do: 'picture', name: 'home', views: ['guest'] },
-        { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'], views: ['guest'] },
+        { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'], views: ['guest'] },
       ])
     }
   })
@@ -1356,7 +1360,7 @@ describe('look-calm.json', () => {
       { do: 'picture', name: 'home' },
       { do: 'see', selector: '.calm-panel' },
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
-      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
   })
 })
@@ -1381,7 +1385,7 @@ describe('look-empty.json', () => {
       { do: 'picture', name: 'home' },
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
       { do: 'count', selector: '#dashboard [data-session-card]', equals: 0 },
-      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
   })
 })
@@ -1409,7 +1413,33 @@ describe('look-offline.json', () => {
       { do: 'picture', name: 'offline' },
       { do: 'see', selector: '#title', text: 'Can’t reach studio', exact: true },
       { do: 'see', selector: '#retry' },
-      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
+  })
+})
+
+describe('every case', () => {
+  const dir = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases')
+  type Loose = { do: string; checks?: string[]; during?: Loose[] }
+  const all = (steps: Loose[]): Loose[] => steps.flatMap((s) => [s, ...all(s.during ?? [])])
+
+  it('turns colours on in every case and cvd in look-agents only (P14)', () => {
+    const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
+    expect(names).toHaveLength(10)
+    for (const name of names) {
+      const c = loadCase(join(dir, `${name}.json`))
+      const measures = all(c.steps as Loose[]).filter((s) => s.do === 'measure')
+      for (const s of measures.filter((m) => m.checks?.includes('contrast'))) {
+        expect(s.checks?.[s.checks.indexOf('contrast') + 1], name).toBe('colours')
+      }
+      const cvd = measures.filter((m) => m.checks?.includes('cvd'))
+      if (name === 'look-agents') {
+        expect(cvd).toHaveLength(1)
+        expect(c.pairs).toHaveLength(35)
+      } else {
+        expect(cvd, name).toEqual([])
+        expect(c.pairs, name).toBeUndefined()
+      }
+    }
   })
 })

@@ -596,11 +596,11 @@ export function installAgentsHome(deps) {
 
   function updateRow(el, card, granted) {
     updateShared(el, card)
-    const color = deps.projectColor?.(card.project) ?? ''
-    // a custom property reads back as written, so an unchanged colour is never rewritten
-    if (el.style.getPropertyValue('--ah-group') !== color) {
-      if (color) el.style.setProperty('--ah-group', color)
-      else el.style.removeProperty('--ah-group')
+    // the project's colour slot; an attribute is written only when it changes, so a poll never rewrites a node
+    const slot = deps.projectColor?.(card.project)?.slot ?? ''
+    if ((el.dataset.slot ?? '') !== slot) {
+      if (slot) el.dataset.slot = slot
+      else delete el.dataset.slot
     }
     // every column, since the header row is hidden from assistive tech
     // (§3.4): the origin mark from Session and the worktree from Branch included
@@ -766,7 +766,7 @@ export function installAgentsHome(deps) {
       if (!el) {
         el = make('div', 'ah-group')
         const head = make('div', 'ah-group-head')
-        const dot = make('i')
+        const dot = make('i', 'project-disc')
         dot.setAttribute('aria-hidden', 'true')
         head.append(dot, make('span', 'ah-group-name'), make('small', 'ah-group-count'))
         const cardsEl = make('div', 'ah-cards')
@@ -777,11 +777,15 @@ export function installAgentsHome(deps) {
       setText(el.querySelector('.ah-group-name'), group.label)
       // sessions only: the Needs you chip counts the asks, once (dashboard lanes design §3.1)
       setText(el.querySelector('.ah-group-count'), plural(group.cards.length, 'session'))
-      const color = deps.projectColor ? deps.projectColor(group.key) : ''
-      if (el.style.getPropertyValue('--ah-group') !== color) {
-        if (color) el.style.setProperty('--ah-group', color)
-        else el.style.removeProperty('--ah-group')
+      // the head's disc: slot and letter are written only when they change; with no projectColor it stays stone
+      const disc = el.querySelector('.ah-group-head i')
+      const color = deps.projectColor?.(group.key)
+      const slot = color?.slot ?? ''
+      if ((disc.dataset.slot ?? '') !== slot) {
+        if (slot) disc.dataset.slot = slot
+        else delete disc.dataset.slot
       }
+      setText(disc, color?.letter ?? '')
       paintCards(el.querySelector('.ah-cards'), group.cards, granted, { pulse, open: true })
       return el
     })

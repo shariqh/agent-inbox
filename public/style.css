@@ -1376,6 +1376,8 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
 #agentSelect { width: 100%; min-width: 0; min-height: 40px; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); font-size: var(--fs-meta); }
 .search-box { width: 100%; min-width: 0; padding: var(--sp-2) var(--sp-1); font: inherit; font-size: var(--fs-body); }
 .search-box::placeholder { color: var(--app-text-soft); }
+/* every field's placeholder reads at 4.5 to 1 on the field fill, in both themes */
+:is(input, textarea)::placeholder { color: var(--app-text-soft); }
 .search-box:focus { outline: none; }
 #agentSelect:focus { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .floating-search {

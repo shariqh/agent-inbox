@@ -93,6 +93,9 @@ describe('fields (S23, K43)', () => {
       expect(r.body, r.selector).not.toMatch(/var\(--radius-control\)|var\(--app-border-strong\)/)
     }
   })
+  it('writes every field\'s placeholder in ink3, which reads 4.5 to 1 on the field fill in both themes', () => {
+    expect(rule(flat, ':is(input, textarea)::placeholder')).toBe('color: var(--app-text-soft);')
+  })
   it('draws the reply field on the field fill on Home too, and leaves the collapsed filter mark alone', () => {
     expect(rule(flat, '.nrow-card-compose .reply-input')).toBe('')
     expect(rule(flat, 'body.sidebar-collapsed #agentSelect:not(:has(option[value=""]:checked))')).toBe('border-color: var(--app-edge);\n  background: var(--app-inset);')

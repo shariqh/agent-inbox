@@ -89,7 +89,7 @@ describe('no green washes (S20, S22)', () => {
     expect(allRules(css).filter((r) => r.selector === '.relay-card.relay-outcome')).toEqual([])
     expect(rule(flat, '.relay-dot.outcome')).toBe('background: var(--app-success);')
   })
-  it('fills done session segments with the green mark', () => {
+  it('names a segment by data-state alone: no rule reads the old data-seg', () => {
     expect(css).not.toMatch(/data-seg/)
   })
 })

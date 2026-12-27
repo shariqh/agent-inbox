@@ -128,7 +128,7 @@ describe('session cards carry the lanes (#304, #454)', () => {
     expect(bar.querySelector('[data-seg]')).toBeNull()
     expect(bar.classList.contains('runs')).toBe(false)
     expect([...bar.children].map((el) => (el as HTMLElement).style.flexGrow)).toEqual(['1', '1', '1', '1'])
-    expect(bar.getAttribute('aria-label')).toBe('Cards plan: 1 done, 1 in progress, 1 waiting on you, 1 to do')
+    expect(bar.getAttribute('aria-label')).toBe('Cards plan: 1 of 4 steps done, 1 needs you, 1 in progress, 1 missing')
     expect(card('theirs')!.querySelector('.sc-plan')).toBeNull()
     expect(laneIds()).toHaveLength(1)
     // the chips count the lanes: working sessions and the attention set

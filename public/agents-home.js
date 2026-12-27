@@ -19,7 +19,7 @@
 import { groupCards, laneCounts, laneOf, messageHint, sessionCards, splitLanes } from './sessions.js'
 import { deliveryState } from './messages.js'
 import { forgettable } from './launches.js'
-import { pinLaneOrder, planSegments, tracePath } from './lanes.js'
+import { pinLaneOrder, planBarLabel, planSegments, tracePath } from './lanes.js'
 import { placeLine } from './place.js'
 import { guideLink } from './guide-sheet.js'
 
@@ -478,13 +478,12 @@ export function installAgentsHome(deps) {
       }
       if (card.worktree) parts.push(make('span', 'sc-worktree', card.worktree))
       if (busy && card.plan) {
-        const { segments, states, done, countable, title } = card.plan
+        const { states, counts, done, countable, title } = card.plan
         const plan = make('span', 'sc-meta sc-plan')
         const bar = make('span', 'sc-bar')
         bar.setAttribute('role', 'img')
-        // #701: steps another person sees to are named only when there are some
-        const others = segments.others ? `, ${segments.others} waiting on someone else` : ''
-        bar.setAttribute('aria-label', `${title}: ${done} done, ${segments.partial} in progress, ${segments.waiting} waiting on you${others}, ${segments.todo} to do`)
+        // the same words as the bar on Plans and in Find, read from the states the segments draw
+        bar.setAttribute('aria-label', `${title}: ${planBarLabel(counts)}`)
         // M16: the plan's steps in step order, at most SESSION_BAR_STEPS segments, else runs
         const drawn = planSegments(states, SESSION_BAR_STEPS)
         bar.classList.toggle('runs', drawn.runs)

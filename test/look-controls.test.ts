@@ -272,8 +272,20 @@ describe('key caps (S26 changed by C2, S27)', () => {
     expect(rule(flat, ANSWER_CAP.replace('.opt-pill[', '.opt-pill.rec['))).toBe('background: var(--app-key-rec); box-shadow: var(--app-key-rec-shadow); color: var(--app-key-rec-ink);')
     expect(css.indexOf(`${ANSWER_CAP} {`)).toBeLessThan(SLICE)
   })
-  it('grows a tile with a cap by 4 px', () => {
-    expect(rule(flat, ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill[data-shortcut]')).toBe('min-height: 48px; padding-block: var(--sp-6px);')
+  it('gives a card\'s tile the cap\'s box whether or not the keyboard has numbered it: 48 px, 6 px, a 34 px column', () => {
+    const tile = rule(flat, ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill')
+    for (const d of ['display: grid;', 'grid-template-columns: minmax(0, 1fr) 34px;', 'grid-template-rows: auto auto;', 'gap: var(--sp-1) var(--sp-2);', 'min-height: 48px;', 'padding-block: var(--sp-6px);']) expect(tile).toContain(d)
+    expect(rule(flat, ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill .rec-tag')).toBe('grid-column: 1; grid-row: 2; justify-self: start; margin: 0;')
+    // no rule sizes or lays out a card's tile only once it is numbered
+    const numbered = allRules(css).filter((r) => /:is\(\.card[^)]*\) \.opt-pill(?:\.rec)?\[data-shortcut\](?!::)/.test(r.selector) || /^\.row-panel \.opt-pill/.test(r.selector))
+    for (const r of numbered) expect(r.body, r.selector).not.toMatch(/\b(?:min-height|padding|grid-template-columns|grid-template-rows|display):/)
+  })
+  it('keeps the session panel\'s chips the same width and centred whether or not they are numbered', () => {
+    expect(rule(flat, '.sp-ask .opt-pill')).toBe('display: grid; grid-template-columns: minmax(0, 1fr) var(--shortcut-room); gap: var(--sp-1) var(--sp-2); align-items: center;')
+    // after the numbered grid, whose column it replaces, and before the ask slice
+    const at = css.indexOf('\n.sp-ask .opt-pill {')
+    expect(at).toBeLessThan(SLICE)
+    expect(at).toBeGreaterThan(css.indexOf('\n.opt-pill[data-shortcut] {'))
   })
   it.each(['[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.floating-search-key', '.lb-shortcuts kbd'])('%s takes the hint material at 12 / 500', (selector) => {
     const body = rule(flat, selector)

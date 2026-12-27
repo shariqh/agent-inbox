@@ -1492,10 +1492,15 @@ describe('the stylesheet (CSS)', () => {
     expect(slice).toMatch(/#boards \.board-table tr\.needs-answer \.row-label \{[^}]*font-weight: 600;/)
   })
   it('lays an option out the same before and after the keyboard numbers it, so a press moves nothing', () => {
-    // the numbered layout (.opt-pill[data-shortcut]) and the resting one must be the same grid
-    expect(css).toMatch(/\.opt-pill\[data-shortcut\] \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto;/)
-    expect(slice).toMatch(/\.row-panel \.opt-pill \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto;/)
-    expect(slice).toMatch(/\.row-panel \.opt-pill \.rec-tag \{ grid-column: 1; grid-row: 2; justify-self: start; margin: 0; \}/)
+    // a row panel's tile is a card tile: its resting rule already holds the cap's 34 px column, both rows,
+    // 48 px and 6 px, so the numbering (.opt-pill[data-shortcut]) adds only the cap's paint
+    const tile = ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill'
+    const at = css.indexOf(`${tile} {`)
+    expect(at).toBeGreaterThan(css.indexOf('.opt-pill[data-shortcut] {'))
+    expect(css.slice(at, css.indexOf('}', at))).toMatch(/display: grid; grid-template-columns: minmax\(0, 1fr\) 34px; grid-template-rows: auto auto; gap: var\(--sp-1\) var\(--sp-2\); align-items: start;[^}]*min-height: 48px; padding-block: var\(--sp-6px\);/)
+    expect(css).toContain(`${tile} .rec-tag { grid-column: 1; grid-row: 2; justify-self: start; margin: 0; }`)
+    expect(css).not.toMatch(/\.opt-pill\[data-shortcut\] \{[^}]*(?:min-height|padding)/)
+    expect(slice).not.toMatch(/\.row-panel \.opt-pill \{/)
   })
   it('draws a plan on a card only when it is expanded, and turns the chevron from the form', () => {
     expect(slice).toMatch(/#boards \.board\[data-form="full"\] \{[^}]*background: var\(--app-surface\);[^}]*box-shadow: var\(--app-card-ring\)/)

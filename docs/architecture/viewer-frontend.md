@@ -349,13 +349,14 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   bridge (`launchUi`) is not a press, nor is its launch-only menu (`itemPressScope()` gives both no
   scope); answered anywhere else, they are.
 
-  The look is one section of `public/style.css`. Sending is an accent border and soft accent fill
-  with a thin bar sweeping along the bottom edge (a `transform`-only animation, off under
-  reduced motion and Calm), clipped to the button's own shape (`overflow: clip`) so it stays inside
-  the pill-shaped menu buttons too. Sizes come from the `--sp-*` tokens. Sent is a success border and a soft success fill with no bar (a still
-  bar overhung the rounded corners), and on an option pill a tick at its right end in the pseudo-element the sweep used:
-  not the accent fill, because a recommended pill and "I've done my part" rest as solid accent, so
-  that would have been their resting look. Held is dimmed with `cursor: wait`, and undimmed while
+  The look is one section of `public/style.css`. Sending is an ink border on the inset fill with
+  ink words and a thin ink bar sweeping along the bottom edge (a `transform`-only animation, off
+  under reduced motion and Calm), clipped to the button's own shape (`overflow: clip`) so it stays
+  inside the pill-shaped menu buttons too. Sizes come from the `--sp-*` tokens. Sent is an ink
+  border on the card fill with no bar (a still bar overhung the rounded corners), and on an option
+  pill a tick at its right end in the pseudo-element the sweep used. A sent answer is never green,
+  since it is neither done nor landed, and never the ink fill, because a recommended pill and "I've
+  done my part" rest as solid ink, so that would have been their resting look. Held is dimmed with `cursor: wait`, and undimmed while
   it has keyboard focus so its focus ring stays readable. No state changes
   a control's box or label.
 

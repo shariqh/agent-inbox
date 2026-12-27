@@ -881,11 +881,11 @@ describe('TODAY', () => {
 })
 
 describe('README', () => {
-  it('numbers sixteen things only a person can check, and says sixteen', () => {
+  it('numbers seventeen things only a person can check, and says seventeen', () => {
     const start = README.indexOf('## What only a person can check')
     const part = README.slice(start, README.indexOf('\n## ', start + 1))
-    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 16 }, (_, i) => i + 1))
-    expect(part).toMatch(/These\s+sixteen\s+things/)
+    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 17 }, (_, i) => i + 1))
+    expect(part).toMatch(/These\s+seventeen\s+things/)
   })
   it('names the live tests of the clip and overlap rules, and leaves dots and bars to the tool', () => {
     const start = README.indexOf('## What the clip and overlap checks count')

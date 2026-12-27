@@ -68,11 +68,11 @@
     { "do": "picture", "name": "rec-hover" },
     { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["contrast"] },
     { "do": "see", "selector": "#needsYouList .nrow.nrow-row .nrow-card .opt-pill.rec[data-shortcut]" },
-    { "do": "press", "selector": "#keyboardHints" },
+    { "do": "key", "key": "f" },
     { "do": "see", "selector": "html.keys-shown" },
     { "do": "picture", "name": "keys-shown" },
     { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["contrast"] },
-    { "do": "press", "selector": "#keyboardHints" },
+    { "do": "key", "key": "Escape" },
     { "do": "count", "selector": "html.keys-shown", "equals": 0 }
   ]
 }

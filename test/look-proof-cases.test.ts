@@ -842,7 +842,7 @@ describe('home-today.json', () => {
     expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
       'press', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
       'hover', 'picture decline-hover', 'measure', 'press', 'count', 'hover', 'picture hover', 'measure', 'hover', 'picture send-hover', 'measure',
-      'hover', 'picture rec-hover', 'measure', 'see', 'press', 'see', 'picture keys-shown', 'measure', 'press', 'count',
+      'hover', 'picture rec-hover', 'measure', 'see', 'key', 'see', 'picture keys-shown', 'measure', 'key', 'count',
     ])
   })
 

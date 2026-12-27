@@ -228,8 +228,10 @@ pointer on its `Decline`, measured for contrast), `hover` (the card with More cl
 pointer on its plain answer, `Wait`, measured for contrast), `send-hover` (the card's reply row
 alone, with the pointer on `Send`, measured for contrast), `rec-hover` (the card with the pointer on
 its recommended answer, `Order now`, measured for contrast; the case then sees that answer's key cap
-drawn while keys are hidden) and `keys-shown` (the card with `Show keys` on, measured for contrast;
-the case turns it off again and counts it off). A measure of the card
+drawn while keys are hidden) and `keys-shown` (the card with keys shown, measured for contrast).
+Keys are shown with `F` and hidden again with Escape, and counted hidden, not with the top bar's
+`Show keys` button: at 1000x700 the page has scrolled the card into view and the button lies under
+the masthead, where no press can reach it. A measure of the card
 alone would pass with both closed, since the card's own text and controls are always shown, so the
 case sees each one `[open]` before its picture and counts Details closed again before it opens More,
 and More closed again before the hover.
@@ -272,8 +274,8 @@ its summary and sees one step of each status before it measures. Each finding is
 state: `plans` (the plan full), `step` (the in-progress step's detail open), `answers` (the answers
 of `Order seeds`, a step waiting on the reader, open too), `answer-hover` (the pointer on its plain
 answer, `Wait`, measured for contrast only), `rec-hover` (the pointer on its recommended answer,
-`Order now`, with the open panel measured alone for contrast), `keys-shown` (`Show keys` on, the
-open panel measured alone for contrast, then turned off again), `archived` (the archived plans open)
+`Order now`, with the open panel measured alone for contrast), `keys-shown` (keys shown with `F`,
+the open panel measured alone for contrast, then hidden with Escape), `archived` (the archived plans open)
 and `flow` (Plan flow open over the page). Every state but `rec-hover`, `keys-shown` and `flow` is
 measured over the whole page, and a step's panel stays open once opened, so most findings repeat
 from one state to the next. Plan flow covers

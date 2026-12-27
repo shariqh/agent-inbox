@@ -114,9 +114,9 @@ describe('a plan is one line (D1, D2)', () => {
     expect(line.querySelector('.board-title')?.textContent).toBe('Staging environment')
     const bar = line.querySelector<HTMLElement>('.plan-bar')!
     expect(bar.getAttribute('role')).toBe('img')
-    expect(bar.getAttribute('aria-label')).toBe('3 of 7 steps done, 1 needs you, 1 in progress')
+    expect(bar.getAttribute('aria-label')).toBe('3 of 7 steps done, 1 needs you, 1 in progress, 1 missing')
     expect([...bar.children].map((seg) => (seg as HTMLElement).dataset['state']))
-      .toEqual(['done', 'done', 'done', 'needs', 'progress', 'todo', 'todo'])
+      .toEqual(['done', 'done', 'done', 'needs', 'progress', 'todo', 'missing', 'na'])
     const count = line.querySelector('.plan-count')!
     expect(count.textContent).toBe('3 of 7')
     expect(count.getAttribute('aria-hidden')).toBe('true')
@@ -394,16 +394,20 @@ describe('step marks (D4)', () => {
     await showPlans()
     const mark = (label: string) => {
       const el = stepRow(rowOf(label).id)!.querySelector<HTMLElement>('.row-glyph .step-mark')!
-      return [el.textContent, el.getAttribute('aria-label'), el.getAttribute('title') === el.getAttribute('aria-label')]
+      return [el.dataset['state'], el.querySelector('svg.ok-tick') !== null, el.getAttribute('aria-label'), el.getAttribute('title') === el.getAttribute('aria-label')]
     }
-    expect(mark('Done')).toEqual(['✓', 'Done', true])
-    expect(mark('Going')).toEqual(['◐', 'In progress', true])
-    expect(mark('Waits')).toEqual(['●', 'Needs you', true])
-    expect(mark('Answered')).toEqual(['◯', 'Answered, waiting for the agent · not yet delivered', true])
-    expect(mark('Snoozed')).toEqual(['◯', `Set aside until ${new Date(until).toLocaleString()}`, true])
-    expect(mark('Pinned')).toEqual(['◯', 'Pinned for later', true])
-    expect(mark('Missing')).toEqual(['×', 'Missing', true])
-    expect(mark('Tracked')).toEqual(['○', 'To do', true])
+    expect(mark('Done')).toEqual(['done', true, 'Done', true])
+    expect(mark('Going')).toEqual(['progress', false, 'In progress', true])
+    expect(mark('Waits')).toEqual(['needs', false, 'Needs you', true])
+    expect(mark('Answered')).toEqual(['todo', false, 'Answered, waiting for the agent · not yet delivered', true])
+    expect(mark('Snoozed')).toEqual(['todo', false, `Set aside until ${new Date(until).toLocaleString()}`, true])
+    expect(mark('Pinned')).toEqual(['todo', false, 'Pinned for later', true])
+    expect(mark('Missing')).toEqual(['missing', false, 'Missing', true])
+    expect(mark('Tracked')).toEqual(['todo', false, 'To do', true])
+    for (const label of ['Done', 'Going', 'Waits', 'Missing', 'Tracked']) expect(stepRow(rowOf(label).id)!.querySelector('.step-mark')!.textContent, label).toBe('')
+    expect(stepRow(rowOf('Missing').id)!.querySelector('.row-label .step-missing-word')?.textContent).toBe('Missing')
+    expect(stepRow(rowOf('Missing').id)!.querySelector('td.row-glyph')!.classList.contains('step-missing')).toBe(true)
+    expect(document.querySelectorAll('#boards .step-missing-word')).toHaveLength(1)
     const tinted = [...document.querySelectorAll<HTMLElement>('#boards tr.needs-answer')].map((tr) => tr.dataset['rowId'])
     expect(tinted).toEqual([rowOf('Waits').id])
   })
@@ -420,7 +424,7 @@ describe('step marks (D4)', () => {
     const archived = card(b.id)!
     expect(archived.classList.contains('archived')).toBe(true)
     const mark = archived.querySelector<HTMLElement>(`tr[data-row-id="${b.rows[0]!.id}"] .step-mark`)!
-    expect([mark.textContent, mark.getAttribute('aria-label')]).toEqual(['○', 'To do'])
+    expect([mark.dataset['state'], mark.getAttribute('aria-label')]).toEqual(['todo', 'To do'])
     expect(archived.querySelector('tr.needs-answer')).toBeNull()
     expect(archived.querySelector('.plan-bar')?.getAttribute('aria-label')).toBe('0 of 2 steps done')
   })
@@ -719,6 +723,42 @@ describe('ways in land on a visible step (D5, D9)', () => {
     expect(shown(stepRow(doneRow))).toBe(true)
     expect(shown(panelRow(doneRow))).toBe(true)
     expect(panelRow(doneRow)!.textContent).toContain('Shipped on Monday.')
+  })
+
+  const nodeMark = (label: string) => [...document.querySelectorAll<HTMLElement>('#missionbox .mission-node')]
+    .find((n) => n.querySelector('strong')?.textContent === label)!.querySelector<HTMLElement>('.mission-node-meta > .step-mark')!
+
+  it('Plan flow draws each node with its step mark: done, needs you and missing', async () => {
+    db = freshDb()
+    const b = plan(db, 'Shipped', [{ label: 'Ship it', status: 'done', note: 'Shipped on Monday.' }, asks('Pick one'), { label: 'Find it', status: 'missing' }])
+    await bootApp(db)
+    await showPlans()
+    click(summary(b.id))
+    await settle()
+    click(buttonLabelled('Plan flow', card(b.id)!))
+    await settle()
+    expect([nodeMark('Ship it').dataset['state'], nodeMark('Ship it').querySelector('svg.ok-tick') !== null]).toEqual(['done', true])
+    expect([nodeMark('Pick one').dataset['state'], nodeMark('Pick one').getAttribute('aria-label')]).toEqual(['needs', 'Needs you'])
+    expect(nodeMark('Find it').dataset['state']).toBe('missing')
+    // the mark holds no text and a node says no red word
+    expect(nodeMark('Find it').textContent).toBe('')
+    expect(document.querySelector('#missionbox .step-missing-word')).toBeNull()
+  })
+
+  it('Plan flow on an archived plan marks an ask as to do', async () => {
+    db = freshDb()
+    const b = plan(db, 'Shelved', [asks('Pick one'), tracked()])
+    expect(archiveBoard(db, b.id, b.revision)).toBe(true)
+    await bootApp(db)
+    await showPlans()
+    click(document.querySelector('#boards .archived-fold > summary'))
+    await settle()
+    await pollTick()
+    click(summary(b.id))
+    await settle()
+    click(buttonLabelled('Plan flow', card(b.id)!))
+    await settle()
+    expect([nodeMark('Pick one').dataset['state'], nodeMark('Pick one').getAttribute('aria-label')]).toEqual(['todo', 'To do'])
   })
 
   it('Home’s "Plan" button opens the plan and its step wherever the plan sits, leaving the lens as it was', async () => {
@@ -1469,12 +1509,11 @@ describe('the harness enforces reachability on Plans (RT-3)', () => {
 describe('the stylesheet (CSS)', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
   const slice = css.slice(css.indexOf('/* UX pass, slice 3: Plans as bars.'))
-  it('colours the four states from existing tokens, the Working card’s included', () => {
-    expect(slice).toMatch(/\[data-state="done"\][^{]*\{[^}]*background: var\(--app-border-strong\)/)
-    expect(slice).toMatch(/\[data-state="progress"\][^{]*\{[^}]*background: var\(--app-text\)/)
-    expect(slice).toMatch(/\[data-state="needs"\][^{]*\{[^}]*min-width: 3px;[^}]*background: var\(--app-accent-mark\)/)
-    expect(slice).toMatch(/\[data-state="todo"\][^{]*\{[^}]*background: var\(--app-border\)/)
-    expect(slice).toMatch(/\.sc-bar \[data-seg="done"\] \{ background: var\(--app-border-strong\)/)
+  it('draws done, in progress, needs you, to do and another’s ask from the drawn tokens, the Working card’s bar included', () => {
+    expect(slice).toMatch(/\[data-state="done"\][^{]*\{[^}]*background: var\(--app-success\)/)
+    expect(slice).toMatch(/\[data-state="progress"\][^{]*\{[^}]*border: 1\.5px solid var\(--app-success\); background: var\(--app-partly\)/)
+    expect(slice).toMatch(/\[data-state="needs"\][^{]*\{[^}]*min-width: 3px;[^}]*background: var\(--app-needs-dot\) var\(--app-accent-mark\)/)
+    expect(slice).toMatch(/:is\(\.plan-seg, \.pl-bar > i, \.sc-bar > span\):is\(\[data-state="todo"\], \[data-state="others"\]\) \{[^}]*border: 1\.5px solid var\(--app-edge\)/)
   })
   it('never hides the number cell (a hidden cell shifts every cell a column left under 1280 px)', () => {
     expect(css).not.toMatch(/\.row-num[^{]*\{[^}]*display:\s*none/)
@@ -1546,6 +1585,20 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     const meta = card(b.id)!.querySelector<HTMLElement>(':scope > .board-meta')!
     expect(meta.textContent).toContain('shared with Friend')
     expect(meta.textContent).not.toContain('friend@example.com')
+  })
+
+  it('Plan flow marks a step the friend sees to as theirs', async () => {
+    db = freshDb()
+    const { b } = sharedPlan(db, asks('Check the prices'))
+    await bootApp(db)
+    await showPlans()
+    click(summary(b.id))
+    await settle()
+    click(buttonLabelled('Plan flow', card(b.id)!))
+    await settle()
+    const mark = [...document.querySelectorAll<HTMLElement>('#missionbox .mission-node')]
+      .find((n) => n.querySelector('strong')?.textContent === 'Check the prices')!.querySelector<HTMLElement>('.mission-node-meta > .step-mark')!
+    expect([mark.dataset['state'], mark.getAttribute('aria-label')]).toEqual(['others', 'Waiting on Friend'])
   })
 
   it('shows the note cell only for its person, guards [hidden], and gives it the fourth column when compact (CSS)', () => {
@@ -1649,7 +1702,7 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     const step = stepRow(own.rows[0]!.id)!
     expect(step.className).toBe('board-row needs-answer')
     expect(step.querySelector('td.row-glyph')!.outerHTML)
-      .toBe('<td class="row-glyph blocked step-needs"><span class="step-mark" role="img" aria-label="Needs you" title="Needs you">●</span></td>')
+      .toBe('<td class="row-glyph blocked step-needs"><span class="step-mark" data-state="needs" role="img" aria-label="Needs you" title="Needs you"></span></td>')
     expect(step.querySelector('.answer-btn')?.textContent).toBe('Answer')
   })
 })

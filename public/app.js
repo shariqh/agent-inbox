@@ -6932,8 +6932,13 @@ function missionPathEl(path, board) {
   // shared project: another person's step or plan shows its paths as plain text
   const there = macElsewhere(row, board)
   const plainText = plainFiles(row, board) ? { files: false } : there ? { fileOn: there } : allView.on() ? { mac: 'this' } : {}
+  // the step's mark, as the Plans page draws it; an archived plan's ask is to do, and another person's ask is theirs
+  const archived = board.status === 'archived'
+  const needs = !archived && isBlockedRowAttention(row, Date.now())
+  const others = needs && !countsHere(row, board.project)
+  const mark = stepMark(row, needs, archived, others ? personName(row.person) : null)
   action.innerHTML = `
-    <span class="mission-node-meta">${esc(owner)}</span>
+    <span class="mission-node-meta">${stepMarkHtml(mark)}${esc(owner)}</span>
     <strong>${esc(row.label)}</strong>
     ${row.note ? `<div class="mission-node-summary">${renderStructuredText(row.note, plainText)}</div>` : ''}
     ${missionDepsHtml(path, board)}
@@ -11051,29 +11056,35 @@ const STATUS_LABEL = {
   blocked: 'Needs input',
 }
 
-// UX pass, slice 3: a step's mark on the Plans page, in the bar's vocabulary
-// (done, in progress, needs you, to do). Missing and not applicable keep their
-// marks. A blocked step that does not need the person (answered, set aside,
-// pinned) is a ring that says why; on an archived plan it is to do.
+// UX pass, slice 3: a step's mark on the Plans page, in the bar's states
+// (done, in progress, needs you, to do, missing, not applicable). A blocked
+// step that does not need the person (answered, set aside, pinned) is to do
+// with a label that says why; on an archived plan it is to do.
 // waitingOn names another person whose ask this is (task 4.3): the step asks, but not this reader
 function stepMark(r, needs, archived, waitingOn = null) {
   if (r.status === 'blocked' && !archived) {
-    if (needs && waitingOn !== null) return { glyph: '●', state: 'others', label: `Waiting on ${waitingOn}` }
-    if (needs) return { glyph: '●', state: 'needs', label: 'Needs you' }
+    if (needs && waitingOn !== null) return { state: 'others', label: `Waiting on ${waitingOn}` }
+    if (needs) return { state: 'needs', label: 'Needs you' }
     const later = laterReason(r)
     const why = later === 'pinned' ? 'Pinned for later'
       : later === 'snoozed' ? `Set aside until ${new Date(r.snoozed_until).toLocaleString()}`
         : 'Answered, waiting for the agent'
     const unseen = humanActedOnRow(r) && !rowPickup(r).pickedUp
-    return { glyph: '◯', state: 'todo', label: `${why}${unseen ? ' · not yet delivered' : ''}` }
+    return { state: 'todo', label: `${why}${unseen ? ' · not yet delivered' : ''}` }
   }
   const marks = {
-    done: { glyph: '✓', state: 'done', label: 'Done' },
-    partial: { glyph: '◐', state: 'progress', label: 'In progress' },
-    missing: { glyph: '×', state: 'todo', label: 'Missing' },
-    na: { glyph: '—', state: 'na', label: 'Not applicable' },
+    done: { state: 'done', label: 'Done' },
+    partial: { state: 'progress', label: 'In progress' },
+    missing: { state: 'missing', label: 'Missing' },
+    na: { state: 'na', label: 'Not applicable' },
   }
-  return marks[r.status] ?? { glyph: '○', state: 'todo', label: 'To do' }
+  return marks[r.status] ?? { state: 'todo', label: 'To do' }
+}
+
+// step 26: the mark is drawn by its state (a 16 px disc, ring or tick); it holds
+// no text, only the done tick, and says its label to a screen reader
+function stepMarkHtml(mark) {
+  return `<span class="step-mark" data-state="${mark.state}" role="img" aria-label="${esc(mark.label)}" title="${esc(mark.label)}">${mark.state === 'done' ? OK_TICK_SVG : ''}</span>`
 }
 
 // boards where the human clicked "show" on hidden done rows, overriding the
@@ -11692,8 +11703,8 @@ function boardEl(b, archived = false, lingering = false, section = null) {
     const who = whoHtml(b.project, r.person, r.action_agent ?? b.agent)
     tr.innerHTML = `
       <td class="row-num">${num}</td>
-      <td class="row-glyph ${r.status} step-${mark.state}"><span class="step-mark" role="img" aria-label="${esc(mark.label)}" title="${esc(mark.label)}">${mark.glyph}</span></td>
-      <td class="row-label">${esc(r.label)}${who === null ? '' : `<span class="row-label-who">${who}</span>`}</td>
+      <td class="row-glyph ${r.status} step-${mark.state}">${stepMarkHtml(mark)}</td>
+      <td class="row-label">${esc(r.label)}${mark.state === 'missing' ? '<span class="step-missing-word">Missing</span>' : ''}${who === null ? '' : `<span class="row-label-who">${who}</span>`}</td>
       <td class="row-note${who === null ? '' : ' has-who'}">${who === null ? '' : `<span class="row-who">${who}</span>`}${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">${OK_TICK_SVG}<span class="visually-hidden">done</span>${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
     const actionTd = document.createElement('td')
     actionTd.className = 'row-action'

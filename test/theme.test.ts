@@ -210,6 +210,21 @@ describe('early theme bootstrap and palette', () => {
     }
   })
 
+  it('keeps the plan marks at 3 to 1 on the inset and the selected row, and Missing at 4.5', () => {
+    const blocks = lookBlocks(css)
+    for (const appearance of ['light', 'dark'] as const) {
+      const token = (name: string) => resolveVar(blocks, appearance, `--${name}`)
+      for (const ground of ['app-inset', 'app-row-selected', 'app-row-hover']) {
+        for (const mark of ['app-success', 'app-accent-mark', 'app-edge', 'app-danger']) {
+          expect(contrast(token(mark), token(ground)), `${appearance} ${mark} on ${ground}`).toBeGreaterThanOrEqual(3)
+        }
+      }
+      for (const ground of ['app-bg', 'app-surface', 'app-inset', 'app-row-selected']) {
+        expect(contrast(token('app-danger'), token(ground)), `${appearance} Missing on ${ground}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
   it('keeps words at 4.5 to 1 on the soft pills, and red words on card and inset', () => {
     const blocks = lookBlocks(css)
     for (const appearance of ['light', 'dark'] as const) {

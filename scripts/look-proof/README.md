@@ -290,11 +290,14 @@ dialog and its step detail): the page under it cannot be used, and the state bef
 the guest view the owner's approval step, `Approve the budget`, is someone else's
 (`tr.board-row.waits-other`); the owner's views count none.
 
-Its exceptions, each with its reason in the case file, are `colours` ones for two rules that
-`look/1-plan-marks` deletes: the missing step's words, a 70% mix of red and ink
-(`.board-table tr .missing ~ td` and `.board-table tr:has(.missing) .row-label`), in every state with
-the plan open; and Plan flow's blocked and done steps' edges, 34% red and 28% green
-(`.mission-node.mission-blocked` and `.mission-node.mission-done`), in `flow`.
+It sees each state of the plan's bar (done, in progress, to do, not needed and missing in every view,
+needs you in the owner's two views, someone else's in the guest's) and the word Missing before it
+pictures `plans`, and it measures the plan marks as marks: the bar's segments (never a not-needed
+one, which only a gradient draws and which has no fill to measure) and `.step-mark`.
+
+Its one exception, with its reason in the case file, is a `colours` one: the partly-done stripes
+(`.plan-seg[data-state="progress"]`), whose pale stop is the spec's 22% mix of green into the card
+and no family token; the green ring and the green stripes carry the state.
 
 - **Contrast and clipping**: nothing, in every state, including `rec-hover` and `keys-shown`.
 

@@ -147,27 +147,31 @@ export function planBar(board, nowMs, viewer = null) {
 }
 
 // UX pass, slice 3: a plan's steps in their own order, as the segmented bar
-// draws them. One vocabulary everywhere: done, in progress, needs you, to do.
-// `na` steps do not count; a blocked step needs you only while the attention
-// predicate says so and the plan is not archived (an answered, snoozed or
-// pinned step, and any blocked step of an archived plan, is to do). #701: for
-// a reader, such a step another person sees to is `others`, waiting on them,
-// outside Needs you; `counts.others` and `waitingOn` (their persons, null the
-// owner) are there only when one is.
+// draws them. One vocabulary everywhere, seven states: done, in progress
+// (`progress`), needs you (`needs`), to do (`todo`), another's ask (`others`),
+// not needed (`na`) and missing. Every step is in `states`; a not-needed step
+// stays in place but does not count toward the total (`counts.na`). A blocked
+// step needs you only while the attention predicate says so and the plan is
+// not archived (an answered, snoozed or pinned step, and any blocked step of an
+// archived plan, is to do). #701: for a reader, such a step another person sees
+// to is `others`, waiting on them, outside Needs you; `counts.others` and
+// `waitingOn` (their persons, null the owner) are there only when one is.
 export function planStepStates(plan, nowMs, viewer = null) {
   const archived = plan?.status === 'archived'
   const states = []
-  const counts = { done: 0, progress: 0, needs: 0, todo: 0 }
+  const counts = { done: 0, progress: 0, needs: 0, todo: 0, na: 0, missing: 0 }
   const waitingOn = []
   for (const row of plan?.rows ?? []) {
-    if (row.status === 'na') continue
-    const asking = !archived && row.status !== 'done' && row.status !== 'partial' && isBlockedRowAttention(row, nowMs)
+    const settled = row.status === 'done' || row.status === 'partial' || row.status === 'na' || row.status === 'missing'
+    const asking = !archived && !settled && isBlockedRowAttention(row, nowMs)
     const theirs = asking && !countsForReader(viewer, row, plan.project)
     const state = row.status === 'done' ? 'done'
       : row.status === 'partial' ? 'progress'
-        : theirs ? 'others'
-          : asking ? 'needs'
-            : 'todo'
+        : row.status === 'na' ? 'na'
+          : row.status === 'missing' ? 'missing'
+            : theirs ? 'others'
+              : asking ? 'needs'
+                : 'todo'
     states.push(state)
     counts[state] = (counts[state] ?? 0) + 1
     if (theirs && !waitingOn.includes(row.person ?? null)) waitingOn.push(row.person ?? null)
@@ -175,32 +179,47 @@ export function planStepStates(plan, nowMs, viewer = null) {
   return waitingOn.length ? { states, counts, waitingOn } : { states, counts }
 }
 
-// The bar's segments for one place, always in step order: one per step while
-// the plan has at most `maxPerStep` counted steps, else one gapless run per
-// stretch of equal states, each growing by its length.
+// The bar's segments for one place, always in step order. Only counted steps
+// (every state but `na`) are compared with `maxPerStep` (M14):
+// - no counted step: nothing is drawn;
+// - more counted steps than `maxPerStep`: one gapless run per stretch of equal
+//   states, not-needed steps included, each growing by its length;
+// - every step fits: one segment per step, not-needed steps in place;
+// - the counted steps fit but not every step: one segment per counted step,
+//   and the not-needed steps are not drawn. A ringed segment cannot be
+//   narrower than its two borders, so a bar in step mode never draws more
+//   than `maxPerStep` segments.
 export function planSegments(states, maxPerStep) {
-  if (states.length <= maxPerStep) return { runs: false, segments: states.map((state) => ({ state, grow: 1 })) }
-  const segments = []
-  for (const state of states) {
-    const last = segments[segments.length - 1]
-    if (last?.state === state) last.grow += 1
-    else segments.push({ state, grow: 1 })
+  const counted = states.filter((state) => state !== 'na')
+  if (!counted.length) return { runs: false, segments: [] }
+  if (counted.length > maxPerStep) {
+    const segments = []
+    for (const state of states) {
+      const last = segments[segments.length - 1]
+      if (last?.state === state) last.grow += 1
+      else segments.push({ state, grow: 1 })
+    }
+    return { runs: true, segments }
   }
-  return { runs: true, segments }
+  const drawn = states.length <= maxPerStep ? states : counted
+  return { runs: false, segments: drawn.map((state) => ({ state, grow: 1 })) }
 }
 
-// What the bar says in words: "3 of 7 steps done, 1 needs you, 1 in progress",
-// leaving out a part that is zero.
+// What the bar says in words: "3 of 7 steps done, 1 needs you, 1 in progress,
+// 1 missing", leaving out a part that is zero. A not-needed step is not in the
+// total (M15).
 // #701: steps another person sees to "wait on" them, by `names` (whoLabel's).
 export function planBarLabel(counts, names = []) {
   const others = counts.others ?? 0
-  const total = counts.done + counts.progress + counts.needs + counts.todo + others
+  const missing = counts.missing ?? 0
+  const total = counts.done + counts.progress + counts.needs + counts.todo + missing + others
   if (!total) return 'No steps to count'
   return [
     `${counts.done} of ${total} steps done`,
     counts.needs ? `${counts.needs} ${counts.needs === 1 ? 'needs' : 'need'} you` : '',
     others ? `${others} waiting on ${names.length ? names.join(', ') : 'someone else'}` : '',
     counts.progress ? `${counts.progress} in progress` : '',
+    missing ? `${missing} missing` : '',
   ].filter(Boolean).join(', ')
 }
 

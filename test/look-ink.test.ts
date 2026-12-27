@@ -8,6 +8,7 @@ import { allRules, blockBody, collapse, lookBlocks, readRepo, rule, stripComment
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
+const S = ':is(.plan-seg, .pl-bar > i, .sc-bar > span)'
 
 /** Each public/*.css, *.js and *.html file's name and raw text, comments included. */
 const publicText = (): [string, string][] => readdirSync(join(import.meta.dirname, '..', 'public'))
@@ -106,8 +107,9 @@ describe('counts and needs-you marks (S13, S14, M33)', () => {
     expect(flat.indexOf('.nrow.answered .chip-hot {')).toBeGreaterThan(flat.indexOf('.chip-hot {'))
   })
   it('gives the waiting segment the pink mark and the others segment the to-do look', () => {
-    expect(rule(flat, ':is(.plan-seg, .pl-bar > i)[data-state="needs"], .sc-bar [data-seg="waiting"]')).toContain('background: var(--app-accent-mark);')
-    expect(rule(flat, ':is(.plan-seg, .pl-bar > i)[data-state="others"], .sc-bar [data-seg="others"]')).toContain('background: var(--app-border);')
+    expect(rule(flat, `${S}[data-state="needs"]`)).toContain('var(--app-accent-mark)')
+    expect(rule(flat, `${S}:is([data-state="todo"], [data-state="others"])`)).toBe('border: 1.5px solid var(--app-edge);')
+    expect(rule(flat, `${S}[data-state="others"]`)).toBe('')
   })
 })
 
@@ -123,7 +125,7 @@ describe('red for failures only, and the unread dot (S13, M29)', () => {
 })
 
 describe('chosen states and links in ink (K11, S16)', () => {
-  const SOFT = ['.nrow-owner.owner-decision', '.chip-hot', '.chip-blocked', '.sc-asking']
+  const SOFT = ['.nrow-owner.owner-decision', '.chip-hot', '.chip-blocked', '.sc-asking', '.step-mark[data-state="needs"]']
   it('fills only the needs-you pills with the soft pink', () => {
     const readers = allRules(css).filter((r) => r.selector !== ':root' && r.selector !== ':root[data-theme="dark"]' && /var\(--app-accent-soft\)/.test(r.body)).map((r) => r.selector)
     expect(readers.filter((selector) => !SOFT.includes(selector))).toEqual([])

@@ -141,19 +141,13 @@ const MATERIAL_VALUES: Record<string, { light: string; dark: string; vars: strin
 }
 
 /** Every name on its way out (`tokens.<key>`, later `<section>.<key>`), with the branch that deletes it. */
-const LEAVING: Record<string, string> = {
-  'tokens.borderStrong': 'look/1-plan-marks',
-}
+const LEAVING: Record<string, string> = {}
 
 /** Each leaving token's light and dark value and the --app-* names it drives, as they stand on this branch. */
-const LEAVING_VALUES: Record<string, { light: string; dark: string; vars: string[] }> = {
-  borderStrong: { light: '#858585', dark: '#77777A', vars: ['app-border-strong'] },
-}
+const LEAVING_VALUES: Record<string, { light: string; dark: string; vars: string[] }> = {}
 
 /** The leaving names the light block writes as an alias of the role that replaces them; the dark block omits them. */
-const ALIASES: Record<string, string> = {
-  '--app-border-strong': 'var(--app-edge)',
-}
+const ALIASES: Record<string, string> = {}
 
 /** `tokens.<key>` to the branch named in its `leaving` mark, and `<section>.<key>` for each entry of the `leaving` map a scale holds. */
 function leavingMarks(file: LookFile): Record<string, string> {
@@ -280,11 +274,12 @@ describe('design/look-tokens.json matches public/style.css', () => {
     expect(leavingMarks(look)).toEqual(LEAVING)
   })
 
-  it('writes each leaving alias as var() of the role it stands for', () => {
+  it('marks no token as leaving, and writes any leaving alias as var() of its role in the light block only', () => {
     for (const [name, value] of Object.entries(ALIASES)) {
       expect(blocks.light[name], name).toBe(value)
       expect(blocks.dark[name], `${name} in the dark block`).toBeUndefined()
     }
+    expect(readRepo('design/look-tokens.json')).not.toContain('"leaving":')
   })
 
   it('every --app-* variable the stylesheet reads is declared in a token block', () => {

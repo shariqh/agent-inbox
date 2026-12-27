@@ -1106,14 +1106,15 @@ describe('KEPT_DIMS', () => {
 })
 
 describe('README', () => {
-  it('numbers seventeen things only a person can check, and says seventeen', () => {
+  it('numbers eighteen things only a person can check, and says eighteen', () => {
     const start = README.indexOf('## What only a person can check')
     const part = README.slice(start, README.indexOf('\n## ', start + 1))
-    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 17 }, (_, i) => i + 1))
-    expect(part).toMatch(/These\s+seventeen\s+things/)
-    const last = part.slice(part.indexOf('\n17. **')).replace(/\s+/g, ' ')
-    expect(last).toContain('kept dim')
-    expect(last).toContain('both themes')
+    expect((part.match(/^\d+\. \*\*/gm) ?? []).map((m) => Number.parseInt(m, 10))).toEqual(Array.from({ length: 18 }, (_, i) => i + 1))
+    expect(part).toMatch(/These\s+eighteen\s+things/)
+    const dims = part.slice(part.indexOf('\n17. **'), part.indexOf('\n18. **')).replace(/\s+/g, ' ')
+    expect(dims).toContain('kept dim')
+    expect(dims).toContain('both themes')
+    expect(part.slice(part.indexOf('\n18. **')).replace(/\s+/g, ' ')).toContain('Forced colours on a real Windows theme')
   })
   it('lists each kind of kept dim with its reason and its count of lines', () => {
     const start = README.indexOf('## Dims kept on purpose')

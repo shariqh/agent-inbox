@@ -14,16 +14,19 @@ const forced = blockBody(css, FORCED)
 const narrow = blockBody(forced, '@container compact-masthead (min-width: 0px)')
 
 /** Every selector that lost its edge, by family, each in the order its forced rule lists it. */
-const LOST: Record<'surface' | 'held' | 'menu' | 'switch' | 'offline', string[]> = {
+const LOST: Record<'surface' | 'card' | 'held' | 'menu' | 'switch' | 'offline', string[]> = {
   // cards, insets and floating things
   surface: [
-    '#setup', '.item', '.nrow-card', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc',
+    '#setup', '.item', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc',
     '.stalled-fold',
     '.card-context', '.connect-confirm', '.ma-json-text', '.mac-approval', '.rs-confirm', '.rs-made', '.sp-appr', '.sp-ask',
     '.sp-transcript-box', '.structured-code',
     '.launch-dialog', '.lb-panel', '.relay-panel', '.mission-panel', '.mission-detail-panel', '.search-results', '.dash-ribbon-tip',
     '.keyboard-status', '.selection-copy-status', '.link-open-status', '.guide-sheet',
   ],
+  // the open ask: its ring shows on any `:focus`, a mouse press too, so its edge steps aside on any focus, and
+  // sits outside the box, where the pinned head (sticky, opaque) cannot paint over its top line
+  card: ['.nrow-card'],
   // its `:focus { outline: none; }` shows no ring, so its edge stays on while it holds focus
   held: ['.keyboard-panel'],
   // the project menus of the narrow layout only
@@ -43,7 +46,7 @@ const EXCLUDED: Record<string, string> = {
 /** The step marks and the logo, which keep their own colours in forced colours. */
 const MARKS = ['.step-mark', '.brand-mark']
 
-const OUTLINE = (c: string): string => `outline: 1px solid ${c} !important; outline-offset: -1px !important;`
+const OUTLINE = (c: string, offset = '-1px'): string => `outline: 1px solid ${c} !important; outline-offset: ${offset} !important;`
 
 /** The heads of the blocks directly in `sheet`. */
 const heads = (sheet: string): string[] => blocks(sheet).map((b) => b.head)
@@ -79,9 +82,10 @@ describe('what lost its edge', () => {
     expect(new Set(all).size).toBe(all.length)
   })
   it('draws each family with one rule', () => {
-    const one = (sheet: string, list: string[], body: string) => blocks(sheet).filter((b) => b.head.endsWith(':not(:focus-visible)')
+    const one = (sheet: string, list: string[], body: string, not = ':not(:focus-visible)') => blocks(sheet).filter((b) => b.head.endsWith(not)
       && whereList(b.head).join() === list.join() && collapse(b.body) === body)
     expect(one(forced, LOST.surface, OUTLINE('CanvasText'))).toHaveLength(1)
+    expect(one(forced, LOST.card, OUTLINE('CanvasText', '0'), ':not(:focus)')).toHaveLength(1)
     expect(one(forced, LOST.switch, OUTLINE('ButtonBorder'))).toHaveLength(1)
     expect(one(narrow, LOST.menu, OUTLINE('CanvasText'))).toHaveLength(1)
     expect(rule(forced, LOST.held[0]!)).toBe(OUTLINE('CanvasText'))
@@ -106,7 +110,19 @@ describe('the forced block', () => {
   })
   it('leaves every focus ring to the focus rule', () => {
     for (const r of allRules(forced).filter((r) => /(?:^|[;\s])outline:/.test(r.body) && r.selector !== '.keyboard-panel'))
-      expect(r.selector).toMatch(/:not\(:focus-visible\)$/)
+      expect(r.selector).toMatch(/:not\(:focus(?:-visible)?\)$/)
+  })
+  it('steps aside on any focus where a surface rings on plain :focus', () => {
+    const outside = allRules(blocks(css).filter((b) => b.head === FORCED).reverse()
+      .reduce((s, b) => s.slice(0, b.start) + s.slice(b.end), css))
+    const ringsOnFocus = Object.values(LOST).flat().filter((s) => outside.some((r) => splitSelectors(r.selector).includes(`${s}:focus`)
+      && /(?:^|[;\s])outline:/.test(r.body) && !/outline:\s*(?:none|0)\s*;/.test(r.body)))
+    expect(ringsOnFocus).toEqual(LOST.card)
+    for (const s of ringsOnFocus) {
+      const named = heads(forced).filter((h) => !h.startsWith('@') && (whereList(h).includes(s) || splitSelectors(h).includes(s)))
+      expect(named, s).not.toEqual([])
+      for (const h of named) expect(h, s).toMatch(/:not\(:focus\)$/)
+    }
   })
   it('sets nothing that changes a box', () => {
     for (const r of allRules(forced).filter((r) => !r.selector.startsWith('.settings-switch-row')))

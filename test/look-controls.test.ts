@@ -321,3 +321,7 @@ describe('answers in a waiting plan step and on an inset (S42)', () => {
     expect(css.indexOf(`${ON_INSET} .opt-pill {`)).toBeLessThan(SLICE)
   })
 })
+
+describe('rows that hold still (S34)', () => {
+  it('keeps the Plan glyph inside the title line (S34)', () => expect(rule(flat, '.nrow-glyph')).toMatch(/font: inherit;[^}]*line-height: 1;/))
+})

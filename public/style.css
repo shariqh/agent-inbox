@@ -1611,6 +1611,7 @@ body.ask-front .inspector-resizer { display: block; }
   color: var(--app-text-soft);
   font: inherit;
   font-size: var(--fs-meta);
+  line-height: 1;
 }
 .chip { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); font-size: var(--fs-meta); }
 .chip > [aria-hidden="true"] { display: none; }

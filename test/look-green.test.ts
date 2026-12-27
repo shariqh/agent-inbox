@@ -89,7 +89,7 @@ describe('no green washes (S20, S22)', () => {
     expect(allRules(css).filter((r) => r.selector === '.relay-card.relay-outcome')).toEqual([])
     expect(rule(flat, '.relay-dot.outcome')).toBe('background: var(--app-success);')
   })
-  it('fills done session segments with the green mark', () => {
+  it('names a segment by data-state alone: no rule reads the old data-seg', () => {
     expect(css).not.toMatch(/data-seg/)
   })
 })
@@ -203,13 +203,14 @@ describe('the allow tables (P14)', () => {
     expect(json.allow).toEqual(Object.fromEntries(Object.entries(FAMILY_TOKENS).map(([family, names]) => [family, readersOf(css, names)])))
     expect(validateCase(json)).toEqual([])
   })
-  it('measures the green marks and the project discs in look-agents only', () => {
+  it('measures the green marks and the project discs in look-agents and the plan marks in look-plans only', () => {
     const marks = (name: string) => JSON.parse(readRepo(caseFile(name))).marks
     // a disc must stand 3 to 1 on its ground; an answered row's disc is a kept dim, excepted in the case
     expect(marks('look-agents')).toEqual([
       '.dashboard-outcome .ok-tick', '.landed-count .ok-tick', '.dash-ribbon-mark.outcome', '.dash-ribbon-key-outcome', '.project-disc:not(.nrow.answered *)',
     ])
-    for (const name of CASE_NAMES.filter((n) => n !== 'look-agents')) expect(marks(name), name).toBeUndefined()
+    expect(marks('look-plans')).toEqual(['.plan-seg:not([data-state="na"])', '.pl-bar > i:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
+    for (const name of CASE_NAMES.filter((n) => n !== 'look-agents' && n !== 'look-plans')) expect(marks(name), name).toBeUndefined()
   })
   it('sees each new green mark before it is measured', () => {
     const sees = (name: string) => JSON.parse(readRepo(caseFile(name))).steps

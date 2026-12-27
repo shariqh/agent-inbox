@@ -9,12 +9,10 @@
     "project": [".dash-ribbon-bar", ".dash-ribbon-bar:hover", ".project-disc", "[data-slot=\"1\"]", "[data-slot=\"2\"]", "[data-slot=\"3\"]", "[data-slot=\"4\"]", "[data-slot=\"5\"]", "[data-slot=\"6\"]", "[data-slot=\"stone\"]"]
   },
   "storage": { "agent-inbox-hide-completed": "false" },
+  "marks": [".plan-seg:not([data-state=\"na\"])", ".pl-bar > i:not([data-state=\"na\"])", ".sc-bar > span:not([data-state=\"na\"])", ".step-mark"],
   "exceptions": {
     "colours": [
-      { "selector": ".board-table tr .missing ~ td", "reason": "The missing step's red words, a 70% mix of red and ink, leave in look/1-plan-marks, which deletes this rule." },
-      { "selector": ".board-table tr:has(.missing) .row-label", "reason": "The missing step's red words, a 70% mix of red and ink, leave in look/1-plan-marks, which deletes this rule." },
-      { "selector": ".mission-node.mission-blocked", "reason": "Plan flow's blocked step's 34% red edge leaves in look/1-plan-marks, which gives Plan flow its marks and deletes this rule." },
-      { "selector": ".mission-node.mission-done", "reason": "Plan flow's done step's 28% green edge leaves in look/1-plan-marks, which gives Plan flow its marks and deletes this rule." }
+      { "selector": ".plan-seg[data-state=\"progress\"]", "reason": "The partly-done stripes' pale stop is the spec's 22% mix of green into the card (spec 1.4), not a family token; the green ring and green stripes carry the state." }
     ]
   },
   "seed": [
@@ -39,6 +37,14 @@
     { "do": "see", "selector": "#boards tr.board-row:not([hidden]) td.row-glyph.tracked" },
     { "do": "see", "selector": "#boards tr.board-row:not([hidden]) td.row-glyph.na" },
     { "do": "see", "selector": "#boards tr.board-row:not([hidden]) td.row-glyph.blocked" },
+    { "do": "see", "selector": "#boards details.board:not(.archived) .plan-bar .plan-seg[data-state=\"done\"]" },
+    { "do": "see", "selector": "#boards details.board:not(.archived) .plan-bar .plan-seg[data-state=\"progress\"]" },
+    { "do": "see", "selector": "#boards details.board:not(.archived) .plan-bar .plan-seg[data-state=\"todo\"]" },
+    { "do": "see", "selector": "#boards details.board:not(.archived) .plan-bar .plan-seg[data-state=\"na\"]" },
+    { "do": "see", "selector": "#boards details.board:not(.archived) .plan-bar .plan-seg[data-state=\"missing\"]" },
+    { "do": "see", "selector": "#boards details.board:not(.archived) .plan-bar .plan-seg[data-state=\"needs\"]", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#boards details.board:not(.archived) .plan-bar .plan-seg[data-state=\"others\"]", "views": ["guest"] },
+    { "do": "see", "selector": "#boards tr.board-row:not([hidden]) .step-missing-word" },
     { "do": "picture", "name": "plans" },
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "see", "selector": "#boards tr.board-row.waits-other:not([hidden])", "views": ["guest"] },

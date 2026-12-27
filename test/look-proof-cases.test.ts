@@ -899,6 +899,13 @@ describe('look-plans.json', () => {
   const STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
   const OTHERS = '#boards tr.board-row.waits-other:not([hidden])'
   type Loose = { do: string; selector?: string; name?: string; equals?: number; views?: string[]; polls?: number; text?: string }
+  const P = '#boards details.board:not(.archived) .plan-bar'
+  const PLAN_SEES = [
+    ...['done', 'progress', 'todo', 'na', 'missing'].map((state) => ({ do: 'see', selector: `${P} .plan-seg[data-state="${state}"]` })),
+    { do: 'see', selector: `${P} .plan-seg[data-state="needs"]`, views: ['this-mac', 'other-mac'] },
+    { do: 'see', selector: `${P} .plan-seg[data-state="others"]`, views: ['guest'] },
+    { do: 'see', selector: '#boards tr.board-row:not([hidden]) .step-missing-word' },
+  ]
 
   it('look-plans.json validates', () => {
     expect(validateCase(loadCase(file))).toEqual([])
@@ -940,7 +947,24 @@ describe('look-plans.json', () => {
       { do: 'press', selector: '#boards details.board:not(.archived) > summary' },
       { do: 'see', selector: '#boards details.board:not(.archived)[data-form="full"]' },
       ...STATUSES.map((status) => ({ do: 'see', selector: `#boards tr.board-row:not([hidden]) td.row-glyph.${status}` })),
+      ...PLAN_SEES,
     ])
+  })
+
+  it('measures the plan marks, never a not-needed segment (T26.3)', () => {
+    expect(loadCase(file).marks).toEqual(['.plan-seg:not([data-state="na"])', '.pl-bar > i:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
+  })
+
+  it('sees each state on the bar and the word Missing before the plans picture', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'plans')
+    expect(steps.slice(at - 8, at)).toEqual(PLAN_SEES)
+  })
+
+  it('excepts the partly-done stripes, and keeps no exception for the tints step 26 removed', () => {
+    const colours = loadCase(file).exceptions?.colours ?? []
+    expect(colours).toContainEqual({ selector: '.plan-seg[data-state="progress"]', reason: expect.stringContaining('22%') })
+    expect(colours.filter((e) => /missing ~ td|tr:has\(\.missing\)|mission-node\.mission-|plan-marks/.test(`${e.selector} ${e.reason}`))).toEqual([])
   })
 
   it('waits for the archived plans', () => {

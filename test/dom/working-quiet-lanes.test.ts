@@ -103,7 +103,10 @@ describe('the Working and Quiet lanes (§3.3, §3.4)', () => {
     expect(groups()).toEqual([['alpha', ['session:a2', 'session:a1']], ['beta', ['session:b1']]])
     const alpha = workingLane().querySelector<HTMLElement>('.ah-group')!
     expect(alpha.querySelector('.ah-group-count')?.textContent).toBe('2 sessions')
-    expect(alpha.style.getPropertyValue('--ah-group')).not.toBe('')
+    const disc = alpha.querySelector<HTMLElement>('.ah-group-head i')
+    expect(disc?.dataset.slot).toMatch(/^(?:[1-6]|stone)$/)
+    expect(disc?.classList.contains('project-disc')).toBe(true)
+    expect(disc?.textContent).toBe('a')
     expect(item('session:b1')?.querySelector('.sc-agent')?.textContent).toBe('Claude Code')
     expect(item('session:a1')?.querySelector('.sc-agent')?.textContent).toBe('Copilot')
     expect(item('session:a1')?.tagName).toBe('ARTICLE')
@@ -274,7 +277,8 @@ describe('the Quiet table (§3.4)', () => {
       row.querySelector('.qt-since .sc-when')?.textContent,
     ]).toEqual(['Quiet', 'alpha', 'Claude Code', 'feat/x', 'No task reported yet', 'connected <1m · no Agent Inbox call yet'])
     expect(row.getAttribute('aria-label')).toBe('Quiet: Claude Code in alpha on feat/x. No task reported yet. connected <1m · no Agent Inbox call yet')
-    expect(row.style.getPropertyValue('--ah-group')).not.toBe('')
+    expect(row.dataset.slot).toMatch(/^(?:[1-6]|stone)$/)
+    expect(row.style.getPropertyValue('--ah-group')).toBe('')
   })
 
   it('keeps each state’s main action: Open and Message on an idle row, the hint in Message’s title', async () => {

@@ -14,7 +14,7 @@ names that matched.
 
 Releases: 1
 
-Selectors: none
+Selectors: `.project-disc`
 
 DOM tests (`test/dom`):
 
@@ -29,10 +29,11 @@ Other tests:
 - `test/look-controls.test.ts`: `look-`
 - `test/look-corners.test.ts`: `look-`
 - `test/look-depth.test.ts`: `look-`
-- `test/look-green.test.ts`: `look-`
+- `test/look-green.test.ts`: `.project-disc`, `look-`
 - `test/look-ink.test.ts`: `look-`
 - `test/look-landing.test.ts`: `look-`
-- `test/look-shape.test.ts`: `look-`
+- `test/look-marks.test.ts`: `.project-disc`, `look-`
+- `test/look-shape.test.ts`: `.project-disc`, `look-`
 - `test/look-stray.test.ts`: `look-`
 - `test/look-tokens.test.ts`: `look-`
 - `test/look-type.test.ts`: `look-`
@@ -150,6 +151,7 @@ DOM tests (`test/dom`):
 - `test/dom/press-reason-state.test.ts`: `showInbox(`
 - `test/dom/press-rows.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/press-typed-draft.test.ts`: `showInbox(`
+- `test/dom/project-discs.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/queue-actions.test.ts`: `showInbox(`
 - `test/dom/queue-deeplink-selection.test.ts`: `showInbox(`
 - `test/dom/queue-existence.test.ts`: `#tabs`
@@ -363,8 +365,9 @@ Other tests:
 - `test/look-controls.test.ts`: `.queue-tools-toggle`
 - `test/look-corners.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.calm-panel`
 - `test/look-depth.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
-- `test/look-green.test.ts`: `.calm-panel`
+- `test/look-green.test.ts`: `.nrow`, `.calm-panel`
 - `test/look-ink.test.ts`: `.nrow`, `.nrow-dismiss`
+- `test/look-marks.test.ts`: `.nrow`
 - `test/poll.test.ts`: `.nrow`
 - `test/theme.test.ts`: `.nrow`, `.nrow-title`
 
@@ -529,7 +532,7 @@ Other tests:
 
 Releases: 5
 
-Selectors: `.sc-doing`, `.dash-ribbon`, `.dash-focus-close`, `.agents-result`, `.dashboard-outcome-list`, `.dashboard-activity-total`, `#dashFocus`, `data-session-card`
+Selectors: `.sc-doing`, `.dash-ribbon`, `.dash-ribbon-bar`, `.dash-focus-close`, `.agents-result`, `.dashboard-outcome-list`, `.dashboard-activity-total`, `#dashFocus`, `data-session-card`
 
 DOM tests (`test/dom`):
 
@@ -552,12 +555,12 @@ DOM tests (`test/dom`):
 - `test/dom/chats-continue.test.ts`: `.sc-doing`, `data-session-card`
 - `test/dom/chats-jump.test.ts`: `data-session-card`
 - `test/dom/closed-history.test.ts`: `.dashboard-outcome-list`
-- `test/dom/conditional-history.test.ts`: `.dashboard-activity-total`
+- `test/dom/conditional-history.test.ts`: `.dash-ribbon-bar`, `.dashboard-activity-total`
 - `test/dom/dashboard-cards.test.ts`: `.sc-doing`, `data-session-card`
 - `test/dom/dashboard-focus.test.ts`: `.sc-doing`, `.dash-focus-close`, `data-session-card`
-- `test/dom/dashboard-hours-tokens.test.ts`: `.dashboard-activity-total`
-- `test/dom/dashboard-ribbon.test.ts`: `.dashboard-outcome-list`, `.dashboard-activity-total`, `data-session-card`
-- `test/dom/dashboard.test.ts`: `.sc-doing`, `.dashboard-activity-total`, `data-session-card`
+- `test/dom/dashboard-hours-tokens.test.ts`: `.dash-ribbon-bar`, `.dashboard-activity-total`
+- `test/dom/dashboard-ribbon.test.ts`: `.dash-ribbon-bar`, `.dashboard-outcome-list`, `.dashboard-activity-total`, `data-session-card`
+- `test/dom/dashboard.test.ts`: `.sc-doing`, `.dash-ribbon-bar`, `.dashboard-activity-total`, `data-session-card`
 - `test/dom/driven-sessions.test.ts`: `.sc-doing`, `.dash-focus-close`, `data-session-card`
 - `test/dom/home-keeps-place.test.ts`: `data-session-card`
 - `test/dom/idle-frame.test.ts`: `.sc-doing`, `data-session-card`
@@ -578,12 +581,16 @@ DOM tests (`test/dom`):
 
 Other tests:
 
+- `test/dashboard-hours-tokens-style.test.ts`: `.dash-ribbon-bar`
 - `test/dashboard-tokens.test.ts`: `.dash-ribbon`
 - `test/editorial-shell.test.ts`: `.sc-doing`, `.dashboard-outcome-list`
 - `test/look-controls.test.ts`: `.dash-focus-close`
 - `test/look-corners.test.ts`: `.agents-result`
 - `test/look-green.test.ts`: `.agents-result`
+- `test/look-ink.test.ts`: `.dash-ribbon-bar`
+- `test/look-marks.test.ts`: `.dash-ribbon-bar`
 - `test/look-type.test.ts`: `.dashboard-outcome-list`, `.dashboard-activity-total`
+- `test/motion-css.test.ts`: `.dash-ribbon-bar`
 
 ## Agent cards
 
@@ -709,6 +716,7 @@ DOM tests (`test/dom`):
 - `test/dom/item-annotation-feedback.test.ts`: `openOnFind(`
 - `test/dom/later-section.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/opencode-subagents.test.ts`: `#searchResults`, `searchFor(`
+- `test/dom/project-discs.test.ts`: `findFor(`, `findRowFor(`
 - `test/dom/queue-roving.test.ts`: `#searchResults`
 - `test/dom/relay-board.test.ts`: `data-tab="find"`
 - `test/dom/relay-project-label.test.ts`: `data-tab="find"`, `.find-row`, `findFor(`, `findRowFor(`

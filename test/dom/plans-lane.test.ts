@@ -97,7 +97,7 @@ describe('a Plans in progress row (§3.5)', () => {
     expect(part(id, '.pl-count').textContent).toBe('2/4')
     // UX pass, slice 3: the bar draws the plan's steps in order, as the Plans page does
     expect([...part(id, '.pl-bar').querySelectorAll<HTMLElement>(':scope > i')].map((seg) => seg.dataset['state']))
-      .toEqual(['done', 'done', 'todo', 'needs'])
+      .toEqual(['done', 'done', 'missing', 'needs'])
     expect(part(id, '.pl-bar').getAttribute('aria-hidden')).toBe('true')
     expect(part(id, '.pl-waiting').textContent).toBe('1 needs you')
     expect(part(id, '.pl-waiting').hidden).toBe(false)
@@ -225,6 +225,30 @@ describe('which plans the lane holds (§3.5)', () => {
     expect(planIds()).toEqual([a])
     expect(part(a, '.pl-project').hidden).toBe(true)
     expect(planRow(a).getAttribute('aria-label')).not.toMatch(/alpha/)
+  })
+
+  it('marks the project with its lettered disc, in the rail’s slot, and hides it under a lens (M10)', async () => {
+    db = freshDb()
+    const a = plan(db, 'Plan A', ['missing'])
+    const b = plan(db, 'Plan B', ['missing'], { project: 'beta' })
+    await bootApp(db)
+    for (const [id, project] of [[a, 'alpha'], [b, 'beta']] as const) {
+      const disc = part(id, '.pl-dot')
+      expect(disc.classList.contains('project-disc')).toBe(true)
+      expect(disc.dataset.slot).toMatch(/^(?:[1-6]|stone)$/)
+      // the same slot the project's rail disc shows
+      expect(disc.dataset.slot).toBe(document.querySelector<HTMLElement>(`#rail .rail-tab[data-project="${project}"] .rail-dot`)?.dataset.slot)
+      expect(disc.textContent).toBe(project[0])
+      expect(disc.getAttribute('aria-hidden')).toBe('true')
+      expect(disc.getAttribute('style') ?? '').not.toMatch(/background/)
+      expect(disc.hidden).toBe(false)
+      // the project's name is beside it in text
+      expect(part(id, '.pl-project-name').textContent).toBe(project)
+    }
+    expect(part(a, '.pl-dot').dataset.slot).not.toBe(part(b, '.pl-dot').dataset.slot)
+    click(document.querySelector('#rail button.rail-tab[data-project="alpha"]'))
+    await settle()
+    expect(part(a, '.pl-dot').hidden).toBe(true)
   })
 
   it('leaves out an archived plan, a closed project’s plan and a plan with no open step', async () => {

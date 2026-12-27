@@ -161,7 +161,7 @@ export function installPlansLane(deps) {
     el.setAttribute('role', 'listitem')
     el.tabIndex = -1
     const project = make('span', 'pl-project')
-    const dot = make('i', 'pl-dot')
+    const dot = make('i', 'pl-dot project-disc')
     dot.setAttribute('aria-hidden', 'true')
     project.append(dot, make('span', 'pl-project-name'), make('span', 'mac-chip'))
     const progress = make('span', 'pl-progress')
@@ -173,12 +173,15 @@ export function installPlansLane(deps) {
   }
 
   function updateRow(el, plan, { showProject, nowMs }) {
-    const color = deps.projectColor?.(plan.project) ?? ''
-    // a custom property reads back as written, so an unchanged color is never rewritten
-    if (el.style.getPropertyValue('--pl-project') !== color) {
-      if (color) el.style.setProperty('--pl-project', color)
-      else el.style.removeProperty('--pl-project')
+    // the disc's slot and letter are written only when they change, so a poll never rewrites a node
+    const disc = el.querySelector('.pl-dot')
+    const color = deps.projectColor?.(plan.project)
+    const slot = color?.slot ?? ''
+    if ((disc.dataset.slot ?? '') !== slot) {
+      if (slot) disc.dataset.slot = slot
+      else delete disc.dataset.slot
     }
+    setText(disc, color?.letter ?? '')
     const titleEl = el.querySelector('.pl-title')
     setText(titleEl, plan.title)
     // the title ellipsizes on one line; the tooltip holds the whole of it

@@ -90,7 +90,7 @@ describe('no green washes (S20, S22)', () => {
     expect(rule(flat, '.relay-dot.outcome')).toBe('background: var(--app-success);')
   })
   it('fills done session segments with the green mark', () => {
-    expect(rule(flat, '.sc-bar [data-seg="done"]')).toBe('background: var(--app-success);')
+    expect(css).not.toMatch(/data-seg/)
   })
 })
 
@@ -133,9 +133,11 @@ describe("Find's answer tick (M24)", () => {
 
 const GREEN_MARKS = [
   '.bar-fill', '.board.complete .bar-fill', '.dash-ribbon-key-outcome', '.dash-ribbon-mark.outcome', '.landed-count',
-  '.mission-node.mission-done', '.mission-result.outcome > span:first-child::before', '.ok-tick', '.outcome-label::before',
-  '.pickup.picked::before', '.pl-bar > i', '.relay-dot.outcome', '.sc-bar [data-seg="done"]',
+  '.mission-result.outcome > span:first-child::before', '.ok-tick', '.outcome-label::before',
+  '.pickup.picked::before', '.relay-dot.outcome',
+  '.step-mark[data-state="done"]', '.step-mark[data-state="progress"]',
   '.structured-code-status[data-state="success"]::before',
+  ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="done"]', ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="progress"]',
 ]
 
 describe('green only in marks, and every move listed (S20, P15)', () => {
@@ -168,6 +170,7 @@ const FAMILY_TOKENS: Record<string, string[]> = {
   pink: ['--app-accent-mark', '--app-accent-soft', '--app-needs-dot'],
   green: ['--app-success', '--app-success-soft', '--app-partly', '--app-half'],
   red: ['--app-danger', '--app-missing-dots'],
+  project: ['--app-p1', '--app-p2', '--app-p3', '--app-p4', '--app-p5', '--app-p6', '--app-p-stone', '--app-p1-band', '--app-p2-band', '--app-p3-band', '--app-p4-band', '--app-p5-band', '--app-p6-band', '--app-p-stone-band'],
 }
 const caseFile = (name: string): string => `scripts/look-proof/cases/${name}.json`
 
@@ -200,9 +203,12 @@ describe('the allow tables (P14)', () => {
     expect(json.allow).toEqual(Object.fromEntries(Object.entries(FAMILY_TOKENS).map(([family, names]) => [family, readersOf(css, names)])))
     expect(validateCase(json)).toEqual([])
   })
-  it('measures the green marks of Just landed and the ribbon in look-agents only', () => {
+  it('measures the green marks and the project discs in look-agents only', () => {
     const marks = (name: string) => JSON.parse(readRepo(caseFile(name))).marks
-    expect(marks('look-agents')).toEqual(['.dashboard-outcome .ok-tick', '.landed-count .ok-tick', '.dash-ribbon-mark.outcome', '.dash-ribbon-key-outcome'])
+    // a disc must stand 3 to 1 on its ground; an answered row's disc is a kept dim, excepted in the case
+    expect(marks('look-agents')).toEqual([
+      '.dashboard-outcome .ok-tick', '.landed-count .ok-tick', '.dash-ribbon-mark.outcome', '.dash-ribbon-key-outcome', '.project-disc:not(.nrow.answered *)',
+    ])
     for (const name of CASE_NAMES.filter((n) => n !== 'look-agents')) expect(marks(name), name).toBeUndefined()
   })
   it('sees each new green mark before it is measured', () => {

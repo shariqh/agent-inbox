@@ -7,6 +7,8 @@ import { allRules, readLookFile, readRepo, scaleEntries, stripComments } from '.
 const css = stripComments(readRepo('public/style.css'))
 const look = readLookFile()
 
+const DRAWN_LETTER = ['.project-disc'] // M31: the disc's 9 px letter, design 5's one size under the 11 px floor
+
 /** A --radius-* or --fs-* use of a name the token file holds; no `g` flag, so `.test()` keeps no state. */
 const RADIUS = new RegExp(`var\\(--radius-(?:${scaleEntries(look.corners).map(([name]) => name).join('|')})\\)`)
 const SIZE = new RegExp(`var\\(--fs-(?:${scaleEntries(look.type).map(([name]) => name).join('|')})\\)`)
@@ -63,9 +65,10 @@ describe('corners', () => {
 })
 
 describe('type', () => {
-  it('every font-size is a --fs-* token, inherit or 0', () => {
+  it('every font-size is a --fs-* token, inherit or 0, but the drawn letter', () => {
     const bad = declarationsOf(/font-size/).filter((d) => !new RegExp(`^(?:${SIZE.source}|inherit|0)$`).test(d.value))
-    expect(show(bad)).toEqual([])
+    expect(bad.map((d) => d.value)).toEqual(DRAWN_LETTER.map(() => '9px'))
+    for (const selector of DRAWN_LETTER) expect(allRules(css).find((r) => r.selector === selector)?.body).toMatch(/font-size: 9px;/)
   })
 
   it('the font shorthand takes its size from a token too', () => {

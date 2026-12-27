@@ -13,7 +13,9 @@
 // Today's app fails some of each case's checks. TODAY lists each one exactly, by combination, with the state it
 // shows in (the picture taken before its measure step), so this test passes on today's app and fails on any new,
 // changed or fixed finding: when release 1 fixes one, it comes off the list (scripts/look-proof/README.md lists
-// the same ones, and states how many lines each case has). No check is loosened and no case has an exception.
+// the same ones, and states how many lines each case has). No check is loosened for them. A case may list an exception
+// only for a pair of colours the owner approved, a kept dim until the proof tool's last step, or a finding a named later
+// step removes; each has its reason in the case file.
 //
 // A test that fails or times out first stops the proof command and waits for it, then every process recorded in
 // its run folders, through the tool's own stopRecorded, then keeps its folders and prints where (stopAndKeep,

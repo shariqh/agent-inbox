@@ -68,8 +68,9 @@ export function tracePath(trace: number[]): string
 export function planBar(board: LaneBoard, nowMs: number, viewer?: Viewer): PlanBar
 /** UX pass, slice 3: one vocabulary for a step's state (done, in progress, needs you, to do). */
 /** #701: `others`, a step another person sees to, waiting on them, for the reader. */
-export type StepState = 'done' | 'progress' | 'needs' | 'todo' | 'others'
-export interface StepCounts { done: number; progress: number; needs: number; todo: number; others?: number }
+/** `na`, a not-needed step (drawn in place, never counted), and `missing`, a step of its own state. */
+export type StepState = 'done' | 'progress' | 'needs' | 'todo' | 'others' | 'na' | 'missing'
+export interface StepCounts { done: number; progress: number; needs: number; todo: number; na: number; missing: number; others?: number }
 export function planStepStates(
   plan: { status?: string; project?: string; rows?: Array<Record<string, any>> },
   nowMs: number,

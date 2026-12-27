@@ -5,7 +5,7 @@
 // edge. The lists come from a finder that compares the two stylesheets and is never committed; run it
 // again when a piece takes an edge away. jsdom never matches @media, so these tests read the sheets as text.
 import { describe, expect, it } from 'vitest'
-import { allRules, blockBody, blocks, collapse, readRepo, rule, splitSelectors, stripComments } from './look-css.js'
+import { allRules, blockBody, blocks, collapse, readRepo, rule, splitSelectors, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const offline = stripComments(readRepo('electron/remote-offline.css'))
@@ -95,4 +95,27 @@ describe('what lost its edge', () => {
   it('keeps every pseudo-element out of :where()', () => {
     for (const h of [...heads(forced), ...heads(narrow)]) expect(whereList(h).filter((s) => s.includes('::')), h).toEqual([])
   })
+})
+
+describe('the forced block', () => {
+  it('colours focus Highlight', () => expect(rule(forced, ':where(:focus-visible, .floating-search:focus-within, .find-field:focus-within)')).toBe('outline-color: Highlight !important;'))
+  it('draws the menu edges only where the narrow layout names its container', () => {
+    expect(rule(topLevel(css), '.app-shell')).not.toMatch(/container:/)
+    expect(rule(blockBody(css, '@media (max-width: 1279px)'), '.app-shell')).toMatch(/container: compact-masthead \/ inline-size;/)
+    for (const s of LOST.menu) expect(heads(forced).some((h) => !h.startsWith('@') && h.includes(s)), s).toBe(false)
+  })
+  it('leaves every focus ring to the focus rule', () => {
+    for (const r of allRules(forced).filter((r) => /(?:^|[;\s])outline:/.test(r.body) && r.selector !== '.keyboard-panel'))
+      expect(r.selector).toMatch(/:not\(:focus-visible\)$/)
+  })
+  it('sets nothing that changes a box', () => {
+    for (const r of allRules(forced).filter((r) => !r.selector.startsWith('.settings-switch-row')))
+      for (const m of r.body.matchAll(/([\w-]+)\s*:/g)) expect(['forced-color-adjust', 'outline', 'outline-color', 'outline-offset']).toContain(m[1])
+  })
+  it('marks every edge important', () => {
+    for (const r of allRules(forced).filter((r) => /outline|border/.test(r.body)))
+      for (const d of r.body.split(';').filter((d) => d.trim())) expect(d, r.selector).toMatch(/!important\s*$/)
+  })
+  it('keeps the author colours of the step marks and the logo', () => expect(rule(forced, MARKS.join(', '))).toBe('forced-color-adjust: none;'))
+  it('stays well under 100 lines', () => expect(forced.split('\n').length).toBeLessThan(60))
 })

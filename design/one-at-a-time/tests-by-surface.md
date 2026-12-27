@@ -29,10 +29,12 @@ Other tests:
 - `test/look-controls.test.ts`: `look-`
 - `test/look-corners.test.ts`: `look-`
 - `test/look-depth.test.ts`: `look-`
+- `test/look-forced.test.ts`: `look-`
 - `test/look-green.test.ts`: `.project-disc`, `look-`
 - `test/look-ink.test.ts`: `look-`
 - `test/look-landing.test.ts`: `look-`
 - `test/look-marks.test.ts`: `.project-disc`, `look-`
+- `test/look-plan-picture.test.ts`: `look-`
 - `test/look-shape.test.ts`: `.project-disc`, `look-`
 - `test/look-stray.test.ts`: `look-`
 - `test/look-tokens.test.ts`: `look-`
@@ -365,6 +367,7 @@ Other tests:
 - `test/look-controls.test.ts`: `.queue-tools-toggle`
 - `test/look-corners.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.calm-panel`
 - `test/look-depth.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
+- `test/look-forced.test.ts`: `.nrow-card`
 - `test/look-green.test.ts`: `.nrow`, `.calm-panel`
 - `test/look-ink.test.ts`: `.nrow`, `.nrow-dismiss`
 - `test/look-marks.test.ts`: `.nrow`
@@ -516,7 +519,7 @@ DOM tests (`test/dom`):
 - `test/dom/text-selection.test.ts`: `#boards`
 - `test/dom/ux-ask.test.ts`: `.row-panel`
 - `test/dom/ux-plans-followups.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
-- `test/dom/ux-plans.test.ts`: `#boards`, `.board-row`, `.row-panel`, `#plans-view-toggle`, `.archived-fold`, `.row-panel-row`
+- `test/dom/ux-plans.test.ts`: `#boards`, `.board-row`, `.row-panel`, `#plans-view-toggle`, `#missionbox`, `.archived-fold`, `.row-panel-row`
 
 Other tests:
 
@@ -525,7 +528,9 @@ Other tests:
 - `test/look-controls.test.ts`: `#boards`, `.row-panel`
 - `test/look-corners.test.ts`: `#boards`
 - `test/look-depth.test.ts`: `#boards`
+- `test/look-forced.test.ts`: `#boards`
 - `test/look-ink.test.ts`: `.row-panel`
+- `test/look-plan-picture.test.ts`: `#boards`
 - `test/look-type.test.ts`: `.row-panel`
 
 ## Agents and sessions
@@ -618,6 +623,7 @@ Other tests:
 - `test/agent-cards-narrow-tab.test.ts`: `data-tab="cards"`
 - `test/look-corners.test.ts`: `.ma-card`
 - `test/look-depth.test.ts`: `.ma-card`
+- `test/look-forced.test.ts`: `.ma-card`
 - `test/shell.test.ts`: `data-tab="cards"`
 
 ## Settings and the guide sheet
@@ -665,6 +671,7 @@ Other tests:
 - `test/look-controls.test.ts`: `.settings-row`, `.guide-close`
 - `test/look-corners.test.ts`: `#setup`, `#guideSheet`
 - `test/look-depth.test.ts`: `#setup`
+- `test/look-forced.test.ts`: `#setup`
 - `test/main-ipc.test.ts`: `theme-preference`
 - `test/setup-runner.test.ts`: `theme-preference`
 
@@ -795,6 +802,7 @@ Other tests:
 - `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`, `.relay-btn`
 - `test/look-corners.test.ts`: `.launch-dialog`
 - `test/look-depth.test.ts`: `.launch-dialog`, `.closed-fold`
+- `test/look-forced.test.ts`: `.launch-dialog`
 - `test/look-green.test.ts`: `.relay-btn`
 - `test/look-ink.test.ts`: `.closed-fold`
 - `test/shell.test.ts`: `.closed-fold`

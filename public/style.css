@@ -1852,6 +1852,24 @@ a.link-file-action { text-decoration: none; }
    would leave the drawn switch empty: there it goes back to the native checkbox the system draws. */
 @media (forced-colors: active) {
   .settings-switch-row > input[type="checkbox"] { appearance: auto; width: 18px; height: 18px; }
+  /* Forced colours: each surface that lost its border gets a 1 px edge; nothing moves (issue 830). */
+  :where(#setup, .item, .nrow-card, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc, .stalled-fold, .card-context,
+    .connect-confirm, .ma-json-text, .mac-approval, .rs-confirm, .rs-made, .sp-appr, .sp-ask, .sp-transcript-box, .structured-code, .launch-dialog,
+    .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel, .search-results, .dash-ribbon-tip, .keyboard-status, .selection-copy-status,
+    .link-open-status, .guide-sheet):not(:focus-visible) {
+    outline: 1px solid CanvasText !important; outline-offset: -1px !important;
+  }
+  .keyboard-panel { outline: 1px solid CanvasText !important; outline-offset: -1px !important; }
+  :where(.hub-strip-switch, .hub-strip-switch button):not(:focus-visible) {
+    outline: 1px solid ButtonBorder !important; outline-offset: -1px !important;
+  }
+  :where(:focus-visible, .floating-search:focus-within, .find-field:focus-within) { outline-color: Highlight !important; }
+  .step-mark, .brand-mark { forced-color-adjust: none; }
+  @container compact-masthead (min-width: 0px) {
+    :where(.closed-projects-popover, #projectDisclosure #rail):not(:focus-visible) {
+      outline: 1px solid CanvasText !important; outline-offset: -1px !important;
+    }
+  }
 }
 .settings-row select { flex: none; min-width: 180px; max-width: 100%; min-height: 40px; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); border: 1px solid var(--app-field-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }

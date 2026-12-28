@@ -4,7 +4,7 @@ Opening files controls which app opens the web links, documents and terminal ses
 
 ## Choose an app for links and files
 
-1. Press **Settings** at the bottom of the left sidebar, then choose **Opening files**.
+1. Press **Settings**, the sliders icon at the bottom of the left rail, then choose **Opening files**.
 2. Under Web links, choose which browser opens links. The default is your Mac’s default browser.
 3. Under Markdown, choose how Markdown files open: System default, Quick Look, Show in Finder or an app you pick.
 4. To pick an app, open the menu on a row and choose **Choose app…**. Choose one from Applications.

@@ -4,7 +4,7 @@ Updates shows your Agent Inbox version and checks for and installs new versions.
 
 ## Update Agent Inbox
 
-1. Press **Settings** at the bottom of the left sidebar, then choose **Updates**.
+1. Press **Settings**, the sliders icon at the bottom of the left rail, then choose **Updates**.
 2. Read the line at the top. It shows your version and its status, such as up to date or a new version available.
 3. Press **Check now** to look for a new version.
 4. When one is available, press **Download update**. Agent Inbox checks that the download matches the signed release.

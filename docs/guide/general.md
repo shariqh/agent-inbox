@@ -4,7 +4,7 @@ General controls how Agent Inbox looks and a few app-wide settings.
 
 ## Change how Agent Inbox looks
 
-1. Press **Settings** at the bottom of the left sidebar, then choose **General**.
+1. Press **Settings**, the sliders icon at the bottom of the left rail, then choose **General**.
 2. Next to **Appearance**, choose **Light**, **Dark** or **System**. System follows your Mac.
 3. Next to **Motion**, choose **Full** or **Calm**. Calm turns off animations that never stop and keeps the short ones.
 
@@ -20,9 +20,9 @@ General controls how Agent Inbox looks and a few app-wide settings.
 
 ## Find the keyboard shortcuts
 
-1. Press **Keyboard** at the top of any page, or open the **Help** menu and choose **Keyboard shortcuts**.
+1. Press the keyboard icon at the bottom of the left rail, or open the **Help** menu and choose **Keyboard shortcuts**.
 2. Read the shortcuts in the panel that opens, and press Escape to close it.
-3. Press **Show keys** to see the key for each control on the current screen.
+3. Press F on any page to see the key for each control on the current screen. **Show keys on this screen** in the panel does the same.
 
 ## What you should see
 

@@ -4,7 +4,7 @@ Agent cards show the helper agents your chats can call and let you turn them on,
 
 ## Look at your agents
 
-1. Press **Agent cards** in the left sidebar. The tab appears only when this Mac has agents or can set one up.
+1. Press **Agent cards**, the icon below Find in the left rail (point at it to see its name). It appears only when this Mac has agents or can set one up.
 2. Under **Yours**, each card shows an agent’s name, whether it is running or reachable, where it runs, and its last run. Press **Refresh** to check every card now.
 3. Press a card to open that agent’s page. **Run history** lists the agent’s recent runs. **Details** shows its card, what it can do and how it signs in. Press **Refresh** there to check just that agent.
 4. Press the back arrow or Escape to return to the cards.

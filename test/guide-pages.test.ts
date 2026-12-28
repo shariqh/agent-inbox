@@ -34,13 +34,6 @@ const GOOD = [
 
 const swap = (from: string, to: string) => GOOD.replace(from, to)
 
-// Labels a guide page still names that the app no longer draws. The guide pages are customer-facing
-// words, changed only after the owner says yes, so a release that moves a control lists the label
-// here until the follow-up that rewrites the page's sentence, which removes the line.
-const AWAITING_NEW_WORDS: readonly { page: string; label: string; why: string }[] = [
-  { page: 'general', label: 'Keyboard', why: 'release 2 turned the Keyboard button into the Keys icon at the foot of the rail, named "Keyboard shortcuts"' },
-]
-
 // Settings labels their group's guide page does not name yet (G5). The guide pages are customer-facing words, changed
 // only after the owner says yes; the change that names a label on its page removes its id here.
 const GUIDE_WORDS_WAITING: readonly string[] = [
@@ -150,18 +143,8 @@ describe('guide pages', () => {
     const texts = drawnTexts()
     for (const id of GUIDE_ORDER) {
       for (const label of guideLabels(read(id))) {
-        if (AWAITING_NEW_WORDS.some((w) => w.page === id && w.label === label)) continue
         expect({ page: id, label, drawn: labelDrawn(label, texts) }).toEqual({ page: id, label, drawn: true })
       }
-    }
-  })
-
-  it('each label waiting for new guide words is still on its page and still not drawn', () => {
-    // so the line below goes in the same change that rewrites the page's sentence
-    const texts = drawnTexts()
-    for (const { page, label } of AWAITING_NEW_WORDS) {
-      expect({ page, label, onPage: guideLabels(read(page)).includes(label), drawn: labelDrawn(label, texts) })
-        .toEqual({ page, label, onPage: true, drawn: false })
     }
   })
 

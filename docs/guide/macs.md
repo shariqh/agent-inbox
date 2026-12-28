@@ -6,7 +6,7 @@ Macs lets your other Macs use the Inbox on this one and lets this Mac show the I
 
 Do this on the Mac that holds the Inbox. Both Macs need Tailscale installed and signed in with your own account.
 
-1. Press **Settings** at the bottom of the left sidebar, then choose **Macs**.
+1. Press **Settings**, the sliders icon at the bottom of the left rail, then choose **Macs**.
 2. Turn on **Let my other Macs use this Inbox**. Read the line under it first: A paired Mac can read everything here and send messages to your sessions, which may act without asking.
 3. Press **Add a Mac**. Settings shows an address and a code. The code works once, for 10 minutes.
 4. On the other Mac, open Settings, choose **Macs** and press **Connect to another Mac**.

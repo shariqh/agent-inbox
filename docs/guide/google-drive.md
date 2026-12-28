@@ -4,7 +4,7 @@ Google Drive copies the files your cards mention into your own Drive, so they op
 
 ## Connect your Google Drive
 
-1. Press **Settings** at the bottom of the left sidebar, then choose **Google Drive**. Do this on the Mac that holds your Inbox or on a Mac paired with it.
+1. Press **Settings**, the sliders icon at the bottom of the left rail, then choose **Google Drive**. Do this on the Mac that holds your Inbox or on a Mac paired with it.
 2. Press **Connect Google Drive**. Your browser opens at Google’s sign-in page, and Settings tells you how long it will wait.
 3. In the browser, choose the Google account whose Drive should hold the copies, for example owner@example.com, and press Allow.
 4. Let the browser open Agent Inbox when it asks.

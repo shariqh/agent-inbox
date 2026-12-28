@@ -131,7 +131,7 @@ DOM tests (`test/dom`):
 - `test/dom/issue-attention.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/issue-relations.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/item-annotation-feedback.test.ts`: `.tab[data-tab=`
-- `test/dom/keyboard-first.test.ts`: `showInbox(`
+- `test/dom/keyboard-first.test.ts`: `#tabs`, `showInbox(`
 - `test/dom/later-dimming.test.ts`: `showInbox(`
 - `test/dom/later-review-tab.test.ts`: `.tab[data-tab=`
 - `test/dom/later-section.test.ts`: `.tab[data-tab=`, `tabCount(`, `showInbox(`
@@ -349,14 +349,14 @@ DOM tests (`test/dom`):
 - `test/dom/slow-link.test.ts`: `row(`
 - `test/dom/stranded-answers.test.ts`: `#needsYouList`, `row(`
 - `test/dom/structured-text.test.ts`: `.nrow-card`, `data-card-id`, `row(`
-- `test/dom/tablet-projects.test.ts`: `rows(`, `rowTitles(`
+- `test/dom/tablet-projects.test.ts`: `#needsYouList`, `rows(`, `rowTitles(`
 - `test/dom/text-selection.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `row(`
 - `test/dom/theme.test.ts`: `row(`
 - `test/dom/toggle-row.test.ts`: `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`, `rowTitles(`, `collapseRow(`
 - `test/dom/triage-return-focus.test.ts`: `row(`
 - `test/dom/updates.test.ts`: `rowTitles(`
 - `test/dom/ux-ask-keys.test.ts`: `.nrow-card`, `row(`
-- `test/dom/ux-ask.test.ts`: `.nrow`, `.nrow-card`, `.nrow-title`, `.nrow-dismiss`, `row(`
+- `test/dom/ux-ask.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.nrow-dismiss`, `row(`
 - `test/dom/ux-find.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`
 - `test/dom/ux-home-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `row(`
 - `test/dom/ux-home-panel-keys.test.ts`: `#needsYouList`, `.nrow`, `row(`
@@ -653,6 +653,7 @@ DOM tests (`test/dom`):
 - `test/dom/build-stamp.test.ts`: `#setup`
 - `test/dom/chats-usage.test.ts`: `#setup`
 - `test/dom/copy-on-select.test.ts`: `#setup`
+- `test/dom/css-cascade.test.ts`: `#gear`
 - `test/dom/dashboard-hours-tokens.test.ts`: `#setup`
 - `test/dom/guide-entry.test.ts`: `#setup`, `settings-group-`, `.settings-nav`, `.guide-close`, `data-guide`
 - `test/dom/guide-sheet-escape.test.ts`: `#setup`
@@ -734,6 +735,7 @@ DOM tests (`test/dom`):
 - `test/dom/issue-34.test.ts`: `openOnFind(`
 - `test/dom/issue-relations.test.ts`: `openOnFind(`
 - `test/dom/item-annotation-feedback.test.ts`: `openOnFind(`
+- `test/dom/keyboard-first.test.ts`: `data-find-chip`
 - `test/dom/later-section.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/opencode-subagents.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/project-discs.test.ts`: `findFor(`, `findRowFor(`, `openFindChats(`
@@ -820,6 +822,7 @@ Other tests:
 - `test/look-depth.test.ts`: `.launch-dialog`
 - `test/look-forced.test.ts`: `.launch-dialog`
 - `test/look-green.test.ts`: `.relay-btn`
+- `test/look-shell.test.ts`: `#closedProjectsTrigger`
 
 ## Views
 

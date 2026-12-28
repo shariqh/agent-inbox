@@ -473,25 +473,52 @@ Lines in `TODAY`: 0.
 
 ### look-sheets
 
-Settings and the sheets, with one ask in garden, in all three views, which find the same. The case
-presses the gear and sees Settings shown before the `settings` picture, then presses the guide button
-in Settings' heading and sees the guide sheet before the `guide` picture; between the two, with the
-pointer on the guide button, it measures that button alone for contrast (`guide-hover`). It closes the sheet with
-its close button and Settings with the gear, counting each closed, then presses the Keys icon (`#keyboardHelp`) and sees
+Settings and the sheets, with one ask in garden, in all three views. The case presses the gear, sees
+Settings shown and waits one poll, then counts what each view draws: seven groups in the index and
+seven Guide links beside the groups' headings on this Mac, three (General, Inbox and Google Drive) in
+the other Mac's view, where Drive's card names "studio’s Inbox", and two (General and Inbox) for a
+guest, who has no Drive; Opening files, Macs, Agents and Updates only on this Mac, and no fold open.
+It takes the `settings` picture and measures Settings over its own panel (`#setup`: the index, each
+group's heading and Guide link, the groups' cards and their rows), the page heading it names
+(`#topbar .page-heading`, "Settings") and the gear that closes it (`#gear`), not over the whole page:
+while Settings is open the app keeps the rail and the search dimmed to a third of their opacity
+(`body.settings-open`), on purpose, so a person judges the dim (item 13 of "What only a person can
+check") and it is not recorded as a finding.
+
+Then it presses each group the view has in the index, in order, and sees that entry marked current
+and the group's heading focused; with the pointer on that group's Guide link it measures Settings
+for overlap, so no control lies over another wherever a press leaves the page, and it takes the
+`settings-end` picture at the last group. On this Mac it then proves the index sticks: it presses
+Inbox, and while it wheels the window 400 px down and presses Updates, the index holds still through
+a poll, and Updates is current. It presses `G` `S`, which brings the page to its top, waits one
+poll, then presses Tab and sees General's entry focused, the index being one Tab stop; ArrowDown
+focuses Inbox's entry and makes Inbox current, and Tab goes on to Inbox's heading. It opens Agents'
+fold and wheels the page 200 px so the fold's row clears the bottom slot (`fold`, measured with all
+four checks), presses Updates, closes Settings with the gear and opens it again, and sees it open at
+the top on General with every fold closed. In every view, from the page's top (the other Mac's view
+and a guest's wheel back up to it), it adds an ask and presses the Count tokens switch while the
+index and a group's heading hold still through three polls, then sees the switch off.
+
+Last, with the pointer on General's Guide link it measures that link alone for contrast
+(`guide-hover`), presses it and sees the guide sheet before the `guide` picture, measures the sheet
+alone, and closes it with its close button. On this Mac at 1440x900, where the sheet pushes the page
+aside, it opens Updates' guide and puts the pointer on the Count tokens switch, which fails if the
+sheet covers it, closes the sheet and sees the keyboard back on Updates' Guide link. It closes
+Settings with the gear, counting it closed, then presses the Keys icon (`#keyboardHelp`) and sees
 the keyboard sheet before the `keys` picture, measures the sheet again for contrast with the pointer
-on its `Show keys on this screen` button (`keys-hover`), and closes it with Escape. Last it types `soil` in the
-top bar's search, waits one poll, as Find does, and sees the ask in the results before the `search`
-picture. `settings` is measured over Settings' own panel (`#setup`: its heading, the guide button,
-its groups and their rows), the page heading it names (`#topbar .page-heading`, "Settings") and the gear
-that closes it (`#gear`), not over the whole page: while Settings is open
-the app keeps the rail and the search dimmed to a third of their opacity (`body.settings-open`),
-on purpose, and no step of this release changes that, so a person judges the dim (item 13 of "What
-only a person can check") and it is not recorded as a finding. The guide sheet and the keyboard
-sheet lie over the page, so each is measured alone (`#guideSheet`, `#keyboardbox`), and `search`
-measures the search field and its results list (`#search, #searchResults`), not the box around
-them: the list hangs below the box, placed absolutely, so the clip rule would count the box clipped
-though nothing in it is cut off. No press changes the theme. Settings, the guide sheet and the
-keyboard sheet find nothing, and so does `search`.
+on its `Show keys on this screen` button (`keys-hover`), and closes it with Escape. Last it types
+`soil` in the top bar's search, waits one poll, as Find does, and sees the ask in the results before
+the `search` picture. The guide sheet and the keyboard sheet lie over the page, so each is measured
+alone (`#guideSheet`, `#keyboardbox`), and `search` measures the search field and its results list
+(`#search, #searchResults`), not the box around them: the list hangs below the box, placed
+absolutely, so the clip rule would count the box clipped though nothing in it is cut off. No press
+changes the theme. Settings, the guide sheet and the keyboard sheet find nothing, and so does
+`search`.
+
+The tool sees a page with no desktop bridge, so the gate checks by eye what it cannot reach: Google
+Drive, Macs and Updates in their real states in the app, each with its fold open; the gear in the
+other Mac's view and in a guest's, which opens this Mac's own Settings; Settings over the All view;
+and a guest whose first version read is refused, who sees a refusing Google Drive group at once.
 
 Gone with the colour steps: in `search`, a result's context line (4.38 to 1, dark), which stood on
 the pink highlight of the chosen result; that result is a grey fill now.
@@ -743,8 +770,10 @@ what to look at and why the tool cannot.
    and over Agents, in both themes. Why not the tool: it measures the sheet over the page colour
    alone, because a measure cannot read what a blur lets through.
 7. **Focus rings**: press Tab through Home, Plans and Settings and look at each ring, 2 px of ink,
-   including the Settings switch's. Why not the tool: a ring is drawn only by a real Tab from the
-   keyboard, and the tool measures text and boxes, not a ring's colour or width.
+   including the Settings switch's. The Settings index is one Tab stop and its entry draws the ring;
+   Tab or Enter from it goes to the group's heading, which draws no ring. Why not the tool: a ring
+   is drawn only by a real Tab from the keyboard, and the tool measures text and boxes, not a ring's
+   colour or width.
 8. **"Moves nothing"**: pictures of the default branch and of `look/1` at the same state, one
    beside the other, flipped between. Why not the tool: it checks that boxes hold still through an
    answer and the polls, not that a screen's layout is the same as another build's.
@@ -765,8 +794,8 @@ what to look at and why the tool cannot.
 13. **The page under Settings**: while Settings is open, the rail (the logo, the places, the project
     marks, the Archived trigger and Keys, never Settings itself) and the search are dimmed to a
     third of their opacity (`body.settings-open`) and still take a press; the agent menu and
-    Sessions are not dimmed. Look at them in both
-    themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
+    Sessions are not dimmed. The sticky index is part of Settings and is not dimmed. Look at them in
+    both themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
     kept on purpose, so its low contrast is a judgement of the picture, not a finding, and
     `look-sheets` measures Settings without the dimmed page.
 14. **A handle or a drawn line that leaves its box**: Plan flow's connector lines, in both themes,
@@ -781,10 +810,15 @@ what to look at and why the tool cannot.
     nothing under them can be pressed through them, and the page's last row scrolls clear above the
     slot. Look the same way at fixed panels, which never scroll clear: the ask in front at 1440x900
     and the guide sheet, that no control of the page lies under them where a person cannot scroll
-    it free. Why not the tool: a control under a sticky
-    bar once the page scrolled, or under a fixed bar while a scroll can still bring it whole clear of
-    that bar and the bars beside it, is hidden; the tool reports one no scroll frees, but whether a
-    bar is opaque, and a control freed only sideways, are by eye.
+    it free. In Settings, look at the sticky index under the bar while the groups scroll past it.
+    From 900 px up a chosen group lands at about 88 px, clear below the bar. Under 900 px, where the
+    index is a static row, a chosen group lands clear below the two-row bar, and an arrow press there
+    still brings the group up rather than jumping back to the row; with a classic scrollbar, in the
+    few pixels where the window is 900 wide or more but the page narrower, the scroll padding misses
+    the bar's second row and the group's top can sit about 12 px under the bar. Why not the tool: a
+    control under a sticky bar once the page scrolled, or under a fixed bar while a scroll can still
+    bring it whole clear of that bar and the bars beside it, is hidden; the tool reports one no
+    scroll frees, but whether a bar is opaque, and a control freed only sideways, are by eye.
 16. **Content that passes only the top or the left edge of a box, and ink outside its text's
     rect**: a person looks at tight buttons, tags and counts with capitals, accents and italics. Why
     not the tool: a box's scroll size does not count what lies above or to the left of it, so a box

@@ -147,9 +147,10 @@ const QUIET_HOME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x7
 const CARDS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-sheets: Settings (settings), measured over its own panel, the page heading and the gear, finds nothing; so do
-// its guide button with the pointer on it (guide-hover), its guide sheet (guide), the keyboard sheet (keys), again with
-// the pointer on its Show keys button (keys-hover), each measured alone, and, since step 11 took the pink highlight
-// off a result, the search field and its results (search). The same in every view
+// Settings at each group a press lands on and with Agents' fold open (fold), General's Guide link with the pointer on
+// it (guide-hover), its guide sheet (guide), the keyboard sheet (keys), again with the pointer on its Show keys button
+// (keys-hover), each measured alone, and, since step 11 took the pink highlight off a result, the search field and its
+// results (search). The same in every view
 const SHEETS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
@@ -291,6 +292,8 @@ const OWN_SEES: Record<View, Array<{ selector: string; text?: string }>> = {
   guest: [{ selector: 'html[data-guest]' }],
 }
 type ComboReport = Report['combos'][number]
+// look-sheets: every Settings press lands by real input; the count is per view and size, so a dropped views filter shows
+const SHEETS_PRESSES: Record<View, number> = { 'this-mac': 16, 'other-mac': 7, guest: 6 }
 // each case's own checks of a combination's results, beyond what proveCase checks for every case
 const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> = {
   'home-today': (combo, view) => {
@@ -324,6 +327,14 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     // each measure of the whole card found its text; More and the reply row, measured alone, hold fewer words, and the
     // tool fails a contrast check that found none
     for (const measure of combo.steps.filter((s) => s.do === 'measure' && s.scope === HOME_CARD)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
+  },
+  'look-sheets': (combo, view) => {
+    const steps = combo.steps.slice(0, combo.steps.findIndex((s) => s.do === 'press' && s.selector === '#keyboardHelp'))
+    const presses = steps.filter((s) => s.do === 'press')
+    expect(presses.length, combo.id).toBe(SHEETS_PRESSES[view] + (view === 'this-mac' && combo.id.includes('1440x900') ? 2 : 0))
+    expect(presses.every((p) => p.landed && p.trusted), combo.id).toBe(true)
+    const during = steps.filter((s) => s.do === 'still').flatMap((s) => (s.during ?? []).filter((d) => d.do === 'press'))
+    expect(during.map((p) => [p.landed, p.trusted]), combo.id).toEqual(Array(view === 'this-mac' ? 2 : 1).fill([true, true]))
   },
 }
 

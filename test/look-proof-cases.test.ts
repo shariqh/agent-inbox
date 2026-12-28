@@ -1252,20 +1252,24 @@ describe('look-sheets.json', () => {
 
   it('look-sheets opens and closes its sheets in order', () => {
     const steps = loadCase(file).steps as Loose[]
-    // the guide sheet opens from inside Settings (#setup [data-guide]), so it nests: it closes first, then Settings
-    expect(steps.filter((s) => s.do === 'see' || s.do === 'count').map((s) => (s.do === 'count' ? [s.do, s.selector, s.equals] : [s.do, s.selector]))).toEqual([
-      ['see', '#setup:not([hidden])'],
-      ['see', '#guideSheet:not([hidden])'],
-      ['count', '#guideSheet:not([hidden])', 0],
-      ['count', '#setup:not([hidden])', 0],
+    const settingsPart = steps.slice(0, steps.findIndex((s) => s.do === 'press' && s.selector === '#keyboardHelp'))
+    const E = (id: string) => `.settings-nav [data-group="${id}"]`
+    // the guide sheet opens from inside Settings (a group's Guide link), so it nests: it closes first, then Settings
+    expect(settingsPart.filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
+      '#gear', E('general'), E('inbox'), E('drive'), E('files'), E('macs'), E('agents'), E('updates'),
+      E('inbox'), '#settings-section-agents .settings-fold > summary', E('updates'), '#gear', '#gear',
+      '#settings-section-general .settings-head [data-guide]', '#guideSheet .guide-close',
+      '#settings-section-updates .settings-head [data-guide]', '#guideSheet .guide-close', '#gear',
+    ])
+    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['settings', 'settings-end', 'fold', 'guide-hover', 'guide', 'keys', 'keys-hover', 'search'])
+    expect(settingsPart.at(-1)).toEqual({ do: 'count', selector: '#setup:not([hidden])', equals: 0 })
+    const rest = steps.slice(settingsPart.length)
+    expect(rest.filter((s) => s.do === 'see' || s.do === 'count').map((s) => (s.do === 'count' ? [s.do, s.selector, s.equals] : [s.do, s.selector]))).toEqual([
       ['see', '#keyboardbox:not([hidden])'],
       ['count', '#keyboardbox:not([hidden])', 0],
       ['see', '#searchResults:not([hidden])'],
     ])
-    expect(steps.filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
-      '#gear', '#setup [data-guide]', '#guideSheet .guide-close', '#gear', '#keyboardHelp', '#search',
-    ])
-    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['settings', 'guide-hover', 'guide', 'keys', 'keys-hover', 'search'])
+    expect(rest.filter((s) => s.do === 'press').map((s) => s.selector)).toEqual(['#keyboardHelp', '#search'])
     expect(steps.at(-2)).toEqual({ do: 'picture', name: 'search' })
     expect(steps.at(-1)).toEqual({ do: 'measure', scope: '#search, #searchResults', checks: ['overlap', 'clip', 'contrast', 'colours'] })
   })
@@ -1273,11 +1277,15 @@ describe('look-sheets.json', () => {
   it('look-sheets measures Settings over its own panel and each sheet over itself', () => {
     const steps = loadCase(file).steps as Loose[]
     // a sheet over the page is measured alone, as Plan flow is. Settings is measured over its panel, the page heading
-    // it names and the gear that closes it, not the sidebar and search it dims on purpose (a person judges the dim).
-    // Search measures its field and results list, not the box around them: the list hangs below the box, so the clip
-    // rule would count the box clipped
-    expect(steps.filter((s) => s.do === 'measure').map((s) => s.scope))
-      .toEqual(['#setup, #topbar .page-heading, #gear', '#setup [data-guide]', '#guideSheet', '#keyboardbox', '#keyboardbox', '#search, #searchResults'])
+    // it names and the gear that closes it, not the rail and search it dims on purpose (a person judges the dim); then
+    // over its own panel at each group a press lands on and with the fold open, and a group's Guide link alone with the
+    // pointer on it. Search measures its field and results list, not the box around them: the list hangs below the
+    // box, so the clip rule would count the box clipped
+    expect(steps.filter((s) => s.do === 'measure').map((s) => s.scope)).toEqual([
+      '#setup, #topbar .page-heading, #gear', '#setup', '#setup', '#setup', '#setup', '#setup', '#setup', '#setup', '#setup',
+      '#settings-section-general .settings-head [data-guide]', '#guideSheet',
+      '#keyboardbox', '#keyboardbox', '#search, #searchResults',
+    ])
   })
 
   it('look-sheets searches as Find does: one poll, then the results by text', () => {

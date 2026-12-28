@@ -219,8 +219,8 @@ describe('guide pages', () => {
     expect(steps[1]).toContain(`**${emptyState({ queue: [], working: 0, plans: [], recent: [] }).tiles[0]!.title}**`)
     expect(steps[2]).toContain('Command-Enter')
     expect(steps[4]).toContain('**Dismiss**')
-    expect(steps[4]).toContain('**Snooze 4h**')
-    expect(ACTIONS.filter((action) => action.name === 'Dismiss' || action.name === 'Snooze 4h')).toHaveLength(2)
+    expect(steps[4]).toContain('**Note**')
+    expect(ACTIONS.filter((action) => action.name === 'Dismiss' || action.name === 'Note')).toHaveLength(2)
     expect(steps.at(-1)).toContain('Escape')
     // the launcher finds the task by the words a person types, through its Guide row
     const entry = { id: 'guide:general', kind: 'Guide', title: 'General settings', sub: 'Guide', keywords: ['Go to or do anything'], project: null, weak: false, keys: '', guest: true, action: { type: 'guide', id: 'general' } } as const

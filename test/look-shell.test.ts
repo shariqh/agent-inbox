@@ -97,7 +97,9 @@ describe('the rail (R3 to R7, R12, R19)', () => {
   })
 
   it('draws mark counts grey, never escalated', () => {
-    expectRule(flat, '.rail-badge', ['position: absolute;', 'right: -2px;', 'bottom: 1px;', 'background: none;', 'color: var(--app-muted);', 'font-size: var(--fs-count);', 'font-variant-numeric: tabular-nums;'])
+    // the count stays inside its 40 px button: a box that is a control is judged by its size, so a count 2 px past
+    // its right edge reads as clipped in a real browser (look-rail-many and look-keys found it)
+    expectRule(flat, '.rail-badge', ['position: absolute;', 'right: 0;', 'bottom: 1px;', 'background: none;', 'color: var(--app-muted);', 'font-size: var(--fs-count);', 'font-variant-numeric: tabular-nums;'])
     expect(allRules(css).filter((r) => r.selector.includes('.rail-badge.escalated')).map((r) => r.selector)).toEqual([])
     expectRule(flat, '.rail-name', ['position: absolute;', 'clip-path: inset(50%);'])
     expectRule(flat, '.tab-name', ['position: absolute;', 'clip-path: inset(50%);'])

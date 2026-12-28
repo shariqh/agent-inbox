@@ -90,6 +90,15 @@ describe('the rail (R3 to R7, R12, R19)', () => {
     expectRule(flat, '.closed-projects-trigger', ['width: 40px;', 'height: 40px;'])
   })
 
+  it('puts a rail item\'s key tile just past its button (Y3), and G O\'s in the same column, centred on the separator\'s line', () => {
+    expect(rule(flat, ':is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger)[data-shortcut]::after'))
+      .toBe('position: absolute; top: 9px; left: 44px; z-index: 1; margin: 0;')
+    // the line is 24 px wide and centred like the 40 px items, so 36 px from its edge is Y3's 44 from theirs; the
+    // tile's middle on the 1 px line keeps it off the first mark, which it hung over from below the line
+    expectRule(flat, '.rail-sep', ['position: relative;'])
+    expect(rule(flat, '.rail-sep[data-shortcut]::after')).toBe('position: absolute; top: 50%; left: 36px; z-index: 1; margin: 0; transform: translateY(-50%);')
+  })
+
   it('hides Plans\' count and pins the other counts to the place\'s corner', () => {
     expect(rule(flat, '.tab[data-tab="boards"] .tab-count')).toBe('display: none;')
     expectRule(flat, '.tab-count', ['position: absolute;', 'top: 2px;', 'right: 0;', 'background: var(--app-count);', 'color: var(--app-muted);', 'font-size: var(--fs-count);'])

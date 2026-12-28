@@ -1132,7 +1132,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   padding-block: var(--sp-1);
   scroll-padding-block: var(--sp-1);
 }
-.rail-sep { width: 24px; height: 1px; flex: none; margin: var(--sp-10px) 0; background: var(--app-border); }
+.rail-sep { position: relative; width: 24px; height: 1px; flex: none; margin: var(--sp-10px) 0; background: var(--app-border); }
 .agent-pick { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: var(--sp-1); margin: 0; padding: 0; border: 0; }
 .rail-tab { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border-radius: var(--radius-control); color: var(--app-muted); font-size: var(--fs-meta); }
 .rail-tab:hover { background: var(--app-rail-hover); color: var(--app-text); }
@@ -2870,6 +2870,9 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 [data-shortcut]::after { content: attr(data-shortcut); flex: 0 0 auto; margin-inline-start: var(--sp-1); white-space: nowrap; }
 /* Y3: a rail item's key tile sits just past its 40 px button, level with its icon */
 :is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger)[data-shortcut]::after { position: absolute; top: 9px; left: 44px; z-index: 1; margin: 0; }
+/* G O's tile on the line above the marks: Y3's column (the 24 px line is centred like the 40 px items, so 36 px
+   from its edge is 44 from theirs), its middle on the line, so it never lies on the first mark */
+.rail-sep[data-shortcut]::after { position: absolute; top: 50%; left: 36px; z-index: 1; margin: 0; transform: translateY(-50%); }
 .opt-pill[data-shortcut] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); align-items: start; }
 /* The keyboard numbers an ask's answers only while that ask has the keyboard, and focus moves it, so a
    press can number them between pointerdown and pointerup. The session panel's chips keep the cap's

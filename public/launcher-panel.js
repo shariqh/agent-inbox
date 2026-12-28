@@ -8,26 +8,33 @@
 
 const DEBOUNCE_MS = 120
 
+// The rail tabs' paths (public/index.html), drawn again wherever the launcher shows their place
+const HOME_ICON = '<path d="M2 7.5 8 2.5l6 5M3.5 6.5V13.5h3.5V10h2v3.5h3.5V6.5"></path>'
 const FIELD_ICON = '<circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path>'
 const PLANS_ICON = '<path d="M3 2h10v12H3zM5.5 5h5M5.5 8h5M5.5 11h3"></path>'
 const CARDS_ICON = '<path d="M2.7 6l1.1-2.7h8.4L13.3 6M2.7 6h10.6M3.7 6v6.7h8.6V6M6.7 12.7v-3.4h2.6v3.4"></path>'
+// a session's pulse: the rail has no Agents tab, so the agents tile takes it too
+const PULSE_ICON = '<path d="M2 8h3l1.5-3.5 3 7L11 8h3"></path>'
 const TICK_ICON = '<path d="M3 8.5l3 3 7-7"></path>'
 
 // A kind's 16 px line icon, for a row without a project disc (plan ruling 28). Plans, Agent cards and the
-// Find row reuse their rail tabs' paths; the rest are the mockup's shapes.
+// Find row reuse their rail tabs' paths; the rest are the mockup's shapes, the Guide's open book scaled to 16.
 const KIND_ICON = {
   'Go to': '<path d="M6 3.5 10.5 8 6 12.5"></path>',
   Plan: PLANS_ICON,
   'Archived plan': PLANS_ICON,
   'Agent card': CARDS_ICON,
-  Session: '<path d="M2 8h3l1.5-3.5 3 7L11 8h3"></path>',
+  Session: PULSE_ICON,
   Chat: '<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"></path>',
-  Guide: '<path d="M3 2.5h7.5l2.5 2.5v8.5H3zM5.5 7h5M5.5 9.5h5"></path>',
+  Guide: '<path d="M2.8 4c1.6-.8 3.36-.8 5.2.24v8.8c-1.84-1.04-3.6-1.04-5.2-.24zM13.2 4c-1.6-.8-3.36-.8-5.2.24v8.8c1.84-1.04 3.6-1.04 5.2-.24z"></path>',
   Note: '<path d="M3 13l1-3.5 7-7 2.5 2.5-7 7z"></path>',
   Answer: TICK_ICON,
   Finished: TICK_ICON,
   Find: FIELD_ICON,
 }
+
+// A Do next tile's icon, top left: the icon of the place it opens (C53)
+const TILE_ICON = { answer: HOME_ICON, agents: PULSE_ICON, plan: PLANS_ICON, find: FIELD_ICON }
 
 const PLACEHOLDER = 'Type a project, an ask, a setting, an action…'
 const FOOT = '<span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>↵</kbd> open or do</span><span><kbd>esc</kbd> close</span>'
@@ -171,6 +178,11 @@ export function createLauncherPanel({ documentRef, model, choose, requestHistory
     node.setAttribute('aria-selected', 'false')
     node.tabIndex = -1
     node.dataset.tile = tile.id
+    if (TILE_ICON[tile.id]) {
+      const icon = svg(TILE_ICON[tile.id])
+      icon.setAttribute('class', 'launcher-tile-icon')
+      node.append(icon)
+    }
     node.append(el('span', 'launcher-tile-title', tile.title), el('span', 'launcher-tile-sub', tile.sub))
     // the picture is launcher.js's markup, every value in it escaped there
     if (picture) node.insertAdjacentHTML('beforeend', picture)

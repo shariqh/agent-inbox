@@ -3,6 +3,8 @@
 // appended last to body, opened modal, focus back where it was on close, the 120 ms debounce with its inert
 // stale list, the arrows over tiles and options, Enter and ⌘Enter, the pointer, the IME guard, Escape closing
 // only the launcher, and the leave question in the foot. The page's wiring is task B1's.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLauncherPanel } from '../../public/launcher-panel.js'
 import type { LauncherModel, LauncherPanel } from '../../public/launcher-panel.js'
@@ -15,6 +17,10 @@ const entry = (id: string, over: Partial<Entry> = {}): Entry => ({
 const tile = (id: Tile['id'], title: string): Tile => ({ id, title, sub: 'sub', keys: '', action: { type: 'go', id: 'dashboard' } })
 const TILES = [tile('answer', 'Answer the next ask'), tile('agents', 'See what agents do'), tile('plan', 'Open a plan'), tile('find', 'Find something old')]
   .map((t) => ({ tile: t, picture: '' }))
+
+// the page's markup, for the rail tabs' icons
+const rail = new DOMParser().parseFromString(readFileSync(resolve(import.meta.dirname, '..', '..', 'public', 'index.html'), 'utf8'), 'text/html')
+const tab = (name: string): string => rail.querySelector(`.tab[data-tab="${name}"] .tab-icon`)!.innerHTML
 
 const empty = (recent: Entry[] = []): LauncherModel => ({ groups: [], findCount: 0, busy: false, status: '', tiles: TILES, recent })
 const listed = (items: Entry[], over: Partial<LauncherModel> = {}): LauncherModel => ({
@@ -435,6 +441,35 @@ describe('the launcher panel', () => {
     expect(disc.textContent).toBe('G')
     expect(disc.getAttribute('aria-hidden')).toBe('true')
     expect(project.hasAttribute('data-search-target')).toBe(false)
+  })
+
+  it('draws one hidden line icon on each tile, the icon of the place it opens', () => {
+    // the rail's tabs draw a place's icon; a tile draws the same path, so one place has one icon (C53)
+    const { panel } = make(() => empty([entry('session:s1', { kind: 'Session' })]))
+    panel.open()
+    for (const t of tiles()) {
+      const icons = t.querySelectorAll('svg')
+      expect(icons, t.dataset.tile).toHaveLength(1)
+      expect(icons[0]!.classList.contains('launcher-tile-icon'), t.dataset.tile).toBe(true)
+      expect(icons[0]!.getAttribute('aria-hidden'), t.dataset.tile).toBe('true')
+    }
+    const icon = (id: string) => tiles().find((t) => t.dataset.tile === id)!.querySelector('svg')!.innerHTML
+    expect(icon('answer')).toBe(tab('dashboard'))
+    expect(icon('plan')).toBe(tab('boards'))
+    expect(icon('find')).toBe(tab('find'))
+    // the rail has no Agents tab: the tile takes the pulse a Session row draws
+    expect(icon('agents')).toBe(options()[4]!.querySelector('.search-result-icon svg')!.innerHTML)
+    expect(new Set(tiles().map((t) => t.querySelector('svg')!.innerHTML)).size).toBe(4)
+  })
+
+  it('draws a Guide row an open book of its own, and a Plan row the Plans tab', () => {
+    const { panel } = make(() => empty([entry('item:b1', { kind: 'Plan' }), entry('guide:keys', { kind: 'Guide' })]))
+    panel.open()
+    const [plan, guide] = options().slice(4).map((o) => o.querySelector('.search-result-icon svg')!.innerHTML)
+    expect(plan).toBe(tab('boards'))
+    expect(guide).not.toBe(plan)
+    // two pages bowed from one spine: two closed paths that meet at the middle line
+    expect(guide).toMatch(/^<path d="M[^"]*z ?M[^"]*z"><\/path>$/)
   })
 
   it('a title is text, never markup', () => {

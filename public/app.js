@@ -337,6 +337,9 @@ const HIDE_DONE_KEY = 'agent-inbox-hide-completed'
 // for this window and explicit deep links still scope themselves below.
 localStorage.removeItem('agent-inbox-agent-filter')
 localStorage.removeItem('agent-inbox-project-filter')
+// Release 2: the rail neither resizes nor collapses, so its two old preferences are retired too
+localStorage.removeItem('agent-inbox-sidebar-width')
+localStorage.removeItem('agent-inbox-sidebar-collapsed')
 let agentFilter = null
 let projectFilter = null
 let hideCompleted = localStorage.getItem(HIDE_DONE_KEY) !== 'false' // default ON
@@ -7233,14 +7236,9 @@ let visibleData = null
 let layout = layoutMode(window.innerWidth)
 
 const PANE_KEYS = {
-  sidebar: 'agent-inbox-sidebar-width',
   inspector: 'agent-inbox-inspector-width',
 }
-const SIDEBAR_COLLAPSED_KEY = 'agent-inbox-sidebar-collapsed'
-const SIDEBAR_COLLAPSED_WIDTH = 72
-let sidebarCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true'
 const panePreferences = {
-  sidebar: savedPaneWidth('sidebar'),
   inspector: savedPaneWidth('inspector'),
 }
 
@@ -7260,17 +7258,8 @@ function updatePaneHandle(kind, pane) {
 
 function applyPaneLayout() {
   const panes = resolvePaneLayout(window.innerWidth, panePreferences)
-  const root = document.documentElement.style
-  const collapsed = layout === 'wide' && sidebarCollapsed
-  root.setProperty('--sidebar-width', `${collapsed ? SIDEBAR_COLLAPSED_WIDTH : panes.sidebar.value}px`)
-  root.setProperty('--inspector-width', `${panes.inspector.value}px`)
-  updatePaneHandle('sidebar', panes.sidebar)
+  document.documentElement.style.setProperty('--inspector-width', `${panes.inspector.value}px`)
   updatePaneHandle('inspector', panes.inspector)
-  const sidebarHandle = document.getElementById('sidebarResize')
-  if (sidebarHandle) {
-    sidebarHandle.tabIndex = collapsed ? -1 : 0
-    sidebarHandle.setAttribute('aria-hidden', String(collapsed))
-  }
   return panes
 }
 
@@ -7286,34 +7275,6 @@ function resetPanePreference(kind) {
   panePreferences[kind] = PANE_DEFAULTS[kind]
   localStorage.removeItem(PANE_KEYS[kind])
   applyPaneLayout()
-}
-
-function applySidebarCollapse({ focus = false } = {}) {
-  const active = layout === 'wide' && sidebarCollapsed
-  if (active && railQuery) {
-    railQuery = ''
-    if (lastData) renderRail()
-  }
-  document.body.classList.toggle('sidebar-collapsed', active)
-  const button = document.getElementById('sidebarCollapse')
-  if (button) {
-    button.setAttribute('aria-expanded', String(!active))
-    button.setAttribute('aria-label', active ? 'Expand sidebar' : 'Collapse sidebar')
-    button.title = active ? 'Expand sidebar' : 'Collapse sidebar'
-    if (focus) button.focus({ preventScroll: true })
-  }
-  applyPaneLayout()
-}
-
-function initSidebarCollapse() {
-  const button = document.getElementById('sidebarCollapse')
-  if (!button) return
-  button.addEventListener('click', () => {
-    sidebarCollapsed = !sidebarCollapsed
-    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed))
-    applySidebarCollapse({ focus: true })
-  })
-  applySidebarCollapse()
 }
 
 function initPaneResizers() {
@@ -7332,7 +7293,7 @@ function initPaneResizers() {
   window.addEventListener('pointercancel', finish)
   window.addEventListener('resize', applyPaneLayout)
 
-  for (const kind of ['sidebar', 'inspector']) {
+  for (const kind of ['inspector']) {
     const handle = document.getElementById(`${kind}Resize`)
     if (!handle) continue
     handle.addEventListener('pointerdown', (event) => {
@@ -7368,7 +7329,7 @@ function initResponsive() {
       && !needsYouRowEl(frontAutoId)?.contains(activeFocusElement())) setOpenRow(null, { resume: false })
     layout = next
     syncAskFront()
-    applySidebarCollapse()
+    applyPaneLayout()
     if (lastData) forceRender() // the rail's visible labels change, so rebuild it
   }
   mq.addEventListener('change', apply)
@@ -15626,7 +15587,7 @@ hubStrip = installHubStrip({
 // Canonical order for the finished app; later tasks add their one line at the
 // slot named here and never rewrite this block:
 //   initTabs → initTriage → initRelay → initMission → initSearch →
-//   initResponsive → initSidebarCollapse → initPaneResizers → initProjectDisclosure →
+//   initResponsive → initPaneResizers → initProjectDisclosure →
 //   initKeys (Task 17) → initFocusHash (Task 17) → initStagedFlush →
 //   initDraftPersistence (#279) → initPressGuard (#38) → initScrollGuard → initIdleFrame (#298) → initAgentSelect →
 //   initStructuredTextCopy → initLinkOpening → initCopyOnSelect → initViewPreferences → initGear → initSessionsIndicator →
@@ -15639,7 +15600,6 @@ initMission()
 initSearch()
 initFind()
 initResponsive()
-initSidebarCollapse()
 initPaneResizers()
 initProjectDisclosure()
 initKeys()

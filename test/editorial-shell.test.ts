@@ -114,8 +114,7 @@ describe('the editorial desk shell', () => {
     expect(compact).not.toMatch(/\.nrow-card-compose \.options\.comparing/)
   })
 
-  it('exposes keyboard-accessible splitters for both adjustable panes', () => {
-    expect(html).toMatch(/id="sidebarResize"[^>]*role="separator"/)
+  it('exposes a keyboard-accessible splitter for the inspector, the one adjustable pane (F12)', () => {
     expect(html).toMatch(/id="inspectorResize"[^>]*role="separator"/)
     expect(css).toMatch(/\.pane-resizer\s*\{/)
     expect(css).toMatch(/@media \(max-width: 1279px\)[\s\S]*\.pane-resizer\s*\{[^}]*display:\s*none/s)

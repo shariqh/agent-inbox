@@ -125,78 +125,41 @@ describe('viewer boots against a real DB', () => {
     expect(document.querySelector('#needsYouList')?.textContent).toContain('Ready after approval')
   })
 
-  it('restores pane widths and lets the keyboard resize or reset both splits', async () => {
+  it('restores the inspector width and lets the keyboard resize or reset it', async () => {
     const d = open()
     setViewport('wide')
-    localStorage.setItem('agent-inbox-sidebar-width', '260')
     localStorage.setItem('agent-inbox-inspector-width', '540')
 
     await bootApp(d)
 
     const root = document.documentElement.style
-    const sidebar = document.getElementById('sidebarResize')!
     const inspector = document.getElementById('inspectorResize')!
-    expect(root.getPropertyValue('--sidebar-width')).toBe('260px')
     expect(root.getPropertyValue('--inspector-width')).toBe('540px')
-    expect(sidebar.getAttribute('aria-valuenow')).toBe('260')
     expect(inspector.getAttribute('aria-valuenow')).toBe('540')
 
     inspector.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
     expect(root.getPropertyValue('--inspector-width')).toBe('556px')
     expect(localStorage.getItem('agent-inbox-inspector-width')).toBe('556')
 
-    sidebar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
-    expect(root.getPropertyValue('--sidebar-width')).toBe('276px')
-    expect(localStorage.getItem('agent-inbox-sidebar-width')).toBe('276')
-
     inspector.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-    sidebar.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     expect(root.getPropertyValue('--inspector-width')).toBe('640px')
-    expect(root.getPropertyValue('--sidebar-width')).toBe('220px')
   })
 
-  it('collapses the wide sidebar to a persistent icon rail and restores its saved width', async () => {
+  it('forgets the old sidebar width and collapse, and has no control for either (F12)', async () => {
     const d = open()
     setViewport('wide')
-    localStorage.setItem('agent-inbox-sidebar-width', '260')
+    localStorage.setItem('agent-inbox-sidebar-width', '300')
+    localStorage.setItem('agent-inbox-sidebar-collapsed', '1')
     await bootApp(d)
 
-    const toggle = document.getElementById('sidebarCollapse')!
-    click(toggle)
-    expect(document.body.classList.contains('sidebar-collapsed')).toBe(true)
-    expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe('72px')
-    expect(localStorage.getItem('agent-inbox-sidebar-collapsed')).toBe('true')
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(document.getElementById('sidebarResize')?.tabIndex).toBe(-1)
-
-    click(toggle)
+    expect(localStorage.getItem('agent-inbox-sidebar-width')).toBeNull()
+    expect(localStorage.getItem('agent-inbox-sidebar-collapsed')).toBeNull()
     expect(document.body.classList.contains('sidebar-collapsed')).toBe(false)
-    expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe('260px')
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(document.getElementById('sidebarCollapse')).toBeNull()
+    expect(document.getElementById('sidebarResize')).toBeNull()
   })
 
-  it('keeps a saved collapse preference wide-only across breakpoint changes', async () => {
-    const d = open()
-    setViewport('wide')
-    localStorage.setItem('agent-inbox-sidebar-width', '260')
-    localStorage.setItem('agent-inbox-sidebar-collapsed', 'true')
-    await bootApp(d)
-
-    expect(document.body.classList.contains('sidebar-collapsed')).toBe(true)
-    expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe('72px')
-
-    setViewport('narrow')
-    await settle()
-    expect(document.body.classList.contains('sidebar-collapsed')).toBe(false)
-    expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe('180px')
-
-    setViewport('wide')
-    await settle()
-    expect(document.body.classList.contains('sidebar-collapsed')).toBe(true)
-    expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe('72px')
-  })
-
-  it('clears a project query before hiding the rail filter in collapsed mode', async () => {
+  it('filters the rail by a project query (the collapse that cleared it is gone, F12)', async () => {
     const d = open()
     setViewport('wide')
     for (let index = 0; index < 13; index += 1) {
@@ -216,11 +179,6 @@ describe('viewer boots against a real DB', () => {
     filter.dispatchEvent(new Event('input', { bubbles: true }))
     await settle()
     expect(document.querySelectorAll('#rail .rail-row')).toHaveLength(2) // All projects + the match
-
-    click(document.getElementById('sidebarCollapse'))
-    expect(document.querySelectorAll('#rail .rail-row')).toHaveLength(14) // All projects + 13 projects
-    click(document.getElementById('sidebarCollapse'))
-    expect(document.querySelector<HTMLInputElement>('#rail .rail-filter')?.value).toBe('')
   })
 
   it('logs nothing to console.error on a clean boot, and #status stays empty', async () => {

@@ -28,7 +28,6 @@ describe('shell markup', () => {
     expect(html).toContain('id="agentSelect"')
     expect(html).toContain('id="search"')
     expect(html).toContain('id="gear"')
-    expect(html).toContain('id="sidebarCollapse"')
     const sidebar = html.slice(html.indexOf('<aside class="sidebar-shell"'), html.indexOf('</aside>'))
     const topbar = html.slice(html.indexOf('<header id="topbar">'), html.indexOf('</header>'))
     // release 2 (T7): the agent menu sits beside the title, in the bar's title group

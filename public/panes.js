@@ -1,7 +1,9 @@
-export const PANE_DEFAULTS = Object.freeze({ sidebar: 220, inspector: 640 })
+export const PANE_DEFAULTS = Object.freeze({ inspector: 640 })
+
+// The rail's fixed width (--rail-w in style.css): it never resizes, so the inspector fits beside it.
+export const RAIL_WIDTH = 64
 
 const LIMITS = Object.freeze({
-  sidebar: { min: 180, max: 320 },
   inspector: { min: 360, max: 720 },
   centerMin: 400,
   fixedChrome: 92,
@@ -17,38 +19,21 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value))
 }
 
-function dynamicMax(kind, viewport, other) {
-  const limit = LIMITS[kind]
-  return Math.max(
-    limit.min,
-    Math.min(limit.max, viewport - other - LIMITS.fixedChrome - LIMITS.centerMin),
-  )
-}
-
 export function resolvePaneLayout(viewportWidth, preferences = {}) {
   const viewport = Math.max(0, finite(viewportWidth, 0))
-  const preferredSidebar = finite(preferences.sidebar, PANE_DEFAULTS.sidebar)
-  const preferredInspector = finite(preferences.inspector, PANE_DEFAULTS.inspector)
-
-  let sidebar = clamp(preferredSidebar, LIMITS.sidebar.min, LIMITS.sidebar.max)
-  let inspectorMax = dynamicMax('inspector', viewport, sidebar)
-  let inspector = clamp(preferredInspector, LIMITS.inspector.min, inspectorMax)
-  const sidebarMax = dynamicMax('sidebar', viewport, inspector)
-  sidebar = clamp(preferredSidebar, LIMITS.sidebar.min, sidebarMax)
-  inspectorMax = dynamicMax('inspector', viewport, sidebar)
-  inspector = clamp(preferredInspector, LIMITS.inspector.min, inspectorMax)
+  const preferred = finite(preferences.inspector, PANE_DEFAULTS.inspector)
+  const limit = LIMITS.inspector
+  const max = Math.max(limit.min, Math.min(limit.max, viewport - RAIL_WIDTH - LIMITS.fixedChrome - LIMITS.centerMin))
+  const inspector = clamp(preferred, limit.min, max)
 
   return {
-    sidebar: { value: Math.round(sidebar), min: LIMITS.sidebar.min, max: Math.round(sidebarMax) },
-    inspector: { value: Math.round(inspector), min: LIMITS.inspector.min, max: Math.round(inspectorMax) },
-    center: Math.max(0, Math.round(viewport - sidebar - inspector - LIMITS.fixedChrome)),
+    inspector: { value: Math.round(inspector), min: limit.min, max: Math.round(max) },
+    center: Math.max(0, Math.round(viewport - RAIL_WIDTH - inspector - LIMITS.fixedChrome)),
   }
 }
 
 export function paneValueFromPointer(kind, clientX, viewportWidth) {
-  const x = finite(clientX, 0)
-  if (kind === 'sidebar') return x
-  return finite(viewportWidth, 0) - LIMITS.inspectorEdge - x
+  return finite(viewportWidth, 0) - LIMITS.inspectorEdge - finite(clientX, 0)
 }
 
 export function paneKeyValue(kind, key, current, min, max, largeStep = false) {
@@ -57,7 +42,7 @@ export function paneKeyValue(kind, key, current, min, max, largeStep = false) {
   if (key === 'Home') return min
   if (key === 'End') return max
   if (key !== 'ArrowLeft' && key !== 'ArrowRight') return null
-  const direction = key === 'ArrowRight' ? 1 : -1
-  const signed = kind === 'inspector' ? -direction : direction
-  return clamp(value + signed * step, min, max)
+  // the inspector grows to the left, so the arrows are mirrored
+  const direction = key === 'ArrowRight' ? -1 : 1
+  return clamp(value + direction * step, min, max)
 }

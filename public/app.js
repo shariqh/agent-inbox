@@ -1,6 +1,10 @@
 import { paginate, paginateGroups } from '/search.js'
 import { buildSearchResults } from '/search-index.js'
-import { paletteResults } from '/palette.js'
+import {
+  RESULT_LIMIT, emptyState, goToEntries, launcherGroups, readRecent, rememberRecent, tilePictures,
+} from '/launcher.js'
+import { createLauncherPanel } from '/launcher-panel.js'
+import { laneOf, sessionCards } from '/sessions.js'
 import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
 } from '/rail.js'
@@ -22,7 +26,7 @@ import {
   ASK_SORT_OPTIONS, askTimeModel, sortLaterEntries, sortNeedsYouByAsk,
 } from '/rowview.js'
 import { cardSections, optionOrder, actionPresentation } from '/card.js'
-import { keyAction, rovingIndex, ariaAnswerLabel, livenessGlyph, deckEntryAt } from '/keys.js'
+import { KEYBOARD_COMMANDS, keyAction, rovingIndex, ariaAnswerLabel, livenessGlyph, deckEntryAt } from '/keys.js'
 import { createKeyboardUI, revealControl } from '/keyboard-ui.js'
 import { partitionNotes, unreadNoteCount, unreadNotes, seenWatermark, markSeenIds } from '/notes.js'
 import { FIND_CHIPS, FIND_PAGE, buildFindRows, findAge, findRow } from '/find.js'
@@ -48,7 +52,7 @@ import {
   totalFigure,
 } from '/dash-tokens.js'
 import { createDashUsage } from '/dash-usage.js'
-import { isChatsHash } from '/chats.js'
+import { isChatsHash, titleView } from '/chats.js'
 import { createCopyOnSelect } from '/copy-on-select.js'
 import { renderStructuredText } from '/structured-text.js'
 import { cardLinks } from '/link-strip.js'
@@ -131,14 +135,13 @@ const fuzzySearch = (hay, needle) => {
       })
     : matches?.map((index) => ({ index, ranges: [] })) ?? null
 }
-let searchQuery = ''
-let searchTimer = null
-let searchIndexOpen = false
-let searchActiveIndex = -1
-let searchResultCache = []
-let searchResultSignature = ''
-let searchUpdating = false
 let searchJumpSource = null
+// release 4: the launcher's dialog (public/launcher-panel.js), made by initLauncher
+let launcherPanel = null
+// what had focus when the launcher opened: a rail rebuild while it is open replaces the Archived trigger and the marks
+let launcherOpener = null
+// the launcher's list waits on older history or archived plans (load's tail repaints it when they land)
+let launcherAwaitingHistory = false
 let keyboardUI = null
 let guideSheet = null
 
@@ -146,6 +149,9 @@ function nativeKeyOwner(event) {
   if (!(event.target instanceof Element)) return false
   const owner = event.target.closest('select, button, a[href], summary, [role="button"]')
   if (!owner) return false
+  // release 4: the top bar's launcher button, where focus lands after the launcher closes from the page, keeps
+  // only a button's own keys, so J, K and the page's other keys work at once
+  if (owner.id === 'search') return event.key === 'Enter' || event.key === ' '
   return owner.matches('select') || event.key !== 'Escape'
 }
 
@@ -318,7 +324,6 @@ let historyPaintRequestedFor = -1 // the applied tick a human's history read-and
 // the complete list is read from /api/boards/archived only while some surface
 // needs it (archivedWanted), through the same early-poll requests as history.
 let archivedLookup = null // a deep link to an archived plan the brief names
-let searchAwaitingHistory = false // search waits on older history or archived plans
 let preparedFrame = null
 let editablePanesPainted = false
 // issue #30 — the (repo, branch) → cached PR state index, rebuilt once per
@@ -1499,8 +1504,8 @@ async function load() {
       archivedLookup = null
       focusItem(id, source)
     }
-    // Search results sit outside the editable gate; refresh the waiting list.
-    if (searchAwaitingHistory) renderSearchResults()
+    // The launcher sits outside the editable gate; a list waiting on older history repaints when it lands.
+    if (launcherAwaitingHistory && launcherOpen()) launcherPanel.refresh()
     document.getElementById('status').textContent = ''
     if (closedSnapshot !== null) resolveAuthoritativeRefreshWaiters(generation)
     return closedSnapshot !== null
@@ -2120,10 +2125,10 @@ function focusItem(id, source = null) {
     openContexts.add(source.rowId ? `row:${source.rowId}` : `item:${id}`)
   }
   const tab = board ? 'boards' : tabForItem(item)
-  // `keepLens` (Home's "Plan" button): the filters, "Updates" and the search box stay as the person left them
+  // `keepLens` (Home's "Plan" button): the filters and "Updates" stay as the person left them
   if (tab === 'find') {
     // UX pass, slice 4: a landing on Find changes the lens only when the target is outside it
-    resetSearch()
+    closeLauncher({ restoreFocus: false })
     if (activeTab !== 'find') selectTab('find', { paint: false })
     prepareFindLanding(item)
   } else if (!source?.keepLens) {
@@ -2131,7 +2136,7 @@ function focusItem(id, source = null) {
     agentFilter = null
     actionFilter = 'all'
     changedOnly = false
-    resetSearch()
+    closeLauncher({ restoreFocus: false })
   }
   selectTab(tab, { paint: false }) // the explicit forceRender below paints the target
   const hash = focusHashFor(id)
@@ -2185,171 +2190,6 @@ function focusItem(id, source = null) {
       focusTarget.focus({ preventScroll: true })
     }
   })
-}
-
-function searchElements() {
-  return {
-    dock: document.querySelector('.floating-search'),
-    input: document.getElementById('search'),
-    results: document.getElementById('searchResults'),
-    status: document.getElementById('searchStatus'),
-  }
-}
-
-function setSearchActive(index) {
-  const { input, results } = searchElements()
-  const options = [...(results?.querySelectorAll('[role="option"]') ?? [])]
-  searchActiveIndex = options.length ? Math.max(0, Math.min(index, options.length - 1)) : -1
-  for (const [optionIndex, option] of options.entries()) {
-    const active = optionIndex === searchActiveIndex
-    option.setAttribute('aria-selected', String(active))
-    if (active) option.scrollIntoView({ block: 'nearest' })
-  }
-  const active = options[searchActiveIndex]
-  if (input) {
-    if (active) input.setAttribute('aria-activedescendant', active.id)
-    else input.removeAttribute('aria-activedescendant')
-  }
-}
-
-function clearSearchResultView() {
-  const { input, results, status } = searchElements()
-  searchIndexOpen = false
-  searchUpdating = false
-  searchAwaitingHistory = false
-  searchActiveIndex = -1
-  searchResultCache = []
-  searchResultSignature = ''
-  if (results) {
-    results.hidden = true
-    results.innerHTML = ''
-    results.removeAttribute('aria-busy')
-    delete results.dataset.updating
-  }
-  if (status) status.textContent = ''
-  input?.setAttribute('aria-expanded', 'false')
-  input?.removeAttribute('aria-activedescendant')
-}
-
-function beginSearchUpdate() {
-  const { input, results } = searchElements()
-  searchUpdating = true
-  if (!results || results.hidden) return
-  results.dataset.updating = 'true'
-  results.setAttribute('aria-busy', 'true')
-  for (const option of results.querySelectorAll('[role="option"]')) {
-    option.setAttribute('aria-disabled', 'true')
-  }
-  input?.removeAttribute('aria-activedescendant')
-}
-
-function finishSearchUpdate() {
-  const { results } = searchElements()
-  searchUpdating = false
-  if (!results) return
-  results.removeAttribute('aria-busy')
-  delete results.dataset.updating
-  for (const option of results.querySelectorAll('[role="option"]')) {
-    option.removeAttribute('aria-disabled')
-  }
-}
-
-function closeSearchResults() {
-  if (searchTimer) {
-    clearTimeout(searchTimer)
-    searchTimer = null
-  }
-  clearSearchResultView()
-}
-
-function resetSearch({ blur = false } = {}) {
-  if (searchTimer) {
-    clearTimeout(searchTimer)
-    searchTimer = null
-  }
-  searchQuery = ''
-  const { input } = searchElements()
-  if (input) input.value = ''
-  closeSearchResults()
-  if (blur && input === document.activeElement) input.blur()
-}
-
-function activateSearchResult(index = searchActiveIndex) {
-  if (searchUpdating || searchTimer) return
-  const result = searchResultCache[index]
-  if (!result) return
-  if (result.action) {
-    runPaletteAction(result.action)
-    return
-  }
-  const available = lastData && (
-    allItems(lastData.g).some((item) => item.id === result.targetId)
-    || [...lastData.boards, ...lastData.archived].some((board) => board.id === result.targetId)
-  )
-  if (!available) {
-    renderSearchResults()
-    return
-  }
-  focusItem(result.targetId, result.source)
-}
-
-function appendHighlightedText(element, text, ranges) {
-  let cursor = 0
-  for (let index = 0; index < ranges.length; index += 2) {
-    const start = Math.max(cursor, Math.min(text.length, ranges[index] ?? 0))
-    const end = Math.max(start, Math.min(text.length, ranges[index + 1] ?? start))
-    if (start > cursor) element.append(document.createTextNode(text.slice(cursor, start)))
-    if (end > start) {
-      const mark = document.createElement('mark')
-      mark.textContent = text.slice(start, end)
-      element.append(mark)
-    }
-    cursor = end
-  }
-  if (cursor < text.length) element.append(document.createTextNode(text.slice(cursor)))
-}
-
-function searchResultContent(option, result) {
-  option.replaceChildren()
-  const title = document.createElement('span')
-  title.className = 'search-result-main'
-  appendHighlightedText(title, result.title, result.titleRanges)
-  const kind = document.createElement('span')
-  kind.className = 'search-result-kind'
-  kind.textContent = result.kind
-  const context = document.createElement('span')
-  context.className = 'search-result-context'
-  context.textContent = result.context
-  if (result.later) {
-    const tags = document.createElement('span')
-    tags.className = 'search-result-tags'
-    const chip = document.createElement('span')
-    chip.className = 'search-result-later'
-    chip.textContent = 'Later'
-    tags.append(chip, kind)
-    option.append(title, tags)
-  } else {
-    option.append(title, kind)
-  }
-  if (result.match) {
-    const match = document.createElement('span')
-    match.className = 'search-result-match'
-    const source = document.createElement('span')
-    source.className = 'search-result-match-source'
-    source.textContent = result.match.label
-    const value = document.createElement('span')
-    value.className = 'search-result-match-value'
-    appendHighlightedText(value, result.match.text, result.match.ranges)
-    match.append(source, document.createTextNode(' · '), value)
-    option.appendChild(match)
-  }
-  option.appendChild(context)
-}
-
-function sameSearchResultOrder(previous, next) {
-  return previous.length === next.length && previous.every((result, index) => (
-    result.key === next[index]?.key && result.section === next[index]?.section
-  ))
 }
 
 function searchJumpRoot(source) {
@@ -2485,181 +2325,487 @@ function markLaterResults(results) {
   ))
 }
 
-// ── ⌘K actions (#307) ──────────────────────────────────────────────────────
-// "answer…", "open plan…" and "jump to session…" over every open project, not
-// the lens: each one lands the way a deep link does. Answer reads the one
-// attention set; an ask is answered in its session panel or its Inbox card,
-// never in a new editor.
-const paletteHaystack = (...parts) => parts.filter(Boolean).join(' ').toLowerCase()
+// ── the launcher (release 4) ────────────────────────────────────────────────
+// ⌘K, Ctrl K or / opens one launcher on every page (L2, L3). public/launcher-panel.js draws it and runs the keys
+// aimed inside it; public/launcher.js ranks and groups. Here the entries are built from lastData, the one key
+// listener lives (initLauncher) and a chosen row runs (chooseLauncherEntry, runPaletteAction). Asks, plans and
+// sessions cover every open project, not the lens: each lands the way a deep link does.
 
+// the asks waiting on the person, every project, as the rail sorts them
 function paletteAsks(nowMs = Date.now()) {
   return sortRail(attentionEntries(allItems(lastData.g), lastData.boards, nowMs, liveSessionIds(), lastData.closed ?? [], countReader()), nowMs)
 }
 
-function paletteTargets() {
+const launcherOpen = () => Boolean(launcherPanel?.isOpen())
+// V1: chats are this Mac's (or, in All, each Mac's own): a guest's page and the other Mac's page list none
+const launcherListsChats = (view) => view === 'this-mac' || view === 'all'
+
+// V1: whose page this is, read on every open; a guest's page is also not local, so it is read first (ruling 22)
+function viewKind() {
+  if (guestHub()) return 'guest'
+  if (!hubMode.local()) return 'other-mac'
+  if (allView.on()) return 'all'
+  return 'this-mac'
+}
+
+function openLauncher({ group } = {}) {
+  if (!launcherPanel || launcherPanel.isOpen()) return
+  keyboardUI?.closeHints()
+  railTip?.hide()
+  // C4: chats are read only on entering Find; with none read yet, one quiet read that counts nothing, never from
+  // a poll. The read paints nothing itself, so the open launcher repaints with the chats when they land.
+  if (launcherListsChats(viewKind()) && chatsView.list() === null) {
+    chatsView.readOnce()?.then(() => { if (launcherOpen()) launcherPanel.refresh() })
+  }
+  launcherOpener = activeFocusElement()
+  launcherPanel.open({ group })
+}
+
+// After the launcher closed giving focus back: a way back the poll rebuilt (the Archived trigger, a mark) is found
+// again by its id or project, as restoreProjectFocus finds a rebuilt mark; and the rail's name tip stays away
+// (ruling 24)
+function settleLauncherFocus(opener) {
+  launcherOpener = null
+  if (opener instanceof HTMLElement && !opener.isConnected && document.activeElement === document.getElementById('search')) {
+    const again = opener.id ? document.getElementById(opener.id)
+      : opener.dataset.project && opener.classList.contains('rail-tab') ? document.querySelector(`#rail .rail-tab[data-project="${CSS.escape(opener.dataset.project)}"]`)
+        : null
+    if (again instanceof HTMLElement && !again.closest('[inert], [hidden]')) again.focus({ preventScroll: true })
+  }
+  railTip?.hide()
+}
+
+// ruling 24: focus coming back to the Archived trigger or a mark shows no name tip
+function closeLauncher({ restoreFocus = true } = {}) {
+  if (!launcherOpen()) return
+  launcherPanel.close({ restoreFocus })
+}
+
+// WC-3: the panel tells every close, its own included (Escape, Stay, a backdrop press, a browser's close), so each
+// settles the way back and keeps the name tip away the same way
+function launcherClosed({ restoreFocus }) {
+  if (restoreFocus) settleLauncherFocus(launcherOpener)
+  else {
+    launcherOpener = null
+    railTip?.hide()
+  }
+}
+
+// a project's disc in a row: its slot read, never handed out, and its one letter (null for `unknown`)
+function launcherDisc(name) {
+  if (!name || name === 'unknown') return null
+  return { slot: pcolor(name, { read: true }).slot, letter: markText(name, []) }
+}
+
+const LAUNCHER_RECORD_KINDS = { Ask: 'Ask', 'Hand-off': 'Ask', Answer: 'Answer', Note: 'Note', Finished: 'Finished', Plan: 'Plan' }
+
+// C2: a record's kind and sub-line word are Find's (findRow); a plan in the archive is an Archived plan, in its
+// sub-line too
+function launcherRecordEntry(entity, { archived, result = null }) {
+  const { label } = findRow(entity, { archived })
+  const kind = label === 'Plan' && archived ? 'Archived plan' : LAUNCHER_RECORD_KINDS[label] ?? label
+  const mac = searchMacLabel()?.(entity) ?? null
+  const targetId = entity.id
+  const project = displayProject(entity.project)
+  // a match on the project the sub-line already names says it again, so the row shows no evidence line for it
+  const match = result?.match && !(result.match.label === 'Project' && result.match.text === project) ? result.match : null
+  return {
+    id: `item:${targetId}`, kind, title: result?.title ?? entity.title ?? '',
+    sub: [kind === 'Archived plan' ? kind : label, project, mac].filter(Boolean).join(' · '),
+    keywords: [], project: entity.project ?? null, weak: false, keys: '', guest: true,
+    action: { type: 'item', id: targetId, source: result?.source ?? null },
+    titleRanges: result?.titleRanges ?? [], match, later: Boolean(result?.later), targetId,
+    ...(kind === 'Ask' ? { disc: launcherDisc(entity.project) } : {}),
+  }
+}
+
+// a record by its id, wherever the data holds it now, and whether it is an archived plan
+function launcherRecordHere(targetId) {
+  const item = allItems(lastData.g).find((candidate) => candidate.id === targetId)
+  if (item) return { entity: item, archived: false }
+  const board = lastData.boards.find((candidate) => candidate.id === targetId)
+  if (board) return { entity: board, archived: false }
+  const old = lastData.archived.find((candidate) => candidate.id === targetId)
+  return old ? { entity: old, archived: true } : null
+}
+
+// The rows other than records (C1, C3, C9): projects, Go to, sessions, chats, agent cards, guides and archived
+// projects. A guest's page keeps only the rows marked `guest` (V1).
+function launcherEntries(view) {
+  const guest = view === 'guest'
+  const entries = []
   const nowMs = Date.now()
+  for (const e of railDrawn.open) {
+    entries.push({
+      id: `project:${e.key}`, kind: 'Project', title: e.label, sub: e.total ? `Project · ${e.total} waiting` : 'Project',
+      keywords: [e.key, e.label], project: e.key, weak: false, keys: '', guest: true,
+      // WV-2: one letter, as every 14 px disc on the page and the project's Ask rows draw it
+      action: { type: 'project', name: e.key }, disc: e.unknown ? null : launcherDisc(e.key),
+    })
+  }
+  const places = goToEntries(KEYBOARD_COMMANDS, { cardsShown: agentCardsShown() })
+  entries.push(...places)
   const closed = closedSet()
-  const asks = paletteAsks(nowMs).map((entry) => {
-    const entity = dashboardEntryEntity(entry)
-    const project = dashboardEntryProject(entry)
-    const shown = dashboardEntryProjectLabel(entry)
-    const agent = entry.kind === 'row' ? entry.board.agent : entry.item.agent
-    const title = dashboardEntryTitle(entry) ?? ''
-    // a connector question names its connection, as Details does, not the agent "relay"
-    const by = entry.kind === 'item' && isConnectorProject(entry.item.project) ? entry.item.stream : agent
-    return { key: needsEntryId(entry), title, context: [shown, by].filter(Boolean).join(' · '),
-      haystack: paletteHaystack(title, project, shown, agent, entity?.next_step), action: { type: 'answer', id: needsEntryId(entry) } }
-  })
-  const plans = lastData.boards.filter((board) => !isClosedFor(closed, board)).map((board) => ({
-    key: board.id, title: board.title, context: [displayProject(board.project), board.agent].filter(Boolean).join(' · '),
-    haystack: paletteHaystack(board.title, board.project, board.agent, board.stream), action: { type: 'plan', id: board.id },
-  }))
-  const sessions = (lastData.activity ?? []).filter((row) => isWorking(row, nowMs) && !isClosedFor(closed, row)).map((row) => {
-    const title = typeof row.doing === 'string' && row.doing.trim() && row.doing.trim() !== 'open' ? row.doing.trim() : 'No task reported yet'
-    return { key: row.session, title, context: [row.agent, row.project, row.stream].filter(Boolean).join(' · '),
-      haystack: paletteHaystack(title, row.agent, row.project, row.stream, row.detail), action: { type: 'session', id: row.session } }
-  })
-  return { asks, plans, sessions }
-}
-
-// With no targets a command lists nothing and a name's prefix suggests it.
-const NO_PALETTE_TARGETS = { asks: [], plans: [], sessions: [] }
-const commandShape = (query) => paletteResults(query, NO_PALETTE_TARGETS, fuzzySearch).length
-
-// `field`: the field a command fills (Find's own, on Find)
-function runPaletteAction(action, field = null) {
-  if (action.type === 'command') {
-    const input = field ?? searchElements().input
-    input.value = action.fill
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    input.focus({ preventScroll: true })
-    return
+  for (const row of lastData.activity ?? []) {
+    if (!row?.session || isClosedFor(closed, row)) continue
+    const doing = typeof row.doing === 'string' && row.doing.trim() && row.doing.trim() !== 'open' ? row.doing.trim() : 'No task reported yet'
+    entries.push({
+      id: `session:${row.session}`, kind: 'Session', title: doing,
+      sub: `Session · ${displayProject(row.project)} · ${isWorking(row, nowMs) ? 'working' : 'quiet'}`,
+      keywords: [row.doing, row.agent, row.project, row.stream, row.detail].filter((word) => typeof word === 'string' && word),
+      project: row.project ?? null, weak: false, keys: '', guest: true, action: { type: 'session', id: row.session },
+    })
   }
-  if (action.type === 'plan') {
-    focusItem(action.id)
-    return
-  }
-  if (action.type === 'session') {
-    jumpToSession(action.id)
-    return
-  }
-  const entry = paletteAsks().find((candidate) => needsEntryId(candidate) === action.id)
-  if (!entry) {
-    renderSearchResults()
-    return
-  }
-  // the ask in front on Home, as a click on its row opens it
-  resetSearch()
-  openAskInInbox(entry)
-}
-
-function renderSearchResults() {
-  const { input, results, status } = searchElements()
-  if (!input || !results) return
-  const query = searchQuery.trim()
-  if (searchTimer) return
-  if (!searchIndexOpen || !query) {
-    closeSearchResults()
-    return
-  }
-  if (!lastData) return
-  // Issues #184 and #299: results always cover all of History and every
-  // archived plan. While the closed history the page omits, or the complete
-  // archived plans, are still being read, keep any prior list busy rather than
-  // listing an incomplete result set. The read itself belongs to the human's
-  // entry points (typing, focusing) or the next poll — never to a render.
-  if (omitsHistory() || omitsArchived()) {
-    searchAwaitingHistory = true
-    beginSearchUpdate()
-    if (status) status.textContent = searchWaitText()
-    return
-  }
-  searchAwaitingHistory = false
-  const previousActiveKey = searchResultCache[searchActiveIndex]?.key
-  const previousResults = searchResultCache
-  const found = markLaterResults(buildSearchResults(lastData, query, fuzzySearch, 20, { macLabel: searchMacLabel() }))
-  // #307: ⌘K actions lead when a command is typed; a suggestion never pushes
-  // the strongest Open-item match off the first place.
-  const actions = paletteResults(searchQuery, paletteTargets(), fuzzySearch)
-  const suggests = actions[0]?.action.type === 'command'
-  const nextResults = suggests && found[0]?.section === 'open' ? [...found, ...actions] : [...actions, ...found]
-  const nextSignature = JSON.stringify([query, nextResults])
-  if (!results.hidden && searchResultSignature === nextSignature) {
-    searchResultCache = nextResults
-    finishSearchUpdate()
-    input.setAttribute('aria-expanded', 'true')
-    // the list is unchanged, but a busy wait may have replaced its status (#184)
-    if (status) status.textContent = searchStatusText(nextResults, query)
-    return
-  }
-  const existingOptions = [...results.querySelectorAll('[role="option"]')]
-  const reconcile = !results.hidden
-    && nextResults.length > 0
-    && sameSearchResultOrder(previousResults, nextResults)
-    && existingOptions.length === nextResults.length
-  searchResultCache = nextResults
-  searchResultSignature = nextSignature
-  results.hidden = false
-  input.setAttribute('aria-expanded', 'true')
-
-  if (!searchResultCache.length) {
-    results.innerHTML = ''
-    const empty = document.createElement('p')
-    empty.className = 'search-results-empty'
-    empty.textContent = `No results for “${query}”`
-    results.appendChild(empty)
-    if (status) status.textContent = searchStatusText(searchResultCache, query)
-    finishSearchUpdate()
-    setSearchActive(-1)
-    return
-  }
-
-  if (reconcile) {
-    for (const [index, result] of searchResultCache.entries()) {
-      searchResultContent(existingOptions[index], result)
+  if (launcherListsChats(view)) {
+    for (const chat of chatsView.list() ?? []) {
+      if (chat.hidden?.length) continue
+      const key = `${chat.tool}:${chat.id}`
+      const title = titleView(chat).text
+      const mac = searchMacLabel()?.(chat) ?? null
+      entries.push({
+        id: `chat:${key}`, kind: 'Chat', title, sub: chat.project ? `Chat · ${displayProject(chat.project)}` : 'Chat',
+        keywords: [title, chat.project, chat.branch, chat.cwd, mac].filter((word) => typeof word === 'string' && word),
+        project: chat.project ?? null, weak: false, keys: '', guest: false, action: { type: 'chat', key },
+      })
     }
-  } else {
-    results.innerHTML = ''
-    let group = null
-    let currentSection = null
-    for (const [index, result] of searchResultCache.entries()) {
-      if (result.section !== currentSection) {
-        currentSection = result.section
-        const labelId = `search-result-group-${result.section}`
-        group = document.createElement('div')
-        group.className = 'search-result-group'
-        group.setAttribute('role', 'group')
-        group.setAttribute('aria-labelledby', labelId)
-        const groupLabel = document.createElement('span')
-        groupLabel.id = labelId
-        groupLabel.className = 'search-result-group-label'
-        groupLabel.textContent = result.sectionLabel
-        group.appendChild(groupLabel)
-        results.appendChild(group)
+  }
+  if (!guest) {
+    const agents = agentCardsShown() && lastData.mesh?.body?.on === true ? lastData.mesh.body.agents ?? [] : []
+    for (const card of agents) {
+      const key = String(card.key)
+      const name = String(card.name)
+      entries.push({
+        id: `card:${key}`, kind: 'Agent card', title: name, sub: 'Agent card', keywords: [name], project: null,
+        weak: false, keys: '', guest: false, action: { type: 'card', key, name },
+      })
+    }
+  }
+  for (const page of GUIDE_PAGES) {
+    const headings = page.headings ?? []
+    entries.push({
+      id: `guide:${page.id}`, kind: 'Guide', title: page.title,
+      sub: headings.length ? `Guide · ${headings.slice(0, 3).join(', ')}` : 'Guide', keywords: headings,
+      project: null, weak: false, keys: '', guest: true, action: { type: 'guide', id: page.id },
+    })
+  }
+  for (const [id, title] of [['logs', 'Logs'], ['told', 'What agents are told']]) {
+    entries.push({ id: `guide:${id}`, kind: 'Guide', title, sub: 'Help', keywords: [], project: null, weak: false, keys: '', guest: false, action: { type: 'guide', id } })
+  }
+  // ruling 23: the title as the popover wrote it; the group's N is the trigger's count (railDrawn.closed)
+  for (const e of railDrawn.closed) {
+    entries.push({
+      id: `archived:${e.key}`, kind: 'Archived project', title: railLabel(e.label, 'narrow'),
+      sub: e.total ? `Archived · ${e.total} waiting` : 'Archived', keywords: [e.key, e.label], project: e.key,
+      weak: false, keys: '', guest: true, disc: e.unknown ? null : launcherDisc(e.key),
+      action: { type: 'peek', name: e.key }, ...(guest ? {} : { alt: { type: 'reopen', name: e.key } }),
+    })
+  }
+  return guest ? entries.filter((entry) => entry.guest) : entries
+}
+
+// C6: how many rows Find lists for `query` under All, over every project (not the page's lens)
+function findCountFor(query) {
+  const { rows } = buildFindRows({ g: lastData.g, boards: lastData.boards, archived: lastData.archived }, {
+    viewer: countReader(),
+    nameOf: personName,
+    chip: 'all',
+    query,
+    searchFn: fuzzySearch,
+    nowMs: Date.now(),
+    archivedWhole: Boolean(lastData.archivedFull),
+    chats: chatsView.list(),
+    chatTool: chatsView.tool(),
+    macLabel: searchMacLabel(),
+  })
+  return rows.length
+}
+
+// T1, T3: the four tiles and their pictures, every project and no lens
+function launcherTiles(recent) {
+  const nowMs = Date.now()
+  const asks = paletteAsks(nowMs)
+  const queue = asks.map((entry) => ({ id: needsEntryId(entry), project: dashboardEntryProject(entry) }))
+  const cards = sessionCards({
+    activity: lastData.activity ?? [], launches: launchesOn() ? lastData.launches : null, boards: lastData.boards,
+    attention: asks, answered: [], closed: [...closedSet()], viewer: countReader(), nowMs,
+  }).filter((card) => laneOf(card) === 'working')
+  const closed = closedSet()
+  const plans = lastData.boards.filter((board) => !isClosedFor(closed, board))
+  const needs = (plan) => planStepStates(plan, nowMs, countReader()).counts.needs > 0
+  const state = emptyState({ queue, working: cards.length, plans: plans.map((plan) => ({ id: plan.id, needs: needs(plan) })), recent })
+  const pictures = tilePictures({
+    queue,
+    cards,
+    spans: lastData.activityHistory?.state === 'ready' ? lastData.activityHistory.spans : null,
+    plan: plans.find(needs) ?? plans[0] ?? null,
+    nowMs,
+    slotOf: (project) => pcolor(project, { read: true }).slot,
+    planStates: (plan) => planStepStates(plan, Date.now(), countReader()).states,
+  })
+  const pictureOf = { answer: pictures.queue, agents: pictures.lanes, plan: pictures.steps }
+  return { tiles: state.tiles.map((tile) => ({ tile, picture: pictureOf[tile.id] ?? '' })), recent: state.recent }
+}
+
+// C8: a recent place resolved against the data as it is now; a record by its id, so a plan archived since reads
+// as an Archived plan (ruling 27); a place not found is null and is skipped
+function launcherRecent(entries) {
+  return readRecent(localStorage).map((place) => {
+    if (place.id.startsWith('item:')) {
+      const found = launcherRecordHere(place.id.slice('item:'.length))
+      return found ? launcherRecordEntry(found.entity, { archived: found.archived }) : null
+    }
+    return entries.find((entry) => entry.id === place.id) ?? null
+  })
+}
+
+const LAUNCHER_IDLE = { groups: [], findCount: 0, busy: false, status: '', tiles: [], recent: [] }
+
+// What the launcher draws for `query` (launcher-panel.js `model`)
+function launcherModel(query, group) {
+  // before the first payload: nothing to read yet, the list waits
+  if (!lastData) return { ...LAUNCHER_IDLE, busy: true }
+  const entries = launcherEntries(viewKind())
+  const q = query.trim()
+  if (!q) {
+    if (group === 'archived') {
+      const archived = entries.filter((entry) => entry.kind === 'Archived project')
+      return { ...LAUNCHER_IDLE, groups: launcherGroups('', { entries: archived, records: [], findCount: 0, group }).groups }
+    }
+    return { ...LAUNCHER_IDLE, ...launcherTiles(launcherRecent(entries)) }
+  }
+  // Issues #184 and #299: results cover all of History and every archived plan, so while either is still being
+  // read the list stays as it was, busy, rather than listing an incomplete set
+  launcherAwaitingHistory = omitsHistory() || omitsArchived()
+  if (launcherAwaitingHistory) return { ...LAUNCHER_IDLE, busy: true, status: searchWaitText() }
+  const found = markLaterResults(buildSearchResults(lastData, q, fuzzySearch, RESULT_LIMIT, { macLabel: searchMacLabel() }))
+  const records = found.flatMap((result) => {
+    const here = launcherRecordHere(result.targetId)
+    return here ? [launcherRecordEntry(here.entity, { archived: result.section === 'archived' || here.archived, result })] : []
+  })
+  const listed = launcherGroups(q, { entries, records, findCount: 0 })
+  const chatMatched = listed.groups.some((g) => g.kind === 'Chat')
+  const findCount = records.length || chatMatched ? findCountFor(q) : 0
+  const shown = listed.groups.flatMap((g) => g.items)
+  return { ...LAUNCHER_IDLE, groups: listed.groups, findCount, status: searchStatusText(shown, q) }
+}
+
+// ruling 25: the target is checked against the data as it is now; one gone since the paint runs nothing
+function launcherTargetHere(choice) {
+  if (!lastData) return false
+  const action = choice.action
+  switch (action?.type) {
+    case 'ask':
+      return paletteAsks().some((entry) => needsEntryId(entry) === action.id)
+    case 'item': {
+      const here = launcherRecordHere(action.id)
+      // an ask answered, closed or set aside elsewhere is no longer the ask the row named
+      if (choice.kind === 'Ask') return !!here && LAUNCHER_RECORD_KINDS[findRow(here.entity).label] === 'Ask'
+      return !!here
+    }
+    case 'session':
+      return (lastData.activity ?? []).some((row) => row.session === action.id)
+    case 'chat':
+      return (chatsView.list() ?? []).some((chat) => `${chat.tool}:${chat.id}` === action.key)
+    case 'card':
+      return (lastData.mesh?.body?.agents ?? []).some((card) => String(card.key) === action.key)
+    case 'project':
+      return railDrawn.open.some((e) => e.key === action.name)
+    case 'peek':
+      return railDrawn.closed.some((e) => e.key === action.name)
+    default:
+      return true
+  }
+}
+
+// C8, ruling 11: places, never actions
+const LAUNCHER_RECENT_KINDS = new Set(['Project', 'Ask', 'Plan', 'Archived plan', 'Session', 'Chat', 'Agent card', 'Guide'])
+const LEAVE_NEW_SESSION = 'Leave New session? What you typed is kept for next time.'
+const LEAVE_CONTINUE = 'Leave Continue here?'
+
+// The panel's `choose`: L8, L9 and ruling 16, then the row's action
+async function chooseLauncherEntry(choice, how) {
+  if (!launcherTargetHere(choice)) {
+    launcherPanel.refresh()
+    return
+  }
+  const dialog = document.querySelector('dialog.launch-dialog')
+  if (dialog && launchUi) {
+    if (launchUi.starting()) {
+      await launcherPanel.askLeave({ words: '', starting: true })
+      return
+    }
+    if (launchUi.drafts().some(([, text]) => String(text ?? '').trim())) {
+      const words = dialog.classList.contains('launch-continue') ? LEAVE_CONTINUE : LEAVE_NEW_SESSION
+      if (await launcherPanel.askLeave({ words }) !== 'go') return
+    }
+    launchUi.closeDialog()
+  }
+  // WC-4: a sheet the row opens (a guide page, the Keys sheet) gives focus back where the launcher opened
+  const from = launcherWayBack()
+  closeLauncher({ restoreFocus: false })
+  // L8: what lies under the launcher closes in today's Escape order; no close moves focus back first
+  if (higherPriorityEscapeSurfaceOpen()) {
+    if (missionDetailRowId) closeMissionDetail({ restoreFocus: false })
+    if (missionBoardId) closeMission({ restoreFocus: false })
+    if (relayOpen) closeRelay()
+    if (triageDeck) closeTriage({ restoreFocus: false })
+    keyboardUI?.close()
+  }
+  if (LAUNCHER_RECENT_KINDS.has(choice.kind)) rememberRecent(localStorage, { kind: choice.kind, id: choice.id })
+  runPaletteAction(how === 'alt' ? choice.alt : choice.action, { from })
+}
+
+// where the launcher would give focus back: its opener while connected and not inert, else #search (L5)
+function launcherWayBack() {
+  const opener = launcherOpener
+  if (opener instanceof HTMLElement && opener.isConnected && !opener.closest('[inert]')) return opener
+  return document.getElementById('search')
+}
+
+// C6: the Find row clears the project and agent filters, then opens Find under All with the query
+function findFromLauncher(query) {
+  clearProjectFilter()
+  const select = document.getElementById('agentSelect')
+  if (select && select.value !== '') {
+    select.value = ''
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  setFindQueryText(query)
+  openFind({ chip: 'all', focus: 'field' })
+}
+
+// A chat's row on Find, open and focused (no per-chat deep link exists)
+function openFindChat(key) {
+  // WC-5: a toggle naming the other tool would leave the chat off the list, so it shows every tool
+  const tool = key.slice(0, key.indexOf(':'))
+  if (chatsView.tool() !== 'all' && chatsView.tool() !== tool) chatsView.showTool('all')
+  openFind({ chip: 'chats', clearQuery: true, focus: 'list' })
+  findOpen.add(`chat:${key}`)
+  forceRender()
+  document.querySelector(`#findList > [data-find-key="${CSS.escape(`chat:${key}`)}"] > .find-row-main`)?.focus({ preventScroll: true })
+}
+
+// WC-2: a Project row lands on its mark and an Archived row on the Archived trigger, as the chip's clear does, so a
+// keyboard landing never leaves focus on body; the name tip stays away (ruling 24)
+function landOnProject(name, { archived = false } = {}) {
+  focusProjectFallback(name, { preferArchived: archived })
+  railTip?.hide()
+}
+
+// A chosen row's action, which is data (public/launcher.js Action); `from` is where a sheet it opens gives focus back
+function runPaletteAction(action, { from = null } = {}) {
+  switch (action?.type) {
+    case 'go':
+      navigateKeyboard(action.id)
+      return
+    case 'help':
+      keyboardUI?.open(from)
+      return
+    case 'ask': {
+      const entry = paletteAsks().find((candidate) => needsEntryId(candidate) === action.id)
+      // the ask in front on Home, as a click on its row opens it
+      if (entry) openAskInInbox(entry)
+      return
+    }
+    case 'item':
+      focusItem(action.id, action.source ?? null)
+      return
+    case 'session':
+      jumpToSession(action.id)
+      return
+    case 'project':
+      // what a rail mark's own click does (railRowEl, R11): it leaves Settings and keeps a chosen filter
+      closeSettings()
+      if (projectFilter !== action.name) {
+        projectFilter = action.name
+        resetPaging()
+        forceRender()
+        requestHistoryPaint()
       }
-      const option = document.createElement('div')
-      option.id = `search-result-${index}`
-      option.className = 'search-result'
-      option.setAttribute('role', 'option')
-      option.setAttribute('aria-selected', 'false')
-      option.tabIndex = -1
-      option.dataset.searchTarget = result.targetId
-      searchResultContent(option, result)
-      option.addEventListener('pointerdown', (event) => event.preventDefault())
-      option.addEventListener('pointermove', () => setSearchActive(index))
-      option.addEventListener('click', () => activateSearchResult(index))
-      group?.appendChild(option)
-    }
+      landOnProject(action.name)
+      return
+    case 'peek':
+      closeSettings()
+      projectFilter = action.name
+      resetPaging()
+      forceRender()
+      requestHistoryPaint()
+      landOnProject(action.name, { archived: true })
+      return
+    case 'reopen':
+      if (viewKind() !== 'guest') reopenProjectAction(action.name, { focusProject: true })
+      return
+    case 'chat':
+      openFindChat(action.key)
+      return
+    case 'card':
+      openMeshAgent(action.key, action.name, { focus: true })
+      return
+    case 'guide':
+      if (action.id === 'logs' || action.id === 'told') openHelp(action.id)
+      else guideSheet?.open(action.id, from)
+      return
+    case 'find':
+      findFromLauncher(action.query)
   }
-  finishSearchUpdate()
-  if (status) {
-    status.textContent = searchStatusText(searchResultCache, query)
-  }
-  const preservedIndex = previousActiveKey
-    ? searchResultCache.findIndex((result) => result.key === previousActiveKey)
-    : -1
-  setSearchActive(preservedIndex >= 0 ? preservedIndex : 0)
 }
+
+// L2: the one key owner, a document capture listener registered just before initKeys(), so it runs before
+// keyboard-ui's. ⌘K or Ctrl K toggles; / opens outside a field; while the launcher is open every key aimed inside
+// it stops there.
+function initLauncher() {
+  launcherPanel = createLauncherPanel({
+    documentRef: document, model: launcherModel, choose: chooseLauncherEntry, requestHistory, onClose: launcherClosed,
+  })
+  const onClick = (event) => {
+    if (event.target instanceof Element && event.target.closest('#search')) openLauncher()
+  }
+  const onKey = (event) => {
+    if (event.isComposing || event.keyCode === 229) return
+    const open = launcherOpen()
+    if (open && event.target instanceof Node && document.getElementById('launcher')?.contains(event.target)) {
+      if (isCommandK(event)) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        if (!event.repeat) closeLauncher()
+        return
+      }
+      launcherPanel.onKey(event)
+      event.stopImmediatePropagation()
+      return
+    }
+    if (isCommandK(event)) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (event.repeat) return
+      if (open) closeLauncher()
+      else openLauncher()
+      return
+    }
+    if (open || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
+    const target = event.target
+    if (target instanceof Element && (target.closest('input, textarea, select') || target.isContentEditable)) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    openLauncher()
+  }
+  // one key owner per document: a later page on the same document (a test's next boot) retires this one's listeners
+  document.dispatchEvent(new Event('agent-inbox-launcher'))
+  document.addEventListener('agent-inbox-launcher', () => {
+    document.removeEventListener('keydown', onKey, true)
+    document.removeEventListener('click', onClick)
+    document.removeEventListener('focusin', onFocus)
+  }, { once: true })
+  // #233: back in the foreground, the field focused again reads what the query waits on
+  const onFocus = (event) => {
+    if (event.target instanceof Node && document.getElementById('launcher')?.contains(event.target) && searchInUse()) requestHistory()
+  }
+  document.addEventListener('keydown', onKey, true)
+  document.addEventListener('click', onClick)
+  document.addEventListener('focusin', onFocus)
+}
+
+const isCommandK = (event) => event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey
 
 let bootFocusDone = false
 // the hash focusItem just wrote for a way in that keeps the person's lens (Home's "Plan" button)
@@ -2738,12 +2884,10 @@ function navigationKey() {
 }
 
 // Search covers every project, all of History and every archived plan while it
-// is in use: open results, a pending query, or a query focused in an active
-// window. Text left in a closed box, or in a background window that still
-// remembers focus on it (#233), waits for the human to return to it.
+// is in use: while the launcher is open with a query typed, in an active window. A
+// launcher left open in a background window (#233) waits for the person to return.
 function searchInUse() {
-  const input = document.getElementById('search')
-  return Boolean(input?.value.trim() && (searchIndexOpen || searchTimer || activeFocusElement() === input))
+  return launcherOpen() && document.hasFocus() && launcherPanel.query().trim() !== ''
 }
 
 // The Live sessions the project and agent filters show the Dashboard.
@@ -3942,7 +4086,7 @@ function jumpToSession(session) {
   agentFilter = null
   closeFrontAsk()
   focusSession = session
-  resetSearch()
+  closeLauncher({ restoreFocus: false })
   selectTab('dashboard', { paint: false, open: false })
   forceRender()
   // An explicit entry point (#184). Defensive: ⌘K lists results only once the
@@ -4485,7 +4629,7 @@ function openAskInInbox(entry) {
   agentFilter = null
   actionFilter = 'all'
   changedOnly = false
-  resetSearch()
+  closeLauncher({ restoreFocus: false })
   selectTab('dashboard', { paint: false })
   // a protected id, so the first page always holds it, however far down the list sorts it
   selectedId = id
@@ -4690,7 +4834,7 @@ function paintTabCounts(g, boards) {
 }
 
 function paintEditableSurfaces({ agents, g, boards, archived, dashboard, paintAllPanes }) {
-  renderSearchResults()
+  if (launcherOpen()) launcherPanel.refresh()
   renderClosedBanner()
   renderAgentSelect(agents)
   renderDashboard(dashboard)
@@ -7213,17 +7357,11 @@ function paintDisc(el, className, project, { read = false } = {}) {
 }
 
 // ── closed projects (issue #32) ─────────────────────────────────────────────
-// The Archived popover's open state lives out here for the same reason
-// staleFoldOpen does: the 3s poll rebuilds the rail, and a popover drawn only in
-// the DOM would silently shut under the human mid-read.
-let closedFoldOpen = false
-// the archived entries renderRail last drew, which the popover lists when it opens
-let archivedDrawn = null
+// the marks and the archived entries renderRail last drew: the launcher's Project and Archived project rows read
+// them, so the Archived group's count is the trigger's (release 4)
+let railDrawn = { open: [], closed: [] }
 // the project the rail was last drawn for (R12: a changed choice scrolls its mark into view)
 let railDrawnFilter
-// #rail's scroll as the person left it, or as renderRail wrote it back
-let railKeptScrollTop = 0
-let restoringRailFocus = false
 // the one name tip of the rail (R9), installed at init
 let railTip = null
 // R14: the Archived trigger's 20 px icon, a box with a lid
@@ -7356,34 +7494,6 @@ function higherPriorityEscapeSurfaceOpen() {
   )
 }
 
-// R14, Y7: the Archived popover opens by its trigger alone and shuts on a press or focus outside
-// the trigger and the popover, on Escape (focus goes back to the trigger) and when #rail scrolls.
-// The rail is the same at every width, so none of this asks how wide the window is.
-function initArchivedPopover() {
-  const insideArchived = (target) => target instanceof Node && !!document.getElementById('railArchived')?.contains(target)
-  for (const type of ['pointerdown', 'focusin']) document.addEventListener(type, (event) => {
-    if (restoringRailFocus || !closedFoldOpen || insideArchived(event.target)) return
-    setClosedProjectsOpen(false)
-  })
-  // in the capture phase: the open popover sits over the page, so its Escape comes before the
-  // page's own (the ask in front on a wide window takes Escape too); a dialog or Settings keeps theirs
-  document.addEventListener('keydown', (event) => {
-    if (event.defaultPrevented || nativeKeyOwner(event)) return
-    if (event.key !== 'Escape' || !closedFoldOpen || !document.getElementById('closedProjectsPopover')) return
-    if (higherPriorityEscapeSurfaceOpen()) return
-    event.preventDefault()
-    event.stopImmediatePropagation()
-    setClosedProjectsOpen(false, { restoreFocus: true })
-  }, true)
-  const rail = document.getElementById('rail')
-  rail?.addEventListener('scroll', () => {
-    // renderRail writing the scroll back across a rebuild is not the person scrolling
-    if (rail.scrollTop === railKeptScrollTop) return
-    railKeptScrollTop = rail.scrollTop
-    if (closedFoldOpen) setClosedProjectsOpen(false)
-  })
-}
-
 // T6, R11: the bar's chip is the one way back to every project
 function initProjectChip() {
   document.querySelector('#projectChip .project-chip-clear')?.addEventListener('click', clearProjectFilter)
@@ -7413,7 +7523,7 @@ function railActionEl(e) {
   // interpolated into innerHTML
   a.setAttribute('aria-label', `Archive project ${e.label}`)
   a.title = `Archive ${e.label}: it comes back the moment an agent flags into it`
-  // R18: archiving leaves the Archived popover as it was, and focus goes to its trigger
+  // R18: archiving opens nothing, and focus goes to the Archived trigger
   a.addEventListener('click', () => closeProjectAction(e.key, { focusArchived: true }))
   return a
 }
@@ -7558,15 +7668,7 @@ function focusProjectFallback(project, { preferArchived = false } = {}) {
   return !!fallbackTab
 }
 
-function focusArchivedProjectControl(project) {
-  const escaped = CSS.escape(project)
-  const peek = document.querySelector(
-    `#closedProjectsPopover [data-project="${escaped}"] .closed-project-peek`,
-  )
-  if (peek instanceof HTMLElement) {
-    peek.focus()
-    return true
-  }
+function focusArchivedProjectControl() {
   const trigger = document.getElementById('closedProjectsTrigger')
   if (trigger) {
     trigger.focus()
@@ -7583,10 +7685,7 @@ function projectMutationOwnsFocus(selector, generation) {
 
 function projectFocusControl(target) {
   if (!(target instanceof Element)) return null
-  return target.closest(
-    '#closedProjectsTrigger, '
-    + '.closed-project-reopen, .closed-project-peek, .rail-close, .rail-tab',
-  )
+  return target.closest('#closedProjectsTrigger, .rail-close, .rail-tab')
 }
 
 function projectFocusState(target) {
@@ -7599,8 +7698,6 @@ function projectFocusState(target) {
     ?? control.closest('.rail-row')?.querySelector('[data-project]')
   const project = projectControl?.dataset.project
   if (!project) return null
-  if (control.classList.contains('closed-project-reopen')) return { kind: 'reopen', project }
-  if (control.classList.contains('closed-project-peek')) return { kind: 'peek', project }
   if (control.classList.contains('rail-close')) return { kind: 'archive', project }
   if (control.classList.contains('rail-tab')) return { kind: 'tab', project }
   return null
@@ -7621,22 +7718,13 @@ function restoreProjectFocus(state) {
   }
   const project = CSS.escape(state.project)
   const selector = {
-    reopen: `#closedProjectsPopover [data-project="${project}"] .closed-project-reopen`,
-    peek: `#closedProjectsPopover [data-project="${project}"] .closed-project-peek`,
     archive: `#rail [data-project="${project}"] + .rail-close`,
     tab: `#rail .rail-tab[data-project="${project}"]`,
   }[state.kind]
   let target = document.querySelector(selector)
   if (target && !projectControlIsOperable(target)) target = null
-  if ((state.kind === 'reopen' || state.kind === 'peek') && !target) {
-    target = document.querySelector(`#rail .rail-tab[data-project="${project}"]`)
-  }
-  // a mark whose project was archived: its row in the open popover, else the Archived trigger
-  if (
-    (state.kind === 'tab' || state.kind === 'archive' || state.kind === 'reopen' || state.kind === 'peek')
-    && !target
-    && closedSet().has(state.project)
-  ) {
+  // a mark whose project was archived: the Archived trigger
+  if ((state.kind === 'tab' || state.kind === 'archive') && !target && closedSet().has(state.project)) {
     if (state.kind === 'archive') {
       const trigger = document.getElementById('closedProjectsTrigger')
       if (trigger) {
@@ -7644,13 +7732,12 @@ function restoreProjectFocus(state) {
         return
       }
     }
-    if (!focusArchivedProjectControl(state.project)) focusProjectFallback(state.project)
+    if (!focusArchivedProjectControl()) focusProjectFallback(state.project)
     return
   }
-  if ((state.kind === 'tab' || state.kind === 'reopen' || state.kind === 'peek')
-    && target?.classList.contains('rail-tab')) {
-    // the mark that had focus gets it back where it is; a reopen or a peek lands on its mark
-    if (!promoteProjectTab(`#rail .rail-tab[data-project="${project}"]`, { scroll: state.kind !== 'tab' })) {
+  if (state.kind === 'tab' && target?.classList.contains('rail-tab')) {
+    // the mark that had focus gets it back where it is, the rail not scrolled
+    if (!promoteProjectTab(`#rail .rail-tab[data-project="${project}"]`, { scroll: false })) {
       focusProjectFallback(state.project, { preferArchived: closedSet().has(state.project) })
     }
     return
@@ -7663,97 +7750,16 @@ function restoreProjectFocus(state) {
   target.focus(state.kind === 'archive' ? { preventScroll: true } : undefined)
 }
 
-// The popover is drawn from the entries renderRail last drew, right after its trigger, and
-// placed beside it: its top at the trigger's, its bottom kept above the 48 px slot (F11).
-function setClosedProjectsOpen(open, { restoreFocus = false } = {}) {
-  closedFoldOpen = !!open
-  // R9: the trigger's tip goes as the popover opens or shuts; it would cover the popover's top,
-  // and the popover's capture Escape stops the key before the tip's own Escape sees it
-  railTip?.hide()
-  const trigger = document.getElementById('closedProjectsTrigger')
-  trigger?.setAttribute('aria-expanded', String(closedFoldOpen))
-  document.getElementById('closedProjectsPopover')?.remove()
-  if (closedFoldOpen && trigger && archivedDrawn) {
-    const popover = closedProjectsPopoverEl(archivedDrawn.entries, archivedDrawn.count)
-    trigger.after(popover)
-    placeArchivedPopover(popover, trigger)
-  }
-  if (restoreFocus) trigger?.focus()
-}
-
-function placeArchivedPopover(popover, trigger) {
-  const top = trigger.getBoundingClientRect().top
-  const lowest = window.innerHeight - 48 - popover.offsetHeight
-  popover.style.top = `${Math.max(0, Math.min(top, lowest))}px`
-}
-
-function closedProjectEntryEl(entry) {
-  const row = document.createElement('div')
-  row.className = 'closed-project-entry'
-  row.dataset.project = entry.key
-
-  const peek = document.createElement('button')
-  peek.type = 'button'
-  peek.className = 'closed-project-peek'
-  peek.setAttribute('aria-label', `View archived project ${entry.label}`)
-  peek.setAttribute('aria-pressed', String(projectFilter === entry.key))
-
-  const dot = document.createElement('span')
-  paintDisc(dot, 'rail-dot', entry.unknown ? null : entry.key, { read: true })
-  const name = document.createElement('span')
-  name.className = 'closed-project-name'
-  name.textContent = railLabel(entry.label, 'narrow')
-  name.title = entry.label
-  const badge = document.createElement('span')
-  badge.className = 'rail-badge'
-  badge.textContent = entry.total ? String(entry.total) : ''
-  badge.hidden = !entry.total
-  badge.title = `${entry.total} waiting on you`
-  peek.append(dot, name, badge)
-  peek.addEventListener('click', () => {
-    closeSettings()
-    // R18: a peek leaves the popover as it was
-    projectFilter = entry.key
-    resetPaging()
-    forceRender()
-    requestHistoryPaint()
-  })
-
-  const reopen = document.createElement('button')
-  reopen.type = 'button'
-  reopen.className = 'closed-project-reopen'
-  reopen.textContent = 'Reopen'
-  reopen.setAttribute('aria-label', `Reopen project ${entry.label}`)
-  reopen.addEventListener('click', () => reopenProjectAction(entry.key, { focusProject: true }))
-  row.append(peek, reopen)
-  return row
-}
-
-function closedProjectsPopoverEl(entries, count) {
-  const popover = document.createElement('div')
-  popover.id = 'closedProjectsPopover'
-  popover.className = 'closed-projects-popover'
-  popover.setAttribute('role', 'region')
-  popover.setAttribute('aria-label', 'Archived projects')
-  const heading = document.createElement('div')
-  heading.className = 'closed-projects-heading'
-  heading.textContent = `Archived projects · ${count}`
-  popover.appendChild(heading)
-  for (const entry of entries) popover.appendChild(closedProjectEntryEl(entry))
-  return popover
-}
-
 // R14: the Archived trigger, an icon with a grey count of archived projects; its words are said
-// and shown in the tip, never drawn
-function closedProjectsControl(count, suppressed, open, soleProject = null) {
+// and shown in the tip, never drawn. Release 4: it opens the launcher's Archived projects group.
+function closedProjectsControl(count, suppressed, soleProject = null) {
   const trigger = document.createElement('button')
   trigger.id = 'closedProjectsTrigger'
   trigger.type = 'button'
   trigger.className = 'closed-projects-trigger'
   // Y6: F's code at its bottom left, in the rail's gutter, as on every rail item (key-hints.js)
   trigger.setAttribute('data-key-hint-gutter', '')
-  trigger.setAttribute('aria-expanded', String(open))
-  trigger.setAttribute('aria-controls', 'closedProjectsPopover')
+  trigger.setAttribute('aria-haspopup', 'dialog')
   if (soleProject) trigger.dataset.project = soleProject
   const words = suppressed
     ? `Archived (${count}), ${suppressed} item${suppressed === 1 ? '' : 's'} muted`
@@ -7765,7 +7771,7 @@ function closedProjectsControl(count, suppressed, open, soleProject = null) {
   badge.className = 'rail-badge'
   badge.textContent = String(count)
   trigger.appendChild(badge)
-  trigger.addEventListener('click', () => setClosedProjectsOpen(!closedFoldOpen))
+  trigger.addEventListener('click', () => openLauncher({ group: 'archived' }))
   return trigger
 }
 
@@ -7810,6 +7816,7 @@ function renderRail() {
   const archivedHost = document.getElementById('railArchived')
   // R13: no marks until the version read has said whose page this is
   if (!versionSettled) {
+    railDrawn = { open: [], closed: [] }
     host.replaceChildren()
     archivedHost?.replaceChildren()
     delete host.dataset.sig
@@ -7828,10 +7835,10 @@ function renderRail() {
   if (projectFilter && !projects.includes(projectFilter)) {
     projectFilter = null
   }
-  // unsuppressed on purpose (see countsByProject in attention.js): the popover
-  // relocates a closed project's number, it never destroys it. #787: each record
-  // counts by its own Mac's closed set, marks taking the open ones and the
-  // popover the closed ones, so in All a name can have both a mark and an archived row
+  // unsuppressed on purpose (see countsByProject in attention.js): the launcher's
+  // Archived rows relocate a closed project's number, they never destroy it. #787:
+  // each record counts by its own Mac's closed set, marks taking the open ones and the
+  // Archived rows the closed ones, so in All a name can have both a mark and an archived row
   const closedNames = closedSet()
   const items = countedItems()
   const boards = countedBoards()
@@ -7844,15 +7851,13 @@ function renderRail() {
   const closed = projects.filter((name) => named.closed.includes(name) || holds(mutedCounts, name))
   const entries = railEntries(open, counts)
   const closedEntries = closedRailEntries(closed, mutedCounts)
+  railDrawn = { open: entries, closed: closedEntries }
   const closedSuppressed = suppressedTotal(closedEntries)
-  // R18: only the trigger and the popover's own closes change whether it is open
-  if (!closed.length) closedFoldOpen = false
-  const foldOpen = !!closed.length && closedFoldOpen
   // the theme stays in the signature, so a theme switch an idle page held back still rebuilds it (#298)
   const th = themeName()
   // each drawn row's slot, so a slot another window changed or a repair moved repaints the rail
   const slotOf = (e, read) => e.unknown ? '' : pcolor(e.key, { read }).slot
-  const sig = JSON.stringify([closedEntries, foldOpen,
+  const sig = JSON.stringify([closedEntries,
     entries,
     entries.map((e) => slotOf(e, false)),
     closedEntries.map((e) => slotOf(e, true)),
@@ -7872,16 +7877,9 @@ function renderRail() {
   host.innerHTML = ''
   for (const e of entries) host.appendChild(railRowEl(e))
   host.scrollTop = scrollTop
-  archivedDrawn = closed.length ? { entries: closedEntries, count: closed.length } : null
   archivedHost?.replaceChildren()
   if (closed.length && archivedHost) {
-    const trigger = closedProjectsControl(closed.length, closedSuppressed, foldOpen, closed.length === 1 ? closed[0] : null)
-    archivedHost.appendChild(trigger)
-    if (foldOpen) {
-      const popover = closedProjectsPopoverEl(closedEntries, closed.length)
-      trigger.after(popover)
-      placeArchivedPopover(popover, trigger)
-    }
+    archivedHost.appendChild(closedProjectsControl(closed.length, closedSuppressed, closed.length === 1 ? closed[0] : null))
   }
   // roving tablist (spec §13): exactly one project tab is tabbable
   const tabs = [...host.querySelectorAll('.rail-tab')]
@@ -7895,13 +7893,7 @@ function renderRail() {
   // R12: the chosen mark comes into view when the choice changed, never on a poll
   if (projectFilter !== railDrawnFilter) host.querySelector('.rail-tab[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   railDrawnFilter = projectFilter
-  railKeptScrollTop = host.scrollTop
-  restoringRailFocus = true
-  try {
-    restoreProjectFocus(focusState)
-  } finally {
-    restoringRailFocus = false
-  }
+  restoreProjectFocus(focusState)
 }
 
 // T6: the bar's chip names the chosen project while one is chosen. Its disc keeps one letter
@@ -8007,10 +7999,6 @@ function showPanel(id, { here = false } = {}) {
   document.body.classList.toggle('settings-open', id === 'setup')
   if (id !== 'setup') guideSheet?.settingsClosed()
   paintPageHeading(id)
-  // UX pass, slice 4: on Find its own field stands in for the top bar's search; the bar still
-  // names the page (T4)
-  const topSearch = document.querySelector('#topbar .floating-search')
-  if (topSearch) topSearch.hidden = id === 'find'
   syncAskFront()
   if (closingSettings) {
     // Settings is a long page that opened at the top: the page it covered gets its own scroll back,
@@ -10100,18 +10088,6 @@ function endFindStay() {
   findPainted = []
 }
 
-// ⌘K's commands typed in Find's field: their rows lead the list, as in the top bar.
-function findCommandRows(query, rows) {
-  const actions = paletteResults(query, paletteTargets(), fuzzySearch).map((result) => ({
-    key: `action:${result.key}`, id: result.key, type: 'action', label: result.kind, action: 'run', title: result.title,
-    project: '', stamp: null, open: false, entity: null, palette: result.action,
-    extra: result.context ? { kind: 'text', text: result.context, full: result.context } : null,
-  }))
-  const suggests = actions[0]?.palette.type === 'command'
-  const openLeads = rows[0]?.open && (rows[0].type === 'ask' || rows[0].type === 'answer')
-  return suggests && openLeads ? { lead: [], tail: actions } : { lead: actions, tail: [] }
-}
-
 function findModel() {
   const query = findSettled.trim()
   const needs = findNeeds()
@@ -10146,7 +10122,7 @@ function findModel() {
     const entity = [...(lastData.g.needsYou ?? []).flatMap((group) => group.items ?? []), ...(lastData.g.notes ?? []).flatMap((group) => group.items ?? []), ...(lastData.g.done ?? [])].find((item) => item.id === id)
     if (entity) rows.unshift(findRow(entity, { nowMs: Date.now() }))
   }
-  return { query, rows, cut, older, waiting, commands: query ? findCommandRows(query, rows) : { lead: [], tail: [] }, data }
+  return { query, rows, cut, older, waiting, data }
 }
 
 function findWaitText() {
@@ -10519,7 +10495,7 @@ function renderFind() {
   for (const row of rows.slice(shown.find)) if (findOpen.has(row.key)) extra.add(row.key)
   const beyond = rows.slice(shown.find).filter((row) => extra.has(row.key))
   const listed = [...page, ...beyond]
-  const drawn = [...model.commands.lead, ...listed, ...model.commands.tail]
+  const drawn = listed
   findRowsByKey = new Map(drawn.map((row) => [row.key, row]))
   reconcileFindList(list, drawn, nowMs)
   for (const key of [...findDomIds.keys()]) if (!findRowsByKey.has(key)) findDomIds.delete(key)
@@ -10661,10 +10637,6 @@ function pressFindRow(key, { enter = false } = {}) {
   const row = findRowsByKey.get(key)
   if (!row || findStale) return
   findActiveKey = key
-  if (row.action === 'run') {
-    runPaletteAction(row.palette, findField())
-    return
-  }
   if (row.action === 'home') {
     focusItem(row.id, row.source ?? null)
     return
@@ -10721,14 +10693,10 @@ function focusFindField({ select = false } = {}) {
   if (select) input.select()
 }
 
-// Entering Find: the top bar's text moves into Find's empty field, and the unread notes are
-// snapshotted so their New marks hold until the person leaves.
+// Entering Find: an open launcher closes, and the unread notes are snapshotted so their New marks
+// hold until the person leaves.
 function enterFind() {
-  const top = document.getElementById('search')
-  if (top?.value.trim() && !findQuery.trim()) {
-    setFindQueryText(top.value)
-    resetSearch()
-  } else closeSearchResults()
+  closeLauncher({ restoreFocus: false })
   endFindStay()
   findHistoryPinned = false
   // over every project, closed ones included, so a lens change on Find still shows the right marks
@@ -11972,7 +11940,7 @@ function requestDraftRecovery(target = draftRecoveryTarget) {
     agentFilter = null
     actionFilter = 'all'
     changedOnly = false
-    resetSearch()
+    closeLauncher({ restoreFocus: false })
     setOpenRow(target.rowId)
     selectRow(target.rowId)
   }
@@ -13715,7 +13683,7 @@ function rowInPlaceOf(id, order, els) {
 // keypress — for a screen-reader user that reads as random flakiness, not a
 // clean failure. `focusIt` is true only when focus was already inside the
 // list before the rebuild (see `hadListFocus` in renderNeedsYou) — otherwise
-// this would steal focus from the search box or a draft input on every poll.
+// this would steal focus from Find's field or a draft input on every poll.
 // `order`: the list's ids before the rebuild; a selected row that left hands the
 // selection to the row that took its place, never to the top of the list.
 function restoreRowSelection(focusIt, order) {
@@ -13827,7 +13795,7 @@ function runIntent(intent) {
       if (it && !isLaunchAskItem(it)) press(it.id, 'resolve', () => act(it.id, 'resolve')) // deck-aware target — never a bare selectedId
       return
     case 'search':
-      focusSearch()
+      openLauncher()
       return
     case 'blur':
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur()
@@ -13847,17 +13815,6 @@ function runIntent(intent) {
       openTriage() // the Now strip's button is gone (Task 6) — 't' is the deck's door now
       return
   }
-}
-
-function focusSearch(selectText = false) {
-  // on Find the top bar's search is not drawn: ⌘K and / focus Find's own field
-  if (activeTab === 'find' && !settingsOpen()) {
-    focusFindField({ select: selectText })
-    return
-  }
-  const search = document.getElementById('search')
-  search.focus()
-  if (selectText) search.select()
 }
 
 function keyboardScope() {
@@ -13949,12 +13906,6 @@ function initKeys() {
       && (e.key === 'Escape'
         || /^[1-4]$/.test(e.key)
         || ['j', 'k', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key))
-    if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
-      e.preventDefault()
-      if (higherPriorityEscapeSurfaceOpen()) return
-      focusSearch(true)
-      return
-    }
     if (!triageOwnsKey && nativeKeyOwner(e)) return
     if (e.key === ',' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
       e.preventDefault()
@@ -14267,7 +14218,6 @@ async function closeProjectAction(name, { focusArchived = false } = {}) {
 async function reopenProjectAction(name, { focusProject = false } = {}) {
   const generation = beginProjectMutation(name, false)
   const projectSelector = `#rail .rail-tab[data-project="${CSS.escape(name)}"]`
-  if (focusProject) closedFoldOpen = false
   forceRender()
   if (focusProject) {
     focusProjectTab(projectSelector, generation)
@@ -14301,86 +14251,6 @@ async function reopenProjectAction(name, { focusProject = false } = {}) {
   if (restoreFocus && projectMutationOwnsFocus(projectSelector, generation)) {
     focusProjectTab(projectSelector, generation)
   }
-}
-
-// Search is a combobox over the loaded workspace index. It never mutates the
-// queue or its badges; selection reuses the same deep-link path as notifications.
-function initSearch() {
-  const input = document.getElementById('search')
-  const dock = input.closest('.floating-search')
-  input.addEventListener('input', () => {
-    if (searchTimer) {
-      clearTimeout(searchTimer)
-      searchTimer = null
-    }
-    const value = input.value
-    if (!value.trim()) {
-      resetSearch()
-      return
-    }
-    // a trailing space turns a command's name into the command (#307): only
-    // that edit counts among trim-equivalent ones
-    const queryChanged = searchQuery.trim() !== value.trim() || commandShape(searchQuery) !== commandShape(value)
-    if (!queryChanged) {
-      finishSearchUpdate()
-      setSearchActive(searchActiveIndex)
-      return
-    }
-    beginSearchUpdate()
-    searchTimer = setTimeout(() => {
-      searchTimer = null
-      searchQuery = value
-      searchIndexOpen = true
-      searchActiveIndex = -1
-      renderSearchResults()
-    }, 120)
-    // Issue #184: overlap reading the closed history the page omits with the debounce.
-    requestHistory()
-  })
-  input.addEventListener('focus', () => {
-    const value = input.value.trim()
-    if (!value || searchIndexOpen) return
-    searchQuery = input.value
-    searchIndexOpen = true
-    renderSearchResults()
-    requestHistory()
-  })
-  input.addEventListener('keydown', (event) => {
-    if (event.isComposing) {
-      event.stopPropagation()
-      return
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      resetSearch({ blur: true })
-      return
-    }
-    if (!searchIndexOpen || searchUpdating || !searchResultCache.length) return
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault()
-      event.stopPropagation()
-      const delta = event.key === 'ArrowDown' ? 1 : -1
-      const start = searchActiveIndex < 0 ? (delta > 0 ? -1 : 0) : searchActiveIndex
-      setSearchActive((start + delta + searchResultCache.length) % searchResultCache.length)
-      return
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      event.stopPropagation()
-      activateSearchResult(searchActiveIndex < 0 ? 0 : searchActiveIndex)
-    }
-  })
-  dock?.addEventListener('focusout', (event) => {
-    if (event.relatedTarget instanceof Node && dock.contains(event.relatedTarget)) return
-    closeSearchResults()
-  })
-  document.addEventListener('pointerdown', (event) => {
-    if (!searchIndexOpen && !searchTimer) return
-    if (event.target instanceof Node && dock?.contains(event.target)) return
-    closeSearchResults()
-    if (document.activeElement === input) input.blur()
-  }, true)
 }
 
 // ── Agents (#197 part 2; Settings in groups) ─────────────────────────────────
@@ -15524,9 +15394,9 @@ hubStrip = installHubStrip({
 // ── init ────────────────────────────────────────────────────────────────────
 // Canonical order for the finished app; later tasks add their one line at the
 // slot named here and never rewrite this block:
-//   initTabs → initTriage → initRelay → initMission → initSearch →
-//   initResponsive → initPaneResizers → initArchivedPopover → initProjectChip → installRailTip →
-//   initKeys (Task 17) → initFocusHash (Task 17) → initStagedFlush →
+//   initTabs → initTriage → initRelay → initMission → initFind →
+//   initResponsive → initPaneResizers → initProjectChip → installRailTip →
+//   initLauncher (release 4: its key listener runs before initKeys') → initKeys (Task 17) → initFocusHash (Task 17) → initStagedFlush →
 //   initDraftPersistence (#279) → initPressGuard (#38) → initScrollGuard → initIdleFrame (#298) → initAgentSelect →
 //   initStructuredTextCopy → initLinkOpening → initCopyOnSelect → initViewPreferences → initGear → initSessionsIndicator →
 //   initLaunches (#412 step 3) → renderSetup → load →
@@ -15535,13 +15405,12 @@ initTabs()
 initTriage()
 initRelay()
 initMission()
-initSearch()
 initFind()
 initResponsive()
 initPaneResizers()
-initArchivedPopover()
 initProjectChip()
 railTip = installRailTip({ rail: document.querySelector('.sidebar-shell'), tip: document.getElementById('railTip') })
+initLauncher()
 initKeys()
 initFocusHash()
 initStagedFlush()

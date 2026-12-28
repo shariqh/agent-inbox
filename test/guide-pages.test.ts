@@ -220,10 +220,29 @@ describe('guide pages', () => {
     const { GUIDE_PAGES } = await import('../public/guide-pages.js')
     expect(GUIDE_PAGES.map((page: { id: string }) => page.id)).toEqual([...GUIDE_ORDER])
     expect(Object.isFrozen(GUIDE_PAGES)).toBe(true)
-    for (const page of GUIDE_PAGES as { id: string; title: string; summary: string; markdown: string }[]) {
+    for (const page of GUIDE_PAGES as readonly { id: string; title: string; summary: string; markdown: string }[]) {
       expect(page.markdown).toBe(read(page.id))
       expect(page.markdown.startsWith(`# ${page.title}\n`)).toBe(true)
       expect(page.markdown).toContain(`\n\n${page.summary}\n\n## `)
     }
+  })
+
+  it('each page carries its task headings', async () => {
+    // the generated module holds one page per line, as JSON
+    const built = buildGuideModule(guideDir).split('\n').filter((line: string) => line.startsWith('  {'))
+      .map((line: string) => JSON.parse(line.trim().replace(/,$/, '')) as { id: string; headings: unknown })
+    expect(built.map((page) => page.id)).toEqual([...GUIDE_ORDER])
+    expect(built.find((page) => page.id === 'general')!.headings)
+      .toEqual(['Change how Agent Inbox looks', 'Make text bigger or smaller', 'Set copying and token counting', 'Find the keyboard shortcuts'])
+    for (const page of built) {
+      const headings = page.headings as string[]
+      expect({ id: page.id, list: Array.isArray(headings) }).toEqual({ id: page.id, list: true })
+      expect({ id: page.id, empty: headings.length === 0 }).toEqual({ id: page.id, empty: false })
+      expect(headings.every((heading) => typeof heading === 'string')).toBe(true)
+      expect(headings).not.toContain('What you should see')
+      expect(headings).not.toContain('If something’s off')
+    }
+    const { GUIDE_PAGES } = await import('../public/guide-pages.js')
+    expect(GUIDE_PAGES.every((page) => Array.isArray(page.headings))).toBe(true)
   })
 })

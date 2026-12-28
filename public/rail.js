@@ -20,8 +20,8 @@ export function railProjects({ items = [], boards = [], archived = [], activity 
 // Rail rows, one mark per project in railProjects order. `counts` is the Map
 // from countsByProject().
 //
-// issue #32: feed this the OPEN projects only; the Archived popover draws the
-// closed ones from closedRailEntries.
+// issue #32: feed this the OPEN projects only; the launcher's Archived rows draw
+// the closed ones from closedRailEntries.
 export function railEntries(projects, counts) {
   return projects.map((p) => {
     const c = counts.get(p) ?? { total: 0, escalated: 0 }
@@ -60,7 +60,7 @@ export function splitClosed(projects, closed = []) {
 }
 
 // Archived rows: the same shape as railEntries' project rows less the mark (the
-// popover keeps one letter), and NEVER escalated:
+// launcher's Archived rows keep one letter), and NEVER escalated:
 // red is an alarm, and a project the badge is deliberately ignoring must not
 // alarm. `total` is kept on purpose: the number is RELOCATED here, never
 // destroyed, which is what makes the badge suppression honest instead of silent.

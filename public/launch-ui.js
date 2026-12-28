@@ -969,6 +969,10 @@ export function createLaunchUi(deps) {
     drafts: () => (dialog && drafts.has(dialogDraft) ? [[dialogDraft, drafts.get(dialogDraft)]] : []),
     /** Whether typed text would be lost to a viewer restart's reload. A dialog's text kept after it closed holds nothing. */
     held: () => [...drafts.keys()].some((key) => (key !== 'new' && !key.startsWith('continue:')) || dialog !== null) || busy.size > 0,
+    /** Release 4 (L9): closes and removes the open New session or Continue dialog; its typed text stays in drafts for the next one. */
+    closeDialog,
+    /** Release 4 (L9): whether a start is in flight, while the launcher runs nothing. */
+    starting: () => starting !== null,
     approve,
     /** The Agents home's New session… (#454): null with the switch off. */
     newSession: () => (on()

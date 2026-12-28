@@ -155,7 +155,7 @@ describe('31.1 · changeAnswer paints the surface it just staged a draft into', 
     expect(topLevelFn('function forceRender()')).not.toMatch(/requestHistory/)
     for (const decl of [
       'async function load()', 'function renderIfIdle()', 'function render()', 'function paintAmbient()',
-      'function paintEditableSurfaces(', 'function renderSearchResults()', 'function renderFind(',
+      'function paintEditableSurfaces(', 'function renderFind(',
       'function renderRelay()', 'function renderTriage(', 'function renderMission(',
     ]) {
       expect(topLevelFn(decl), decl).not.toMatch(/requestHistoryPaint|reloadAndPaint/)

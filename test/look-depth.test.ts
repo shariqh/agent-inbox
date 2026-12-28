@@ -140,9 +140,9 @@ describe('the dead wash (M12)', () => {
 
 describe('shadows (S4, K9)', () => {
   const FLOATS = [
-    { sheet: 'flat', selector: '.search-results' }, { sheet: 'flat', selector: '.dash-ribbon-tip' },
+    { sheet: 'flat', selector: '.dash-ribbon-tip' },
     { sheet: 'flat', selector: '.keyboard-status, .selection-copy-status, .link-open-status' },
-    { sheet: 'flat', selector: '.closed-projects-popover' }, { sheet: 'flat', selector: '.rail-tip' },
+    { sheet: 'flat', selector: '.rail-tip' },
   ] as const
   it('reads no --app-shadow name', () => expect(css).not.toMatch(/--app-shadow(-popover|-overlay)?\b/))
   it.each(FLOATS)('gives every floating thing its rim and no visible border: $selector', ({ sheet, selector }) => {
@@ -208,9 +208,16 @@ describe('sheets and dialogs (S6, S7, S30, K22)', () => {
   it('squares the guide sheet', () => {
     expect(rule(flat, '.guide-sheet')).toMatch(/border: 0;[^}]*border-radius: 0;/)
   })
-  it('draws the archived popover as a menu, the same at every width (R14)', () => {
-    expect(rule(flat, '.closed-projects-popover')).toMatch(/border-radius: var\(--radius-menu\);/)
-    expect(rule(narrow, '.closed-projects-popover')).toBe('')
+  // release 4 (K4): the launcher is the frosted panel with the deep float and its rim, as the Keys sheet is
+  it('makes the launcher the frosted panel with the deep float, the same at every width', () => {
+    const body = rule(flat, '.launcher')
+    expect(body).toMatch(/background: var\(--app-launcher-panel\);/)
+    expect(body).toMatch(/border-radius: var\(--radius-panel\);/)
+    expect(body).toMatch(/(?:^|;)\s*border: 0;/)
+    expect(body).toMatch(/box-shadow: var\(--app-float\), var\(--app-rim\);/)
+    expect(body).not.toMatch(/backdrop-filter/)
+    expect(rule(narrow, '.launcher')).toBe('')
+    for (const s of ['.launcher-body', '.launcher-foot']) expect(rule(flat, s), s).toMatch(/border-top: 1px solid var\(--app-line2\);/)
   })
   it('uses no window corner any more', () => expect(css.replace(/--radius-window:[^;]*;/, '')).not.toMatch(/--radius-window/))
 })
@@ -242,7 +249,7 @@ describe('selection (S9)', () => {
 })
 
 describe('the rail (S10, K27)', () => {
-  it.each([['flat', '.tab[aria-selected="true"]'], ['flat', '.rail-tab[aria-selected="true"]'], ['flat', '.gear.active'], ['flat', '.closed-projects-trigger[aria-expanded="true"]']] as const)('lifts the current %s tab %s with the rail material and ink words', (sheet, s) => {
+  it.each([['flat', '.tab[aria-selected="true"]'], ['flat', '.rail-tab[aria-selected="true"]'], ['flat', '.gear.active']] as const)('lifts the current %s tab %s with the rail material and ink words', (sheet, s) => {
     const body = rule(sheet === 'flat' ? flat : narrow, s)
     expect(body).toMatch(/background: var\(--app-rail-current\);/)
     expect(body).toMatch(/box-shadow: var\(--app-rail-current-shadow\);/)

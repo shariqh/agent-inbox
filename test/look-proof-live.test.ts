@@ -57,7 +57,7 @@ const MIN_IDLE_MS = 2000
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
   'home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline',
-  'look-rail-few', 'look-rail-many', 'look-keys',
+  'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
@@ -149,16 +149,16 @@ const CARDS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 // look-sheets: Settings (settings), measured over its own panel, the page heading and the gear, finds nothing; so do
 // Settings at each group a press lands on and with Agents' fold open (fold), General's Guide link with the pointer on
 // it (guide-hover), its guide sheet (guide), the keyboard sheet (keys), again with the pointer on its Show keys button
-// (keys-hover), each measured alone, and, since step 11 took the pink highlight off a result, the search field and its
-// results (search). The same in every view
+// (keys-hover), each measured alone. The same in every view
 const SHEETS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
-// owner's views, the archived projects (archived): the rail's Archived popover, measured alone at both sizes since
-// release 2 (P3). Handoffs and the popover find nothing, and a guest's deck finds what the owner's does. A guest has
-// no archived project and measures Home (home), where the queue's filter buttons, left open since the Review queue,
-// fail contrast in the light theme at both sizes (the disabled Updates filter, under the kept dim of a disabled
-// button). Since step 13 the ask in front's star is a solid grey step and passes, and since step 22 the deck's reply
+// owner's views, the archived projects (archived): the launcher the rail's Archived trigger opens on its archived
+// group, measured alone at both sizes since release 4 (P2, P3). Handoffs and the launcher find nothing, and a guest's
+// deck finds what the owner's does. A guest has no archived project and measures Home (home), where the queue's filter
+// buttons, left open since the Review queue, fail contrast in the light theme at both sizes (the disabled Updates
+// filter, under the kept dim of a disabled button); then it opens the launcher by its key and finds no Reopen. Since
+// step 13 the ask in front's star is a solid grey step and passes, and since step 22 the deck's reply
 // field counts its border and is not clipped
 const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
 const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
@@ -192,11 +192,15 @@ const EMPTY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 // look-offline: the offline page (offline) finds nothing
 const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // release 2's frame: look-rail-few (three marks: the tip, the chip, every project again), look-rail-many (fifteen marks,
-// the rail scrolled, the last mark chosen and the Archived popover) and look-keys (each G key, F and ?) find nothing.
-// A finding the frame causes is fixed in the frame, never listed here
+// the rail scrolled, the last mark chosen and, since release 4, the archived projects in the launcher) and look-keys
+// (each G key, F and ?) find nothing. A finding the frame causes is fixed in the frame, never listed here
 const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 const KEYS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// release 4: look-launcher (the launcher empty, with the second tile chosen, with results, over the archived projects
+// and asking before it leaves New session, each measured alone) finds nothing. A finding the launcher causes is fixed
+// in the page, never listed here
+const LAUNCHER: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', () => HOME),
@@ -212,6 +216,7 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('look-rail-few', () => RAIL_FEW),
   ...listsOf('look-rail-many', () => RAIL_MANY),
   ...listsOf('look-keys', () => KEYS),
+  ...listsOf('look-launcher', () => LAUNCHER),
 }
 
 /** Each combination's list in TODAY; a combination with none fails here, before its run starts. */

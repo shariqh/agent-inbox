@@ -107,21 +107,18 @@ describe('answered card layering', () => {
 })
 
 describe('workspace search layering', () => {
-  it('raises only an open-results topbar above inspector handles but below dialogs', async () => {
+  it('the launcher is a modal dialog above the topbar, and the topbar keeps its layer (release 4)', async () => {
     await boardWithBlockedRow()
     const topbar = document.getElementById('topbar')!
-    const results = document.getElementById('searchResults')!
-    const layer = (selector: string) => Number(getComputedStyle(document.querySelector(selector)!).zIndex)
     expect(getComputedStyle(topbar).zIndex).toBe('20')
 
-    results.hidden = false
-    expect(getComputedStyle(topbar).zIndex).toBe('45')
-    expect(layer('#topbar')).toBeGreaterThan(layer('.pane-resizer'))
-    expect(layer('#topbar')).toBeLessThan(layer('#relaybox'))
-    expect(layer('#topbar')).toBeLessThan(layer('#missionbox'))
-    expect(layer('#topbar')).toBeLessThan(layer('#lightbox'))
-
-    results.hidden = true
+    ;(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }))
+    const launcher = document.getElementById('launcher')!
+    // a modal dialog in the top layer, outside the topbar: the bar is not raised for it
+    expect(launcher.tagName).toBe('DIALOG')
+    expect(launcher.getAttribute('aria-modal')).toBe('true')
+    expect(document.body.lastElementChild).toBe(launcher)
+    expect(topbar.contains(document.getElementById('searchResults'))).toBe(false)
     expect(getComputedStyle(topbar).zIndex).toBe('20')
   })
 
@@ -172,7 +169,7 @@ describe('workspace search layering', () => {
 })
 
 describe('Settings dims the rail (F15)', () => {
-  it('dims the Archived trigger, never the box its popover opens in', async () => {
+  it('dims the Archived trigger, never the launcher it opens', async () => {
     db = freshDb()
     insertItem(db, { ...AGENT, project: 'garden', kind: 'question', title: 'garden question' })
     insertItem(db, { ...AGENT, project: 'cellar', kind: 'question', title: 'cellar question' })
@@ -183,11 +180,12 @@ describe('Settings dims the rail (F15)', () => {
     click(document.getElementById('closedProjectsTrigger'))
     await settle()
     expect(document.body.classList.contains('settings-open')).toBe(true)
-    const popover = document.getElementById('closedProjectsPopover')
-    expect(popover).not.toBeNull()
-    // opacity multiplies down: a dimmed host would draw the popover at 32% too
+    const launcher = document.getElementById('launcher')
+    expect(launcher).not.toBeNull()
+    // opacity multiplies down: the launcher is outside the rail, so the dimmed trigger cannot dim it
     expect(getComputedStyle(document.getElementById('closedProjectsTrigger')!).opacity).toBe('0.32')
     expect(getComputedStyle(document.getElementById('railArchived')!).opacity).toBe('1')
-    expect(getComputedStyle(popover!).opacity).toBe('1')
+    expect(launcher!.closest('.sidebar-shell')).toBeNull()
+    expect(getComputedStyle(launcher!).opacity).toBe('1')
   })
 })

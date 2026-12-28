@@ -19,8 +19,15 @@ function open(): Database.Database {
   return db
 }
 
+// Release 4: search is the launcher (⌘K). Its field and its list (#searchResults) exist only while it is open.
+const launcherOpen = (): boolean => document.getElementById('launcher') !== null
+
+/** The launcher's field, the launcher opened by ⌘K first when it is shut. */
 function input(): HTMLInputElement {
-  return document.getElementById('search') as HTMLInputElement
+  if (!launcherOpen()) {
+    ;(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }))
+  }
+  return document.getElementById('launcherInput') as HTMLInputElement
 }
 
 function results(): HTMLElement {
@@ -32,7 +39,7 @@ function option(target: string): HTMLElement | null {
 }
 
 describe('workspace search index', () => {
-  it('clears, closes, and exits search on Escape without letting a pending debounce reopen it', async () => {
+  it('closes the launcher on Escape without letting a pending debounce reopen it', async () => {
     const d = open()
     insertItem(d, {
       project: 'alpha',
@@ -43,25 +50,23 @@ describe('workspace search index', () => {
     })
     await bootApp(d)
 
-    expect(input().getAttribute('role')).toBe('combobox')
-    expect(input().getAttribute('aria-controls')).toBe('searchResults')
-    expect(input().getAttribute('aria-expanded')).toBe('false')
+    const field = input()
+    expect(field.getAttribute('role')).toBe('combobox')
+    expect(field.getAttribute('aria-controls')).toBe('searchResults')
 
-    input().focus()
-    type(input(), 'launch')
+    type(field, 'launch')
     const escape = new KeyboardEvent('keydown', {
       key: 'Escape',
       bubbles: true,
       cancelable: true,
     })
-    input().dispatchEvent(escape)
+    field.dispatchEvent(escape)
     await vi.advanceTimersByTimeAsync(200)
 
     expect(escape.defaultPrevented).toBe(true)
-    expect(input().value).toBe('')
-    expect(input().getAttribute('aria-expanded')).toBe('false')
-    expect(results().hidden).toBe(true)
-    expect(document.activeElement).not.toBe(input())
+    expect(launcherOpen()).toBe(false)
+    expect(document.getElementById('searchResults')).toBeNull()
+    expect(document.activeElement).not.toBe(field)
   })
 
   it('shows clickable item results without narrowing the queue, then opens the selected item', async () => {
@@ -88,10 +93,9 @@ describe('workspace search index', () => {
     await searchFor('launch')
 
     expect(rowTitles().sort()).toEqual(before)
-    expect(results().hidden).toBe(false)
-    expect(input().getAttribute('aria-expanded')).toBe('true')
+    expect(launcherOpen()).toBe(true)
     expect(option(target)?.textContent).toContain('Choose the launch window')
-    expect(option(target)?.textContent).toContain('Open item')
+    expect(option(target)?.textContent).toContain('Ask')
     expect(option(target)?.textContent).toContain('beta')
     expect(option(target)?.tabIndex).toBe(-1)
     expect(document.getElementById('searchStatus')?.textContent).toContain('1 search result')
@@ -102,8 +106,7 @@ describe('workspace search index', () => {
     click(option(target))
     await settle()
 
-    expect(input().value).toBe('')
-    expect(results().hidden).toBe(true)
+    expect(launcherOpen()).toBe(false)
     expect(row(target)?.dataset['open']).toBe('1')
   })
 
@@ -363,7 +366,7 @@ describe('workspace search index', () => {
     expect(option(detailTarget)?.querySelector('.search-result-match mark')?.textContent).toBe('covered')
   })
 
-  it('renders the lifecycle hierarchy from open work through archived plans', async () => {
+  it('groups open work, plans, notes, finished work and archived plans by kind (release 4)', async () => {
     const d = open()
     insertItem(d, {
       project: 'alpha',
@@ -408,11 +411,11 @@ describe('workspace search index', () => {
 
     await searchFor('covered')
 
-    expect([...results().querySelectorAll('.search-result-group-label')].map((label) => label.textContent))
-      .toEqual(['Open items', 'Active plans', 'Notes', 'Finished', 'Archived plans'])
+    expect([...results().querySelectorAll<HTMLElement>('[role="group"]')].map((group) => group.dataset['launcherKind']).sort())
+      .toEqual(['Archived plan', 'Ask', 'Finished', 'Note', 'Plan'])
   })
 
-  it('closes outside the dock, preserves the query, and reopens when the combobox regains focus', async () => {
+  it('closes on a press outside the launcher, and ⌘K opens it again empty (release 4)', async () => {
     const d = open()
     insertItem(d, {
       project: 'alpha',
@@ -423,26 +426,20 @@ describe('workspace search index', () => {
     })
     await bootApp(d)
     await searchFor('launch')
-    input().focus()
+    const field = input()
 
-    document.querySelector('#tabs')?.dispatchEvent(new PointerEvent('pointerdown', {
-      bubbles: true,
-      cancelable: true,
-    }))
-    expect(results().hidden).toBe(true)
-    expect(input().value).toBe('launch')
-    expect(document.activeElement).not.toBe(input())
+    // a press on the backdrop, outside the dialog's box
+    const dialog = document.getElementById('launcher')!
+    dialog.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
+    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
+    expect(launcherOpen()).toBe(false)
+    expect(document.activeElement).not.toBe(field)
 
-    input().focus()
-    expect(results().hidden).toBe(false)
-    expect(input().getAttribute('aria-expanded')).toBe('true')
-
-    input().blur()
-    expect(results().hidden).toBe(true)
-    expect(input().value).toBe('launch')
+    expect(input().value).toBe('')
+    expect(launcherOpen()).toBe(true)
   })
 
-  it('cancels a pending query when focus leaves so dismissal cannot reopen the index', async () => {
+  it('cancels a pending query when a press outside closes it, so the debounce cannot reopen the list', async () => {
     const d = open()
     insertItem(d, {
       project: 'alpha',
@@ -453,18 +450,17 @@ describe('workspace search index', () => {
     })
     await bootApp(d)
 
-    input().focus()
-    type(input(), 'launch')
-    document.querySelector('#tabs')?.dispatchEvent(new PointerEvent('pointerdown', {
-      bubbles: true,
-      cancelable: true,
-    }))
+    const field = input()
+    type(field, 'launch')
+    // a press on the backdrop, outside the dialog's box
+    const dialog = document.getElementById('launcher')!
+    dialog.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
+    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
     await vi.advanceTimersByTimeAsync(200)
 
-    expect(input().value).toBe('launch')
-    expect(results().hidden).toBe(true)
-    expect(input().getAttribute('aria-expanded')).toBe('false')
-    expect(document.activeElement).not.toBe(input())
+    expect(launcherOpen()).toBe(false)
+    expect(document.getElementById('searchResults')).toBeNull()
+    expect(document.activeElement).not.toBe(field)
   })
 
   it('keeps stale results mounted but inert while a changed query is debouncing', async () => {
@@ -494,13 +490,14 @@ describe('workspace search index', () => {
     expect(results()).toBe(listbox)
     expect(results().hidden).toBe(false)
     expect(results().getAttribute('aria-busy')).toBe('true')
-    expect(staleOption?.getAttribute('aria-disabled')).toBe('true')
+    expect(results().hasAttribute('inert')).toBe(true)
     input().dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Enter',
       bubbles: true,
       cancelable: true,
     }))
-    click(staleOption)
+    // an inert list takes no press (a person's click cannot reach it; the event is sent by hand)
+    staleOption?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     // a result opens its ask through focusItem, which writes the hash; on a wide window the ask
     // may already be in front by itself (UX slice 2), so the hash is what says nothing navigated
     expect(location.hash, 'an inert result navigates nowhere').toBe('')
@@ -511,7 +508,7 @@ describe('workspace search index', () => {
     expect(option(fresh)).toBeTruthy()
   })
 
-  it('updates highlights in place when the best results stay in the same order', async () => {
+  it('updates the highlight when the best results stay in the same order', async () => {
     const d = open()
     const target = insertItem(d, {
       project: 'alpha',
@@ -528,8 +525,9 @@ describe('workspace search index', () => {
     type(input(), 'beta')
     await vi.advanceTimersByTimeAsync(200)
 
-    expect(option(target)).toBe(before)
-    expect(before?.querySelector('mark')?.textContent).toBe('beta')
+    // release 4: a changed query draws its options again; the same target leads with the new marks
+    expect(results().querySelector('[role="option"]')).toBe(option(target))
+    expect(option(target)?.querySelector('mark')?.textContent).toBe('beta')
   })
 
   it('restores activation and the active descendant after a rapid query revert', async () => {
@@ -543,14 +541,18 @@ describe('workspace search index', () => {
     })
     await bootApp(d)
     await searchFor('alpha')
-    const active = option(target)!
+    const chosenEntry = () => document.getElementById(input().getAttribute('aria-activedescendant') ?? '')?.dataset['entry']
+    const before = chosenEntry()
+    expect(before).toBeTruthy()
 
     type(input(), 'alphax')
     type(input(), 'alpha')
+    // release 4: a revert waits out the launcher's debounce like any edit
+    await vi.advanceTimersByTimeAsync(200)
 
     expect(results().hasAttribute('aria-busy')).toBe(false)
-    expect(input().getAttribute('aria-activedescendant')).toBe(active.id)
-    click(active)
+    expect(chosenEntry()).toBe(before)
+    click(option(target))
     await settle()
     expect(row(target)?.dataset['open']).toBe('1')
   })
@@ -588,17 +590,16 @@ describe('workspace search index', () => {
     })
     const bridge = await bootApp(d, { holdFetch: true })
 
-    input().focus()
     type(input(), 'early')
     await vi.advanceTimersByTimeAsync(200)
-    expect(results().hidden).toBe(true)
+    // nothing to read yet: the list waits, busy
+    expect(results().getAttribute('aria-busy')).toBe('true')
 
     bridge.releaseFetch()
     await settle()
 
     expect(option(target)).toBeTruthy()
-    expect(results().hidden).toBe(false)
-    expect(input().getAttribute('aria-expanded')).toBe('true')
+    expect(launcherOpen()).toBe(true)
   })
 
   it('preserves the active result and result DOM across polls', async () => {
@@ -657,21 +658,20 @@ describe('workspace search index', () => {
     await bootApp(d)
 
     await searchFor('nothing matches this')
-    expect(results().hidden).toBe(false)
-    expect(results().querySelector('.search-results-empty')?.textContent)
-      .toContain('No results for “nothing matches this”')
+    expect(launcherOpen()).toBe(true)
+    expect(results().querySelector('.launcher-empty')?.textContent)
+      .toContain('Nothing is called “nothing matches this”')
 
     await searchFor('canary')
     expect(option(boardId)?.textContent).toContain('Release readiness')
     expect(option(boardId)?.textContent).toContain('Deploy canary')
-    expect(option(boardId)?.textContent).toContain('Active plan')
+    expect(option(boardId)?.textContent).toContain('Plan')
 
     click(option(boardId))
     await settle()
 
     expect(document.querySelector('[data-tab="boards"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(results().hidden).toBe(true)
-    expect(input().value).toBe('')
+    expect(launcherOpen()).toBe(false)
   })
 
   it('uses Arrow keys and Enter to activate an indexed result while focus stays in the combobox', async () => {
@@ -716,7 +716,7 @@ describe('workspace search index', () => {
 
     expect(activatedTarget).toBeTruthy()
     expect(row(activatedTarget!)?.dataset['open']).toBe('1')
-    expect(results().hidden).toBe(true)
+    expect(launcherOpen()).toBe(false)
   })
 
   it('resets the highlight to the best result when the query changes', async () => {
@@ -763,7 +763,7 @@ describe('workspace search index', () => {
     expect(row(bestTarget)?.dataset['open']).toBe('1')
   })
 
-  it('keeps visual and Enter selection aligned for trim-equivalent query edits', async () => {
+  it('keeps visual and Enter selection aligned after a trim-equivalent query edit', async () => {
     const d = open()
     insertItem(d, {
       project: 'alpha',
@@ -788,12 +788,10 @@ describe('workspace search index', () => {
       bubbles: true,
       cancelable: true,
     }))
-    const selectedId = input().getAttribute('aria-activedescendant')!
-    const selectedTarget = document.getElementById(selectedId)?.dataset['searchTarget']!
-
     await searchFor('launch ')
-    expect(document.getElementById(input().getAttribute('aria-activedescendant')!)?.dataset['searchTarget'])
-      .toBe(selectedTarget)
+    // release 4: a changed query, a trailing space included, chooses the best row again; Enter opens the row shown
+    const selectedTarget = document.getElementById(input().getAttribute('aria-activedescendant')!)?.dataset['searchTarget']!
+    expect(selectedTarget).toBe(results().querySelector<HTMLElement>('[role="option"]')?.dataset['searchTarget'])
     input().dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Enter',
       bubbles: true,
@@ -818,8 +816,8 @@ describe('workspace search index', () => {
     await searchFor('first missing query')
     await searchFor('second missing query')
 
-    expect(results().querySelector('.search-results-empty')?.textContent)
-      .toContain('No results for “second missing query”')
+    expect(results().querySelector('.launcher-empty')?.textContent)
+      .toContain('Nothing is called “second missing query”')
   })
 
   it('leaves IME composition keys to the text input without navigating or clearing', async () => {
@@ -854,7 +852,7 @@ describe('workspace search index', () => {
     expect(enter.defaultPrevented).toBe(false)
     expect(escape.defaultPrevented).toBe(false)
     expect(input().value).toBe('launch')
-    expect(results().hidden).toBe(false)
+    expect(launcherOpen()).toBe(true)
     expect(location.hash, 'composition keys navigate nowhere').toBe('')
   })
 
@@ -878,12 +876,12 @@ describe('workspace search index', () => {
     await bootApp(d)
     await searchFor('release completed work 900')
     expect(option(history)).not.toBeNull()
-    input().focus()
+    const field = input()
     const oldOption = option(history)
-    type(input(), 'release plan')
-    type(input(), 'latest')
-    expect(oldOption?.getAttribute('aria-disabled')).toBe('true')
-    click(oldOption)
+    type(field, 'release plan')
+    type(field, 'latest')
+    expect(results().hasAttribute('inert')).toBe(true)
+    oldOption?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     expect(document.getElementById('find')?.hidden).toBe(true)
     await vi.advanceTimersByTimeAsync(200)
     expect(option(latest)).not.toBeNull()
@@ -896,16 +894,15 @@ describe('workspace search index', () => {
     })
     await pollTick()
     expect(option(arrival)).not.toBeNull()
-    expect(document.activeElement).toBe(input())
-    type(input(), 'release completed work 900')
-    input().dispatchEvent(new KeyboardEvent('keydown', {
+    expect(document.activeElement).toBe(field)
+    type(field, 'release completed work 900')
+    field.dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Escape', bubbles: true, cancelable: true,
     }))
     await vi.advanceTimersByTimeAsync(200)
     await pollTick()
-    expect(input().value).toBe('')
-    expect(results().hidden).toBe(true)
-    expect(document.activeElement).not.toBe(input())
+    expect(launcherOpen()).toBe(false)
+    expect(document.activeElement).not.toBe(field)
   })
 
   it('opens the distant multiword Background match with safe highlights on its exact row', async () => {

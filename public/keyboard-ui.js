@@ -56,7 +56,7 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
   const showKeysButton = document.getElementById('keyboardHintsFromHelp')
   const modifier = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '\u2318' : 'Ctrl'
   const format = (label) => label.replace(/\bMod\b/g, modifier)
-  // the search field's cap always shows, so it reads as one key: ⌘K on a Mac, Ctrl K elsewhere
+  // the top bar's launcher button's cap always shows, so it reads as one key: ⌘K on a Mac, Ctrl K elsewhere
   const searchCap = () => (modifier === 'Ctrl' ? 'Ctrl K' : `${modifier}K`)
   let goPrefix = false
   let returnFocus = null
@@ -87,8 +87,7 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
     onAnnounce: announce,
   })
 
-  function rememberFocus() {
-    const element = document.activeElement
+  function rememberFocus(element = document.activeElement) {
     const owner = element?.closest?.('[data-card-id], [data-row-id]')
     return {
       element,
@@ -128,11 +127,13 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
     if (restore) restoreFocus()
   }
 
-  function openHelp() {
+  // `from`: where closing gives focus back, when the opener is already gone (release 4: a launcher row); a click's
+  // event is not an element, so the Keyboard button keeps the focused element
+  function openHelp(from) {
     clearGo()
     hints.close()
     if (!box.hidden) return
-    returnFocus = rememberFocus()
+    returnFocus = rememberFocus(from instanceof HTMLElement ? from : document.activeElement)
     box.hidden = false
     helpButton.setAttribute('aria-expanded', 'true')
     panel.focus({ preventScroll: true })
@@ -427,5 +428,16 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
   }
 
   refresh()
-  return { refresh, destroy, open: openHelp }
+  return {
+    refresh,
+    destroy,
+    open: openHelp,
+    // release 4: the launcher closes the sheet under a chosen row (no focus restore: the row lands it) and the
+    // key caps and a pending G as it opens
+    close: () => closeHelp({ restore: false }),
+    closeHints: () => {
+      hints.close()
+      clearGo()
+    },
+  }
 }

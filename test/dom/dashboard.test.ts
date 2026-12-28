@@ -523,7 +523,7 @@ describe('Live Operations Desk dashboard', () => {
     expect(chip('needs')).toBe('0')
 
     click(document.getElementById('closedProjectsTrigger'))
-    click(document.querySelector('#closedProjectsPopover [data-project="alpha"] .closed-project-peek'))
+    click(document.querySelector('#launcher [role="option"][data-entry="archived:alpha"]'))
     await settle()
 
     expect(chip('needs')).toBe('1')

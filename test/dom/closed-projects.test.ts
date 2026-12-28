@@ -39,26 +39,26 @@ const openRailTab = railTab
 
 const archivedTrigger = () => document.getElementById('closedProjectsTrigger')
 
-/** Opens the Archived popover as a person would, when it is shut. */
+/** Opens the launcher's Archived projects group as a person would, by the rail's Archived trigger (release 4). */
 function openArchived(): void {
   const trigger = archivedTrigger()
-  if (trigger && trigger.getAttribute('aria-expanded') !== 'true') click(trigger)
+  if (trigger && !document.getElementById('launcher')) click(trigger)
 }
 
-/** An archived project's row in the Archived popover: its peek, after opening the popover. */
+/** An archived project's row in the launcher's Archived projects group: a click on it peeks (release 4). */
 const foldTab = (project: string): HTMLElement | null => {
   openArchived()
-  return document.querySelector<HTMLElement>(`#closedProjectsPopover [data-project="${project}"] .closed-project-peek`)
+  return document.querySelector<HTMLElement>(`#launcher [role="option"][data-entry="archived:${CSS.escape(project)}"]`)
 }
 
 /** The × that is a SIBLING of a project's mark (never a child of it). */
 const rowAction = (project: string, cls: 'rail-close'): HTMLElement | null =>
   railTab(project)?.parentElement?.querySelector<HTMLElement>(`.${cls}`) ?? null
 
-/** An archived project's Reopen, in the Archived popover. */
+/** An archived project's Reopen, on its row in the launcher's Archived projects group. */
 const reopenAction = (project: string): HTMLElement | null => {
   openArchived()
-  return document.querySelector<HTMLElement>(`#closedProjectsPopover [data-project="${project}"] .closed-project-reopen`)
+  return document.querySelector<HTMLElement>(`#launcher [data-entry="archived:${CSS.escape(project)}"] .search-result-reopen`)
 }
 
 const banner = () => document.querySelector<HTMLElement>('.closed-banner')
@@ -108,9 +108,11 @@ describe('closing a project from the rail (issue #32)', () => {
     click(rowAction('beta', 'rail-close'))
     await settle()
 
-    const badge = foldTab('beta')!.querySelector('.rail-badge')!
-    expect(badge.textContent, 'the popover shows what the badge is no longer counting').toBe('2')
-    expect(badge.classList.contains('escalated'), 'a suppressed project must not alarm').toBe(false)
+    // release 4: the Archived projects row says in words what the badge is no longer counting, and never alarms
+    const archivedRow = foldTab('beta')!
+    expect(archivedRow.querySelector('.search-result-context')?.textContent).toBe('Archived · 2 waiting')
+    expect(archivedRow.querySelector('.escalated'), 'a suppressed project must not alarm').toBeNull()
+    document.getElementById('launcherInput')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     expect(archivedTrigger()?.getAttribute('aria-label')).toBe('Archived (1), 2 items muted')
     expect(archivedTrigger()?.querySelector('.rail-badge')?.textContent).toBe('1')
     expect(badgeCount()).toBe(0)
@@ -240,7 +242,8 @@ describe('peeking into a closed project (issue #32)', () => {
     // three more renders' worth of reconciliation
     await pollTick()
 
-    expect(foldTab('beta')?.getAttribute('aria-pressed')).toBe('true')
+    // release 4: the peek closed the launcher; the page holds the peek
+    expect(document.querySelector('.closed-banner')).not.toBeNull()
     expect(document.querySelector('#projectChip .project-chip-name')?.textContent).toBe('beta')
     expect(rowTitles()).toEqual(['b-question'])
   })
@@ -342,7 +345,7 @@ describe('the Archived popover and keyboard reachability (issue #32)', () => {
     expect(document.activeElement).not.toBe(foldTab('gamma'))
   })
 
-  it('the popover survives the poll rebuild once opened', async () => {
+  it('the Archived projects group survives the poll rebuild once opened (release 4)', async () => {
     const d = open()
     q(d, 'alpha', 'a-question')
     advanceClock()
@@ -351,14 +354,15 @@ describe('the Archived popover and keyboard reachability (issue #32)', () => {
 
     click(rowAction('beta', 'rail-close'))
     await settle()
-    expect(document.getElementById('closedProjectsPopover'), 'archiving leaves the popover shut (R18)').toBeNull()
+    expect(document.getElementById('launcher'), 'archiving opens nothing (R18)').toBeNull()
     openArchived()
-    expect(document.getElementById('closedProjectsPopover')).toBeTruthy()
+    await settle()
+    expect(foldTab('beta')).toBeTruthy()
 
     advanceClock()
     q(d, 'alpha', 'a-second')
     await pollTick()
-    expect(document.getElementById('closedProjectsPopover')).toBeTruthy()
-    expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('true')
+    expect(document.getElementById('launcher')).toBeTruthy()
+    expect(foldTab('beta')).toBeTruthy()
   })
 })

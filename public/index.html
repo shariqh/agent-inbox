@@ -87,19 +87,14 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
             <select id="agentSelect" aria-label="Filter by agent"><option value="">All agents</option></select>
           </label>
         </div>
-        <div class="floating-search" role="search" aria-label="Workspace search">
-          <svg class="floating-search-icon" viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.5"></circle>
-            <path d="m10.5 10.5 3 3"></path>
-          </svg>
-          <input id="search" class="search-box" type="search" placeholder="Search this workspace"
-            role="combobox" aria-label="Search items and plans" aria-autocomplete="list"
-            aria-controls="searchResults" aria-expanded="false"
-            aria-keyshortcuts="Meta+K Control+K" autocomplete="off" />
-          <kbd class="floating-search-key" aria-hidden="true">⌘K</kbd>
-          <div id="searchResults" class="search-results" role="listbox"
-            aria-label="Workspace search results" hidden></div>
-          <span id="searchStatus" class="visually-hidden" role="status" aria-live="polite"></span>
+        <div class="floating-search">
+          <button id="search" class="search-box" type="button" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">
+            <svg class="floating-search-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.5"></circle>
+              <path d="m10.5 10.5 3 3"></path>
+            </svg><span>Go to or do anything</span>
+            <kbd class="floating-search-key" aria-hidden="true">⌘K</kbd>
+          </button>
         </div>
         <div class="topbar-notices"><span id="status"></span><span id="pauseHint"></span></div>
       </header>
@@ -122,7 +117,7 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
               <svg class="find-field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4-4"></path></svg>
               <input id="findQuery" class="find-query" type="search" aria-label="Find anything" placeholder="Find anything"
                 role="combobox" aria-autocomplete="list" aria-controls="findList" aria-expanded="true"
-                aria-keyshortcuts="Meta+K Control+K" autocomplete="off" spellcheck="false" />
+                autocomplete="off" spellcheck="false" />
             </div>
             <div class="find-chips" role="group" aria-label="Show">
               <button class="find-chip" type="button" data-find-chip="all" aria-pressed="true">All</button>

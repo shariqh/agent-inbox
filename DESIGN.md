@@ -146,8 +146,8 @@ Find's row and chip sizes) is a named layout variable on a 4px multiple, listed 
   second step.
 - The hairlines that stay are those of `design/one-at-a-time/spec.md` 3.2 and the dividers above
   an ask's foot, above the queue's footer and between a session's facts rows.
-- Floating things take one deep soft shadow with a rim: menus, popovers, tips and search results
-  `--app-float-sm`, dialogs and the Keys sheet `--app-float`, each with `--app-rim`; the guide
+- Floating things take one deep soft shadow with a rim: menus, popovers and tips
+  `--app-float-sm`, dialogs, the Keys sheet and the launcher `--app-float`, each with `--app-rim`; the guide
   sheet takes `--app-sheet-shadow`. Every scrim is `--app-scrim` with `--app-scrim-filter`. Never
   a coloured glow.
 - The selected queue row and the rail's current page are neutral lifted tiles
@@ -193,14 +193,14 @@ The rail runs, from top to bottom:
    letter. A project's count of waiting asks is grey. A tip beside the rail shows the name and the
    count on hover and focus. Choosing a project filters the page; the chip in the top bar names
    it, and its × shows every project again.
-4. Archived, one icon with the number of archived projects. It opens a popover of them, where a
-   project can be looked at or brought back.
+4. Archived, one icon with the number of archived projects. It opens the archived projects in the
+   launcher, where Enter looks at one and ⌘Enter or Reopen brings it back.
 5. At the foot, Keys (the keyboard shortcuts, with Show keys in their sheet) and Settings.
 
 The top bar has three cells: the title group (the page's name, the project chip while a project
-is chosen, and the agent menu), the search field, and the notices on the right. In another Mac's
-view, the title names that Mac's Inbox in place of the page's name. The bottom slot holds Sessions
-on every page.
+is chosen, and the agent menu), the "Go to or do anything" button that opens the launcher (⌘K,
+Ctrl K or /), and the notices on the right. In another Mac's view, the title names that Mac's
+Inbox in place of the page's name. The bottom slot holds Sessions on every page.
 
 Home is the cold-launch view and the one place for asks: the focused action queue
 (Needs you) comes first, the opened ask in front beside it, then the lanes that monitor
@@ -390,13 +390,13 @@ with the message kept. Escape and Cancel close it and return focus to the row's 
   1485px wide and two above, and each Quiet row on two lines. Plans in progress,
   Just landed and the Today ribbon span the page: a plan row on one line, Just
   landed four across.
-- **1180px and narrower:** the top bar tightens: smaller sides and gaps, a 300px search field,
+- **1180px and narrower:** the top bar tightens: smaller sides and gaps, a 300px launcher button,
   and notices of at most 240px.
 - **900 to 1279px:** the page keeps 16px sides; inline queue detail, nothing opens by itself;
   two Working cards a row, and the session panel inline under
   its card or Quiet row.
 - **Below 900px:** the top bar takes two rows, 100px in all: the title group and the notices on
-  the first, the search field at full width on the second.
+  the first, the launcher button at full width on the second.
 - **620 to 899px:** stacked regions, one Working card a row, reflowed metadata, and each Quiet row on two lines with no header
   (keyed on the lanes' own width, so also beside an open session panel);
   a plan row on two lines, Just landed two across.

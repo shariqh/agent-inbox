@@ -161,7 +161,8 @@ export function launcherGroups(query, { entries = [], records = [], findCount = 
     const score = scoreEntry(q, record, projectQuery) || adjust(45, record, projectQuery)
     if (score <= 0) continue
     const g = slot(record.kind)
-    g.best = Math.max(g.best, score)
+    // LA-5: a group is placed by the rows it shows; a record past the group's six cannot lift it.
+    if (g.scored.length + g.records.length < GROUP_SIZE) g.best = Math.max(g.best, score)
     g.records.push(record)
   }
   const ordered = [...byKind.values()]

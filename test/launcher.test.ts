@@ -155,6 +155,18 @@ describe('scoreEntry and launcherGroups', () => {
     expect(label.groups[0]?.label).toBe('Archived plans')
   })
 
+  it('a group is placed by the best row it shows, never by one cut off by its size', () => {
+    // Six asks that hold "pear" as a word (85 each), then a seventh titled "Pear" (120), which the group's six cut.
+    const records = [
+      ...Array.from({ length: 6 }, (_, i) => ask(`Pick pear ${i + 1}`, 'garden')),
+      ask('Pear', 'garden'),
+      entry({ kind: 'Note', title: 'Pear harvest', id: 'item:n1', sub: 'Note' }),
+    ]
+    const out = launcherGroups('pear', { entries: [], records, findCount: 8 })
+    expect(out.groups.map((g) => g.kind)).toEqual(['Note', 'Ask'])
+    expect(out.groups[1]?.items.map((e) => e.title)).toEqual(records.slice(0, 6).map((e) => e.title))
+  })
+
   it('a lone archived group', () => {
     const two = launcherGroups('', { entries: [archived('orchard'), archived('kitchen'), project('garden')], records: [], findCount: 0, group: 'archived' })
     expect(two.groups).toHaveLength(1)

@@ -1,4 +1,5 @@
 // Release 5 (spec 4.6, F3): the tiles' dot-matrix figures and the tools' shapes, pure.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { dotFigure, toolShape } from '../public/agent-figures.js'
 
@@ -18,6 +19,18 @@ describe('dotFigure', () => {
   it('draws "." and "," one column wide and ":" in its own column', () => {
     expect((dotFigure('1.5').parts[0] as { width: number }).width).toBe(13)
     expect((dotFigure(':').parts[0] as { circles: [number, number][] }).circles).toEqual([[0.5, 2.5], [0.5, 5.5]])
+    expect((dotFigure(',').parts[0] as { width: number }).width).toBe(1)
+  })
+  it("draws each of the thirteen glyphs dot for dot as the mockup's GLYPH", () => {
+    const html = readFileSync(new URL('../design/one-at-a-time/index.html', import.meta.url), 'utf8')
+    const block = /const GLYPH = \{\n([\s\S]*?)\n\s*\}/.exec(html)![1]!
+    const rows = new Map([...block.matchAll(/^\s*(\d|'[.,:]'): \[([^\]]*)\],?$/gm)].map((m) => [m[1]!.replace(/'/g, ''), [...m[2]!.matchAll(/'([01]+)'/g)].map((r) => r[1]!)]))
+    expect([...rows.keys()].join('')).toBe('0123456789.,:')
+    for (const [ch, cells] of rows) {
+      const circles = cells.flatMap((row, y) => [...row].flatMap((cell, x) => (cell === '1' ? [[x + 0.5, y + 0.5]] : [])))
+      const part = dotFigure(ch).parts[0] as { width: number; circles: [number, number][] }
+      expect([part.width, part.circles], ch).toEqual([cells[0]!.length, circles])
+    }
   })
   it('keeps every glyph of the mockup: ten digits, ".", "," and ":"', () => {
     for (const ch of '0123456789') expect((dotFigure(ch).parts[0] as { width: number }).width).toBe(5)

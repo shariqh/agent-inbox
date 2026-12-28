@@ -449,6 +449,17 @@ describe('the launcher on the page', () => {
     expect(document.activeElement).toBe(gear)
   })
 
+  it('a Project row\'s disc holds one letter, as its Ask rows\' does, when two projects share a first letter (WV-2)', async () => {
+    db = freshDb()
+    insertItem(db, { project: 'garden', ...A, kind: 'question', title: 'Which garden bed first?' })
+    insertItem(db, { project: 'greenhouse', ...A, kind: 'question', title: 'Vent the greenhouse?' })
+    await bootApp(db)
+    await search('garden')
+    const discOf = (g: Element | null) => g?.querySelector('.search-result .project-disc')?.textContent
+    expect(discOf(group('Project'))).toBe('g')
+    expect(discOf(group('Ask'))).toBe('g')
+  })
+
   it('a Chat row opens that chat on Find', async () => {
     db = freshDb()
     const chat = chatEntry(1, { title: 'Weed the garden beds' })

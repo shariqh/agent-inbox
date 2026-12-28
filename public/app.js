@@ -2391,10 +2391,10 @@ function launcherClosed({ restoreFocus }) {
   }
 }
 
-// a project's disc in a row: its slot read, never handed out, and the rail's letter (null for `unknown`)
-function launcherDisc(name, letter = null) {
+// a project's disc in a row: its slot read, never handed out, and its one letter (null for `unknown`)
+function launcherDisc(name) {
   if (!name || name === 'unknown') return null
-  return { slot: pcolor(name, { read: true }).slot, letter: letter ?? markText(name, []) }
+  return { slot: pcolor(name, { read: true }).slot, letter: markText(name, []) }
 }
 
 const LAUNCHER_RECORD_KINDS = { Ask: 'Ask', 'Hand-off': 'Ask', Answer: 'Answer', Note: 'Note', Finished: 'Finished', Plan: 'Plan' }
@@ -2439,7 +2439,8 @@ function launcherEntries(view) {
     entries.push({
       id: `project:${e.key}`, kind: 'Project', title: e.label, sub: e.total ? `Project · ${e.total} waiting` : 'Project',
       keywords: [e.key, e.label], project: e.key, weak: false, keys: '', guest: true,
-      action: { type: 'project', name: e.key }, disc: e.unknown ? null : launcherDisc(e.key, e.mark),
+      // WV-2: one letter, as every 14 px disc on the page and the project's Ask rows draw it
+      action: { type: 'project', name: e.key }, disc: e.unknown ? null : launcherDisc(e.key),
     })
   }
   const places = goToEntries(KEYBOARD_COMMANDS, { cardsShown: agentCardsShown() })

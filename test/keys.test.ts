@@ -258,3 +258,14 @@ describe('KEYBOARD_COMMANDS: the sheet rows of release 2', () => {
     expect(by('archiveProject').selector).toBeUndefined()
   })
 })
+
+// Release 3 (P6): the Settings index's keys, one row after release 2's.
+describe('KEYBOARD_COMMANDS: the sheet row of release 3', () => {
+  it('names the Settings index keys in the sheet', () => {
+    const ids = KEYBOARD_COMMANDS.map((c) => c.id)
+    const row = KEYBOARD_COMMANDS.find((c) => c.id === 'settingsGroups')!
+    expect(row).toMatchObject({ key: 'j', display: 'Arrows or J K', label: 'Move between Settings groups', group: 'Every control', legacy: true })
+    expect(row.selector).toBeUndefined()
+    expect(ids.indexOf('settingsGroups')).toBe(ids.indexOf('archiveProject') + 1)
+  })
+})

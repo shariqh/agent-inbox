@@ -58,6 +58,8 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:listRequests', 'GET /api/requests serves it (PR 4, spec §3.7)'],
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
   ['settings-index.js:folded', 'wired in B1'],
+  ['settings-groups.js:groupsForView', 'wired in B1'],
+  ['settings-rows.js:paintFold', 'wired in B1'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is

@@ -237,7 +237,8 @@ describe("agent time and tokens on Home's card (#693)", () => {
       await settle()
       const input = document.querySelector<HTMLInputElement>('#setup .count-tokens-toggle')!
       const row = input.closest<HTMLElement>('.count-tokens-settings')!
-      expect(scrolled).toEqual([row])
+      // Settings opens on General: its section to the top, then the row into view
+      expect(scrolled).toEqual([document.getElementById('settings-section-general'), row])
       expect(focusCalls.filter(([el]) => el === input).map(([, options]) => options)).toEqual([{ preventScroll: true, focusVisible: true }])
       expect(document.activeElement).toBe(input)
     } finally {

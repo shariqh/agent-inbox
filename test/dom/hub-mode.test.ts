@@ -157,7 +157,7 @@ describe('the page shown from another Mac (hub mode)', () => {
     // the closing line under the list of groups
     expect(body.querySelector('.settings-side')?.lastElementChild).toBe(note)
     // the page's own preferences (theme, sort, motion and the rest) stay
-    expect([...body.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['General', 'Inbox', 'Google Drive'])
+    expect([...body.querySelectorAll('.settings-tab')].map((tab) => tab.textContent)).toEqual(['General', 'Inbox', 'Google Drive'])
   })
 
   it('calls no route the remote entry refuses, through a full page start', async () => {

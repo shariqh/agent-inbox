@@ -1,7 +1,8 @@
 // The two kinds of Settings row the groups share (public/settings-groups.js): a switch, which is
 // the app's checkbox on the right of its label, and a choice of a few, which is a segmented row of
 // radios, one radio group for assistive technology. A hint line goes under the label only where a
-// row is given one. Every string is set as text.
+// row is given one. Under each group's card, its fold names the controls it shows only in other
+// states. Every string is set as text.
 let hints = 0
 
 const make = (documentRef, tag, className, text) => {
@@ -57,4 +58,36 @@ export function segmentedRow(documentRef, { label, name, choices, value, onChoos
     },
     radios,
   }
+}
+
+// A fold's last painted list of entry ids, so a repaint with the same list leaves its nodes alone
+const foldIds = new WeakMap()
+
+/**
+ * A group's fold (F5, F8): hidden with no entries; otherwise its summary counts them and a row per
+ * entry names it, as text, with the state it shows in. It is rebuilt only when the list of entry ids
+ * changes, and its `open` is never set here, so a poll that paints the same list moves nothing.
+ */
+export function paintFold(fold, entries, documentRef) {
+  if (entries.length === 0) {
+    fold.hidden = true
+    foldIds.delete(fold)
+    return
+  }
+  fold.hidden = false
+  const ids = entries.map((entry) => entry.id).join('\n')
+  if (foldIds.get(fold) === ids) return
+  foldIds.set(fold, ids)
+  const summary = make(documentRef, 'summary')
+  const mark = make(documentRef, 'span', 'settings-fold-mark')
+  mark.setAttribute('aria-hidden', 'true')
+  const count = entries.length
+  summary.append(mark, count === 1 ? '1 more that shows in other states' : `${count} more that show in other states`)
+  const rows = entries.map((entry) => {
+    const row = make(documentRef, 'div', 'settings-fold-row')
+    row.dataset.setting = entry.id
+    row.append(make(documentRef, 'span', '', entry.label), make(documentRef, 'span', 'settings-fold-when', `Shows when: ${entry.when}`))
+    return row
+  })
+  fold.replaceChildren(summary, ...rows)
 }

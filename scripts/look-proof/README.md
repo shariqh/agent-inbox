@@ -742,7 +742,10 @@ for the stand-in launch bridge (`bridges`), so New session opens its dialog ther
    app's own words) and Cancel closes it.
 
 Each picture is of the launcher, which lies over the page in the top layer, so each is measured
-alone (`#launcher`).
+alone (`#launcher`). Its one exception, with its reason in the case file, is a `colours` one: the
+plan tile's partly-done chip (`.tile-pic-steps > i[data-state="progress"]`), whose pale stop is the
+spec's 22% mix of green into the card and no family token, as on the plan bar; the green ring and
+the green stripes carry the state.
 
 - **Contrast, clipping and overlaps**: nothing, in every view.
 

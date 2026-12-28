@@ -46,14 +46,10 @@ export function agentTime(spans, startMs, endMs) {
   let totalMs = 0
   for (const span of spans ?? []) {
     if (!span?.project) continue
-    const rawStart = Date.parse(span.started_at)
-    const rawEnd = isLive(span) ? endMs : spanEnd(span)
-    if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd)) continue
-    const start = Math.max(startMs, rawStart)
-    const end = Math.min(endMs, rawEnd)
-    if (end <= start) continue
+    const cut = clipSpan(span, startMs, endMs)
+    if (!cut) continue
     const tool = toolOf(span.agent)
-    const ms = end - start
+    const ms = cut.to - cut.from
     let lane = byProject.get(span.project)
     if (!lane) {
       byProject.set(span.project, lane = { tools: new Map(), chats: 0 })
@@ -70,6 +66,44 @@ export function agentTime(spans, startMs, endMs) {
     totalMs += ms
   }
   return { totalMs, byTool, byProject }
+}
+
+// design 5 "Chart range": the three ranges the charts draw, each with the bucket it groups by and how many buckets that makes
+export const CHART_RANGES = Object.freeze({
+  '24h': Object.freeze({ ms: 86_400_000, bucketMs: 3_600_000, n: 24 }),
+  '7d': Object.freeze({ ms: 604_800_000, bucketMs: 14_400_000, n: 42 }),
+  '30d': Object.freeze({ ms: 2_592_000_000, bucketMs: 86_400_000, n: 30 }),
+})
+
+// L3: a span cut to [startMs, endMs], a live one to the end; null when either edge is not a time or nothing is left
+export function clipSpan(span, startMs, endMs) {
+  const from = Math.max(startMs, Date.parse(span?.started_at))
+  const to = Math.min(endMs, isLive(span) ? endMs : spanEnd(span))
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null
+  return { from, to }
+}
+
+// spec 4.4: whole percentages that add to 100 by largest remainder (ties to the lower index); none for no time at all
+export function shares(values) {
+  const sum = values.reduce((total, v) => total + v, 0)
+  if (!(sum > 0)) return []
+  const out = values.map((v) => Math.floor((v * 100) / sum))
+  const order = values.map((v, i) => [(v * 100) % sum, i]).sort((a, b) => b[0] - a[0] || a[1] - b[1])
+  for (let left = 100 - out.reduce((total, n) => total + n, 0), k = 0; left > 0 && k < order.length; left--, k++) out[order[k][1]]++
+  return out
+}
+
+// F1: the by-project panel's blocks, biggest first: six by name, a lone seventh by name, two or more folded into "others"
+export function projectBlocks(byProject, { max = 6 } = {}) {
+  const all = [...(byProject ?? [])]
+    .map(([project, lane]) => ({ project, ms: [...(lane.tools?.values() ?? [])].reduce((total, ms) => total + ms, 0) }))
+    .filter((b) => b.ms > 0)
+    .sort((a, b) => b.ms - a.ms || (a.project < b.project ? -1 : a.project > b.project ? 1 : 0))
+  const named = all.slice(0, all.length === max + 1 ? max + 1 : max)
+  const rest = all.slice(named.length)
+  const blocks = rest.length ? [...named, { others: rest.length, ms: rest.reduce((total, b) => total + b.ms, 0) }] : named
+  const percent = shares(blocks.map((b) => b.ms))
+  return blocks.map((b, i) => ({ ...b, share: percent[i] }))
 }
 
 const count = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0
@@ -324,6 +358,24 @@ export function totalFigure({ mode, timeline, byProject, include }) {
   return { figure: combine([...figures.values()]), uncounted }
 }
 
+// F3: the tokens chart, one number per chart bucket, from the parts the total adds; null unless tokens are ready and the buckets divide
+export function tokenSeries({ mode, timeline, byProject, include, chartBucketMs }) {
+  if (mode !== 'ready' || !timeline) return null
+  const k = chartBucketMs / timeline.bucketMs
+  if (!Number.isInteger(k) || k < 1) return null
+  const series = new Array(Math.ceil(timeline.buckets / k)).fill(0)
+  for (const tool of COUNTED_TOOLS) {
+    if (unknown(tool, mode, timeline) || toolMode(tool, mode, timeline) !== 'ready') continue
+    const part = partOf(timeline, tool)
+    for (const project of totalProjects({ tool, timeline, byProject, include }).all) {
+      const p = part?.projects.get(project)
+      if (!p) continue
+      for (let i = 0; i < timeline.buckets; i++) series[Math.floor(i / k)] += (p.in[i] ?? 0) + (p.out[i] ?? 0)
+    }
+  }
+  return series
+}
+
 const tokenTotal = (figure) => formatTokens(figure.in + figure.out)
 
 // `mac` (#787, All): the Mac whose tokens the figure counts, named before them
@@ -375,7 +427,7 @@ export function toolsLine({ byTool, figure, uncounted, mode, figures }) {
         if (mode === 'ready' && uncounted > 0 && own?.kind !== 'uncounted') parts.push(`${plural(uncounted, 'chat')} not counted`)
       } else if (showsTokens(own)) parts.push(toolWords(tool, own))
     }
-    lines.push({ name: TOOL_LABELS[tool], rest: parts.join(' · ') })
+    lines.push({ name: TOOL_LABELS[tool], rest: parts.join(' · '), tool, time: timed ? formatDuration(ms) : '' })
   }
   return lines
 }

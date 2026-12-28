@@ -61,6 +61,9 @@ const ALLOWED = new Map<string, string>([
   ['timeline.js:childIsRunning', 'release 5 PR 2: timeline.js buildTimeline (task L-B)'],
   ['timeline.js:buildLane', 'release 5 PR 2: timeline.js buildTimeline (task L-B)'],
   ['timeline.js:solidSegments', 'release 5 PR 2: dash-tokens.js agentTimeSeries (task F-C)'],
+  ['dash-tokens.js:CHART_RANGES', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
+  ['dash-tokens.js:projectBlocks', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
+  ['dash-tokens.js:tokenSeries', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is

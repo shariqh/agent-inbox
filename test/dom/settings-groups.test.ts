@@ -480,7 +480,8 @@ describe('the layout rules', () => {
       ["a heading first, as the other Mac's Drive", '<section class="shared-settings"><h3>studio’s Inbox</h3><p class="setup-hint">Paired</p><div class="shared-body"><p>Off</p></div></section>', true, true],
       ['hints only, as Updates in a browser', '<p class="setup-hint">Check</p><p class="setup-hint">Build</p>', true, true],
       ['a block of lines, then a hint, as Opening files', '<section class="link-settings"><p class="setup-hint">Choose</p><div class="link-rules"></div></section><p class="setup-hint">Never</p>', true, true],
-      ['a list, then an empty block, as Agents', '<div><section class="agents-status"><ul class="agents-hosts"><li>Claude Code</li></ul><div class="agents-actions"><p class="setup-hint">Set up</p></div></section></div><div></div>', true, true],
+      // the host list's 40 px items centre their words, so the list takes a step, not a row's room (WV-3)
+      ['a list, then an empty block, as Agents', '<div><section class="agents-status"><ul class="agents-hosts"><li>Claude Code</li></ul><div class="agents-actions"><p class="setup-hint">Set up</p></div></section></div><div></div>', false, true],
       ['rows only', '<div class="settings-row"></div><label class="settings-row"></label>', false, false],
       ['a block that starts and ends with a row, as Updates in the app', '<section class="updates-settings"><div class="settings-row"></div><div class="settings-row"></div></section>', false, false],
       ['a connected Drive: its account row first, its counts last', '<section class="shared-settings"><p class="shared-intro" hidden></p><div class="shared-body"><div class="settings-row shared-account-row"></div><div class="shared-counts"><p>3 copied</p></div></div><details class="shared-what" hidden></details></section>', false, true],
@@ -493,6 +494,12 @@ describe('the layout rules', () => {
       const seen = { name, atTop: card.firstElementChild!.matches(top![1]!), atFoot: card.lastElementChild!.matches(foot![1]!) }
       expect(seen).toEqual({ name, atTop, atFoot })
     }
+    const step = /(\.settings-list > :first-child:has\([^{]*\))\s*\{\s*margin-top:\s*var\(--sp-1\);?\s*\}/.exec(css)
+    expect(step).not.toBeNull()
+    const card = document.body.appendChild(document.createElement('div'))
+    card.className = 'settings-list'
+    card.innerHTML = shapes[4]![1]
+    expect([card.firstElementChild!.matches(step![1]!), card.lastElementChild!.matches(step![1]!)]).toEqual([true, false])
   })
 
   it("turns the fold's chevron 90 degrees, and not under Calm", () => {

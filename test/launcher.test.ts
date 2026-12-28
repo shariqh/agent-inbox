@@ -192,7 +192,7 @@ describe('scoreEntry and launcherGroups', () => {
     // the archived row's title is the rail's narrow label, which writes '-' and '_' as spaces (plan ruling 23)
     const rose = { ...archived('rose-garden'), title: 'rose garden', keywords: ['rose-garden', 'rose-garden'] }
     const herb = { ...archived('herb_bed'), title: 'herb bed', keywords: ['herb_bed', 'herb_bed'] }
-    for (const [typed, title] of [['rose-garden', 'rose garden'], ['rose-g', 'rose garden'], ['herb_bed', 'herb bed']]) {
+    for (const [typed, title] of [['rose-garden', 'rose garden'], ['rose-g', 'rose garden'], ['herb_bed', 'herb bed']] as const) {
       const out = launcherGroups(typed, { entries: [rose, herb], records: [], findCount: 0 })
       expect(out.groups[0]?.items.map((e) => e.title), typed).toEqual([title])
     }

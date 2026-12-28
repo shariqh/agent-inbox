@@ -1509,8 +1509,14 @@ describe('the rail and keys cases (release 2)', () => {
     const scroll = steps.findIndex((s) => s.do === 'scroll')
     const still = steps.findIndex((s) => s.do === 'still')
     expect(steps[scroll]).toEqual({ do: 'scroll', selector: '#rail', dy: 400 })
+    // a mark holds focus while the rail scrolls and polls: a rebuild hands it back without scrolling to it (R12)
+    expect(steps[scroll - 1]).toEqual({ do: 'press', selector: '#rail .rail-row:first-child .rail-tab' })
     expect(still).toBe(scroll + 1)
     expect(steps[still]!.during!.map((s) => s.do)).toEqual(['seed'])
+    // F over the scrolled rail, a mark cut at its top among them (Y6), then Escape before the last mark is pressed
+    expect(steps.slice(still + 1, still + 7).map((s) => `${s.do} ${(s as { key?: string }).key ?? s.selector ?? ''}`.trim())).toEqual([
+      'key f', 'see html.keys-shown', 'picture', 'key Escape', 'gone html.keys-shown', 'press #rail .rail-row:last-child .rail-tab',
+    ])
     // the popover lies over the page, so it is measured alone, as look-dialogs measures it
     expect(steps.slice(-4).map((s) => `${s.do} ${s.selector ?? (s as { scope?: string }).scope ?? ''}`.trim())).toEqual([
       'press #closedProjectsTrigger', 'see #closedProjectsPopover', 'picture', 'measure #closedProjectsPopover',

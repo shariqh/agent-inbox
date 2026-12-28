@@ -1,6 +1,6 @@
 {
   "name": "look-rail-many",
-  "about": "The rail with fifteen projects, on this Mac and as the owner sees studio's from another Mac: six take the colours and nine are stone, and cellar and cottage share a first letter, so each of them draws two. With the rail scrolled to its end, the last mark and the Archived trigger hold still while an ask arrives and the page polls; then a press chooses the last mark, measured over the whole page, and a press on the Archived trigger opens its popover, measured alone.",
+  "about": "The rail with fifteen projects, on this Mac and as the owner sees studio's from another Mac: six take the colours and nine are stone, and cellar and cottage share a first letter, so each of them draws two. With the first mark pressed, so it holds focus, and the rail scrolled to its end, the last mark and the Archived trigger hold still while an ask arrives and the page polls; F then shows the keys over the scrolled rail, each mark's code off its letter and none on the mark cut at the rail's top; then a press chooses the last mark, measured over the whole page, and a press on the Archived trigger opens its popover, measured alone.",
   "views": ["this-mac", "other-mac"],
   "allow": {
     "pink": [".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
@@ -40,8 +40,14 @@
     { "do": "see", "selector": "#rail .rail-tab[data-project=\"cottage\"] .project-disc[data-chars=\"2\"]", "text": "co", "exact": true },
     { "do": "picture", "name": "rail" },
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
+    { "do": "press", "selector": "#rail .rail-row:first-child .rail-tab" },
     { "do": "scroll", "selector": "#rail", "dy": 400 },
     { "do": "still", "selectors": ["#rail .rail-row:last-child .rail-tab", "#closedProjectsTrigger"], "polls": 2, "during": [{ "do": "seed", "op": "flag", "session": "workshop1", "ref": "chisel", "title": "Which chisel set to keep?", "options": ["The old one", "The new one"] }] },
+    { "do": "key", "key": "f" },
+    { "do": "see", "selector": "html.keys-shown" },
+    { "do": "picture", "name": "keys" },
+    { "do": "key", "key": "Escape" },
+    { "do": "gone", "selector": "html.keys-shown" },
     { "do": "press", "selector": "#rail .rail-row:last-child .rail-tab" },
     { "do": "see", "selector": "#rail .rail-row:last-child .rail-tab[aria-selected=\"true\"]:focus" },
     { "do": "picture", "name": "last" },

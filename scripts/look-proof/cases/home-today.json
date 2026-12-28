@@ -26,7 +26,11 @@
       "selectors": [
         ".tab[data-tab=\"dashboard\"]",
         "#needsYouList .nrow[data-card-id=\"{fence}\"]",
-        "#needsYouList .nrow[data-card-id=\"{tomatoes}\"]"
+        "#needsYouList .nrow[data-card-id=\"{tomatoes}\"]",
+        ".tab[data-tab=\"dashboard\"] .tab-count",
+        "#rail .rail-row:first-child .rail-tab",
+        "#agentSlot",
+        "#topbar"
       ],
       "polls": 3,
       "during": [
@@ -38,7 +42,7 @@
     },
     { "do": "see", "selector": "#needsYouList .nrow.answered[data-card-id=\"{soil}\"]" },
     { "do": "see", "selector": "html[data-guest]", "views": ["guest"] },
-    { "do": "see", "selector": ".brand-copy small", "text": "studio’s Inbox", "exact": true, "views": ["other-mac"] },
+    { "do": "see", "selector": "#hubBrand", "text": "studio’s Inbox", "exact": true, "views": ["other-mac"] },
     { "do": "see", "selector": "#dashboard [data-session-card][aria-label*=\" in kitchen\"]", "views": ["this-mac", "other-mac"] },
     { "do": "count", "selector": "#dashboard [data-session-card][aria-label*=\" in kitchen\"]", "equals": 0, "views": ["guest"] },
     { "do": "picture", "name": "answered" },

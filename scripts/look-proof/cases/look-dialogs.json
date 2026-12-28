@@ -1,6 +1,6 @@
 {
   "name": "look-dialogs",
-  "about": "The dialogs over Home and the archived projects: two asks and a handoff in garden, and cellar closed with an ask in it. In every view, the guest's too, open the Review queue, then Handoffs, each measured alone and closed with Escape. Then, on this Mac and as the owner sees studio's from another Mac, the archived projects: the rail's fold at 1440x900 and the project menu's popover at 1000x700. A guest, given garden only, has no archived project, which the case counts, and measures Home.",
+  "about": "The dialogs over Home and the archived projects: two asks and a handoff in garden, and cellar closed with an ask in it. In every view, the guest's too, open the Review queue, then Handoffs, each measured alone and closed with Escape. Then, on this Mac and as the owner sees studio's from another Mac, the archived projects: a press on the rail's Archived trigger opens its popover, measured alone at both sizes. A guest, given garden only, has no archived project, which the case counts, and measures Home.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
@@ -31,16 +31,12 @@
     { "do": "measure", "scope": "#relaybox", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "key", "key": "Escape" },
     { "do": "count", "selector": "#relaybox:not([hidden])", "equals": 0 },
-    { "do": "see", "selector": "#rail .closed-fold, #closedProjectsTrigger", "views": ["this-mac", "other-mac"] },
-    { "do": "press", "selector": "#rail .closed-fold > summary", "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
-    { "do": "see", "selector": "#rail .closed-fold[open]", "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
-    { "do": "press", "selector": "#projectDisclosureToggle", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
-    { "do": "press", "selector": "#closedProjectsTrigger", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
-    { "do": "see", "selector": "#closedProjectsPopover", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
+    { "do": "see", "selector": "#closedProjectsTrigger", "views": ["this-mac", "other-mac"] },
+    { "do": "press", "selector": "#closedProjectsTrigger", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#closedProjectsPopover", "views": ["this-mac", "other-mac"] },
     { "do": "picture", "name": "archived", "views": ["this-mac", "other-mac"] },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
-    { "do": "measure", "scope": "#closedProjectsPopover", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
-    { "do": "count", "selector": "#rail .closed-fold, #closedProjectsTrigger", "equals": 0, "views": ["guest"] },
+    { "do": "measure", "scope": "#closedProjectsPopover", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac", "other-mac"] },
+    { "do": "count", "selector": "#closedProjectsTrigger", "equals": 0, "views": ["guest"] },
     { "do": "picture", "name": "home", "views": ["guest"] },
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["guest"] }
   ]

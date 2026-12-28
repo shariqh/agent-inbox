@@ -211,6 +211,15 @@ describe('the markup (R1, Y1, Y2)', () => {
     for (const tab of page.querySelectorAll('#tabs .tab')) expect(tab.hasAttribute('title'), tab.getAttribute('data-tab')!).toBe(false)
   })
 
+  it('holds the marks in #rail, a child of the rail, with no project box, toggle or label (R1, R10)', () => {
+    expect(page.querySelector('aside.sidebar-shell > nav#rail[role="tablist"]')).not.toBeNull()
+    for (const gone of ['#projectDisclosure', '#projectDisclosureToggle', '.sidebar-section-label']) {
+      expect(page.querySelector(gone), gone).toBeNull()
+      expect(css, gone).not.toContain(gone)
+    }
+    expect(css).not.toMatch(/\.rail-filter\b/)
+  })
+
   it('puts the title group, the field and the notices in the bar, and Sessions in the slot', () => {
     expect(page.querySelector('#topbar > .top-title > .page-heading > #hubBrand[hidden]')).not.toBeNull()
     expect(page.querySelector('#topbar > .top-title > #projectChip[hidden] > .project-chip-clear')!.getAttribute('aria-label')).toBe('Show every project')
@@ -233,11 +242,13 @@ describe('the markup (R1, Y1, Y2)', () => {
     }
   })
 
-  it('points the hints, help, setup and agents keys at the new frame', () => {
+  it('points the hints, help, setup, agents and projects keys at the new frame', () => {
     const by = (id: string) => KEYBOARD_COMMANDS.find((c) => c.id === id)!
     expect(by('hints').selector).toBeUndefined()
     expect(by('help').selector).toBe('#keyboardHelp')
     expect(by('setup').selector).toBe('#gear')
     expect(by('agents').selector).toBe('.agent-pick')
+    // G O lands on the projects: the line above them is what its key tile marks (Y1)
+    expect(by('projects').selector).toBe('#railSep')
   })
 })

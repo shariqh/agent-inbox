@@ -271,15 +271,14 @@ describe('closed projects (issue #32)', () => {
     expect(lens, 'the Agents home must not be closure-scoped').not.toMatch(/closed/i)
   })
 
-  it('renderRail splits open from closed and builds the fold from the pure rail helpers', () => {
+  it('renderRail splits open from closed and builds the Archived popover from the pure rail helpers', () => {
     const body = fn('function renderRail()', '\n// the top bar')
-    for (const call of ['splitClosed(', 'closedRailEntries(', 'suppressedTotal(']) {
+    for (const call of ['splitClosed(', 'closedRailEntries(', 'suppressedTotal(', 'closedProjectsControl(']) {
       expect(body, call).toContain(call)
     }
-    expect(js).toMatch(/import\s*\{[^}]*closedFoldLabel[^}]*\}\s*from\s*'\/rail\.js'/)
-    expect(js).toContain('closed-fold')
     expect(js).toContain('rail-close')
-    expect(js).toContain('rail-reopen')
+    // R10, R14: the fold, its label and the reopen arrow on a rail row are gone
+    expect(js).not.toMatch(/closedFoldLabel|closed-fold|rail-reopen|function closedFoldEl\(/)
   })
 
   it('the rail signature includes the closed rows and the fold state, or the rail goes stale', () => {
@@ -289,51 +288,42 @@ describe('closed projects (issue #32)', () => {
     expect(sig).toContain('foldOpen')
   })
 
-  it('does not synchronize derived tablet fold state before the rail decides to rebuild', () => {
+  it('draws no marks before the version is read, and draws them once it is (R13)', () => {
     const body = fn('function renderRail()', '\n// the top bar')
-    expect(body.indexOf('if (host.dataset.sig === sig) return'))
-      .toBeLessThan(body.indexOf('if (tablet) closedFoldOpen = foldOpen'))
+    expect(body.indexOf('if (!versionSettled)')).toBeGreaterThan(-1)
+    expect(body.indexOf('if (!versionSettled)')).toBeLessThan(body.indexOf('const sig = JSON.stringify(['))
+    const version = fn('function refreshLiveVersion()', '\n// ── shared project')
+    expect(version).toMatch(/versionSettled = true[\s\S]*if \(lastData\) renderRail\(\)/)
   })
 
-  it('derives the phone/tablet boundary from the compact masthead content box', () => {
-    expect(js).toContain("document.querySelector('.sidebar-shell')")
-    expect(js).toMatch(/clientWidth\s*\|\|\s*window\.innerWidth/)
-    expect(js).toMatch(/paddingLeft/)
-    expect(js).toMatch(/paddingRight/)
+  it('keeps one rail at every width: no phone, tablet or compact-masthead project modes (R17)', () => {
+    for (const name of ['tabletProjectsMode', 'projectNavigationMode', 'compactMastheadWidth', 'setProjectDisclosure',
+      'updateProjectDisclosure', 'PROJECT_DISCLOSURE_MAX', 'tabletForcedOpenKey', 'tabletDismissedOpenKey',
+      'tabletClosedSnapshot', 'forcedOpenKey', 'initProjectDisclosure']) {
+      expect(js, name).not.toContain(name)
+    }
   })
 
-  it('tracks phone, tablet, and desktop project navigation as distinct modes', () => {
-    const mode = fn('function projectNavigationMode()', '\nfunction higherPriorityEscapeSurfaceOpen')
-    expect(mode).toContain("return 'desktop'")
-    expect(mode).toContain("? 'tablet' : 'phone'")
-    const disclosure = fn('function initProjectDisclosure()', '\nfunction railActionEl(')
-    expect(disclosure).toContain('projectMode = projectNavigationMode()')
-    expect(disclosure).toContain('projectMode = next')
-    expect(disclosure).toContain('const active = activeFocusElement()')
-    expect(disclosure).toContain('const activeFocusState = projectFocusState(active)')
-    expect(disclosure).toContain('setClosedProjectsOpen(false)')
-    expect(disclosure).toContain('restoreProjectFocus(focusState)')
-    expect(disclosure).toContain('projectFocusBookmark')
-    expect(disclosure).toMatch(/matchMedia\(`\(max-width: \$\{NARROW_MAX\}px\)`\)/)
-    const fold = fn('function closedFoldEl(', '\nfunction focusProjectControl(')
-    expect(fold).toMatch(/if \(!fold\.isConnected \|\| tabletProjectsMode\(\)\) return/)
+  it('opens and shuts the Archived popover by its trigger, an outside press, Escape and a rail scroll (R14, Y7)', () => {
+    const popover = fn('function initArchivedPopover()', '\nfunction railActionEl(')
+    expect(popover).toContain("'pointerdown'")
+    expect(popover).toContain("'Escape'")
+    expect(popover).toContain('setClosedProjectsOpen(false, { restoreFocus: true })')
+    expect(popover).toMatch(/getElementById\('rail'\)[\s\S]*'scroll'/)
+    expect(popover, 'no width guard: the popover is the same at every width').not.toMatch(/layout|tablet/)
   })
 
-  it('keeps the type-to-narrow filter escapable — railQuery is cleared whenever the input is not rendered', () => {
-    // closing projects can drop the open count under RAIL_FILTER_THRESHOLD,
-    // removing the input while a non-empty query still hides most of the rail
-    const body = fn('function renderRail()', '\n// the top bar')
-    expect(body).toMatch(/const withFilter = shouldShowRailFilter\(open\)/)
-    expect(body).toMatch(/if \(!withFilter\) railQuery = ''/)
+  it('has no type-to-narrow rail filter (R10)', () => {
+    for (const name of ['railQuery', 'shouldShowRailFilter', 'filterRailEntries', 'RAIL_FILTER_THRESHOLD', "'rail-filter'", '__all__']) {
+      expect(js, name).not.toContain(name)
+    }
   })
 
-  it('keeps the caret restore and the sig short-circuit the rewrite could have dropped', () => {
+  it('keeps the sig short-circuit and the rail\'s scroll across its rebuild (R12)', () => {
     const body = fn('function renderRail()', '\n// the top bar')
     expect(body).toMatch(/if \(host\.dataset\.sig === sig\) return/)
     expect(body).toMatch(/host\.dataset\.sig = sig/)
-    expect(body).toMatch(/classList\.contains\('rail-filter'\)/)
-    expect(body).toMatch(/setSelectionRange\(caret, caret\)/)
-    expect(body).toMatch(/railQuery = f\.value; renderRail\(\)/)
+    expect(body).toMatch(/const scrollTop = host\.scrollTop[\s\S]*host\.innerHTML = ''[\s\S]*host\.scrollTop = scrollTop/)
   })
 
   it('applies the visible-tab roving fallback in every responsive layout', () => {
@@ -356,8 +346,8 @@ describe('closed projects (issue #32)', () => {
     const close = fn('async function closeProjectAction(', '\nasync function reopenProjectAction(')
     expect(close).toMatch(/focusProjectTab\([^,]+,\s*generation\)/)
     const operable = fn('function projectTabIsOperable(', '\nfunction visibleProjectTabs(')
-    expect(operable).toMatch(/layout === 'narrow'/)
-    expect(operable).toMatch(/dataset\.open !== 'true'/)
+    // R17: no disclosure or narrow branch decides whether a mark can be reached
+    expect(operable).not.toMatch(/layout|disclosure/i)
   })
 
   it('serializes project POSTs while reconciling confirmed and optimistic intents independently', () => {
@@ -403,7 +393,7 @@ describe('closed projects (issue #32)', () => {
     // Delete/Backspace on the project tab is the keyboard path in every layout.
     const body = fn('function railRowEl(', '\n// Projects as vertical tabs')
     expect(body).toMatch(/wrap\.appendChild\(/)
-    const action = fn('function railActionEl(', '\nfunction closedFoldEl(')
+    const action = fn('function railActionEl(', '\nfunction railRowEl(')
     expect(action).toContain('a.tabIndex = -1')
     expect(action).toMatch(/setAttribute\('aria-label'/)
   })

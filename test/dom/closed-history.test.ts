@@ -117,6 +117,12 @@ async function selectProject(project: string): Promise<void> {
   await settle()
 }
 
+/** Every project again: the bar's chip clears the lens (R11). */
+async function clearProject(): Promise<void> {
+  click(document.querySelector('#projectChip .project-chip-clear'))
+  await settle()
+}
+
 describe('paged closed history (issue #184)', () => {
   // First on purpose: window listeners from earlier boots in this file stay live
   // (see harness.ts), and those apps would answer this test's hash change with
@@ -215,7 +221,7 @@ describe('paged closed history (issue #184)', () => {
     expect([...historyTitles()].sort()).toEqual(['Archived decision 0', 'Archived decision 1', 'Archived decision 2'])
 
     await findFor('')
-    await selectProject('__all__')
+    await clearProject()
     await pollTick()
     // Find keeps the complete history while the person stays on it after Show more; leaving stops it
     await showInbox()
@@ -272,7 +278,7 @@ describe('paged closed history (issue #184)', () => {
     await selectTab('find')
     await selectProject('archive')
     expect(historyReads(reads)).toHaveLength(1)
-    await selectProject('__all__')
+    await clearProject()
     // a query keeps the complete history read while the person stays on Find
     await findFor('archive')
     const before = historyReads(reads).length

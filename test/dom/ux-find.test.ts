@@ -346,7 +346,7 @@ describe('A3, A4 · the chips and what the list holds', () => {
     const planKey = findKeys().find((k) => k!.startsWith('board:'))!
     await pressRow(planKey)
     expect(document.getElementById('boards')!.hidden).toBe(false)
-    expect(document.getElementById('projectDisclosureName')?.textContent).toBe('All projects')
+    expect(document.getElementById('projectChip')!.hidden).toBe(true)
   })
 })
 
@@ -505,9 +505,9 @@ describe('A7, A8 · a row, and a row opened in place', () => {
     const ids = seed(db)
     closeProject(db, 'atlas')
     await bootApp(db)
-    click(document.getElementById('closedProjectsTrigger') ?? document.querySelector('#rail details summary'))
+    click(document.getElementById('closedProjectsTrigger'))
     await settle()
-    click(document.querySelector('#rail [data-project="atlas"]'))
+    click(document.querySelector('#closedProjectsPopover [data-project="atlas"] .closed-project-peek'))
     await settle()
     await openFindTab()
     const k = `item:${ids.note}`
@@ -520,7 +520,8 @@ describe('A7, A8 · a row, and a row opened in place', () => {
     expect(document.activeElement).toBe(mainOf(k))
     key(mainOf(k)!, 'Escape')
     await settle()
-    expect(document.getElementById('projectDisclosureName')?.textContent).toBe('atlas')
+    expect(document.getElementById('projectChip')!.hidden).toBe(false)
+    expect(document.querySelector('#projectChip .project-chip-name')?.textContent).toBe('atlas')
   })
 })
 
@@ -775,7 +776,8 @@ describe('A10 · a landing finds its row', () => {
     const k = `item:${note}`
     expect(findRowEl(k)?.querySelector('.find-row-body .card')).not.toBeNull()
     expect(document.activeElement).toBe(mainOf(k))
-    expect(document.getElementById('projectDisclosureName')?.textContent).toBe('atlas')
+    expect(document.getElementById('projectChip')!.hidden).toBe(false)
+    expect(document.querySelector('#projectChip .project-chip-name')?.textContent).toBe('atlas')
   })
 
   it('keeps a target the list already holds at its sorted place', async () => {

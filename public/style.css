@@ -677,7 +677,6 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 [data-card-id] { scroll-margin-top: var(--scroll-room); }
 .item { border: 1px solid color-mix(in srgb, var(--app-text) 15%, transparent); border-radius: var(--radius-panel); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--gap); }
 
-.rail-filter { width: 100%; margin-bottom: var(--sp-1); padding: var(--sp-1) var(--sp-2); border: 1px solid color-mix(in srgb, var(--app-text) 14%, transparent); border-radius: var(--radius-field); background: transparent; color: inherit; font: inherit; font-size: var(--fs-meta); }
 .rail-tab { display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-1) var(--sp-2); border: none; border-radius: var(--radius-control); background: transparent; color: inherit; font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
 .rail-tab:hover { background: color-mix(in srgb, var(--app-text) 6%, transparent); }
 .rail-tab.quiet { color: var(--app-text-soft); }
@@ -1069,10 +1068,6 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   box-shadow: var(--app-logo-shadow);
 }
 .brand-glyph { display: block; width: 18px; height: 18px; }
-/* Stand-ins until the rail task removes them: the project box draws nothing of its own, and its old
-   toggle and label are not drawn. */
-#projectDisclosure { display: contents; }
-#projectDisclosureToggle, .sidebar-section-label { display: none; }
 .tabstrip { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--sp-1); margin: 0; overflow: visible; border: 0; }
 .tab {
   position: relative;
@@ -3074,10 +3069,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
    shell (Task 6), boards chrome (Task 13) and focus rules (Task 17) above it.
    Release 2: the rail, the top bar and the bottom slot are the same frame at every
    width. Under 1280px the top bar tightens at 1180px and puts the search field on its
-   own row at 899px, and the expanded .nrow-card goes full-width.
-
-   .rail-filter stays inside the menu whenever >12 projects means it is
-   rendered (RAIL_FILTER_THRESHOLD, rail.js). */
+   own row at 899px, and the expanded .nrow-card goes full-width. */
 /* Settings → Macs → Remote access through a relay (public/relay-settings.js). Each element that sets its
    own display has its [hidden] guard in the first rule. */
 .relay-settings [hidden] { display: none; }

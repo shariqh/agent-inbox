@@ -26,7 +26,7 @@ export const KEYBOARD_COMMANDS = [
   { id: 'cards', key: 'm', prefix: 'g', display: 'G M', label: 'Agent cards', group: 'Go to', selector: '#tabs [data-tab="cards"]' },
   { id: 'setup', key: 's', prefix: 'g', display: 'G S', label: 'Settings', group: 'Go to', selector: '#gear' },
   { id: 'agents', key: 'a', prefix: 'g', display: 'G A', label: 'Agent filter', group: 'Go to', selector: '.agent-pick' },
-  { id: 'projects', key: 'o', prefix: 'g', display: 'G O', label: 'Projects, then the arrows between them', group: 'Go to', selector: '#projectDisclosureToggle, .sidebar-section-label' },
+  { id: 'projects', key: 'o', prefix: 'g', display: 'G O', label: 'Projects, then the arrows between them', group: 'Go to', selector: '#railSep' },
   { id: 'sessions', key: 'l', prefix: 'g', display: 'G L', label: 'Sessions', group: 'Go to', selector: '#sessionsIndicator .si-k' },
   { id: 'next', key: 'j', display: 'J / K', label: 'Move between items (arrow keys also work)', group: 'Work through items', legacy: true },
   { id: 'open', key: 'Enter', display: 'Enter', label: 'Open the selected item or focused control', group: 'Work through items', legacy: true },

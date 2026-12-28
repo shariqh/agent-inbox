@@ -16,9 +16,16 @@ useAllBridges()
 
 const queueCount = () => Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
 const railBadge = (project: string) => document.querySelector(`#rail button.rail-tab[data-project="${project}"] .rail-badge`)?.textContent ?? ''
-const railAll = () => railBadge('__all__')
-const foldBadge = (project: string) => document.querySelector(`#rail .closed-fold button.rail-tab[data-project="${project}"] .rail-badge`)?.textContent ?? ''
-const foldMuted = () => document.querySelector('#rail .closed-fold > summary .closed-muted')?.textContent ?? ''
+// the marks' counts summed: what the All row showed, which equals the suppressed badge
+const railAll = () => String([...document.querySelectorAll('#rail .rail-badge')].reduce((n, badge) => n + Number(badge.textContent || 0), 0))
+const archivedTrigger = () => document.getElementById('closedProjectsTrigger')
+// a row of the Archived popover, which this opens first as a person would
+const foldBadge = (project: string) => {
+  const trigger = archivedTrigger()
+  if (trigger && trigger.getAttribute('aria-expanded') !== 'true') press(trigger)
+  return document.querySelector(`#closedProjectsPopover [data-project="${project}"] .rail-badge`)?.textContent ?? ''
+}
+const foldMuted = () => archivedTrigger()?.getAttribute('aria-label') ?? ''
 const hours = () => document.querySelector('.dashboard-activity-total strong')?.textContent
 
 // three asks on the laptop, two on studio
@@ -94,11 +101,11 @@ describe('counts in All equal the Dock badge', () => {
     expect(badgeCount()).toBe(4)
     expect(rowTitles()).toEqual(expect.arrayContaining(['Water the beds?', 'Mulch the roses?', 'Prune the pear trees?']))
     expect(rowTitles()).not.toContain('Plant the tulips?')
-    // the rail agrees with the badge: studio's tulips ask is muted in the fold, not on garden's open row
+    // the rail agrees with the badge: studio's tulips ask is muted in the Archived popover, not on garden's open mark
     expect(railAll()).toBe('4')
     expect(railBadge('garden')).toBe('2')
     expect(foldBadge('garden')).toBe('1')
-    expect(foldMuted()).toBe('1 muted')
+    expect(foldMuted()).toBe('Archived (1), 1 item muted')
   })
 
   it('a project closed on the laptop only leaves studio\'s ask answerable and findable', async () => {
@@ -123,7 +130,7 @@ describe('counts in All equal the Dock badge', () => {
     expect(railAll()).toBe('3')
     expect(railBadge('garden')).toBe('1')
     expect(foldBadge('garden')).toBe('2')
-    expect(foldMuted()).toBe('2 muted')
+    expect(foldMuted()).toBe('Archived (1), 2 items muted')
     press(document.querySelector('.tab[data-tab="find"]'))
     await settle()
     const field = document.getElementById('findQuery') as HTMLInputElement
@@ -167,8 +174,8 @@ describe('Home reads each record by its own Mac\'s closed set', () => {
     await bootAll(laptop, studio)
     const lane = () => [...document.querySelectorAll<HTMLElement>('#dashboard .working-lane .ah-cards [data-session-card]')].map((el) => el.dataset.sessionCard)
     expect(lane()).not.toContain(`session:${HUB}_dig-1`)
-    press(document.querySelector('#rail .closed-fold > summary'))
-    press(document.querySelector('#rail .closed-fold .rail-tab[data-project="garden"]'))
+    press(archivedTrigger())
+    press(document.querySelector('#closedProjectsPopover [data-project="garden"] .closed-project-peek'))
     await settle()
     expect(lane()).toEqual([`session:${HUB}_dig-1`])
     expect(queueCount()).toBe(1)

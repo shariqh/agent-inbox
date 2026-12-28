@@ -259,8 +259,14 @@ describe('no write reaches a greyed studio', () => {
 describe('the closed banner in All', () => {
   const banner = () => document.querySelector('.content > .closed-banner')
 
+  // a project closed on both Macs has no mark; it is peeked from the Archived popover
   async function select(project: string): Promise<void> {
-    press(document.querySelector(`#rail button.rail-tab[data-project="${project}"]`))
+    const mark = document.querySelector(`#rail button.rail-tab[data-project="${project}"]`)
+    if (mark) press(mark)
+    else {
+      press(document.getElementById('closedProjectsTrigger'))
+      press(document.querySelector(`#closedProjectsPopover [data-project="${project}"] .closed-project-peek`))
+    }
     await settle()
   }
 

@@ -51,6 +51,8 @@ const part = (id: string, cls: string) => planRow(id).querySelector<HTMLElement>
 const allPlans = () => document.querySelector<HTMLButtonElement>('#dashboard .pl-all')!
 const selectedTab = () => document.querySelector('.tab[aria-selected="true"]')?.getAttribute('data-tab')
 const lensOn = (project: string) => document.querySelector(`#rail .rail-tab[data-project="${project}"]`)?.getAttribute('aria-selected') === 'true'
+// no project lens: no mark is selected and the bar shows no chip
+const noLens = () => !document.querySelector('#rail .rail-tab[aria-selected="true"]') && document.getElementById('projectChip')!.hidden
 const key = (target: Element, name: string) => {
   const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })
   target.dispatchEvent(event)
@@ -158,7 +160,7 @@ describe('opening a plan from the lane (§3.5)', () => {
     expect(document.querySelector(`#boards [data-card-id="${id}"]`)).not.toBeNull()
 
     // back on the Dashboard, under All projects again
-    click(document.querySelector('#rail .rail-tab[data-project="__all__"]'))
+    click(document.querySelector('#projectChip .project-chip-clear'))
     await backToDashboard()
     expect(lensOn('alpha')).toBe(false)
     const enter = key(planRow(id), 'Enter')
@@ -191,7 +193,7 @@ describe('opening a plan from the lane (§3.5)', () => {
     click(allPlans())
     await settle()
     expect(selectedTab()).toBe('boards')
-    expect(lensOn('__all__')).toBe(true)
+    expect(noLens()).toBe(true)
   })
 
   it('says only “All plans ›” when every plan shows', async () => {

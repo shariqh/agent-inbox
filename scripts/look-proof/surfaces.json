@@ -57,7 +57,7 @@
   {
     "surface": "Dialogs",
     "releases": ["4", "6b"],
-    "selectors": [".launch-dialog", "#lightbox", "#relaybox", ".triage-btn", ".relay-btn", ".closed-fold", "#closedProjectsTrigger", "#closedProjectsPopover"],
+    "selectors": [".launch-dialog", "#lightbox", "#relaybox", ".triage-btn", ".relay-btn", "#closedProjectsTrigger", "#closedProjectsPopover"],
     "helpers": []
   },
   {

@@ -58,7 +58,9 @@ describe('viewer boots against a real DB', () => {
     await bootApp(d)
 
     expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(document.querySelector('#rail [data-project="__all__"]')?.getAttribute('aria-selected')).toBe('true')
+    // no project is chosen: no mark is selected and the bar shows no chip
+    expect(document.querySelector('#rail .rail-tab[aria-selected="true"]')).toBeNull()
+    expect(document.getElementById('projectChip')!.hidden).toBe(true)
     expect((document.getElementById('agentSelect') as HTMLSelectElement).value).toBe('')
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
@@ -159,28 +161,6 @@ describe('viewer boots against a real DB', () => {
     expect(document.getElementById('sidebarResize')).toBeNull()
   })
 
-  it('filters the rail by a project query (the collapse that cleared it is gone, F12)', async () => {
-    const d = open()
-    setViewport('wide')
-    for (let index = 0; index < 13; index += 1) {
-      insertItem(d, {
-        project: `project-${String(index).padStart(2, '0')}`,
-        stream: 'main',
-        agent: 'copilot',
-        kind: 'question',
-        title: `Decision ${index}`,
-      })
-      advanceClock()
-    }
-    await bootApp(d)
-
-    const filter = document.querySelector<HTMLInputElement>('#rail .rail-filter')!
-    filter.value = 'project-12'
-    filter.dispatchEvent(new Event('input', { bubbles: true }))
-    await settle()
-    expect(document.querySelectorAll('#rail .rail-row')).toHaveLength(2) // All projects + the match
-  })
-
   it('logs nothing to console.error on a clean boot, and #status stays empty', async () => {
     const d = open()
     insertItem(d, { project: 'alpha', stream: 'main', agent: 'claude', kind: 'question', title: 'hello' })
@@ -271,10 +251,34 @@ describe('spec §7 · a rail filter narrows the LIST, never the GLOBAL signal', 
     expect(tab.getAttribute('aria-selected')).toBe('true')
     expect(tab.style.background).toBe('')
   })
+
+  // R8: a mark's name is the bare name; what waits is said in a description, never by a class
+  it('describes what waits on a mark in words, and never marks it escalated', async () => {
+    const d = open()
+    insertItem(d, { project: 'alpha', stream: 'main', agent: 'claude', kind: 'question', title: 'a-question' })
+    advanceClock()
+    insertItem(d, { project: 'alpha', stream: 'main', agent: 'claude', kind: 'question', title: 'a-second' })
+    advanceClock()
+    // a blocked plan row escalates its project at once
+    upsertBoard(d, { project: 'beta', stream: 'main', agent: 'claude', title: 'Rollout', rows: [{ label: 'deploy', status: 'blocked' }] })
+    advanceClock()
+    insertItem(d, { project: 'beta', stream: 'main', agent: 'claude', kind: 'question', title: 'b-question' })
+    advanceClock()
+    insertItem(d, { project: 'gamma', stream: 'main', agent: 'claude', kind: 'note', title: 'g-note' })
+    await bootApp(d)
+    const tab = (project: string) => document.querySelector<HTMLElement>(`#rail button.rail-tab[data-project="${project}"]`)!
+    expect(tab('alpha').getAttribute('aria-label')).toBe('alpha')
+    expect(tab('alpha').getAttribute('aria-description')).toBe('2 waiting on you')
+    expect(tab('beta').getAttribute('aria-description')).toBe('2 waiting on you, 1 for over an hour')
+    expect(tab('gamma').hasAttribute('aria-description')).toBe(false)
+    expect(tab('alpha').hasAttribute('title')).toBe(false)
+    expect(tab('beta').querySelector('.rail-badge')?.textContent).toBe('2')
+    expect(document.querySelector('#rail .escalated')).toBeNull()
+  })
 })
 
 describe('spec §14 · the JS half of the responsive rail', () => {
-  it('keeps compact project labels readable at a narrow viewport', async () => {
+  it('the mark draws markText at 720 too', async () => {
     const d = open()
     insertItem(d, { project: 'alpha-project', stream: 'main', agent: 'claude', kind: 'question', title: 'q' })
 
@@ -282,10 +286,12 @@ describe('spec §14 · the JS half of the responsive rail', () => {
     setViewport('narrow')
     await bootApp(d)
 
-    const label = document.querySelector('#rail button.rail-tab[data-project="alpha-project"] .rail-name')
-    expect(label?.textContent).toBe('alpha project')
+    const tab = document.querySelector('#rail button.rail-tab[data-project="alpha-project"]')
+    // the vertical rail is the same at every width (F8): the letter, and the bare name to speech
+    expect(tab?.querySelector('.project-disc')?.textContent).toBe('a')
+    expect(tab?.querySelector('.rail-name')?.textContent).toBe('alpha-project')
     // the full name stays reachable — colour/shape is never the only carrier (§2)
-    expect(document.querySelector('#rail button.rail-tab[data-project="alpha-project"]')?.getAttribute('aria-label')).toBe('alpha-project')
+    expect(tab?.getAttribute('aria-label')).toBe('alpha-project')
   })
 
   it('keeps full project names at a wide viewport', async () => {

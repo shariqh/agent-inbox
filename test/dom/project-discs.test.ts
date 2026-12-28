@@ -42,7 +42,9 @@ function checkDiscs(): Set<string> {
     expect(disc.dataset.slot).toMatch(/^(?:[1-6]|stone)$/)
     expect(disc.getAttribute('aria-hidden')).toBe('true')
     expect(disc.getAttribute('style') ?? '').not.toMatch(/background/)
-    expect(disc.textContent).toMatch(/^.$/u)
+    // R19: a mark that shares its first letter with another mark shows two characters, and says so
+    if (disc.dataset.chars === '2') expect(disc.textContent).toMatch(/^.{2}$/u)
+    else expect(disc.textContent).toMatch(/^.$/u)
     for (const site of SITES) if (disc.classList.contains(site)) seen.add(site)
   }
   return seen
@@ -72,32 +74,27 @@ describe('project discs (M10)', () => {
     expect(document.querySelector('.plan-line .proj-dot')?.getAttribute('title')).toBe('kitchen')
   })
 
-  it('paints the project switch as a disc for a project and as the All dot for All projects', async () => {
+  it('paints the bar\'s chip as a disc for the chosen project, and hides it for every project', async () => {
     const d = open()
     insertItem(d, { project: 'garden', stream: 'main', agent: 'copilot', kind: 'question', title: 'Water the beds?' })
     insertItem(d, { project: 'orchard', stream: 'main', agent: 'copilot', kind: 'question', title: 'Prune the pears?' })
-    setViewport(900)
     await bootApp(d)
-    const dot = (): HTMLElement => document.getElementById('projectDisclosureDot')!
-    expect(dot().className).toBe('rail-dot all')
-    expect(dot().dataset.slot).toBeUndefined()
-    expect(dot().textContent).toBe('')
+    const chip = (): HTMLElement => document.getElementById('projectChip')!
+    const dot = (): HTMLElement => chip().querySelector<HTMLElement>('.project-disc')!
+    expect(chip().hidden).toBe(true)
 
-    click(document.getElementById('projectDisclosureToggle'))
     click(document.querySelector('#rail .rail-tab[data-project="orchard"]'))
     await settle()
-    expect(dot().className).toBe('rail-dot project-disc')
+    expect(chip().hidden).toBe(false)
+    expect(dot().classList.contains('project-disc')).toBe(true)
     expect(dot().dataset.slot).toMatch(/^(?:[1-6]|stone)$/)
     expect(dot().getAttribute('aria-hidden')).toBe('true')
     expect(dot().textContent).toBe('o')
     expect(dot().getAttribute('style') ?? '').not.toMatch(/background/)
 
-    click(document.getElementById('projectDisclosureToggle'))
-    click(document.querySelector('#rail .rail-tab[data-project="__all__"]'))
+    click(chip().querySelector('.project-chip-clear'))
     await settle()
-    expect(dot().className).toBe('rail-dot all')
-    expect(dot().dataset.slot).toBeUndefined()
-    expect(dot().textContent).toBe('')
+    expect(chip().hidden).toBe(true)
   })
 })
 
@@ -154,28 +151,26 @@ describe('who hands out a slot (issue 844)', () => {
     look()
   })
 
-  it('the archived fold reads a slot and hands out none', async () => {
+  it('the Archived popover reads a slot and hands out none', async () => {
     setViewport('wide')
     gardenAndCellar()
     await bootApp(db!)
-    const cellar = (): HTMLElement | null => disc('#rail .closed-fold .rail-tab[data-project="cellar"] .rail-dot')
-    expect(cellar()?.dataset.slot).toBe('stone')
-    expect(cellar()?.textContent).toBe('c')
-    click(disc('#rail .closed-fold > summary'))
+    const cellar = (): HTMLElement | null => disc('#closedProjectsPopover [data-project="cellar"] .rail-dot')
+    expect(slots().cellar).toBeUndefined()
+    click(document.getElementById('closedProjectsTrigger'))
     await settle()
-    expect(disc('#rail .closed-fold')?.hasAttribute('open')).toBe(true)
     expect(cellar()?.dataset.slot).toBe('stone')
     expect(cellar()?.textContent).toBe('c')
     expect(slots().cellar).toBeUndefined()
     await pollTick()
+    expect(cellar()?.dataset.slot).toBe('stone')
     expect(slots().cellar).toBeUndefined()
   })
 
-  it('the tablet popover reads a slot and hands out none', async () => {
+  it('the Archived popover reads a slot and hands out none at 900', async () => {
     gardenAndCellar()
     setViewport(900)
     await bootApp(db!)
-    click(document.getElementById('projectDisclosureToggle'))
     click(document.getElementById('closedProjectsTrigger'))
     await settle()
     const cellar = disc('#closedProjectsPopover [data-project="cellar"] .rail-dot')

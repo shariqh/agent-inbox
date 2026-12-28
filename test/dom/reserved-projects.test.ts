@@ -19,10 +19,7 @@ const q = (d: Database.Database, project: string, title: string) =>
   insertItem(d, { project, stream: 'main', agent: 'copilot', kind: 'question', title })
 
 const railTab = (project: string): HTMLElement | null =>
-  [...document.querySelectorAll<HTMLElement>(`#rail button.rail-tab[data-project="${project}"]`)]
-    .find((el) => !el.closest('.closed-fold')) ?? null
-const foldTab = (project: string): HTMLElement | null =>
-  document.querySelector<HTMLElement>(`#rail .closed-fold button.rail-tab[data-project="${project}"]`)
+  document.querySelector<HTMLElement>(`#rail button.rail-tab[data-project="${project}"]`)
 const archiveControl = (project: string): HTMLElement | null =>
   railTab(project)?.parentElement?.querySelector<HTMLElement>('.rail-close') ?? null
 
@@ -57,7 +54,7 @@ describe('reserved projects in the rail (#412)', () => {
     expect(bridge.posts.map((p) => p.url)).toContain('/api/projects/close')
     expect(closedProjects(db)).toEqual([])
     expect(railTab('beta')).toBeTruthy()
-    expect(foldTab('beta')).toBeNull()
+    expect(document.getElementById('closedProjectsTrigger'), 'nothing is archived').toBeNull()
     expect(badgeCount()).toBe(2)
     expect(document.getElementById('status')!.textContent).toBe('beta can’t be archived: it holds sessions’ approvals')
   })

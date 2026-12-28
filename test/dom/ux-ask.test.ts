@@ -553,7 +553,6 @@ describe('shortcut tiles (UX ask, point 7)', () => {
   })
 })
 
-// Task 2.3 (shared project): a path on a friend's card means nothing on this Mac, so it is drawn as plain text
 describe('the bar\'s agent picker (T7)', () => {
   it('names the chosen agent in its title, then All agents', async () => {
     db = freshDb()
@@ -594,6 +593,7 @@ describe('the bar\'s agent picker (T7)', () => {
   })
 })
 
+// Task 2.3 (shared project): a path on a friend's card means nothing on this Mac, so it is drawn as plain text
 describe('a friend\'s card shows paths as plain text', () => {
   const KEY = '/Users/owner/.ssh/id_ed25519'
   const TEXT = `Check ${KEY} and ~/notes/plan.md, then see #12.`

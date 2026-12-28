@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
-import { bootApp, freshDb, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -18,6 +18,31 @@ function open(): Database.Database {
 }
 
 describe('workspace search', () => {
+  // First in the file on purpose: document listeners from earlier boots in one file stay
+  // attached (harness.ts), and a stale page's / would send focus to its own idea of the field.
+  it('goes to Find\'s own field from Command-K and / while Find shows, the top field hidden (T4, T9)', async () => {
+    const d = open()
+    insertItem(d, { project: 'alpha', stream: 'main', agent: 'copilot', kind: 'question', title: 'Search target' })
+    await bootApp(d)
+    click(document.querySelector('.tab[data-tab="find"]'))
+    await settle()
+    await settle()
+    const query = document.getElementById('findQuery') as HTMLInputElement
+    expect(document.querySelector<HTMLElement>('.floating-search')!.hidden).toBe(true)
+
+    document.body.focus()
+    const command = new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })
+    document.body.dispatchEvent(command)
+    expect(command.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(query)
+
+    query.blur()
+    const slash = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true })
+    document.body.dispatchEvent(slash)
+    expect(slash.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(query)
+  })
+
   it('lives in the top bar, with the agent picker beside the title (T7)', async () => {
     const d = open()
     insertItem(d, {

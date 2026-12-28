@@ -111,8 +111,10 @@ describe('A1 · one tab, find', () => {
     await openFindTab()
     expect(document.getElementById('find')!.hidden).toBe(false)
     const heading = document.getElementById('pageTitle')!
+    // T4: the bar names the page on Find too; only the top field steps aside for Find's own
     expect(heading.textContent).toBe('Find')
-    expect(heading.classList.contains('visually-hidden')).toBe(true)
+    expect(heading.classList.contains('visually-hidden')).toBe(false)
+    expect(document.querySelector<HTMLElement>('.floating-search')!.hidden).toBe(true)
   })
 
   it('G F opens Find on the field; G N and G H open it with a chip, the query cleared, the list focused', async () => {

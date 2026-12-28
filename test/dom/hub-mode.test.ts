@@ -55,7 +55,9 @@ function hubDesk(label = 'MBP', state: DeskState = 'online') {
   })
 }
 
-const brandLine = () => document.querySelector('.brand-copy small')?.textContent
+// T11: the bar names the other Mac's Inbox in #hubBrand, shown once hub mode is known
+const brandLine = () => document.getElementById('hubBrand')?.textContent
+const brandHidden = () => document.getElementById('hubBrand')!.hidden
 const settingsBody = () => document.querySelector('#setup .setup-body')
 const reconnecting = () => document.getElementById('hubReconnecting')
 const visible = (el: Element | null) => el !== null && !(el as HTMLElement).hidden
@@ -103,7 +105,8 @@ describe('the page with no agentInboxDesk (a browser, an older app)', () => {
   it('is the local page: none of hub mode or the connect screens, and Setup is still read and drawn', async () => {
     const { requests, interceptFetch } = recorder()
     await bootApp(seed(), { interceptFetch })
-    expect(brandLine()).toBe('Local workspace')
+    expect(brandHidden()).toBe(true)
+    expect(document.querySelector('.brand-copy')).toBeNull()
     expect(document.getElementById('hubStrip')).toBeNull()
     expect(visible(reconnecting())).toBe(false)
     expect(document.querySelector('[inert]')).toBeNull()
@@ -117,11 +120,13 @@ describe('the page with no agentInboxDesk (a browser, an older app)', () => {
 })
 
 describe('the page shown from another Mac (hub mode)', () => {
-  it('names the other Mac’s Inbox in the sidebar, as text', async () => {
+  it('names the other Mac’s Inbox in the bar, as text', async () => {
     hubDesk('<b>MBP</b>')
     await bootApp(seed())
     expect(brandLine()).toBe('<b>MBP</b>’s Inbox')
-    expect(document.querySelector('.brand-copy b')).toBeNull()
+    expect(brandHidden()).toBe(false)
+    expect(document.querySelector('#hubBrand b')).toBeNull()
+    expect(document.querySelector('.brand-copy')).toBeNull()
   })
 
   it('follows a new label from onConnection, and says “Another Mac” for an empty one', async () => {
@@ -195,7 +200,7 @@ describe('the page shown from another Mac (hub mode)', () => {
     await bootApp(seed(), {
       interceptFetch: async (input, _init, next) => (refusing && String(input).startsWith('/api/') ? new Response('Forbidden', { status: 403 }) : next()),
     })
-    expect(document.querySelector('.brand-copy small')?.textContent).toBe('MBP’s Inbox')
+    expect(document.getElementById('hubBrand')?.textContent).toBe('MBP’s Inbox')
     expectConsoleError(/HTTP 403/)
     // the header is held back while retrying, so the hub answers bare 403s
     desk.set({ state: 'retrying' })
@@ -235,12 +240,14 @@ describe('the sidebar line while the mode is not known yet', () => {
     desk.connection.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
     await bootApp(seed())
     expect(brandLine()).toBe('')
+    expect(brandHidden()).toBe(true)
     answer({ mode: 'hub', label: 'MBP', state: 'online', version: null })
     await settle()
     expect(brandLine()).toBe('MBP’s Inbox')
+    expect(brandHidden()).toBe(false)
   })
 
-  it('is blank until the desk answers, then “Local workspace” again in this app’s own window', async () => {
+  it('is blank until the desk answers, then stays hidden in this app’s own window', async () => {
     let answer!: (value: unknown) => void
     Object.defineProperty(window, 'agentInboxDesk', {
       configurable: true,
@@ -248,9 +255,10 @@ describe('the sidebar line while the mode is not known yet', () => {
     })
     await bootApp(seed())
     expect(brandLine()).toBe('')
+    expect(brandHidden()).toBe(true)
     answer({ mode: 'local' })
     await settle()
-    expect(brandLine()).toBe('Local workspace')
+    expect(brandHidden()).toBe(true)
   })
 })
 
@@ -269,7 +277,7 @@ describe('hub mode never turns back', () => {
 })
 
 describe('the page in this app’s own window (mode local)', () => {
-  it('keeps the sidebar line and draws no hub line', async () => {
+  it('keeps the bar’s Inbox name hidden and draws no hub line', async () => {
     Object.defineProperty(window, 'agentInboxDesk', {
       configurable: true,
       value: { available: async () => ({ open: false }), connection: async () => ({ mode: 'local' }), onConnection: () => () => {} },
@@ -277,7 +285,7 @@ describe('the page in this app’s own window (mode local)', () => {
     await bootApp(seed())
     click(document.getElementById('gear'))
     await settle()
-    expect(brandLine()).toBe('Local workspace')
+    expect(brandHidden()).toBe(true)
     expect(document.getElementById('hub-settings-note')).toBeNull()
     expect(reconnecting()).toBeNull()
     expect(document.getElementById('link-settings')).not.toBeNull()

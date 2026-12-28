@@ -7919,6 +7919,8 @@ function clearProjectFilter() {
 function renderAgentSelect(agents) {
   const sel = document.getElementById('agentSelect')
   document.body.classList.toggle('agent-filtered', Boolean(agentFilter))
+  // T2: the picker is cut at 160 px, so its title holds the whole choice
+  sel.title = agentFilter ?? 'All agents'
   const sig = JSON.stringify([agents, agentFilter])
   if (sel.dataset.sig === sig) return
   sel.dataset.sig = sig
@@ -7979,8 +7981,8 @@ function showPanel(id, { here = false } = {}) {
   document.body.classList.toggle('settings-open', id === 'setup')
   if (id !== 'setup') guideSheet?.settingsClosed()
   paintPageHeading(id)
-  // UX pass, slice 4: on Find its own field stands in for the top bar's search and its heading
-  document.getElementById('pageTitle').classList.toggle('visually-hidden', id === 'find')
+  // UX pass, slice 4: on Find its own field stands in for the top bar's search; the bar still
+  // names the page (T4)
   const topSearch = document.querySelector('#topbar .floating-search')
   if (topSearch) topSearch.hidden = id === 'find'
   syncAskFront()

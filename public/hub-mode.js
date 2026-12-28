@@ -10,7 +10,7 @@
 // The mode is read once at start and again on `onConnection`. Only an explicit `local` makes the
 // page local: any other answer, a refusal or a throw from a present bridge is hub mode, and hub mode
 // never turns back into local. In hub mode the page calls no route the hub's remote entry refuses
-// (app.js asks `local()` before it does), the sidebar names the other Mac's Inbox, Settings says
+// (app.js asks `local()` before it does), the bar names the other Mac's Inbox, Settings says
 // where its settings are changed, and a line says when the connection is being retried.
 //
 // The label is the other Mac's own choice: display text only, always set with textContent, and
@@ -32,7 +32,10 @@ export function installHubMode({ desk = () => globalThis.agentInboxDesk, documen
 
   function paint() {
     if (mode !== 'hub') return
-    if (brand) brand.textContent = label !== '' ? `${label}’s Inbox` : 'Another Mac’s Inbox'
+    if (brand) {
+      brand.textContent = label !== '' ? `${label}’s Inbox` : 'Another Mac’s Inbox'
+      brand.hidden = false
+    }
     if (note) note.textContent = `Other settings for this Inbox are changed on ${name()} itself.`
     const retrying = state === 'retrying'
     if (!line && retrying) {
@@ -50,15 +53,17 @@ export function installHubMode({ desk = () => globalThis.agentInboxDesk, documen
     documentRef.body?.classList.toggle('hub-reconnecting', retrying)
   }
 
-  // the sidebar line says nothing until the mode is known: neither "Local workspace" nor a label
-  const brand = documentRef.querySelector('.brand-copy small')
-  const localLine = brand?.textContent ?? ''
-  if (present && brand) brand.textContent = ''
+  // T11: the bar names the other Mac's Inbox, and only once the mode is known; locally, and
+  // while the answer is pending, it stays hidden and the bar names the page
+  const brand = documentRef.getElementById('hubBrand')
+  if (brand) {
+    brand.textContent = ''
+    brand.hidden = true
+  }
 
   function apply(answer) {
     if (mode === 'pending' && answer !== null && typeof answer === 'object' && answer.mode === 'local') {
       mode = 'local'
-      if (brand) brand.textContent = localLine
       return
     }
     if (mode === 'local') return

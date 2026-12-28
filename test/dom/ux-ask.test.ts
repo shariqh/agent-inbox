@@ -554,6 +554,26 @@ describe('shortcut tiles (UX ask, point 7)', () => {
 })
 
 // Task 2.3 (shared project): a path on a friend's card means nothing on this Mac, so it is drawn as plain text
+describe('the bar\'s agent picker (T7)', () => {
+  it('names the chosen agent in its title, then All agents', async () => {
+    db = freshDb()
+    question(db)
+    insertItem(db, { ...AGENT, agent: 'claude', kind: 'question', title: 'Another ask' })
+    await bootApp(db)
+    const select = document.getElementById('agentSelect') as HTMLSelectElement
+    expect(select.title).toBe('All agents')
+    select.value = 'claude'
+    select.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await settle()
+    expect((document.getElementById('agentSelect') as HTMLSelectElement).title).toBe('claude')
+    const again = document.getElementById('agentSelect') as HTMLSelectElement
+    again.value = ''
+    again.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await settle()
+    expect((document.getElementById('agentSelect') as HTMLSelectElement).title).toBe('All agents')
+  })
+})
+
 describe('a friend\'s card shows paths as plain text', () => {
   const KEY = '/Users/owner/.ssh/id_ed25519'
   const TEXT = `Check ${KEY} and ~/notes/plan.md, then see #12.`

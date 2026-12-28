@@ -167,7 +167,7 @@ describe('green only in marks, and every move listed (S20, P15)', () => {
   })
 })
 
-const CASE_NAMES = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys']
+const CASE_NAMES = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher']
 const FAMILY_TOKENS: Record<string, string[]> = {
   pink: ['--app-accent-mark', '--app-accent-soft', '--app-needs-dot'],
   green: ['--app-success', '--app-success-soft', '--app-partly', '--app-half'],

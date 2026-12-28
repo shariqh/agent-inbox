@@ -481,7 +481,7 @@ guest, who has no Drive; Opening files, Macs, Agents and Updates only on this Ma
 It takes the `settings` picture and measures Settings over its own panel (`#setup`: the index, each
 group's heading and Guide link, the groups' cards and their rows), the page heading it names
 (`#topbar .page-heading`, "Settings") and the gear that closes it (`#gear`), not over the whole page:
-while Settings is open the app keeps the rail and the search dimmed to a third of their opacity
+while Settings is open the app keeps the rail dimmed to a third of its opacity
 (`body.settings-open`), on purpose, so a person judges the dim (item 13 of "What only a person can
 check") and it is not recorded as a finding.
 
@@ -509,22 +509,14 @@ aside, it opens Updates' guide and puts the pointer on the Count tokens switch, 
 sheet covers it, closes the sheet and sees the keyboard back on Updates' Guide link. It closes
 Settings with the gear, counting it closed, then presses the Keys icon (`#keyboardHelp`) and sees
 the keyboard sheet before the `keys` picture, measures the sheet again for contrast with the pointer
-on its `Show keys on this screen` button (`keys-hover`), and closes it with Escape. Last it types
-`soil` in the top bar's search, waits one poll, as Find does, and sees the ask in the results before
-the `search` picture. The guide sheet and the keyboard sheet lie over the page, so each is measured
-alone (`#guideSheet`, `#keyboardbox`), and `search` measures the search field and its results list
-(`#search, #searchResults`), not the box around them: the list hangs below the box, placed
-absolutely, so the clip rule would count the box clipped though nothing in it is cut off. No press
-changes the theme. Settings, the guide sheet and the keyboard sheet find nothing, and so does
-`search`.
+on its `Show keys on this screen` button (`keys-hover`), and closes it with Escape. The guide sheet
+and the keyboard sheet lie over the page, so each is measured alone (`#guideSheet`, `#keyboardbox`).
+No press changes the theme. Settings, the guide sheet and the keyboard sheet find nothing.
 
 The tool sees a page with no desktop bridge, so the gate checks by eye what it cannot reach: Google
 Drive, Macs and Updates in their real states in the app, each with its fold open; the gear in the
 other Mac's view and in a guest's, which opens this Mac's own Settings; Settings over the All view;
 and a guest whose first version read is refused, who sees a refusing Google Drive group at once.
-
-Gone with the colour steps: in `search`, a result's context line (4.38 to 1, dark), which stood on
-the pink highlight of the chosen result; that result is a grey fill now.
 
 Lines in `TODAY`: 0.
 
@@ -539,9 +531,12 @@ and snoozes (`public/guest-view.js`), but not the queue's tools, so the guest's 
 its own and is measured too. Each dialog covers the page with a scrim, so each is measured alone
 (`#lightbox`, `#relaybox`). Then, in this-mac and other-mac, the archived projects (`archived`): at
 both sizes the case sees the rail's Archived trigger (`#closedProjectsTrigger`), presses it and sees
-its popover, which lies over the page and is measured alone. Handoffs and the popover find nothing.
-A guest, given garden only, has no archived project: the case counts no Archived trigger, by the
-selector the owner's views see, and measures Home as `home`.
+the launcher open on its group "Archived projects (1)"; the launcher lies over the page in the top
+layer and is measured alone (`#launcher`). It sees Reopen on cellar's row, then presses Enter, which
+looks at cellar: the launcher closes and the page shows cellar's archived banner. Handoffs and the
+launcher find nothing. A guest, given garden only, has no archived project: the case counts no
+Archived trigger, by the selector the owner's views see, and measures Home as `home`; then it opens
+the launcher with Command-K, types `cellar`, waits one poll and counts no Reopen.
 
 - **Contrast, the Review queue**, in `review`, in every view: its `Back` button, disabled on the
   first ask, 2.49 to 1 dark and 1.86 to 1 light. A kept dim (disabled control), listed in
@@ -551,8 +546,9 @@ selector the owner's views see, and measures Home as `home`.
   `KEPT_DIMS`.
 
 Gone with release 2's frame: in `archived` at 1440x900, light theme, the queue tools' filter buttons
-(3.21 to 1, a kept dim, disabled control), now that the archived projects are the rail's popover,
-measured alone at both sizes, and no longer the fold measured over the whole page.
+(3.21 to 1, a kept dim, disabled control), now that the archived projects are measured alone at
+both sizes (the rail's popover in release 2, the launcher since release 4), and no longer the fold
+measured over the whole page.
 
 Gone with the depth step: in the dark theme, the fold's `1 muted` note (4.19 to 1) and its `Reopen`
 glyph (4.35 to 1), in this-mac and other-mac, now that the sidebar stands on the page ground; and
@@ -667,7 +663,8 @@ scrolled rail (`keys`), where each rail item's code sits at its bottom left, in 
 off its icon or letter, and a mark cut to less than half at the rail's top has none (Y6), and leaves
 them with Escape. It presses the
 last mark and sees it chosen and focused (`last`, measured over the whole page), then presses the
-Archived trigger and sees attic in its popover (`archived`, measured alone). It lists the archive
+Archived trigger and sees the launcher open on "Archived projects (1)", attic's group (`archived`,
+the launcher measured alone). It lists the archive
 cross as an overlap exception, as look-rail-few does.
 
 - **Contrast, clipping and overlaps**: nothing, in either view.
@@ -695,14 +692,62 @@ What a person looks at in the pictures of these three cases, by eye at the gate:
 the rail's places, Keys and Settings, and F's codes (Y3, Y6); the name tip beside its mark; the
 two-character marks in both themes (R19; look-rail-many draws both in colour, so a stone one is
 checked by hand); the rail's scrollbar; the focus ring
-on the first and the fifteenth mark, the Archived trigger, Keys and Settings (R12); the Archived
-popover beside its trigger, clear of the bottom slot; at 1000x700 and at 1280x800 (where the empty
+on the first and the fifteenth mark, the Archived trigger, Keys and Settings (R12); the launcher the
+Archived trigger opens, centred over the rail and the bottom slot; at 1000x700 and at 1280x800 (where the empty
 notices cell takes half the bar), a long project name in the chip and a long agent name in the agent
 menu, each cut with an ellipsis, and the page title whole (T2); a
 page scrolled to its end, its last row clear of the bottom slot (F1); items 8, 13 and 15 below; the
 desk at 1000x700 (F10); widths under 900, where the bar takes two rows and the rail stays (F7, F8);
 the guest's title (T11); fifteen marks for a guest (P4); and the All view and the strip (P10, item
 1).
+
+### look-launcher
+
+The launcher (release 4), in all three views, with garden, kitchen and orchard at work, seven asks
+in garden named `Pick pear 1` to `Pick pear 7`, a plan with a step of every status, a handoff, an
+answered ask and attic, archived after its session. On this Mac the case asks for the stand-in
+launch bridge (`bridges`), so New session opens its dialog there.
+
+1. Command-K opens the launcher in the top layer (`#launcher:modal`) with its field focused, four
+   tiles, three with pictures, and the first chosen (`launcher-empty`); ArrowRight chooses the
+   second (`launcher-tile-2`); Escape closes it. The top bar, Home's count and the first mark hold
+   still through three polls while Command-K opens it, a press lands on its field, `pear` is typed
+   and Escape closes it; the open tiles and the field hold still while an ask arrives.
+2. `/` opens it with the field focused, and `gar` lists garden first; a press on the group's label
+   keeps the field focused, so a `d` typed after it goes on in the field and garden is chosen
+   (`launcher-results`). Enter filters the page to garden, and the chip's clear button takes it off.
+3. `pick pear` lists six asks and the row "All 7 results in Find"; a press on it closes the launcher
+   and Find lists the seven.
+4. Control-K over Settings, over General's guide sheet and over the keyboard sheet, a press on the
+   field, then Escape: the launcher closes and what lay under it stays, and over Settings focus is
+   back on the gear that opened it.
+5. In this-mac and other-mac, the rail's Archived trigger opens it on "Archived projects (1)" with
+   Reopen on attic's row (`launcher-archived`); Escape closes it. A guest has no trigger, counted.
+6. On this Mac, `G` `L`, New session, and `Water the beds` typed in its dialog; Command-K opens the
+   launcher over the dialog and a press lands on its field. `plans` and Enter ask first ("Leave New
+   session? What you typed is kept for next time.", `launcher-leave`, Stay focused); Stay closes the
+   launcher, and the dialog is still open with its field focused. Again with Leave: the dialog
+   closes and Plans shows. Then New session again, Start, and the dialog says it is starting
+   Copilot; `plans` and Enter say "New session is starting. Stop it in its dialog first." with no
+   Leave, and Escape closes the launcher with the dialog still open. The dialog's Stop starting ends
+   the start ("Stopped before it started.") and Cancel closes it.
+
+Each picture is of the launcher, which lies over the page in the top layer, so each is measured
+alone (`#launcher`).
+
+- **Contrast, clipping and overlaps**: nothing, in every view.
+
+Carried from look-sheets' `search`: gone with the colour steps, a result's context line (4.38 to 1,
+dark), which stood on the pink highlight of the chosen result; that result is a grey fill now.
+
+Lines in `TODAY`: 0.
+
+What a person looks at by eye at the gate, which the case cannot prove: the frost of the backdrop
+and a press on it, which closes the launcher; the launcher over the hub strip and the key hints,
+which the top layer covers; a real New session dialog under it, its text kept and focused after
+Stay; a landing that moves focus straight to its place, with no ring drawn first on what had it
+before; and Escape after the menu's Settings item (Command-comma) opens Settings under the open
+launcher, landing on the top bar's "Go to or do anything" button (`#search`).
 
 ## Dims kept on purpose
 
@@ -791,12 +836,15 @@ what to look at and why the tool cannot.
     answer's cap the brightest on its card (white in dark, near-black in light). Why not the tool:
     a cap shines with a gradient, and its brightness against the other caps is a comparison of the
     picture.
-12. **The launch dialog** (`.launch-dialog`): the New session dialog, in both themes. Why not the
-    tool: it opens only when the desktop bridge grants launches (`public/launch-ui.js`), which no
-    view of the tool has.
+12. **The launch dialog** (`.launch-dialog`): the New session dialog, in both themes, opened in the
+    app. `look-launcher` reaches it on this Mac through a stand-in launch bridge (`launchBridge` in
+    `views.mjs`), to prove the launcher over it, but measures only the launcher. Why not the tool:
+    the dialog is the operating system's native one in the app, and the stand-in bridge grants
+    launches with fixed answers and starts nothing, so a real start's words and states are never
+    drawn.
 13. **The page under Settings**: while Settings is open, the rail (the logo, the places, the project
-    marks, the Archived trigger and Keys, never Settings itself) and the search are dimmed to a
-    third of their opacity (`body.settings-open`) and still take a press; the agent menu and
+    marks, the Archived trigger and Keys, never Settings itself) is dimmed to a
+    third of its opacity (`body.settings-open`) and still take a press; the agent menu and
     Sessions are not dimmed. The sticky index is part of Settings and is not dimmed. Look at them in
     both themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
     kept on purpose, so its low contrast is a judgement of the picture, not a finding, and
@@ -840,8 +888,8 @@ what to look at and why the tool cannot.
     look at a card, the Keys sheet, a menu, the launch dialog, the hub strip's switch and a plan's
     step marks. The tool emulates one palette in Chrome.
 
-The Archived popover is not on this list: `look-dialogs` and `look-rail-many` reach it at both
-sizes.
+The archived projects in the launcher are not on this list: `look-dialogs` and `look-rail-many`
+reach them at both sizes, and `look-launcher` measures them.
 
 ## Forced colours
 
@@ -984,6 +1032,15 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   so `electron/remote-offline.html` reads "Can’t reach studio". The page takes its theme from
   `prefers-color-scheme`, which the tool emulates for each combination's theme, not from
   `localStorage`.
+- `bridges`: stand-in bridges by view, as `{ "launch": [views] }`. In each view it lists, before the
+  page's own code runs and after a hub page's desk bridge, a stand-in for the app's launch bridge
+  (`launchBridge` in `views.mjs`, `window.agentInboxLaunch`) answers that this Mac's launches are
+  granted and on, so New session opens its dialog; it launches nothing and changes nothing, and a
+  start says it is starting Copilot and never ends until it is stopped, so the page holds a start in
+  flight. Every other action answers that it was not done. The tool refuses an unknown member, an
+  empty list, a view it does not know, a view the case does not run, and `bridges` in a page case.
+  Attach mode drives the app's own page and adds no stand-in. Only `look-launcher` asks for it, on
+  this Mac.
 - `storage`: keys set in the page's `localStorage` before it loads.
 - `seed`: what the store holds first, made through real MCP calls: `status` (a session at work,
   whose `agent` is `claude-code`, the default, `copilot` or `opencode`), `flag` (by `kind`: a

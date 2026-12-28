@@ -41,7 +41,7 @@ import {
 } from './measure.mjs'
 import { createSeeder } from './seed.mjs'
 import { OUTPUT_FILE, surfacesMarkdown } from './surfaces.mjs'
-import { HUB, deskBridge, newSecret, offlineBridge, remoteSetting, startHeaderProxy } from './views.mjs'
+import { HUB, bridgeSource, deskBridge, newSecret, offlineBridge, remoteSetting, startHeaderProxy } from './views.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, '..', '..')
@@ -494,7 +494,7 @@ const scrollTopNow = (win) => {
  * sessionStorage marker), it clears localStorage, sets the theme, calm motion, then the case's own storage;
  * then it stamps the marker on each document, so pollsIn knows the document is this combination's, and
  * installs the press recorder in each document, once. `desk`, when given, is source that runs first in each
- * document on the origin (deskBridge, for studio's page).
+ * document on the origin (deskBridge, for studio's page; launchBridge after it, in a view a case asks it for).
  */
 export function startSource({ origin, theme, storage, marker, desk }) {
   return `(() => {
@@ -1007,7 +1007,10 @@ async function runProof(o, log) {
           if (attach) await confirmSeeded(viewerPort, Object.values(seeder.refs))
 
           origin = `http://127.0.0.1:${proxyPort ?? viewerPort}`
-          desk = proxyPort === null ? undefined : deskBridge(await hubVersion(proxyPort))
+          // a hub page's desk bridge, and the stand-in launch bridge only in a view the case lists (P1); attach
+          // mode drives the app's own page, whose bridges are its own
+          const hubDesk = proxyPort === null ? undefined : deskBridge(await hubVersion(proxyPort))
+          desk = attach ? hubDesk : bridgeSource(combo.case, combo.view, hubDesk)
         }
         let page
         if (attach) {

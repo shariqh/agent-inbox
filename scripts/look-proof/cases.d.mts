@@ -75,6 +75,11 @@ export type Case = {
    * store, no viewer, no storage and no polls (so no wait, still or seed step).
    */
   page?: string
+  /**
+   * Stand-in bridges by view (views.mjs bridgeSource): `launch` lists the views whose page gets the stand-in for the
+   * app's launch bridge (launchBridge), which a hub page never has. Not in a page case.
+   */
+  bridges?: { launch?: View[] }
   storage?: Record<string, string>
   exceptions?: { contrast?: Exception[]; clip?: Exception[]; overlap?: Exception[]; colours?: Exception[]; cvd?: PairException[] }
   marks?: string[]

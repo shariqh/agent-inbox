@@ -15,7 +15,9 @@ export const VIEWS = Object.freeze(['this-mac', 'other-mac', 'guest'])
 const NAME = /^[a-z0-9-]{1,40}$/
 const CHECKS = ['overlap', 'clip', 'contrast', 'colours', 'cvd']
 const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap', 'colours', 'cvd']
-const CASE_KEYS = ['name', 'about', 'views', 'page', 'storage', 'exceptions', 'marks', 'allow', 'pairs', 'seed', 'steps']
+const CASE_KEYS = ['name', 'about', 'views', 'page', 'bridges', 'storage', 'exceptions', 'marks', 'allow', 'pairs', 'seed', 'steps']
+// the stand-in bridges a case may ask for, by view (views.mjs): `launch` stands in for the app's launch bridge
+const BRIDGES = ['launch']
 // a page case's page: a path inside the repository, relative, with no `..` segment and no backslash, ending .html
 const PAGE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+\.html$/
 // the steps that need the app's polls (a recorder counting them) or its store, which a page case does not have
@@ -312,6 +314,16 @@ export function validateCase(json) {
     if (Array.isArray(json.views) && json.views.length > 0 && json.views.every((v) => VIEWS.includes(v))) caseViews = json.views
     else out.push(`views: expected one or more of ${VIEWS.join(', ')}`)
   }
+  if (json.bridges !== undefined) {
+    if (!isObject(json.bridges)) out.push('bridges: expected an object')
+    else {
+      for (const [member, list] of Object.entries(json.bridges)) {
+        if (!BRIDGES.includes(member)) out.push(`bridges: unknown member ${JSON.stringify(member)}`)
+        else if (!(Array.isArray(list) && list.length > 0 && list.every((v) => VIEWS.includes(v)))) out.push(`bridges.${member}: expected one or more of ${VIEWS.join(', ')}`)
+        else for (const v of list.filter((v) => !caseViews.includes(v))) out.push(`bridges.${member}: ${v} is a view the case does not run`)
+      }
+    }
+  }
   if (json.storage !== undefined && !(isObject(json.storage) && Object.values(json.storage).every((v) => typeof v === 'string'))) {
     out.push('storage: expected text values')
   }
@@ -387,6 +399,7 @@ export function validateCase(json) {
     if (typeof json.page !== 'string' || !PAGE_PATH.test(json.page)) out.push('page: expected a repository path to an .html file')
     if (Array.isArray(json.seed) && json.seed.length > 0) out.push('page: a page case seeds nothing')
     if (json.storage !== undefined) out.push('page: a page case sets no storage')
+    if (json.bridges !== undefined) out.push('page: a page case takes no bridges')
     if (!(Array.isArray(json.views) && json.views.length === 1 && json.views[0] === 'other-mac')) out.push('page: a page case runs only the other-mac view')
     if (Array.isArray(json.steps)) {
       json.steps.forEach((s, i) => {

@@ -1,6 +1,6 @@
 {
   "name": "look-dialogs",
-  "about": "The dialogs over Home and the archived projects: two asks and a handoff in garden, and cellar closed with an ask in it. In every view, the guest's too, open the Review queue, then Handoffs, each measured alone and closed with Escape. Then, on this Mac and as the owner sees studio's from another Mac, the archived projects: a press on the rail's Archived trigger opens its popover, measured alone at both sizes. A guest, given garden only, has no archived project, which the case counts, and measures Home.",
+  "about": "The dialogs over Home and the archived projects: two asks and a handoff in garden, and cellar closed with an ask in it. In every view, the guest's too, open the Review queue, then Handoffs, each measured alone and closed with Escape. Then, on this Mac and as the owner sees studio's from another Mac, the archived projects: a press on the rail's Archived trigger opens the launcher on its archived group, measured alone at both sizes, with Reopen on the row, and Enter looks at cellar. A guest, given garden only, has no archived project, which the case counts, measures Home, then opens the launcher by its key, types cellar and finds no Reopen.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
@@ -33,11 +33,19 @@
     { "do": "count", "selector": "#relaybox:not([hidden])", "equals": 0 },
     { "do": "see", "selector": "#closedProjectsTrigger", "views": ["this-mac", "other-mac"] },
     { "do": "press", "selector": "#closedProjectsTrigger", "views": ["this-mac", "other-mac"] },
-    { "do": "see", "selector": "#closedProjectsPopover", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#launcher .search-result-group[data-launcher-kind=\"Archived project\"] > .search-result-group-label", "text": "Archived projects (1)", "exact": true, "views": ["this-mac", "other-mac"] },
     { "do": "picture", "name": "archived", "views": ["this-mac", "other-mac"] },
-    { "do": "measure", "scope": "#closedProjectsPopover", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac", "other-mac"] },
+    { "do": "measure", "scope": "#launcher", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#launcher .search-result-reopen", "views": ["this-mac", "other-mac"] },
+    { "do": "key", "key": "Enter", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": ".closed-banner", "views": ["this-mac", "other-mac"] },
     { "do": "count", "selector": "#closedProjectsTrigger", "equals": 0, "views": ["guest"] },
     { "do": "picture", "name": "home", "views": ["guest"] },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["guest"] }
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["guest"] },
+    { "do": "key", "key": "k", "meta": true, "views": ["guest"] },
+    { "do": "see", "selector": "#launcher:modal", "views": ["guest"] },
+    { "do": "type", "text": "cellar", "views": ["guest"] },
+    { "do": "wait", "polls": 1, "views": ["guest"] },
+    { "do": "count", "selector": "#launcher .search-result-reopen", "equals": 0, "views": ["guest"] }
   ]
 }

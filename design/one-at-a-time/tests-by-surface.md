@@ -137,6 +137,7 @@ DOM tests (`test/dom`):
 - `test/dom/later-dimming.test.ts`: `showInbox(`
 - `test/dom/later-review-tab.test.ts`: `.tab[data-tab=`
 - `test/dom/later-section.test.ts`: `.tab[data-tab=`, `tabCount(`, `showInbox(`
+- `test/dom/launcher-panel.test.ts`: `.tab[data-tab=`
 - `test/dom/launcher.test.ts`: `.tab[data-tab=`, `#tabs`, `#projectChip`
 - `test/dom/link-settings.test.ts`: `showInbox(`
 - `test/dom/live-build.test.ts`: `#sessionsIndicator`, `tabCount(`, `showInbox(`
@@ -671,6 +672,7 @@ DOM tests (`test/dom`):
 - `test/dom/hub-mode.test.ts`: `#setup`, `settings-group-`, `.settings-tab`
 - `test/dom/idle-frame.test.ts`: `theme-preference`
 - `test/dom/later-section.test.ts`: `#setup`, `settings-group-`
+- `test/dom/launcher.test.ts`: `#guideSheet`, `.guide-close`
 - `test/dom/motion.test.ts`: `#setup`
 - `test/dom/plan-grouping.test.ts`: `#setup`
 - `test/dom/runtimes-setup.test.ts`: `data-guide`
@@ -755,7 +757,7 @@ DOM tests (`test/dom`):
 - `test/dom/keyboard-first.test.ts`: `data-find-chip`
 - `test/dom/later-section.test.ts`: `#searchResults`, `.search-result`, `searchFor(`
 - `test/dom/launcher-panel.test.ts`: `#search`, `#launcher`, `.launcher-tile`, `.launcher-leave`
-- `test/dom/launcher.test.ts`: `#searchResults`, `#launcher`, `.launcher-tile`, `.launcher-leave`, `#find`, `.find-row`, `data-find-chip`
+- `test/dom/launcher.test.ts`: `#searchResults`, `#launcher`, `.launcher-tile`, `.search-result`, `.launcher-leave`, `#find`, `.find-row`, `data-find-chip`
 - `test/dom/opencode-subagents.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/pr-preview.test.ts`: `#launcher`
 - `test/dom/project-discs.test.ts`: `#launcher`, `findFor(`, `findRowFor(`, `openFindChats(`
@@ -787,7 +789,8 @@ Other tests:
 - `test/look-controls.test.ts`: `.find-row`
 - `test/look-corners.test.ts`: `.find-row`
 - `test/look-depth.test.ts`: `.find-row`
-- `test/look-shell.test.ts`: `#search`, `#searchResults`
+- `test/look-forced.test.ts`: `.launcher-tile`, `.launcher-leave`
+- `test/look-shell.test.ts`: `#search`, `#searchResults`, `.launcher-tile`, `.search-result`, `.launcher-leave`
 
 ## Dialogs
 

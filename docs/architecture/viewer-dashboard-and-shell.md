@@ -804,8 +804,7 @@ These landed after v1 and still hold invariants; the release history itself is i
   marks in `#rail`, the Archived trigger, Keys and Settings), a sticky 60px top bar of three
   cells (the title group with the project chip and the agent picker, the search field, and the
   notices), and a fixed 48px bottom slot that holds Sessions. Only the bar changes: from 1180px
-  it tightens, and under 900px it takes two rows, 100px in all, and the root declares that height
-  too, so the window's scroll padding clears it. The marks scroll in `#rail` on their own, and a
+  it tightens, and under 900px it takes two rows, 100px in all. The marks scroll in `#rail` on their own, and a
   poll's rebuild keeps that scroll. Archived projects sit behind one trigger whose popover
   (`#closedProjectsPopover`) lists them with look and reopen actions; it closes from its trigger,
   on an outside press or focus, on a scroll of the rail, and on Escape (focus going back to the

@@ -325,6 +325,9 @@ describe('the launcher (release 4: K4, T3)', () => {
     expectRule(flat, '.search-result-icon', ['width: 32px;', 'height: 32px;', 'border-radius: var(--radius-small);', 'background: var(--app-result-icon);'])
     expectRule(flat, '.search-result .project-disc', ['width: 14px;', 'height: 14px;'])
     expectRule(flat, '.search-result-main', ['font-size: var(--fs-lead);', 'color: var(--app-text);'])
+    // a row of one line (the Find row) centres its words on the icon: the icon spans the three rows, so a title
+    // left in the first would sit at the top
+    expectRule(flat, '.search-result:not(:has(.search-result-context, .search-result-match)) .search-result-main', ['grid-row: 1 / -1;'])
     expectRule(flat, '.search-result-main mark, .search-result-match mark', ['background: transparent;', 'color: var(--app-text);', 'font-weight: 700;'])
     expectRule(flat, '.search-result-context, .search-result-match', ['font-size: var(--fs-meta);', 'color: var(--app-text-soft);'])
     expectRule(flat, '.search-result[aria-selected="true"]', ['background: var(--app-launcher-row);', 'box-shadow: var(--app-launcher-row-shadow);'])
@@ -334,6 +337,8 @@ describe('the launcher (release 4: K4, T3)', () => {
   it('lays the four tiles in a row, 137 px tall, the chosen one white and lifted 3 px', () => {
     expectRule(flat, '.launcher-tiles', ['display: grid;', 'grid-template-columns: repeat(4, minmax(0, 1fr));', 'gap: var(--sp-2);'])
     expectRule(flat, '.launcher-tile', ['height: 137px;', 'border-radius: var(--radius-tile);', 'background: var(--app-launcher-tile);', 'box-shadow: var(--app-launcher-tile-shadow);'])
+    // the plan's step chips end where a tile's key caps begin: a gap keeps the last chip off the first cap
+    expectRule(flat, '.launcher-tile', ['column-gap: var(--sp-2);'])
     expectRule(flat, '.launcher-tile[aria-selected="true"]', ['background: var(--app-launcher-chosen);', 'box-shadow: var(--app-launcher-chosen-shadow);', 'transform: translateY(-3px);'])
     expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-title', ['color: var(--app-launcher-chosen-ink);'])
     expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-sub', ['color: var(--app-launcher-chosen-sub);'])

@@ -238,6 +238,6 @@ describe('dimmed controls, rail and glyphs (S19)', () => {
   })
   it('shows the selected mark\'s archive cross on a touch screen (R15)', () => {
     const touch = blockBody(css, '@media (hover: none), (pointer: coarse), (any-pointer: coarse)')
-    expect(rule(touch, '.rail-row:has(.rail-tab[aria-selected="true"]) .rail-close')).toContain('opacity: .65;')
+    expect(rule(touch, '.rail-row:has(.rail-tab[aria-selected="true"]) .rail-close')).toContain('opacity: 1;')
   })
 })

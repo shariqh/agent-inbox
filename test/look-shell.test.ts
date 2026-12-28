@@ -107,9 +107,11 @@ describe('the rail (R3 to R7, R12, R19)', () => {
 
   it('shows the archive cross only on the selected mark, and always under touch', () => {
     expectRule(flat, '.rail-close', ['position: absolute;', 'top: 0;', 'right: 0;', 'width: 16px;', 'height: 16px;', 'opacity: 0;', 'pointer-events: none;'])
-    expectRule(flat, '.rail-row:has(.rail-tab[aria-selected="true"]):is(:hover, :focus-within) .rail-close', ['opacity: .65;', 'pointer-events: auto;'])
+    // shown whole: its grey cross on the card ground reads 4.5 to 1 only at full strength (at .65 a real browser
+    // measured 3.25 to 1 light and 4.29 to 1 dark)
+    expectRule(flat, '.rail-row:has(.rail-tab[aria-selected="true"]):is(:hover, :focus-within) .rail-close', ['opacity: 1;', 'pointer-events: auto;'])
     const touch = blockBody(css, '@media (hover: none), (pointer: coarse), (any-pointer: coarse)')
-    expect(rule(touch, '.rail-row:has(.rail-tab[aria-selected="true"]) .rail-close')).toBe('opacity: .65; pointer-events: auto;')
+    expect(rule(touch, '.rail-row:has(.rail-tab[aria-selected="true"]) .rail-close')).toBe('opacity: 1; pointer-events: auto;')
     expect(css.indexOf('@media (hover: none), (pointer: coarse), (any-pointer: coarse)')).toBeLessThan(css.indexOf('@media (max-width: 1279px)'))
     expect(css).not.toMatch(/\.rail-reopen\b/)
   })

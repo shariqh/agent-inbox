@@ -14752,8 +14752,8 @@ function agentLine(host, label, mark) {
 function paintAgents(agents) {
   const block = agentsBlock
   if (!block) return
-  // Settings re-reads the agents as it opens, right after the launcher landed on this block's button: focus and
-  // the flash move to the button drawn in its place
+  // focus in this block's actions survives any repaint (Settings re-reads the agents as it opens, right after the
+  // launcher landed on this block's button): it and the flash move to the button drawn in its place
   const held = block.actions.contains(document.activeElement) ? document.activeElement : null
   block.actions.replaceChildren()
   const current = typeof agents.current === 'string' ? agents.current : null
@@ -14804,13 +14804,13 @@ function paintAgents(agents) {
     agentsHint(hooks.text, hooks.guide)
     if (hooks.command) agentsCommand(hooks.command)
   }
-  const again = held instanceof HTMLButtonElement
-    ? [...block.actions.querySelectorAll('button')].find((el) => el.classList.contains(held.classList[0])) ?? null
-    : null
+  // the same button again, else (Update agents became Set up again) the block's first enabled one, else its heading
+  const drawn = held instanceof HTMLButtonElement ? [...block.actions.querySelectorAll('button')] : []
+  const again = drawn.find((el) => el.classList.contains(held.classList[0])) ?? drawn.find((el) => !el.disabled) ?? null
   if (again) {
     moveSettingsFlash(held, again)
     again.focus({ preventScroll: true })
-  }
+  } else if (held instanceof HTMLButtonElement) settingsGroups?.select('agents', { focus: true })
 }
 
 // A command the viewer built and quoted, shown as text with a Copy button.

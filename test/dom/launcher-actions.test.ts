@@ -662,6 +662,31 @@ describe('Settings and the app (C13, C14)', () => {
     expect(install).not.toHaveBeenCalled()
   })
 
+  it('Update agents whose agents were updated elsewhere lands on the button drawn in its place', async () => {
+    const release = releaseRuntime('2.0.0')
+    for (const host of ['claude', 'copilot'] as const) release.register(host, release.installVersion('1.2.8'))
+    const install = vi.fn(async (target: unknown) => ({ ok: true, exitCode: 0, target: String(target), timedOut: false, output: '' }))
+    Object.defineProperty(window, 'agentInboxSetup', { configurable: true, value: { available: async () => true, install } })
+    const { db } = seed()
+    await bootApp(db, { viewer: { ...release.viewer, stamp: async () => null as never } })
+    await settle()
+    expect(document.querySelector('#setup .agents-update-btn')).not.toBeNull()
+    // updated in a terminal since the block was drawn: Settings' opening read draws Set up again instead
+    for (const host of ['claude', 'copilot'] as const) release.register(host, release.install())
+    await searchFor('Update agents')
+    await choose('action:act-81')
+    await settle()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(document.querySelector('#setup .agents-update-btn')).toBeNull()
+    const again = document.querySelector<HTMLElement>('#setup .agents-setup-btn')!
+    expect(again).not.toBeNull()
+    expect(document.activeElement).toBe(again)
+    expect([...document.querySelectorAll('.settings-flash')]).toEqual([again.closest('.settings-row') ?? again])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(document.querySelectorAll('.settings-flash')).toHaveLength(0)
+    expect(install).not.toHaveBeenCalled()
+  })
+
   it('no Update agents while the agents block offers Set up agents', async () => {
     await bootAgents('2.0.0')
     expect(document.querySelector('#setup .agents-setup-btn')).not.toBeNull()

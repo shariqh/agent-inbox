@@ -2567,7 +2567,6 @@ function launcherRecent(entries) {
 
 const LAUNCHER_IDLE = { groups: [], findCount: 0, busy: false, status: '', tiles: [], recent: [] }
 
-// What the launcher draws for `query` (launcher-panel.js `model`)
 // A Guide row's sub-line names three of its sections and is cut at its end: the sections the query names come first,
 // so the reason a row is listed is never the part cut off
 function guideSubFor(entry, q) {
@@ -2578,6 +2577,7 @@ function guideSubFor(entry, q) {
   return { ...entry, sub: `Guide · ${order.slice(0, 3).join(', ')}` }
 }
 
+// What the launcher draws for `query` (launcher-panel.js `model`)
 function launcherModel(query, group) {
   // before the first payload: nothing to read yet, the list waits
   if (!lastData) return { ...LAUNCHER_IDLE, busy: true }

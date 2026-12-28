@@ -311,6 +311,31 @@ describe('the index follows the scroll (P8)', () => {
     expect(currentIds()).toEqual(['updates'])
   })
 
+  it('at the top of the page marks the first group, though its section starts below the band', async () => {
+    // under 900 px: a 104 px padding, a 700 px window whose band ends at 210, and General below the index row
+    document.documentElement.style.scrollPaddingTop = '104px'
+    draw()
+    stubBoxes()
+    page({ scrollY: 1400, scrollHeight: 3000, innerHeight: 700 })
+    g.select('agents')
+    boxes.set('agents', { top: 128, bottom: 400 })
+    await scrolled()
+    expect(currentIds()).toEqual(['agents'])
+    // a jump back to the top (G S, Home, a drag of the scrollbar): no section crosses the band
+    page({ scrollY: 0, scrollHeight: 3000, innerHeight: 700 })
+    boxes.clear()
+    boxes.set('general', { top: 232, bottom: 500 })
+    await scrolled()
+    expect([currentIds(), tabIndexes()]).toEqual([['general'], [0, -1, -1, -1, -1, -1, -1]])
+    // and the choice is forgotten, as reset() does: at the end with Agents in view, the last group is current
+    page({ scrollY: 2300, scrollHeight: 3000, innerHeight: 700 })
+    boxes.clear()
+    boxes.set('agents', { top: 128, bottom: 400 })
+    boxes.set('updates', { top: 420, bottom: 600 })
+    await scrolled()
+    expect(currentIds()).toEqual(['updates'])
+  })
+
   it('has no end rule on a page that does not scroll', async () => {
     draw()
     stubBoxes()

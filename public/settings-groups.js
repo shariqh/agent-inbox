@@ -154,6 +154,10 @@ export function renderSettingsGroups(host, { groups, documentRef = globalThis.do
     let next = null
     if (scrollHeight > height && win.scrollY + height >= scrollHeight - END_SLACK) {
       next = chosen !== null && crosses(boxes.get(chosen), bandTop, height) ? chosen : ids[ids.length - 1]
+    } else if (scrollHeight > height && win.scrollY <= END_SLACK) {
+      // at the top the first group is current, though under 900 px it starts below the band, under the index row
+      chosen = null
+      next = ids[0] ?? null
     } else {
       next = ids.find((id) => crosses(boxes.get(id), bandTop, height * BAND_END)) ?? null
     }

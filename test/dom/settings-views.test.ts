@@ -163,6 +163,17 @@ describe('the settings index on the page and the folds (F6 to F8)', () => {
     for (const e of entries) expect(resolve(setup, e), e.id).not.toBeNull()
   })
 
+  it('paints the folds as Settings opens, before any frame or card change', async () => {
+    await bootApp(seed())
+    expect(fold('agents').hidden).toBe(true)
+    // no settle(): the observer's frame has not run, so only the paint in showPanel can show it
+    click(document.getElementById('gear'))
+    expect(document.getElementById('setup')!.hidden).toBe(false)
+    expect(fold('agents').hidden).toBe(false)
+    expect(fold('agents').querySelector('summary')!.textContent).toBe('1 more that shows in other states')
+    await settle()
+  })
+
   it('the Agents fold names Old runtimes, and drops it when old runtimes appear', async () => {
     await bootApp(seed())
     await openSettings()

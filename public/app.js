@@ -3000,7 +3000,8 @@ const NAMES_THE_OTHER_MAC = new Set(['macs.show-inbox', 'macs.disconnect', 'macs
 // C12: a Settings group and each setting of the groups this view's Settings draws, every state's (ruling 29)
 function settingsEntries() {
   const entries = []
-  const otherMac = (document.getElementById('connect-hub-name')?.textContent ?? '').trim()
+  // the name is read only while its block is shown: after Disconnect the span keeps the Mac that left
+  const otherMac = (document.querySelector('#connect-hub:not([hidden]) #connect-hub-name')?.textContent ?? '').trim()
   for (const group of groupsForView({ local: hubMode.local(), guest: guestHub() })) {
     entries.push({
       id: `group:${group.id}`, kind: 'Settings group', title: group.label, sub: 'Settings group', keywords: [],

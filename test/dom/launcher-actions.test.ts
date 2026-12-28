@@ -16,6 +16,7 @@ import { HUB, freshDb as freshAllDb } from '../all-fixtures.js'
 import { releaseRuntime } from '../release-runtime.js'
 import { scratchDir } from '../scratch.js'
 import { bootAll, useAllBridges } from './all-page.js'
+import type { AllPage } from './all-page.js'
 import {
   advanceClock, answerInput, bootApp, changedPollTick, click, freshDb, openChatRow, openFindChats, pollTick, row, searchFor, settle, showInbox, T0, type, useDomTest,
 } from './harness.js'
@@ -1032,6 +1033,40 @@ describe('agents and Macs (C15)', () => {
     // a label that says what it changes keeps the plain sub-line
     await searchFor('Show all Inboxes')
     expect(subOf('setting:macs.show-all')).toBe('Setting · Macs')
+  })
+
+  it('after Disconnect the Macs settings name no Mac, and name it again once it is connected again', async () => {
+    await bootStudioUpdate()
+    // main's bridge as bootAll installs it: its view says studio is set up until `gone`
+    const connect = (window as unknown as { agentInboxConnect: AllPage['connect'] }).agentInboxConnect
+    const connected = connect.view.getMockImplementation()!
+    let gone = false
+    connect.view.mockImplementation(async () => (gone ? { ...(await connected()), hub: null } as never : await connected()))
+    const NAMED: Array<[string, string]> = [
+      ['Show its Inbox', 'setting:macs.show-inbox'], ['Disconnect', 'setting:macs.disconnect'],
+      ['Open desk command', 'setting:macs.desk'], ['Update', 'setting:macs.update'],
+      ['Your project that joins it', 'setting:macs.join'],
+    ]
+    const subs = async () => {
+      const found: string[] = []
+      for (const [query, id] of NAMED) {
+        await searchFor(query)
+        found.push(subOf(id) ?? `${id} not listed`)
+        await escape()
+      }
+      return found
+    }
+    expect(await subs()).toEqual(NAMED.map(() => 'Setting · Macs · studio'))
+    gone = true
+    connect.setHub({})
+    await settle()
+    expect(document.getElementById('connect-hub')?.hidden).toBe(true)
+    expect(await subs()).toEqual(NAMED.map(() => 'Setting · Macs'))
+    gone = false
+    connect.setHub({})
+    await settle()
+    expect(document.getElementById('connect-hub')?.hidden).toBe(false)
+    expect(await subs()).toEqual(NAMED.map(() => 'Setting · Macs · studio'))
   })
 
   it('with no other Mac set up, a Macs setting keeps the plain sub-line', async () => {

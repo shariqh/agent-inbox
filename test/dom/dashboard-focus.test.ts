@@ -103,11 +103,11 @@ describe('keyboard help (#307)', () => {
     await bootApp(d)
     click(document.getElementById('keyboardHelp'))
     const section = [...document.querySelectorAll('#keyboardbox .keyboard-groups section')]
-      .find((el) => el.querySelector('h3')?.textContent === 'Home')
+      .find((el) => el.querySelector('h3')?.textContent === 'Sessions')
     expect(section).toBeTruthy()
     const keys = [...section!.querySelectorAll('kbd')].map((kbd) => kbd.textContent)
     expect(keys).toEqual(['J / K', 'Enter', '1-4', 'S', 'P', 'R', 'Esc'])
-    expect(section!.textContent).toContain('session panel')
+    expect(section!.textContent).toContain('session page')
   })
 })
 

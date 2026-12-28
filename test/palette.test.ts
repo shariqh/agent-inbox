@@ -82,7 +82,7 @@ const NAMES: Array<[string, string, string]> = [
   ['act-55', 'Find: Chats', 'navigation'],
   ['act-56', 'Go to Agent cards', 'navigation'],
   ['act-57', 'Go to Settings', 'navigation'],
-  ['act-58', 'Go to Sessions', 'navigation'],
+  ['act-58', 'Go to Agents', 'navigation'],
   ['act-59', 'Switch project', 'project'],
   ['act-60', 'Filter by agent', 'project'],
   ['act-61', 'Archive project', 'project'],

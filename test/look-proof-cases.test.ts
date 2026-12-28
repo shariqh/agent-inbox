@@ -1639,26 +1639,37 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
     const UPDATES = '#searchResults [data-entry="setting:updates.automatic"]'
     const DISMISS = '#searchResults [data-entry="action:act-02"]'
     const NOTE = '#searchResults [data-entry="action:act-03"]'
+    const OPTION = '#searchResults [data-entry="action:act-15:0"]'
     const ROW = '.settings-row:has(:focus)'
+    const OPEN = 'see #launcher:modal'
     const part = (view: 'this-mac' | 'other-mac' | 'guest') => [
       // the reset: each view ends (5) or (4) elsewhere (this Mac on Home, the others on Find), with nothing open
       'key Escape', 'key Escape', 'press #tabs [data-tab="dashboard"]', 'see #needsYouList .nrow-item',
       'key meta k', 'type Later section', 'wait', `see ${LATER}`, 'picture launcher-setting', 'measure #launcher',
       'key Enter', 'see #setup:not([hidden])', `see ${ROW}`,
       'key meta k', 'type Copy text when I select it', 'wait', 'key Enter', `see ${ROW}`, 'key Escape',
+      // a 0 is read only in an open the launcher is seen in, so it is the view's filter and never a launcher that did not open
       'key meta k', 'type Check for updates automatically', 'wait',
-      ...(view === 'this-mac' ? [`see ${UPDATES}`] : view === 'other-mac' ? [`count ${UPDATES}`] : []),
+      ...(view === 'this-mac' ? [`see ${UPDATES}`] : [OPEN, `count ${UPDATES}`]),
       'key Escape', 'press #needsYouList .nrow-item .nrow-title',
-      'key meta k', 'type Dismiss', 'wait', view === 'guest' ? `count ${DISMISS}` : `see ${DISMISS}`, 'key Escape',
+      'key meta k', 'type Dismiss', 'wait', ...(view === 'guest' ? [OPEN, `count ${DISMISS}`] : [`see ${DISMISS}`]), 'key Escape',
+      // the guest's control for that 0: an option answer, which like Dismiss is listed only on an ask that is an item
+      ...(view === 'guest' ? ['key meta k', 'type Answer with an option: Now', 'wait', `see ${OPTION}`, 'key Escape'] : []),
       'key meta k', 'type Note', 'wait', `see ${NOTE}`, 'picture launcher-action', 'measure #launcher', 'key Escape',
     ]
+    // where (5) or (4) ends in each view, so the reset meets a known page
+    const BEFORE = {
+      'this-mac': { do: 'count', selector: 'dialog.launch-dialog', equals: 0, views: ['this-mac'] },
+      'other-mac': { do: 'count', selector: '#launcher', equals: 0 },
+      'guest': { do: 'count', selector: '#closedProjectsTrigger', equals: 0, views: ['guest'] },
+    }
     for (const view of VIEWS3) {
       const list = steps(view)
       const want = part(view)
-      // the part is the case's end in every view, and on this Mac it follows (5) at once
+      // the part is the case's end in every view, right after (5) on this Mac and (4) in the others
       const at = list.length - want.length
       expect(list.slice(at).map(label), view).toEqual(want)
-      if (view === 'this-mac') expect(list[at - 1], view).toEqual({ do: 'count', selector: 'dialog.launch-dialog', equals: 0, views: ['this-mac'] })
+      expect(list[at - 1], view).toEqual(BEFORE[view])
       const tail = list.slice(at)
       // the Home press comes before the part's first Command-K
       const home = tail.findIndex((s) => s.do === 'press' && s.selector === '#tabs [data-tab="dashboard"]')
@@ -1669,6 +1680,11 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
       expect(tail.filter((s) => s.do === 'see' && s.selector === ROW).map((s) => [s.text, s.exact]), view).toEqual([
         ['Later section for pinned and snoozed asks', undefined], ['Copy text when I select it', undefined],
       ])
+      // every action row seen names the pressed ask in its sub-line, so the owner and the guest act on the same ask
+      expect(tail.filter((s) => s.do === 'see' && (s.selector ?? '').includes('action:')).map((s) => [s.selector, s.text, s.exact]), view).toEqual([
+        ...(view === 'guest' ? [[OPTION, 'Pick pear 1', undefined]] : [[DISMISS, 'Pick pear 1', undefined]]),
+        [NOTE, 'Pick pear 1', undefined],
+      ])
       // the press aims at an ask's title, never a plan row's or anything inside an opened card
       expect(tail.filter((s) => s.do === 'press').map((s) => s.selector), view).toEqual(['#tabs [data-tab="dashboard"]', '#needsYouList .nrow-item .nrow-title'])
       // the pictures sit right after the rows they show
@@ -1678,9 +1694,9 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
     // what a view must not list is counted 0 there, beside a see in the views that list it
     const raw = loadCase(file).steps as Loose[]
     const by = (selector: string) => raw.filter((s) => s.selector === selector).map((s) => [s.do, s.equals ?? null, s.views ?? null])
-    expect(by(UPDATES)).toEqual([['see', null, ['this-mac']], ['count', 0, ['other-mac']]])
+    expect(by(UPDATES)).toEqual([['see', null, ['this-mac']], ['count', 0, ['other-mac', 'guest']]])
     expect(by(DISMISS)).toEqual([['see', null, ['this-mac', 'other-mac']], ['count', 0, ['guest']]])
-    // Note is listed on the same ask in every view, so a guest's 0 for Dismiss is the guest filter, not a missing target
+    expect(by(OPTION)).toEqual([['see', null, ['guest']]])
     expect(by(NOTE)).toEqual([['see', null, null]])
     expect(by(LATER)).toEqual([['see', null, null]])
   })

@@ -639,6 +639,32 @@ describe.each([1000, 1440])('archived projects at %ipx', (width) => {
     expect(document.activeElement).toBe(archivedTrigger())
   })
 
+  it('the name tip leaves when the popover opens, stays away while it is open and after its Escape', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'cellar')
+    closeProject(d, 'cellar')
+    setViewport(width)
+    await bootApp(d)
+    const tip = document.getElementById('railTip')!
+    archivedTrigger()!.focus()
+    expect(tip.hidden).toBe(false)
+    expect(tip.textContent).toBe('Archived (1), 1 item muted')
+    // the tip sits 10 px right of the trigger and the popover 8 px right of the rail, so a tip
+    // left showing would cover the popover's heading and first row
+    click(archivedTrigger())
+    expect(archivedPopover()).not.toBeNull()
+    expect(tip.hidden).toBe(true)
+    // the pointer moving over the open trigger's icon does not bring it back
+    archivedTrigger()!.querySelector('svg')!.dispatchEvent(new window.MouseEvent('pointerover', { bubbles: true }))
+    expect(tip.hidden).toBe(true)
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(archivedPopover()).toBeNull()
+    expect(document.activeElement).toBe(archivedTrigger())
+    expect(tip.hidden).toBe(true)
+  })
+
   it('a poll during a peek leaves the popover as it was', async () => {
     const d = open()
     question(d, 'garden')

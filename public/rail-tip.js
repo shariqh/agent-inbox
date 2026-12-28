@@ -41,7 +41,9 @@ export function installRailTip({ rail, tip }) {
 
   const enter = (event) => {
     const el = tipped(rail, event.target)
-    if (el) show(el)
+    // a button whose popup is open (the Archived trigger) shows no tip: the popup sits where the
+    // tip would, and already names what the button holds
+    if (el && el.getAttribute('aria-expanded') !== 'true') show(el)
     else hide()
   }
 

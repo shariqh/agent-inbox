@@ -7650,6 +7650,9 @@ function restoreProjectFocus(state) {
 // placed beside it: its top at the trigger's, its bottom kept above the 48 px slot (F11).
 function setClosedProjectsOpen(open, { restoreFocus = false } = {}) {
   closedFoldOpen = !!open
+  // R9: the trigger's tip goes as the popover opens or shuts; it would cover the popover's top,
+  // and the popover's capture Escape stops the key before the tip's own Escape sees it
+  railTip?.hide()
   const trigger = document.getElementById('closedProjectsTrigger')
   trigger?.setAttribute('aria-expanded', String(closedFoldOpen))
   document.getElementById('closedProjectsPopover')?.remove()

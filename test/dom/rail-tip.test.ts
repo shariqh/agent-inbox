@@ -103,3 +103,17 @@ it('hide() hides it', () => {
   railTip.hide()
   expect(tip.hidden).toBe(true)
 })
+
+it('never shows for a button whose popup is open, and shows again once it closes', () => {
+  // the open popup sits where the tip would: the button's name is already in the popup's heading
+  installRailTip({ rail, tip })
+  garden.setAttribute('aria-expanded', 'true')
+  garden.focus()
+  expect(tip.hidden).toBe(true)
+  pointer('pointerover', garden)
+  expect(tip.hidden).toBe(true)
+  garden.setAttribute('aria-expanded', 'false')
+  pointer('pointerover', garden)
+  expect(tip.hidden).toBe(false)
+  expect(tip.textContent).toBe('garden · 2 waiting')
+})

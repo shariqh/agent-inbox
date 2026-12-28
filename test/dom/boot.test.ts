@@ -160,6 +160,14 @@ describe('viewer boots against a real DB', () => {
     expect(document.getElementById('sidebarResize')).toBeNull()
   })
 
+  it('forgets the Settings group it used to reopen on (O1)', async () => {
+    const d = open()
+    localStorage.setItem('agent-inbox-settings-group', 'agents')
+    await bootApp(d)
+
+    expect(localStorage.getItem('agent-inbox-settings-group')).toBeNull()
+  })
+
   it('logs nothing to console.error on a clean boot, and #status stays empty', async () => {
     const d = open()
     insertItem(d, { project: 'alpha', stream: 'main', agent: 'claude', kind: 'question', title: 'hello' })

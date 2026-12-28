@@ -104,8 +104,14 @@ describe('General, Inbox and Updates', () => {
       expect(radios.filter((r) => r.checked)).toHaveLength(1)
     }
 
-    expect(visibleText(pane('inbox'))).toBe('Order Priority Later section for pinned and snoozed asks Group plans by their GitHub parent issue')
-    expect(pane('inbox').querySelector('select')?.getAttribute('aria-label')).toBe('Order')
+    expect(visibleText(pane('inbox'))).toBe('Order Priority Newest Oldest Later section for pinned and snoozed asks Group plans by their GitHub parent issue')
+    // P16: Order is three choices, one radio group
+    const order = pane('inbox').querySelector('[role="radiogroup"][aria-label="Order"]')!
+    expect(order).not.toBeNull()
+    const sorts = [...order.querySelectorAll<HTMLInputElement>('input[type="radio"]')]
+    expect(sorts.map((r) => r.value)).toEqual(['priority', 'newest', 'oldest'])
+    expect(sorts.filter((r) => r.checked)).toHaveLength(1)
+    expect(new Set(sorts.map((r) => r.name))).toEqual(new Set(['default-sort']))
     expect(expectSwitch('Later section for pinned and snoozed asks', pane('inbox')).checked).toBe(true)
     expect(expectSwitch('Group plans by their GitHub parent issue', pane('inbox')).checked).toBe(false)
 
@@ -136,8 +142,9 @@ describe('General, Inbox and Updates', () => {
     click(document.getElementById('gear'))
     await settle()
     expect(document.getElementById('updates-settings')).toBeNull()
-    expect(visibleText(pane('updates'))).toBe('Running from the checkout at /repo · HEAD bbbbbbb.')
-    expect(pane('updates').children).toHaveLength(1)
+    // V4: in a browser the Updates card first says where updates are checked
+    expect(visibleText(pane('updates'))).toBe('Check for updates in the Agent Inbox app. Running from the checkout at /repo · HEAD bbbbbbb.')
+    expect(pane('updates').children).toHaveLength(2)
   })
 })
 
@@ -497,6 +504,6 @@ describe('the word count', () => {
     click(document.getElementById('gear'))
     await settle()
     const total = ['general', 'inbox', 'updates'].reduce((sum, id) => sum + words(visibleText(pane(id))), 0)
-    expect(total).toBeLessThanOrEqual(45)
+    expect(total).toBeLessThanOrEqual(47)
   })
 })

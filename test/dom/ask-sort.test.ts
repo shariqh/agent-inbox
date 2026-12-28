@@ -415,18 +415,27 @@ const PRIORITY_ORDER = ['middle approval', 'old question', 'new question']
 const NEWEST_ORDER = ['new question', 'middle approval', 'old question']
 const OLDEST_ORDER = ['old question', 'middle approval', 'new question']
 
-function defaultSortSelect(): HTMLSelectElement {
-  const select = document.querySelector<HTMLSelectElement>('#setup select[aria-label="Order"]')
-  if (!select) throw new Error('default sort setting not rendered')
-  return select
+// P16: Settings' Order is three choices, one radio group
+function defaultSortGroup(): HTMLElement {
+  const group = document.querySelector<HTMLElement>('#setup [role="radiogroup"][aria-label="Order"]')
+  if (!group) throw new Error('default sort setting not rendered')
+  return group
+}
+
+function defaultSortRadio(value: string): HTMLInputElement {
+  return defaultSortGroup().querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`)!
+}
+
+/** The value of the chosen Order radio. */
+function defaultSort(): string | undefined {
+  return defaultSortGroup().querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value
 }
 
 async function chooseDefaultSort(value: 'priority' | 'newest' | 'oldest'): Promise<void> {
   if (document.getElementById('setup')?.hidden) click(document.getElementById('gear'))
-  const select = defaultSortSelect()
-  select.focus()
-  select.value = value
-  select.dispatchEvent(new Event('change', { bubbles: true }))
+  const radio = defaultSortRadio(value)
+  radio.focus()
+  click(radio)
   await settle()
 }
 
@@ -445,8 +454,8 @@ describe('saved default sort order (#221)', () => {
 
     expect(sortSelect().value).toBe('newest')
     expect(rowTitles()).toEqual(NEWEST_ORDER)
-    expect(defaultSortSelect().value).toBe('newest')
-    expect([...defaultSortSelect().options].map((option) => option.textContent))
+    expect(defaultSort()).toBe('newest')
+    expect([...defaultSortGroup().querySelectorAll('.settings-segment')].map((segment) => segment.textContent))
       .toEqual(['Priority', 'Newest', 'Oldest'])
   })
 
@@ -458,7 +467,7 @@ describe('saved default sort order (#221)', () => {
 
     expect(sortSelect().value).toBe('priority')
     expect(rowTitles()).toEqual(PRIORITY_ORDER)
-    expect(defaultSortSelect().value).toBe('priority')
+    expect(defaultSort()).toBe('priority')
   })
 
   it('saves a Settings choice and repaints the current view past an unrelated draft', async () => {
@@ -483,7 +492,7 @@ describe('saved default sort order (#221)', () => {
     expect(sortSelect().value).toBe('newest')
     expect(answerInput(oldId)?.value).toBe('half-written answer')
     expect(document.getElementById('setup')?.hidden).toBe(false)
-    expect(document.activeElement).toBe(defaultSortSelect())
+    expect(document.activeElement).toBe(defaultSortGroup().querySelector('input[type="radio"]:checked'))
     expect(document.getElementById('pauseHint')?.hidden).toBe(true)
   })
 
@@ -538,7 +547,7 @@ describe('saved default sort order (#221)', () => {
     await chooseSort('newest')
     expect(rowTitles()).toEqual(NEWEST_ORDER)
     expect(localStorage.getItem(DEFAULT_SORT_KEY)).toBe('oldest')
-    expect(defaultSortSelect().value).toBe('oldest')
+    expect(defaultSort()).toBe('oldest')
 
     await reopen(d)
     expect(sortSelect().value).toBe('oldest')
@@ -556,7 +565,7 @@ describe('saved default sort order (#221)', () => {
 
     await chooseDefaultSort('newest')
 
-    expect(defaultSortSelect().value).toBe('priority')
+    expect(defaultSort()).toBe('priority')
     expect(localStorage.getItem(DEFAULT_SORT_KEY)).toBeNull()
     expect(rowTitles()).toEqual(PRIORITY_ORDER)
     expect(document.getElementById('status')?.textContent).toBe('default sort order not saved')

@@ -617,6 +617,13 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 3: status detail must be text'])
     c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: [{ name: '', doing: 'x' }] })
     expect(validateCase(c)).toEqual(['seed 3: status children must be 1 to 32 of { name, doing, state }'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: [] })
+    expect(validateCase(c)).toEqual(['seed 3: status children must be 1 to 32 of { name, doing, state }'])
+    const helper = { name: 'helper', doing: 'Raking' }
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: Array(33).fill(helper) })
+    expect(validateCase(c)).toEqual(['seed 3: status children must be 1 to 32 of { name, doing, state }'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: Array(32).fill(helper) })
+    expect(validateCase(c)).toEqual([])
     c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', done: 'yes' })
     expect(validateCase(c)).toEqual(['seed 3: status done must be true or false'])
     c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen' })
@@ -726,6 +733,9 @@ describe('a page case', () => {
     const seeds = pageCase()
     seeds.steps.push({ do: 'seed', op: 'status', session: 'g1', project: 'garden', doing: 'Weeding' })
     expect(validateCase(seeds)).toEqual(["step 3: seed needs the app's polls, which a page case does not have"])
+    const reads = pageCase()
+    reads.steps.push({ do: 'readback', mode: 'strip' })
+    expect(validateCase(reads)).toEqual(["step 3: readback needs the app's polls, which a page case does not have"])
   })
 })
 

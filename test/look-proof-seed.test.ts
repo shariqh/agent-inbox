@@ -408,6 +408,8 @@ describe('createSeeder', () => {
     try {
       expect(db.prepare(`SELECT doing, idle FROM activity WHERE project = 'garden'`).get()).toEqual({ doing: 'open', idle: 1 })
     } finally { db.close() }
+    // a later age finds the ended claim by its doing, which reads 'open' now
+    await expect(seeder.apply({ op: 'age', session: 'a', minutes: 5 })).resolves.toBeUndefined()
   }, SLOW)
 
   it('ages a claim silently: its span reads as quiet since then too (release 5, P1)', async () => {

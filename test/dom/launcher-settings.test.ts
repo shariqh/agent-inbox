@@ -264,6 +264,28 @@ describe('Enter opens Settings where the setting is', () => {
     expect(document.activeElement).toBe(before)
   })
 
+  it('a landing scrolls its row no further than into view, so the index keeps the setting\'s group chosen', async () => {
+    await boot('this')
+    await searchFor('Later section for pinned and snoozed asks')
+    const calls: Array<[Element, unknown]> = []
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, arg?: unknown) {
+      calls.push([this, arg])
+    })
+    try {
+      chooseNow(`setting:${idOf('Later section for pinned and snoozed asks')}`)
+      await settle()
+    } finally {
+      spy.mockRestore()
+    }
+    const row = document.querySelector('#settings-group-inbox .later-settings')!.closest('.settings-row')!
+    // the group's start first (the index's own select), then the row only as far as it must: a centred row pulls
+    // the group above into the band the index follows, which then names that group (a browser shows it)
+    expect(calls.map(([el, arg]) => [el === row ? 'row' : el.id, arg])).toEqual([
+      ['settings-section-inbox', { block: 'start' }], ['row', { block: 'nearest' }],
+    ])
+    expect(document.querySelector('#setup .settings-tab[aria-current="true"]')?.textContent).toBe('Inbox')
+  })
+
   it('a radio setting focuses its chosen radio', async () => {
     await boot('this')
     await searchFor('Appearance')

@@ -1642,11 +1642,13 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
     const OPTION = '#searchResults [data-entry="action:act-15:0"]'
     const ROW = '.settings-row:has(:focus)'
     const OPEN = 'see #launcher:modal'
+    const CHOSEN = '#setup .settings-tab[aria-current="true"]'
     const part = (view: 'this-mac' | 'other-mac' | 'guest') => [
       // the reset: each view ends (5) or (4) elsewhere (this Mac on Home, the others on Find), with nothing open
       'key Escape', 'key Escape', 'press #tabs [data-tab="dashboard"]', 'see #needsYouList .nrow-item',
       'key meta k', 'type Later section', 'wait', `see ${LATER}`, 'picture launcher-setting', 'measure #launcher',
-      'key Enter', 'see #setup:not([hidden])', `see ${ROW}`,
+      // a poll after the landing, so the index has followed the scroll: it names the setting's group
+      'key Enter', 'see #setup:not([hidden])', `see ${ROW}`, 'wait', `see ${CHOSEN}`,
       'key meta k', 'type Copy text when I select it', 'wait', 'key Enter', `see ${ROW}`, 'key Escape',
       // a 0 is read only in an open the launcher is seen in, so it is the view's filter and never a launcher that did not open
       'key meta k', 'type Check for updates automatically', 'wait',
@@ -1680,6 +1682,7 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
       expect(tail.filter((s) => s.do === 'see' && s.selector === ROW).map((s) => [s.text, s.exact]), view).toEqual([
         ['Later section for pinned and snoozed asks', undefined], ['Copy text when I select it', undefined],
       ])
+      expect(tail.filter((s) => s.do === 'see' && s.selector === CHOSEN).map((s) => [s.text, s.exact]), view).toEqual([['Inbox', true]])
       // every action row seen names the pressed ask in its sub-line, so the owner and the guest act on the same ask
       expect(tail.filter((s) => s.do === 'see' && (s.selector ?? '').includes('action:')).map((s) => [s.selector, s.text, s.exact]), view).toEqual([
         ...(view === 'guest' ? [[OPTION, 'Pick pear 1', undefined]] : [[DISMISS, 'Pick pear 1', undefined]]),

@@ -3029,10 +3029,11 @@ const SETTING_FOCUSABLE = 'button, input, select, textarea, summary, a[href]'
 const enabledControl = (el) => el instanceof HTMLElement && el.matches(SETTING_FOCUSABLE) && !el.disabled
 
 // C13: focus on the control itself, a radio group's chosen radio (ruling 31), else the first enabled control in
-// it, else its row; the row (or a control in no row) flashes
+// it, else its row; the row (or a control in no row) flashes. The group's select() scrolled to its start: the row
+// scrolls only as far as it must, as a centred row pulls the group above into the band the index follows.
 function landOnControl(control) {
   const row = control.closest('.settings-row') ?? control
-  row.scrollIntoView({ block: 'center' })
+  row.scrollIntoView({ block: 'nearest' })
   const group = control.matches('[role="radiogroup"]') ? control
     : control.closest('[role="radiogroup"]') ?? control.querySelector('[role="radiogroup"]')
   const radios = group ? [...group.querySelectorAll('input[type="radio"]')].filter((radio) => !radio.disabled) : []
@@ -3054,7 +3055,7 @@ function landOnFold(entry) {
   if (!row) return false
   fold.open = true
   row.tabIndex = -1
-  row.scrollIntoView({ block: 'center' })
+  row.scrollIntoView({ block: 'nearest' })
   row.focus({ preventScroll: true })
   flashSetting(row)
   return true

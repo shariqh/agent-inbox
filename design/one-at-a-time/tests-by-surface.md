@@ -190,7 +190,7 @@ DOM tests (`test/dom`):
 - `test/dom/slow-link.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/stranded-answers.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/structured-text.test.ts`: `.tab[data-tab=`
-- `test/dom/tablet-projects.test.ts`: `.tab[data-tab=`
+- `test/dom/tablet-projects.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/text-selection.test.ts`: `.tab[data-tab=`, `tabCount(`, `showInbox(`
 - `test/dom/toggle-row.test.ts`: `#pauseHint`, `showInbox(`
 - `test/dom/updates.test.ts`: `tabCount(`

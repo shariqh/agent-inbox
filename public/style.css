@@ -3285,13 +3285,6 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   /* the desktop card's one-line footer (More beside the actions) is not for the inline card or the phone sheet */
   #needsYouList .nrow-card-compose > .actions { margin-top: var(--sp-2); justify-content: flex-start; pointer-events: auto; }
 
-  /* F1 under 900 px: html's scroll padding reads --top-h on the root, and a custom property never
-     inherits up from the workspace, so the two-row bar's height is declared on the root as well. The
-     shell is as wide as the window, less a classic scrollbar where the system draws one. */
-  @media (max-width: 899px) {
-    :root { --top-h: 100px; }
-  }
-
   /* The bar's two bands (F7, F9), on the shell's width: from 1180 it tightens; under 900 it takes two
      rows, the title group and the notices (52 px), then the field at full width. The rail and the slot
      never change. --top-h is set on the workspace, the bar's ancestor inside the container. */

@@ -164,14 +164,6 @@ describe('the top bar (T1 to T3, T6 to T8, T10)', () => {
     expect(narrow).not.toMatch(/@container compact-masthead \(max-width: (620|520)px\)/)
   })
 
-  it('gives the root the two-row bar\'s height under 900 px, so the window\'s scroll padding clears it (F1, F7)', () => {
-    // a custom property never inherits up: html's scroll padding reads --top-h on the root, and the container
-    // band sets it on .workspace-shell only, so the root needs the same height at the same width
-    const band = blockBody(narrow, '@media (max-width: 899px)')
-    expect(rule(band, ':root')).toBe('--top-h: 100px;')
-    expect(rule(blockBody(narrow, '@container compact-masthead (max-width: 899px)'), '.workspace-shell')).toBe('--top-h: 100px;')
-  })
-
   it('hides the page name while #hubBrand shows', () => {
     expectRule(flat, '.page-heading:has(#hubBrand:not([hidden])) :is(#pageKicker, #pageTitle)', ['position: absolute;', 'width: 1px;', 'height: 1px;', 'overflow: hidden;', 'clip-path: inset(50%);'])
   })

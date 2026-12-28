@@ -373,7 +373,6 @@ describe('paged closed history (issue #184)', () => {
     expect(historyReads(reads)).toHaveLength(1)
     expect(option()).not.toBeNull()
 
-    // release 4: Escape closes the launcher, and the search with it
     document.getElementById('launcherInput')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     expect(document.getElementById('launcher')).toBeNull()
     await pollTick()
@@ -405,7 +404,6 @@ describe('paged closed history (issue #184)', () => {
     const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
     input.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }))
     input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }))
-    // release 4: the launcher stays open in the background window, and its search waits
     expect(document.getElementById('launcher')).not.toBeNull()
     expect(document.activeElement).toBe(input)
     expect(input.value).toBe('quokka')

@@ -1540,17 +1540,18 @@ describe('the rail and keys cases (release 2)', () => {
     }
   })
 
-  it('look-keys sees Chats after G C for the owner, and All with no Chats chip for a guest, who has no chats', () => {
+  it('look-keys sees Chats after G C for the owner, and All with no Chats chip for a guest, who has no chats, and Find\'s field focused in every view', () => {
     const sees = (view: 'this-mac' | 'other-mac' | 'guest') => {
       const steps = stepsFor(at('look-keys'), view) as Array<Loose & { key?: string; selector?: string }>
       const c = steps.findIndex((s, i) => s.key === 'c' && steps[i - 1]?.key === 'g')
       const next = steps.slice(c + 1)
       return next.slice(0, next.findIndex((s) => s.do !== 'see')).map((s) => s.selector)
     }
+    // G C opens Find with its field focused (openFind's focus: 'field') in every view, a guest's All included
     for (const view of ['this-mac', 'other-mac'] as const) {
-      expect(sees(view)).toEqual(['#find:not([hidden]) [data-find-chip="chats"][aria-pressed="true"]'])
+      expect(sees(view)).toEqual(['#find:not([hidden]) [data-find-chip="chats"][aria-pressed="true"]', '#findQuery:focus'])
     }
-    expect(sees('guest')).toEqual(['#find:not([hidden]) [data-find-chip="all"][aria-pressed="true"]', '#find:not([hidden]) [data-find-chip="chats"][hidden]'])
+    expect(sees('guest')).toEqual(['#find:not([hidden]) [data-find-chip="all"][aria-pressed="true"]', '#find:not([hidden]) [data-find-chip="chats"][hidden]', '#findQuery:focus'])
   })
 })
 

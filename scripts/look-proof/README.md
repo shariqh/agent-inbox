@@ -651,7 +651,7 @@ presses `G` and each destination key and sees where it lands: `D` Home, focused 
 start, so only its focus proves the key), `I` an ask in Needs you,
 focused, `P` Plans, `F` Find's field, focused (Escape leaves it), `N`, `H` and `C` Find with its
 Notes, All or Chats chip pressed (a guest has no chats, so `C` leaves a guest on All, with no Chats
-chip), `M` Agent cards and `S` Settings in this-mac only, `A` the agent
+chip), and after `C` Find's field focused in every view, `M` Agent cards and `S` Settings in this-mac only, `A` the agent
 menu, focused (the case then blurs it), `O` a project mark, focused, and `L` the working lane's
 title, focused; at 1000x700 it takes the `landed` picture there. Then `F` shows the keys (`keys`,
 the rail measured alone with every key tile drawn), Escape leaves them, since while they show any key

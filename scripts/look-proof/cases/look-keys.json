@@ -38,6 +38,7 @@
     { "do": "see", "selector": "#find:not([hidden]) [data-find-chip=\"chats\"][aria-pressed=\"true\"]", "views": ["this-mac", "other-mac"] },
     { "do": "see", "selector": "#find:not([hidden]) [data-find-chip=\"all\"][aria-pressed=\"true\"]", "views": ["guest"] },
     { "do": "see", "selector": "#find:not([hidden]) [data-find-chip=\"chats\"][hidden]", "views": ["guest"] },
+    { "do": "see", "selector": "#findQuery:focus" },
     { "do": "key", "key": "Escape" },
     { "do": "key", "key": "g", "views": ["this-mac"] },
     { "do": "key", "key": "m", "views": ["this-mac"] },

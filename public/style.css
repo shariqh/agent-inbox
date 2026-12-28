@@ -1371,9 +1371,9 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   height: 137px;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr) auto;
-  /* the key caps take the top row, where the mockup draws a tile's icon, so the picture spans the tile below them */
+  /* the icon and the key caps share the top row, so the picture spans the tile below them; the words keep the foot */
   grid-template-rows: var(--sp-5) auto minmax(0, 1fr) auto auto;
-  grid-template-areas: ". keys" "pic pic" ". ." "title title" "sub sub";
+  grid-template-areas: "icon keys" "pic pic" ". ." "title title" "sub sub";
   column-gap: var(--sp-2);
   padding: var(--sp-14px);
   border-radius: var(--radius-tile);
@@ -1386,6 +1386,8 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .launcher-tile-title { grid-area: title; min-width: 0; color: var(--app-text); font-size: var(--fs-body); line-height: 1.3; }
 .launcher-tile-sub { grid-area: sub; min-width: 0; margin-top: 1px; color: var(--app-text-soft); font-size: var(--fs-meta); line-height: 1.35; }
 .launcher-tile .tile-pic { grid-area: pic; }
+/* the place's line icon, the mockup's 20 px in ink2; its ink is a colour, so forced colours replace it */
+.launcher-tile-icon { grid-area: icon; width: 20px; height: 20px; align-self: start; justify-self: start; color: var(--app-muted); fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
 .launcher-tile .search-result-keys { grid-area: keys; align-self: start; }
 .launcher-tile[aria-selected="true"] {
   background: var(--app-launcher-chosen);
@@ -1394,6 +1396,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 }
 .launcher-tile[aria-selected="true"] .launcher-tile-title { color: var(--app-launcher-chosen-ink); }
 .launcher-tile[aria-selected="true"] .launcher-tile-sub { color: var(--app-launcher-chosen-sub); }
+.launcher-tile[aria-selected="true"] .launcher-tile-icon { color: var(--app-launcher-chosen-ink); }
 /* the tiles' small live pictures (T3), drawn by launcher.js and hidden from screen readers */
 .tile-pic { display: flex; height: 14px; min-width: 0; align-items: center; padding-top: var(--sp-3); box-sizing: content-box; }
 .tile-pic-queue { gap: var(--sp-6px); }

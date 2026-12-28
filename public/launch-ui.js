@@ -429,6 +429,14 @@ export function createLaunchUi(deps) {
     const own = dialog
     // Escape does nothing while its start is in flight
     own.addEventListener('cancel', (event) => { if (starting?.own === own) event.preventDefault() })
+    // the page's key listener cancels Escape's keydown, so no "cancel" comes: the dialog takes the key itself, as Cancel
+    own.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      // one Escape closes one layer: the page's key listener never sees this one
+      event.stopPropagation()
+      if (starting?.own !== own && dialog === own) closeDialog()
+    })
     own.addEventListener('close', () => {
       own.remove()
       if (dialog === own) dialog = null

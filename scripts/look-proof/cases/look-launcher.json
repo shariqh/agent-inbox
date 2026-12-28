@@ -1,6 +1,6 @@
 {
   "name": "look-launcher",
-  "about": "The launcher (release 4), on this Mac and as the owner and a guest see studio's from another Mac, with three projects at work, seven pear asks (five in garden, two in kitchen), a plan with a step of every status, a done note, an answered ask and an archived attic: Command-K opens it empty in the top layer with four tiles, three with pictures, measured alone empty and with the second tile chosen; the frame is where it was after Command-K, a press, pear and Escape, and through three polls after, and the open tiles hold still while an ask arrives, which the answer tile then counts; slash and a project's first letters choose that project, and a press on a group label keeps typing in the field; on the page filtered to garden, the pear asks list six and the Find row, which counts every project, clears the filter and lists them all in Find; Control-K over Settings, a guide sheet and the Keys sheet closes with Escape onto what lay under it; the rail's Archived trigger opens the archived projects, measured alone; and on this Mac, with a stand-in launch bridge, a place chosen over New session with typed text asks first, Stay keeps the dialog open with its field focused, Leave closes it and goes, and while a start is in flight nothing runs.",
+  "about": "The launcher (release 4), on this Mac and as the owner and a guest see studio's from another Mac, with three projects at work, seven pear asks (five in garden, two in kitchen), a plan with a step of every status, a done note, an answered ask and an archived attic: Command-K opens it empty in the top layer with four tiles, three with pictures, measured alone empty and with the second tile chosen; the frame is where it was after Command-K, a press, pear and Escape, and through three polls after, and the open tiles hold still while an ask arrives, which the answer tile then counts; slash and a project's first letters choose that project, and a press on a group label keeps typing in the field; on the page filtered to garden, the pear asks list six and the Find row, which counts every project, clears the filter and lists them all in Find; Control-K over Settings, a guide sheet and the Keys sheet closes with Escape onto what lay under it; the rail's Archived trigger opens the archived projects, measured alone; and on this Mac, with a stand-in launch bridge, a place chosen over New session with typed text asks first, Stay keeps the dialog open with its field focused, Command-K and Escape then close the launcher only and a second Escape closes the dialog, Leave closes it and goes, and while a start is in flight nothing runs.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
@@ -172,6 +172,15 @@
     { "do": "measure", "scope": "#launcher", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac"] },
     { "do": "press", "selector": "#launcherFoot button[data-leave=\"stay\"]", "views": ["this-mac"] },
     { "do": "count", "selector": "#launcher", "equals": 0, "views": ["this-mac"] },
+    { "do": "see", "selector": "dialog.launch-dialog[open] .launch-prompt:focus", "views": ["this-mac"] },
+    { "do": "key", "key": "k", "meta": true, "views": ["this-mac"] },
+    { "do": "see", "selector": "#launcher:modal", "views": ["this-mac"] },
+    { "do": "key", "key": "Escape", "views": ["this-mac"] },
+    { "do": "count", "selector": "#launcher", "equals": 0, "views": ["this-mac"] },
+    { "do": "see", "selector": "dialog.launch-dialog[open] .launch-prompt:focus", "views": ["this-mac"] },
+    { "do": "key", "key": "Escape", "views": ["this-mac"] },
+    { "do": "count", "selector": "dialog.launch-dialog", "equals": 0, "views": ["this-mac"] },
+    { "do": "press", "selector": ".ah-new", "views": ["this-mac"] },
     { "do": "see", "selector": "dialog.launch-dialog[open] .launch-prompt:focus", "views": ["this-mac"] },
     { "do": "key", "key": "k", "meta": true, "views": ["this-mac"] },
     { "do": "type", "text": "plans", "views": ["this-mac"] },

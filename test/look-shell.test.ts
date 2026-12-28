@@ -345,14 +345,29 @@ describe('the launcher (release 4: K4, T3)', () => {
     expectRule(flat, '.launcher-tile', ['height: 137px;', 'border-radius: var(--radius-tile);', 'background: var(--app-launcher-tile);', 'box-shadow: var(--app-launcher-tile-shadow);'])
     // a gap keeps a tile's words off its key caps' column
     expectRule(flat, '.launcher-tile', ['column-gap: var(--sp-2);'])
-    // WV-1: the key caps take the top row, where the mockup draws a tile's icon, so the picture below spans the tile
+    // WV-1, C53: the icon and the key caps share the 20 px top row, the picture spans the tile in its own row below
+    // them (12 px above it, .tile-pic's padding), and the title and sub-line stay at the foot
     expectRule(flat, '.launcher-tile', [
       'grid-template-rows: var(--sp-5) auto minmax(0, 1fr) auto auto;',
-      'grid-template-areas: ". keys" "pic pic" ". ." "title title" "sub sub";',
+      'grid-template-areas: "icon keys" "pic pic" ". ." "title title" "sub sub";',
     ])
     expectRule(flat, '.launcher-tile[aria-selected="true"]', ['background: var(--app-launcher-chosen);', 'box-shadow: var(--app-launcher-chosen-shadow);', 'transform: translateY(-3px);'])
     expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-title', ['color: var(--app-launcher-chosen-ink);'])
     expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-sub', ['color: var(--app-launcher-chosen-sub);'])
+  })
+
+  it('draws each tile\'s icon top left as the mockup does: a 20 px line icon in ink2, the chosen ink on the white tile (C53)', () => {
+    // the mockup's svg.i is 20 px at a 1.6 stroke on its 20 grid; the app's paths are on a 16 grid, so the rail's
+    // 1.3 draws the same 1.6 px line, and one place's icon looks the same in the rail and on its tile
+    expectRule(flat, '.launcher-tile-icon', [
+      'grid-area: icon;', 'width: 20px;', 'height: 20px;', 'color: var(--app-muted);',
+      'fill: none;', 'stroke: currentColor;', 'stroke-width: 1.3;',
+    ])
+    expect(rule(flat, '.tab-icon')).toContain('stroke-width: 1.3;')
+    expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-icon', ['color: var(--app-launcher-chosen-ink);'])
+    // the picture and the words keep their own areas, so the icon never shares a row with them
+    expectRule(flat, '.launcher-tile .tile-pic', ['grid-area: pic;'])
+    expectRule(flat, '.launcher-tile .search-result-keys', ['grid-area: keys;'])
   })
 
   it('draws the pictures: a 14 px box, 9 px discs 6 apart, lanes 4 px (2 px for three) on ink3 at 22%, 8 px step chips', () => {

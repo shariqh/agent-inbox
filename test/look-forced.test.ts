@@ -106,6 +106,17 @@ describe('the forced block', () => {
     expect(rule(forced, ':where(.launcher [role="option"][aria-selected="true"]):not(:focus-visible)')).toBe('outline: 2px solid Highlight !important; outline-offset: -2px !important;')
     expect(rule(forced, ':where(.launcher-leave button):not(:focus-visible)')).toBe(OUTLINE('ButtonBorder'))
   })
+  // C53: a launcher tile's icon follows the text colour there: it draws in currentColor and sets its ink as `color`,
+  // which forced colours replace, and keeps no author colour (it is not one of MARKS)
+  it('lets the launcher tiles\' icons follow the forced text colour', () => {
+    for (const selector of ['.launcher-tile-icon', '.launcher-tile[aria-selected="true"] .launcher-tile-icon']) {
+      const body = rule(topLevel(css), selector)
+      expect(body, selector).toMatch(/(?:^|[;\s])color: var\(--app-[\w-]+\);/)
+      expect(body, selector).not.toMatch(/(?:^|[;\s])(?:stroke|fill): var\(/)
+    }
+    expect(rule(topLevel(css), '.launcher-tile-icon')).toContain('stroke: currentColor;')
+    expect(allRules(forced).some((r) => r.selector.includes('launcher-tile-icon'))).toBe(false)
+  })
   it('colours focus Highlight', () => expect(rule(forced, ':where(:focus-visible, .floating-search:focus-within, .find-field:focus-within)')).toBe('outline-color: Highlight !important;'))
   it('names the narrow layout\'s container only inside the width query, and nests no block in the forced one', () => {
     expect(rule(topLevel(css), '.app-shell')).not.toMatch(/container:/)

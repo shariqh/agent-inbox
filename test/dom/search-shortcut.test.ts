@@ -232,23 +232,28 @@ describe('the launcher\'s keys', () => {
     expect(document.querySelector('dialog.launch-dialog')).not.toBeNull()
     expect(document.activeElement).toBe(prompt)
     expect(prompt.value).toBe('plant the beans')
+    // the second Escape reaches the dialog and closes it, as its Cancel does
     key(prompt, { key: 'Escape' })
     expect(launcher()).toBeNull()
-    click(buttonLabelled('Cancel', document.querySelector('dialog.launch-dialog') ?? document))
+    expect(document.querySelector('dialog.launch-dialog')).toBeNull()
     await settle()
 
-    // a session panel
+    // a session panel: in a window that has focus it takes focus as it opens, and the launcher gives it back
     const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     click(document.querySelector('[data-session-card="session:s1"] .sc-doing'))
     await settle()
     expect(panel().hidden).toBe(false)
+    expect(document.activeElement).toBe(document.getElementById('dashFocusTitle'))
     commandK()
     key(field(), { key: 'Escape' })
     expect(launcher()).toBeNull()
     expect(panel().hidden).toBe(false)
+    expect(document.activeElement).toBe(document.getElementById('dashFocusTitle'))
     key(here(), { key: 'Escape' })
     await settle()
     expect(panel().hidden).toBe(true)
+    hasFocus.mockRestore()
 
     // the Keys sheet
     click(document.getElementById('keyboardHelp'))

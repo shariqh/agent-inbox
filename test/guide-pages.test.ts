@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { ACTIONS } from '../public/palette.js'
 import { SETTINGS_GROUPS } from '../public/settings-groups.js'
 import { SETTINGS_INDEX } from '../public/settings-index.js'
 import { GUIDE_ORDER, buildGuideModule, checkGuidePage, guideLabels, labelDrawn } from '../scripts/guide-pages.mjs'
@@ -77,12 +78,18 @@ function markupTexts(texts: string[]): string[] {
   return texts.flatMap((text) => [...text.matchAll(/>([^<>]+)</g)].map((match) => match[1]!))
 }
 
+// A fold row of the action table is listed by another row (a Go to command, a Setting), so its name is never drawn.
+const NEVER_DRAWN: ReadonlySet<string> = new Set(ACTIONS.filter((a) => a.run.type === 'fold').map((a) => a.name))
+
 // the text a label can be drawn from: string literals of the scripts, element text of the page; never comments
 function drawnTexts(): string[] {
   // not the generated pages themselves: they hold every label in quotes and would vouch for themselves
   const scripts = readdirSync(join(root, 'public')).filter((name) => name.endsWith('.js') && name !== 'guide-pages.js').map((name) => join(root, 'public', name))
   scripts.push(join(root, 'electron', 'help-menu.cjs'))
-  const texts = scripts.filter((file) => existsSync(file)).flatMap((file) => literalTexts(file, readFileSync(file, 'utf8')))
+  const texts = scripts.filter((file) => existsSync(file)).flatMap((file) => {
+    const literals = literalTexts(file, readFileSync(file, 'utf8'))
+    return file === join(root, 'public', 'palette.js') ? literals.filter((text) => !NEVER_DRAWN.has(text)) : literals
+  })
   texts.push(...markupTexts(texts))
   const html = readFileSync(join(root, 'public', 'index.html'), 'utf8')
   for (const match of html.matchAll(/>([^<>]+)</g)) texts.push(match[1]!)

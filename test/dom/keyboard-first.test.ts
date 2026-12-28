@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { advanceBoardRow, getBoard, getItem, insertItem, upsertBoard } from '../../src/store.js'
+import { advanceBoardRow, closeProject, getBoard, getItem, insertItem, upsertBoard } from '../../src/store.js'
 import {
-  answerInput, bootApp, click, freshDb, pollTick, row, settle, showInbox, type, useDomTest,
+  advanceClock, answerInput, bootApp, click, freshDb, pollTick, row, settle, showInbox, type, useDomTest,
 } from './harness.js'
+import { agent, fakeMesh } from './agent-cards-fake.js'
 
 useDomTest()
 
@@ -35,7 +36,12 @@ describe('keyboard-first workspace', () => {
     expect(document.documentElement.classList.contains('keys-shown')).toBe(false)
 
     expect(document.getElementById('keyboardHelp')?.getAttribute('data-shortcut')).toBe('?')
-    expect(document.getElementById('keyboardHints')?.getAttribute('data-shortcut')).toBe('F')
+    // release 2 (Y2): no Show keys button; F shows the keys, and Escape leaves them
+    expect(document.getElementById('keyboardHints')).toBeNull()
+    press('f', document.body)
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(true)
+    press('Escape', document.body)
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(false)
     // UX pass, slice 4: G F goes to Find and carries its tab's tile; G N, G H and (step B) G C open
     // Find with a chip (Find: Notes, Find: All, Find: Chats) and carry no tile of their own
     const destinations = [
@@ -301,4 +307,156 @@ describe('keyboard-first workspace', () => {
     expect(getItem(d, id)?.status).toBe('open')
   })
 
+})
+
+// release 2 (R16, Y5): every key lands in the new frame. The keys are pressed as the person
+// presses them; a failure names the landing in navigateKeyboard to fix.
+const FIFTEEN = ['garden', 'kitchen', 'orchard', 'cellar', 'porch', 'workshop', 'cottage', 'barn', 'dairy', 'field', 'hall', 'larder', 'meadow', 'shed', 'terrace']
+
+function seed(projects: readonly string[]): Database.Database {
+  db = freshDb()
+  for (const project of projects) {
+    insertItem(db, { project, stream: 'main', agent: 'copilot', kind: 'question', title: `${project} question` })
+    advanceClock()
+  }
+  return db
+}
+
+const shown = (id: string): boolean => document.getElementById(id)?.hidden === false
+
+describe('keys in the release 2 frame', () => {
+  for (const count of [3, 15]) {
+    it(`G keys land with ${count} projects`, async () => {
+      const d = seed(count === 3 ? ['garden', 'kitchen', 'orchard'] : FIFTEEN)
+      const fake = fakeMesh([agent('unslop')])
+      await bootApp(d, { viewer: { mesh: fake.mesh } })
+      expect(document.querySelectorAll('#rail .rail-tab')).toHaveLength(count)
+      const go = async (key: string) => {
+        // a key that left focus in a field gives way first, where G is a letter: Escape leaves an empty
+        // field (G F, G C), and the agent menu (G A) is left as Tab leaves it, which jsdom does not move
+        if (document.activeElement?.matches('input, textarea')) press('Escape')
+        if (document.activeElement?.matches('select')) (document.activeElement as HTMLElement).blur()
+        press('g')
+        press(key)
+        await settle()
+      }
+      await go('d')
+      expect(shown('dashboard')).toBe(true)
+      await go('i')
+      expect(document.getElementById('needsYouList')!.contains(document.activeElement)).toBe(true)
+      await go('p')
+      expect(shown('boards')).toBe(true)
+      await go('f')
+      expect(document.activeElement?.id).toBe('findQuery')
+      for (const [key, chip] of [['n', 'notes'], ['h', 'all'], ['c', 'chats']] as const) {
+        await go(key)
+        expect(shown('find')).toBe(true)
+        expect(document.querySelector(`[data-find-chip="${chip}"]`)?.getAttribute('aria-pressed')).toBe('true')
+      }
+      await go('m')
+      expect(shown('cards')).toBe(true)
+      await go('s')
+      expect(shown('setup')).toBe(true)
+      await go('a')
+      expect(document.activeElement).toBe(document.getElementById('agentSelect'))
+      await go('o')
+      expect(document.activeElement?.matches('#rail .rail-tab')).toBe(true)
+      await go('l')
+      expect(document.activeElement?.id).toBe('workingLaneTitle')
+    })
+  }
+
+  it('G O brings the chosen mark back into view when the rail has scrolled away from it', async () => {
+    const d = seed(FIFTEEN)
+    await bootApp(d)
+    const lastMark = () => document.querySelector<HTMLElement>('#rail .rail-row:last-child .rail-tab')!
+    // a press chooses the mark and leaves focus on it, as a browser does (jsdom moves no focus on a click)
+    click(lastMark())
+    await settle()
+    const last = lastMark()
+    last.focus()
+    expect(last.getAttribute('aria-selected')).toBe('true')
+    // the harness installs its own scrollIntoView as it mounts, so the spy comes after
+    const scrolls: Array<[Element, unknown]> = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, arg?: boolean | ScrollIntoViewOptions) { scrolls.push([this, arg]) })
+    // the mark already has focus, so focus() alone would not scroll the rail back to it
+    press('g')
+    press('o')
+    await settle()
+    expect(document.activeElement).toBe(last)
+    expect(scrolls).toContainEqual([last, { block: 'nearest' }])
+  })
+
+  it('Tab order runs rail, Archived, Keys, Settings, the bar, the page and the slot', async () => {
+    const d = seed(['garden', 'kitchen', 'orchard'])
+    closeProject(d, 'orchard')
+    await bootApp(d)
+    // jsdom moves no focus on Tab: list the Tab stops in document order instead
+    const stops = [...document.querySelectorAll<HTMLElement>('body *')].filter((el) =>
+      el.tabIndex >= 0 && !el.closest('[hidden], [inert]') && !el.matches(':disabled'))
+    const tabStop = (host: string) => document.querySelector<HTMLElement>(`${host} [role="tab"][tabindex="0"]`)
+    expect(stops.slice(0, 7)).toEqual([
+      tabStop('#tabs'),
+      tabStop('#rail'),
+      document.getElementById('closedProjectsTrigger'),
+      document.getElementById('keyboardHelp'),
+      document.getElementById('gear'),
+      document.getElementById('agentSelect'),
+      document.getElementById('search'),
+    ])
+    expect(stops.slice(0, 7).every(Boolean)).toBe(true)
+    // one stop per tablist: the other places and marks are reached by the arrows
+    expect(stops.filter((el) => el.closest('#tabs'))).toHaveLength(1)
+    expect(stops.filter((el) => el.closest('#rail'))).toHaveLength(1)
+    // the page sits between the bar and the slot, and Sessions is the last stop
+    expect(stops.some((el) => el.closest('.workspace-shell > main, main'))).toBe(true)
+    expect(stops.at(-1)).toBe(document.getElementById('sessionsIndicator'))
+  })
+
+  it('F shows keys with no #keyboardHints in the page', async () => {
+    await bootApp(seed(['garden']))
+    expect(document.getElementById('keyboardHints')).toBeNull()
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(false)
+    press('f', document.body)
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(true)
+    // the tiles are drawn on the rail's places and the foot's icons
+    expect(document.querySelector('#tabs [data-tab="dashboard"]')?.getAttribute('data-shortcut')).toBe('G D')
+    expect(document.getElementById('gear')?.getAttribute('data-shortcut')).toBe('G S')
+    expect(document.getElementById('keyboardHelp')?.getAttribute('data-shortcut')).toBe('?')
+    // while keys show, letters are their codes (Y6): Escape leaves them
+    press('Escape', document.body)
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(false)
+  })
+
+  it('? opens the sheet and Escape returns focus to the caller, or to the Keys icon', async () => {
+    await bootApp(seed(['garden']))
+    const box = document.getElementById('keyboardbox')!
+    const help = document.getElementById('keyboardHelp')!
+    const gear = document.getElementById('gear')!
+    // from a control in the rail: back to that control
+    gear.focus()
+    press('?')
+    expect(box.hidden).toBe(false)
+    expect(box.contains(document.activeElement)).toBe(true)
+    press('Escape')
+    expect(box.hidden).toBe(true)
+    expect(document.activeElement).toBe(gear)
+    // from the Keys icon itself: back to the Keys icon
+    help.focus()
+    click(help)
+    expect(box.hidden).toBe(false)
+    press('Escape')
+    expect(box.hidden).toBe(true)
+    expect(document.activeElement).toBe(help)
+    // from a caller that left while the sheet was open: the Keys icon
+    const caller = document.createElement('button')
+    document.querySelector('main')!.appendChild(caller)
+    caller.focus()
+    press('?')
+    expect(box.hidden).toBe(false)
+    caller.remove()
+    press('Escape')
+    expect(box.hidden).toBe(true)
+    expect(document.activeElement).toBe(help)
+  })
 })

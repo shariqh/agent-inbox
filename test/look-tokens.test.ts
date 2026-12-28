@@ -287,8 +287,9 @@ describe('design/look-tokens.json matches public/style.css', () => {
     for (const name of read) expect(name in blocks.light || name in blocks.dark, `${name} is read but not declared`).toBe(true)
   })
 
-  it('the tabs mask reads ink, an opaque colour', () => {
-    expect(css.split('linear-gradient(to right, var(--app-text) calc(100% - 28px), transparent)').length - 1).toBe(2)
+  // release 2 (F6): the places sit in a column of the rail and never scroll, so the tabs' fade is gone
+  it('draws no tabs fade, and any mask reads an opaque colour', () => {
+    expect(css).not.toContain('linear-gradient(to right, var(--app-text) calc(100% - 28px), transparent)')
     for (const [declaration] of css.matchAll(/mask-image:[^;]*/g)) {
       expect(declaration).not.toContain('--app-shade')
       expect(declaration).not.toContain('--app-scrim')

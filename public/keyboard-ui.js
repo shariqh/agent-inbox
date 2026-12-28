@@ -56,6 +56,8 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
   const showKeysButton = document.getElementById('keyboardHintsFromHelp')
   const modifier = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '\u2318' : 'Ctrl'
   const format = (label) => label.replace(/\bMod\b/g, modifier)
+  // the search field's cap always shows, so it reads as one key: ⌘K on a Mac, Ctrl K elsewhere
+  const searchCap = () => (modifier === 'Ctrl' ? 'Ctrl K' : `${modifier}K`)
   let goPrefix = false
   let returnFocus = null
   let frame = null
@@ -77,8 +79,9 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
     onChange(active) {
       // UX pass, slice 1: shortcut tiles are drawn only while keys are shown (style.css)
       page.documentElement.classList.toggle('keys-shown', active)
-      hintsButton.setAttribute('aria-pressed', String(active))
-      hintsButton.textContent = active ? 'Hide keys' : 'Show keys'
+      // the Show keys button is optional: release 2 keeps only the sheet's own and F
+      hintsButton?.setAttribute('aria-pressed', String(active))
+      if (hintsButton) hintsButton.textContent = active ? 'Hide keys' : 'Show keys'
       if (!active) announce('')
     },
     onAnnounce: announce,
@@ -223,7 +226,7 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
       }
     }
     const searchKey = document.querySelector('.floating-search-key')
-    const searchLabel = format('Mod K')
+    const searchLabel = searchCap()
     if (searchKey && searchKey.textContent !== searchLabel) searchKey.textContent = searchLabel
     hints.refresh()
   }
@@ -378,7 +381,7 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
   document.addEventListener('focusin', onFocus)
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('blur', onBlur)
-  hintsButton.addEventListener('click', toggleHints)
+  hintsButton?.addEventListener('click', toggleHints)
   helpButton.addEventListener('click', openHelp)
   closeButton.addEventListener('click', closeHelp)
   box.querySelector('.keyboard-backdrop').addEventListener('click', closeHelp)
@@ -416,7 +419,7 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
     page.removeEventListener('focusin', onFocus)
     removeViewListener('pagehide', onPageHide)
     removeViewListener('blur', onBlur)
-    hintsButton.removeEventListener('click', toggleHints)
+    hintsButton?.removeEventListener('click', toggleHints)
     helpButton.removeEventListener('click', openHelp)
     closeButton.removeEventListener('click', closeHelp)
     box.querySelector('.keyboard-backdrop').removeEventListener('click', closeHelp)

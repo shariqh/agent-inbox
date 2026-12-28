@@ -61,8 +61,6 @@ export const FIELDS: readonly (readonly [selector: string, height: string, edge:
   ['.msg-input', '56px', EDGE, FIELD],
   ['.launch-field input', '40px', EDGE, FIELD],
   ['.reply-input', '44px', EDGE, 'var(--radius-reply)'],
-  ['#agentSelect', '40px', EDGE, FIELD],
-  ['.rail-filter', '40px', EDGE, FIELD],
   ['.queue-sort select', '40px', EDGE, FIELD],
   ['.link-rule select', '40px', EDGE, FIELD],
   ['.settings-row select', '40px', EDGE, FIELD],
@@ -82,12 +80,9 @@ describe('fields (S23, K43)', () => {
     expect(declOf(selector, 'border-radius')).toBe(corner)
     expect(declOf(selector, 'min-height')).toBe(height)
   })
-  it('sizes the collapsed select as a field', () => {
-    expect(declOf('body.sidebar-collapsed #agentSelect', 'border-radius')).toBe('var(--radius-field)')
-    expect(declOf('body.sidebar-collapsed #agentSelect', 'min-height')).toBe('40px')
-  })
   it('keeps no field on the control corner or the strong border', () => {
-    const fieldish = /\b(?:input|select|textarea)\b|\.msg-input|\.reply-input|\.search-box|#agentSelect|\.dashboard-range|\.rail-filter/
+    // release 2 (T7): the agent menu is no field: quiet words beside the title, on the control corner (its own test below)
+    const fieldish = /\b(?:input|select|textarea)\b|\.msg-input|\.reply-input|\.search-box|\.dashboard-range|\.rail-filter/
     const skip = /type="(?:checkbox|radio)"|::?(?:placeholder|focus)/
     for (const r of allRules(css).filter((r) => fieldish.test(r.selector) && !skip.test(r.selector))) {
       expect(r.body, r.selector).not.toMatch(/var\(--radius-control\)|var\(--app-border-strong\)/)
@@ -96,9 +91,15 @@ describe('fields (S23, K43)', () => {
   it('writes every field\'s placeholder in ink3, which reads 4.5 to 1 on the field fill in both themes', () => {
     expect(rule(flat, ':is(input, textarea)::placeholder')).toBe('color: var(--app-text-soft);')
   })
-  it('draws the reply field on the field fill on Home too, and leaves the collapsed filter mark alone', () => {
+  it('draws the reply field on the field fill on Home too', () => {
     expect(rule(flat, '.nrow-card-compose .reply-input')).toBe('')
-    expect(rule(flat, 'body.sidebar-collapsed #agentSelect:not(:has(option[value=""]:checked))')).toBe('border-color: var(--app-edge);\n  background: var(--app-inset);')
+  })
+  it('draws the agent menu as quiet words on the control corner, raised under the pointer and while it filters (T7)', () => {
+    for (const d of ['height: 32px;', 'border: 1px solid transparent;', 'border-radius: var(--radius-control);', 'background: transparent;', 'color: var(--app-muted);', 'font-size: var(--fs-meta);']) {
+      expect(rule(flat, '#agentSelect'), d).toContain(d)
+    }
+    expect(rule(flat, '#agentSelect:hover')).toBe('background: var(--app-raise);')
+    expect(rule(flat, '#agentSelect:not(:has(option[value=""]:checked))')).toBe('background: var(--app-raise); color: var(--app-text);')
   })
 })
 
@@ -106,9 +107,10 @@ describe('the boxes around fields (S23, S40)', () => {
   it('draws the composer with no hairline on the card fill', () => {
     expect(rule(flat, '.msg-composer')).toMatch(/border: 1px solid transparent;[^}]*background: var\(--app-surface\);/)
   })
-  it('draws the top search as a card-fill pill with the light ring and no hairline', () => {
+  it('draws the top search as a card-fill pill with no ring and no hairline, raised under the pointer (T8)', () => {
     const body = rule(flat, '.floating-search')
-    for (const d of ['border: 1px solid transparent;', 'border-radius: var(--radius-pill);', 'background: var(--app-surface);', 'box-shadow: var(--app-card-ring);']) expect(body).toContain(d)
+    for (const d of ['border: 1px solid transparent;', 'border-radius: var(--radius-pill);', 'background: var(--app-surface);', 'box-shadow: none;']) expect(body).toContain(d)
+    expect(rule(flat, '.floating-search:hover')).toBe('background: var(--app-raise);')
   })
   it('draws Find as a 64 px field pill', () => {
     expect(rule(flat, '.find-field')).toMatch(/height: var\(--find-field\);[^}]*border: 1px solid var\(--app-field-edge\);[^}]*border-radius: var\(--radius-pill\);[^}]*background: var\(--app-field\);/)
@@ -273,7 +275,7 @@ describe('hovers, destructive buttons and the empty Send (S28, K43)', () => {
     expect(rule(flat, ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm)')).toBe('border-color: transparent; background: transparent; color: var(--app-muted);')
     expect(rule(flat, ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover')).toBe('border-color: transparent; background: var(--app-inset); color: var(--app-text);')
   })
-  it.each(['.queue-tools-toggle:hover, .queue-tools-toggle[aria-expanded="true"]', '.header-toggle:hover, .relay-btn:hover', '.plans-view-toggle:hover, .plans-view-toggle[aria-expanded="true"]', '.project-disclosure-toggle:hover'])('%s hovers to the inset with ink words and no edge', (selector) => {
+  it.each(['.queue-tools-toggle:hover, .queue-tools-toggle[aria-expanded="true"]', '.header-toggle:hover, .relay-btn:hover', '.plans-view-toggle:hover, .plans-view-toggle[aria-expanded="true"]'])('%s hovers to the inset with ink words and no edge', (selector) => {
     expect(rule(flat, selector)).toBe('background: var(--app-inset); color: var(--app-text);')
   })
   it('dims the empty Send by ink2 words, not opacity', () => {
@@ -349,14 +351,14 @@ describe('counts and the segmented control (S14, S29)', () => {
   it.each(['.queue-count', '.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a 12 px count pill', (selector) => {
     expect(rule(flat, selector)).toContain('font-size: var(--fs-small);')
   })
-  it.each(['.tab:is(:hover, [aria-selected="true"]) .tab-count', '#rail .rail-tab:is(:hover, [aria-selected="true"]) .rail-badge:not(.escalated)', '.project-disclosure-toggle .project-disclosure-count'])('gives every sidebar count a fill its ground does not have: %s', (selector) => {
+  it.each(['.tab:is(:hover, [aria-selected="true"]) .tab-count'])('gives every rail count pill a fill its ground does not have: %s', (selector) => {
     expect(rule(flat, selector)).toBe('background: var(--app-bg);')
   })
-  it('leaves a project count at rest on its grey pill, and gives the narrow menu\'s counts the page fill', () => {
-    expect(rule(flat, '#rail .rail-badge:not(.escalated)')).toBe('')
-    expect(rule(flat, '.rail-badge')).toBe('background: var(--app-count); color: var(--app-muted); font-size: var(--fs-small);')
+  it('draws a project count as grey words with no fill, at rest and on the current mark (R7)', () => {
+    expect(allRules(css).filter((r) => /\.rail-badge/.test(r.selector) && /:hover|aria-selected/.test(r.selector)).map((r) => r.selector)).toEqual([])
+    expect(rule(flat, '.rail-badge')).toMatch(/background: none;[^}]*color: var\(--app-muted\);[^}]*font-size: var\(--fs-count\);/)
     const narrow = blocks(css).find((b) => b.head.startsWith('@media (max-width: 1279px)'))!
-    expect(rule(narrow.body, '#projectDisclosure #rail .rail-badge:not(.escalated)')).toBe('background: var(--app-bg);')
+    expect(narrow.body).not.toMatch(/\.rail-badge/)
   })
   it('keeps the Home badge pink over the current tile', () => {
     expect(flat.indexOf('.tab:is(:hover, [aria-selected="true"]) .tab-count {')).toBeLessThan(flat.indexOf('.tab[data-tab="dashboard"] .tab-count {'))

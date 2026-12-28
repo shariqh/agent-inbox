@@ -58,7 +58,9 @@ describe('viewer boots against a real DB', () => {
     await bootApp(d)
 
     expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(document.querySelector('#rail [data-project="__all__"]')?.getAttribute('aria-selected')).toBe('true')
+    // no project is chosen: no mark is selected and the bar shows no chip
+    expect(document.querySelector('#rail .rail-tab[aria-selected="true"]')).toBeNull()
+    expect(document.getElementById('projectChip')!.hidden).toBe(true)
     expect((document.getElementById('agentSelect') as HTMLSelectElement).value).toBe('')
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
@@ -98,7 +100,7 @@ describe('viewer boots against a real DB', () => {
 
     await bootApp(d)
 
-    expect(document.querySelector('.brand')?.textContent).toContain('Agent Inbox')
+    expect(document.querySelector('.sidebar-shell > .brand-mark')).not.toBeNull()
     expect(document.getElementById('pageTitle')?.textContent).toBe('Home')
     expect(document.getElementById('pageKicker')?.hidden, 'an empty kicker draws nothing').toBe(true)
     // the Agent cards tab (Agent cards step 1) stays hidden while the mesh is off
@@ -124,102 +126,38 @@ describe('viewer boots against a real DB', () => {
     expect(document.querySelector('#needsYouList')?.textContent).toContain('Ready after approval')
   })
 
-  it('restores pane widths and lets the keyboard resize or reset both splits', async () => {
+  it('restores the inspector width and lets the keyboard resize or reset it', async () => {
     const d = open()
     setViewport('wide')
-    localStorage.setItem('agent-inbox-sidebar-width', '260')
     localStorage.setItem('agent-inbox-inspector-width', '540')
 
     await bootApp(d)
 
     const root = document.documentElement.style
-    const sidebar = document.getElementById('sidebarResize')!
     const inspector = document.getElementById('inspectorResize')!
-    expect(root.getPropertyValue('--sidebar-width')).toBe('260px')
     expect(root.getPropertyValue('--inspector-width')).toBe('540px')
-    expect(sidebar.getAttribute('aria-valuenow')).toBe('260')
     expect(inspector.getAttribute('aria-valuenow')).toBe('540')
 
     inspector.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
     expect(root.getPropertyValue('--inspector-width')).toBe('556px')
     expect(localStorage.getItem('agent-inbox-inspector-width')).toBe('556')
 
-    sidebar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
-    expect(root.getPropertyValue('--sidebar-width')).toBe('276px')
-    expect(localStorage.getItem('agent-inbox-sidebar-width')).toBe('276')
-
     inspector.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-    sidebar.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     expect(root.getPropertyValue('--inspector-width')).toBe('640px')
-    expect(root.getPropertyValue('--sidebar-width')).toBe('220px')
   })
 
-  it('collapses the wide sidebar to a persistent icon rail and restores its saved width', async () => {
+  it('forgets the old sidebar width and collapse, and has no control for either (F12)', async () => {
     const d = open()
     setViewport('wide')
-    localStorage.setItem('agent-inbox-sidebar-width', '260')
+    localStorage.setItem('agent-inbox-sidebar-width', '300')
+    localStorage.setItem('agent-inbox-sidebar-collapsed', '1')
     await bootApp(d)
 
-    const toggle = document.getElementById('sidebarCollapse')!
-    click(toggle)
-    expect(document.body.classList.contains('sidebar-collapsed')).toBe(true)
-    expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe('72px')
-    expect(localStorage.getItem('agent-inbox-sidebar-collapsed')).toBe('true')
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(document.getElementById('sidebarResize')?.tabIndex).toBe(-1)
-
-    click(toggle)
+    expect(localStorage.getItem('agent-inbox-sidebar-width')).toBeNull()
+    expect(localStorage.getItem('agent-inbox-sidebar-collapsed')).toBeNull()
     expect(document.body.classList.contains('sidebar-collapsed')).toBe(false)
-    expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe('260px')
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-  })
-
-  it('keeps a saved collapse preference wide-only across breakpoint changes', async () => {
-    const d = open()
-    setViewport('wide')
-    localStorage.setItem('agent-inbox-sidebar-width', '260')
-    localStorage.setItem('agent-inbox-sidebar-collapsed', 'true')
-    await bootApp(d)
-
-    expect(document.body.classList.contains('sidebar-collapsed')).toBe(true)
-    expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe('72px')
-
-    setViewport('narrow')
-    await settle()
-    expect(document.body.classList.contains('sidebar-collapsed')).toBe(false)
-    expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe('180px')
-
-    setViewport('wide')
-    await settle()
-    expect(document.body.classList.contains('sidebar-collapsed')).toBe(true)
-    expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe('72px')
-  })
-
-  it('clears a project query before hiding the rail filter in collapsed mode', async () => {
-    const d = open()
-    setViewport('wide')
-    for (let index = 0; index < 13; index += 1) {
-      insertItem(d, {
-        project: `project-${String(index).padStart(2, '0')}`,
-        stream: 'main',
-        agent: 'copilot',
-        kind: 'question',
-        title: `Decision ${index}`,
-      })
-      advanceClock()
-    }
-    await bootApp(d)
-
-    const filter = document.querySelector<HTMLInputElement>('#rail .rail-filter')!
-    filter.value = 'project-12'
-    filter.dispatchEvent(new Event('input', { bubbles: true }))
-    await settle()
-    expect(document.querySelectorAll('#rail .rail-row')).toHaveLength(2) // All projects + the match
-
-    click(document.getElementById('sidebarCollapse'))
-    expect(document.querySelectorAll('#rail .rail-row')).toHaveLength(14) // All projects + 13 projects
-    click(document.getElementById('sidebarCollapse'))
-    expect(document.querySelector<HTMLInputElement>('#rail .rail-filter')?.value).toBe('')
+    expect(document.getElementById('sidebarCollapse')).toBeNull()
+    expect(document.getElementById('sidebarResize')).toBeNull()
   })
 
   it('logs nothing to console.error on a clean boot, and #status stays empty', async () => {
@@ -312,10 +250,34 @@ describe('spec §7 · a rail filter narrows the LIST, never the GLOBAL signal', 
     expect(tab.getAttribute('aria-selected')).toBe('true')
     expect(tab.style.background).toBe('')
   })
+
+  // R8: a mark's name is the bare name; what waits is said in a description, never by a class
+  it('describes what waits on a mark in words, and never marks it escalated', async () => {
+    const d = open()
+    insertItem(d, { project: 'alpha', stream: 'main', agent: 'claude', kind: 'question', title: 'a-question' })
+    advanceClock()
+    insertItem(d, { project: 'alpha', stream: 'main', agent: 'claude', kind: 'question', title: 'a-second' })
+    advanceClock()
+    // a blocked plan row escalates its project at once
+    upsertBoard(d, { project: 'beta', stream: 'main', agent: 'claude', title: 'Rollout', rows: [{ label: 'deploy', status: 'blocked' }] })
+    advanceClock()
+    insertItem(d, { project: 'beta', stream: 'main', agent: 'claude', kind: 'question', title: 'b-question' })
+    advanceClock()
+    insertItem(d, { project: 'gamma', stream: 'main', agent: 'claude', kind: 'note', title: 'g-note' })
+    await bootApp(d)
+    const tab = (project: string) => document.querySelector<HTMLElement>(`#rail button.rail-tab[data-project="${project}"]`)!
+    expect(tab('alpha').getAttribute('aria-label')).toBe('alpha')
+    expect(tab('alpha').getAttribute('aria-description')).toBe('2 waiting on you')
+    expect(tab('beta').getAttribute('aria-description')).toBe('2 waiting on you, 1 for over an hour')
+    expect(tab('gamma').hasAttribute('aria-description')).toBe(false)
+    expect(tab('alpha').hasAttribute('title')).toBe(false)
+    expect(tab('beta').querySelector('.rail-badge')?.textContent).toBe('2')
+    expect(document.querySelector('#rail .escalated')).toBeNull()
+  })
 })
 
 describe('spec §14 · the JS half of the responsive rail', () => {
-  it('keeps compact project labels readable at a narrow viewport', async () => {
+  it('the mark draws markText at 720 too', async () => {
     const d = open()
     insertItem(d, { project: 'alpha-project', stream: 'main', agent: 'claude', kind: 'question', title: 'q' })
 
@@ -323,10 +285,12 @@ describe('spec §14 · the JS half of the responsive rail', () => {
     setViewport('narrow')
     await bootApp(d)
 
-    const label = document.querySelector('#rail button.rail-tab[data-project="alpha-project"] .rail-name')
-    expect(label?.textContent).toBe('alpha project')
+    const tab = document.querySelector('#rail button.rail-tab[data-project="alpha-project"]')
+    // the vertical rail is the same at every width (F8): the letter, and the bare name to speech
+    expect(tab?.querySelector('.project-disc')?.textContent).toBe('a')
+    expect(tab?.querySelector('.rail-name')?.textContent).toBe('alpha-project')
     // the full name stays reachable — colour/shape is never the only carrier (§2)
-    expect(document.querySelector('#rail button.rail-tab[data-project="alpha-project"]')?.getAttribute('aria-label')).toBe('alpha-project')
+    expect(tab?.getAttribute('aria-label')).toBe('alpha-project')
   })
 
   it('keeps full project names at a wide viewport', async () => {

@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createKeyHints } from '../public/key-hints.js'
+import { createKeyboardUI } from '../public/keyboard-ui.js'
 
 type Engine = ReturnType<typeof createKeyHints>
 type Options = NonNullable<Parameters<typeof createKeyHints>[0]>
@@ -329,6 +330,64 @@ describe('operable targets only', () => {
     paint(element('#icon'), 100, 10)
     start()
     expect(badges()).toHaveLength(1)
+  })
+})
+
+describe('a code in the rail\'s gutter (data-key-hint-gutter, every rail item)', () => {
+  // A rail item is a 40 px button whose icon or letter is its middle, with a count at its bottom right, a
+  // selected mark's cross at its top right and its G tile (Y3) past its right edge. data-key-hint-gutter puts
+  // the code at the bottom left of what shows, its left edge 12 px left of the item's, out in the rail's
+  // gutter, and gives none to a control less than half shown in its scroll box, whose code would leave the box
+  it('puts the code at the bottom left of a marked control, in the gutter, and leaves other controls where they were', () => {
+    mount('<div id="rail" style="overflow-y:auto"><button id="mark" data-key-hint-gutter>g</button></div><button id="plain">Home</button>')
+    paint(element('#rail'), 0, 0, 64, 400)
+    paint(element('#mark'), 12, 100, 40, 40)
+    paint(element('#plain'), 12, 500, 40, 40)
+    start()
+    const at = (selector: string) => {
+      const index = [...document.querySelectorAll('button')].indexOf(element(selector))
+      const badge = badges().find((b) => b.dataset.code === codes()[index])!
+      return [parseFloat(badge.style.left), parseFloat(badge.style.top)]
+    }
+    expect(badges()).toHaveLength(2)
+    // the 20 px tall code: its left 12 px left of the mark's (12), so on the rail's edge; its bottom on the mark's (140)
+    expect(at('#mark')).toEqual([0, 120])
+    // release 1's place: the first visible sample, less 2 px
+    expect(at('#plain')).toEqual([12, 500])
+  })
+
+  it('no longer reads the old end attribute: a control carrying it keeps release 1\'s place', () => {
+    mount('<button id="old" data-key-hint-end>g</button>')
+    paint(element('#old'), 12, 100, 40, 40)
+    start()
+    expect(badges().map((b) => [parseFloat(b.style.left), parseFloat(b.style.top)])).toEqual([[12, 100]])
+  })
+
+  it('gives no code to a marked control less than half shown in its scroll box, and keeps a half-shown one\'s code inside', () => {
+    mount(`<div id="rail" style="overflow-y:auto">
+      <button id="cut-top" data-key-hint-gutter>a</button><button id="whole" data-key-hint-gutter>b</button>
+      <button id="half-foot" data-key-hint-gutter>c</button><button id="sliver" data-key-hint-gutter>d</button>
+      <button id="plain-sliver">e</button>
+    </div>`)
+    paint(element('#rail'), 0, 100, 64, 200)
+    paint(element('#cut-top'), 12, 85, 40, 40)
+    paint(element('#whole'), 12, 150, 40, 40)
+    paint(element('#half-foot'), 12, 276, 40, 40)
+    paint(element('#sliver'), 12, 290, 40, 40)
+    paint(element('#plain-sliver'), 12, 295, 40, 40)
+    start()
+    const placed = Object.fromEntries(badges().map((badge, index) => [codes()[index], [parseFloat(badge.style.left), parseFloat(badge.style.top)]]))
+    const codeOf = (id: string) => {
+      const order = ['cut-top', 'whole', 'half-foot', 'plain-sliver'].indexOf(id)
+      return order < 0 ? undefined : codes()[order]
+    }
+    // the sliver (10 px of 40) has no code; the control without the attribute keeps release 1's rule
+    expect(badges()).toHaveLength(4)
+    // 25 of 40 shown at the box's top: the code sits on what shows, its bottom on the mark's (125)
+    expect(placed[codeOf('cut-top')!]).toEqual([0, 105])
+    expect(placed[codeOf('whole')!]).toEqual([0, 170])
+    // 24 of 40 shown at the box's foot: the code's bottom on the box's (300), not the mark's (316)
+    expect(placed[codeOf('half-foot')!]).toEqual([0, 280])
   })
 })
 
@@ -861,5 +920,68 @@ describe('capacity and lifecycle', () => {
     expect(current.isActive()).toBe(true)
     expect(document.querySelectorAll('.key-hints-layer')).toHaveLength(1)
     expect(document.body.className).toBe(bodyClass)
+  })
+})
+
+// Release 2 (Y2): the Keys icon at the rail's foot opens the sheet, and the separate Show keys button
+// goes. createKeyboardUI must work without #keyboardHints: F and the sheet's own Show keys still toggle.
+// T8: the search field's cap always shows, so it reads as one key, ⌘K on a Mac and Ctrl K elsewhere.
+describe('createKeyboardUI without the Show keys button', () => {
+  const make = () => createKeyboardUI({ getScope: () => document.body, getActionScope: () => document.body, navigate: () => {} })
+  const press = (value: string) => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }))
+  }
+  const keysShown = () => document.documentElement.classList.contains('keys-shown')
+  const platform = (value: string) => { vi.spyOn(navigator, 'platform', 'get').mockReturnValue(value) }
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <div id="keyboardTools"><button id="keyboardHelp" type="button">Keys</button></div>
+      <div id="keyboardStatus"></div>
+      <div id="keyboardbox" hidden>
+        <div class="keyboard-backdrop"></div>
+        <div class="keyboard-panel" tabindex="-1">
+          <button class="keyboard-close" type="button">Close</button>
+          <div class="keyboard-groups"></div>
+          <button id="keyboardHintsFromHelp" type="button">Show keys</button>
+        </div>
+      </div>
+      <kbd class="floating-search-key"></kbd>`
+    layout()
+  })
+
+  afterEach(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }))
+    document.documentElement.classList.remove('keys-shown')
+  })
+
+  it('starts with no #keyboardHints, and F shows keys that Escape leaves', () => {
+    platform('MacIntel')
+    expect(document.getElementById('keyboardHints')).toBeNull()
+    expect(() => make()).not.toThrow()
+    press('f'); expect(keysShown()).toBe(true)
+    // while keys show, a letter types a hint's code, F included, so Escape is the way out
+    press('f'); expect(keysShown()).toBe(true)
+    press('Escape'); expect(keysShown()).toBe(false)
+  })
+
+  it('writes ⌘K in the field cap on a Mac', () => {
+    platform('MacIntel')
+    make()
+    expect(element('.floating-search-key').textContent).toBe('⌘K')
+  })
+
+  it('writes Ctrl K in the field cap elsewhere', () => {
+    platform('Win32')
+    make()
+    expect(element('.floating-search-key').textContent).toBe('Ctrl K')
+  })
+
+  it('the sheet’s Show keys button toggles keys', () => {
+    platform('MacIntel')
+    make()
+    const showKeys = element<HTMLButtonElement>('#keyboardHintsFromHelp')
+    showKeys.click(); expect(keysShown()).toBe(true)
+    showKeys.click(); expect(keysShown()).toBe(false)
   })
 })

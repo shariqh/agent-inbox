@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { keyAction, rovingIndex, ariaAnswerLabel, livenessGlyph, deckEntryAt } from '../public/keys.js'
+import { keyAction, rovingIndex, ariaAnswerLabel, livenessGlyph, deckEntryAt, KEYBOARD_COMMANDS } from '../public/keys.js'
 
 describe('keyAction — list keys', () => {
   it('j/ArrowDown move down, k/ArrowUp move up', () => {
@@ -245,5 +245,16 @@ describe('app.js wiring — keyboard row selection survives the poll rebuild (sp
     const restoreStart = js.indexOf('function restoreRowSelection')
     const restoreBody = js.slice(restoreStart, restoreStart + 400)
     expect(restoreBody).toContain('markSelectedRow(selectedId)')
+  })
+})
+
+// Release 2 (Y8): the sheet names the rail's keys in plain words, and lists Delete on a focused project.
+describe('KEYBOARD_COMMANDS: the sheet rows of release 2', () => {
+  it('names the release 2 sheet rows', () => {
+    const by = (id: string) => KEYBOARD_COMMANDS.find((c) => c.id === id)!
+    expect(by('projects').label).toBe('Projects, then the arrows between them')
+    expect(by('focus').label).toBe('Move through controls; use arrows for pickers and the divider')
+    expect(by('archiveProject')).toMatchObject({ key: 'Delete', display: 'Delete / ⌫', legacy: true, group: 'Every control' })
+    expect(by('archiveProject').selector).toBeUndefined()
   })
 })

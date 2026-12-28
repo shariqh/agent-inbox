@@ -824,8 +824,8 @@ describe('home-today.json', () => {
       .map((d) => `#needsYouList .nrow.nrow-row .nrow-card ${d}`).concat('html.keys-shown')
     expect(sees('this-mac')).toEqual([answered, KITCHEN, ...open])
     expect(sees('guest')).toEqual([answered, 'html[data-guest]', ...open])
-    expect(sees('other-mac')).toEqual([answered, '.brand-copy small', KITCHEN, ...open])
-    expect(stepsFor(c, 'other-mac').find((s) => s.do === 'see' && s.selector === '.brand-copy small'))
+    expect(sees('other-mac')).toEqual([answered, '#hubBrand', KITCHEN, ...open])
+    expect(stepsFor(c, 'other-mac').find((s) => s.do === 'see' && s.selector === '#hubBrand'))
       .toMatchObject({ text: 'studio\u2019s Inbox', exact: true })
   })
 
@@ -841,6 +841,19 @@ describe('home-today.json', () => {
     expect(counts('guest')).toEqual([{ do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] }])
     expect(counts('this-mac')).toEqual([])
     expect(counts('other-mac')).toEqual([])
+  })
+
+  it('holds the frame still through the answer and the polls: Home\'s badge, the first mark, the slot and the bar', () => {
+    const still = (loadCase(file).steps as Array<{ do: string; selectors?: string[] }>).find((s) => s.do === 'still')
+    expect(still?.selectors).toEqual([
+      '.tab[data-tab="dashboard"]',
+      '#needsYouList .nrow[data-card-id="{fence}"]',
+      '#needsYouList .nrow[data-card-id="{tomatoes}"]',
+      '.tab[data-tab="dashboard"] .tab-count',
+      '#rail .rail-row:first-child .rail-tab',
+      '#agentSlot',
+      '#topbar',
+    ])
   })
 
   it('gives each ask its own next step, so their rows are told apart in pictures', () => {
@@ -1282,9 +1295,7 @@ describe('look-sheets.json', () => {
 describe('look-dialogs.json', () => {
   const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-dialogs.json')
   const OWNER = ['this-mac', 'other-mac']
-  const ARCHIVED = '#rail .closed-fold, #closedProjectsTrigger'
-  const FOLD = '#rail .closed-fold > summary'
-  const POPOVER = '#closedProjectsTrigger'
+  const ARCHIVED = '#closedProjectsTrigger'
   type Loose = { do: string; selector?: string; name?: string; equals?: number; scope?: string; views?: string[]; sizes?: string[] }
 
   it('look-dialogs.json validates', () => {
@@ -1314,29 +1325,22 @@ describe('look-dialogs.json', () => {
     expect(last).toBeLessThan(close)
   })
 
-  it('look-dialogs reaches the fold at 1440x900 and the popover at 1000x700', () => {
+  it('look-dialogs reaches the Archived popover by one path at both sizes, measured alone (P3)', () => {
     const c = loadCase(file)
-    const presses = (size: '1440x900' | '1000x700') => stepsFor(c, 'this-mac', size).filter((s) => s.do === 'press').map((s) => (s as Loose).selector)
-    expect(presses('1440x900')).toContain(FOLD)
-    expect(presses('1440x900')).not.toContain(POPOVER)
-    expect(presses('1000x700')).toContain(POPOVER)
-    expect(presses('1000x700')).not.toContain(FOLD)
-    // the rail sits behind the project disclosure at 1000x700, so the disclosure opens first
-    expect(presses('1000x700').slice(-2)).toEqual(['#projectDisclosureToggle', POPOVER])
-    const tail = (size: '1440x900' | '1000x700') => (stepsFor(c, 'other-mac', size) as Loose[]).slice(-4).map(({ views: _v, sizes: _s, ...s }) => s)
-    expect(tail('1440x900')).toEqual([
-      { do: 'press', selector: FOLD },
-      { do: 'see', selector: '#rail .closed-fold[open]' },
-      { do: 'picture', name: 'archived' },
-      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
-    ])
-    // the popover lies over the page, so its state is measured over the popover alone
-    expect(tail('1000x700')).toEqual([
-      { do: 'press', selector: POPOVER },
-      { do: 'see', selector: '#closedProjectsPopover' },
-      { do: 'picture', name: 'archived' },
-      { do: 'measure', scope: '#closedProjectsPopover', checks: ['overlap', 'clip', 'contrast', 'colours'] },
-    ])
+    const tail = (size: '1440x900' | '1000x700') => (stepsFor(c, 'other-mac', size) as Loose[]).slice(-5).map(({ views: _v, sizes: _s, ...s }) => s)
+    for (const size of ['1440x900', '1000x700'] as const) {
+      // the popover lies over the page, so its state is measured over the popover alone
+      expect(tail(size), size).toEqual([
+        { do: 'see', selector: ARCHIVED },
+        { do: 'press', selector: ARCHIVED },
+        { do: 'see', selector: '#closedProjectsPopover' },
+        { do: 'picture', name: 'archived' },
+        { do: 'measure', scope: '#closedProjectsPopover', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      ])
+      expect(stepsFor(c, 'this-mac', size), size).toEqual(stepsFor(c, 'other-mac', size))
+    }
+    expect((c.steps as Loose[]).some((s) => s.sizes !== undefined)).toBe(false)
+    expect(JSON.stringify(c)).not.toMatch(/closed-fold|projectDisclosure/)
   })
 
   it('look-dialogs opens the Review queue, then Handoffs, in every view, each measured alone and closed with Escape', () => {
@@ -1366,8 +1370,8 @@ describe('look-dialogs.json', () => {
   it('look-dialogs proves a guest has no archived project by the selector the owner\'s views see', () => {
     const c = loadCase(file)
     for (const size of ['1440x900', '1000x700'] as const) {
-      const owner = stepsFor(c, 'this-mac', size).filter((s) => (s.do === 'see' || s.do === 'count') && s.selector === ARCHIVED)
-      expect(owner, size).toEqual([{ do: 'see', selector: ARCHIVED, views: OWNER }])
+      const owner = stepsFor(c, 'this-mac', size).filter((s) => (s.do === 'see' || s.do === 'count' || s.do === 'press') && s.selector === ARCHIVED)
+      expect(owner, size).toEqual([{ do: 'see', selector: ARCHIVED, views: OWNER }, { do: 'press', selector: ARCHIVED, views: OWNER }])
       expect(stepsFor(c, 'guest', size).slice(13), size).toEqual([
         { do: 'count', selector: ARCHIVED, equals: 0, views: ['guest'] },
         { do: 'picture', name: 'home', views: ['guest'] },
@@ -1457,6 +1461,100 @@ describe('look-offline.json', () => {
   })
 })
 
+describe('the rail and keys cases (release 2)', () => {
+  const dir = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases')
+  const at = (name: string) => loadCase(join(dir, `${name}.json`))
+  type Loose = { do: string; selector?: string; equals?: number; text?: string; views?: string[]; sizes?: string[]; dy?: number; during?: Loose[] }
+  const R15 = /^The archive cross \(R15\) sits at the selected mark's top right/
+  const FIFTEEN = ['garden', 'kitchen', 'orchard', 'cellar', 'porch', 'workshop', 'cottage', 'barn', 'dairy', 'field', 'hall', 'larder', 'meadow', 'shed', 'terrace']
+
+  it.each(['look-rail-few', 'look-rail-many', 'look-keys'])('%s validates', (name) => {
+    expect(validateCase(at(name))).toEqual([])
+  })
+
+  it('look-rail-few and look-keys run in every view, look-rail-many in the owner\'s two', () => {
+    expect(expandCase(at('look-rail-few')).map((x) => x.id)).toEqual(idsOf('look-rail-few'))
+    expect(expandCase(at('look-keys')).map((x) => x.id)).toEqual(idsOf('look-keys'))
+    expect(expandCase(at('look-rail-many')).map((x) => x.id)).toEqual(idsOf('look-rail-many').filter((id) => !id.includes('-guest-')))
+  })
+
+  it('the cases that choose a mark list the archive cross as an overlap, with R15\'s reason', () => {
+    for (const name of ['look-rail-few', 'look-rail-many']) {
+      const overlap = at(name).exceptions?.overlap ?? []
+      expect(overlap.map((e) => e.selector), name).toEqual(['.rail-close'])
+      expect(overlap[0]!.reason, name).toMatch(R15)
+    }
+  })
+
+  it('look-rail-few counts three marks for the owner and one for a guest, none of two characters, then the tip and the chip', () => {
+    const c = at('look-rail-few')
+    const counts = (view: 'this-mac' | 'other-mac' | 'guest') => (stepsFor(c, view) as Loose[]).filter((s) => s.do === 'count').map((s) => [s.selector, s.equals])
+    expect(counts('this-mac')).toEqual([['#rail .rail-tab', 3], ['#rail .project-disc[data-chars]', 0]])
+    expect(counts('other-mac')).toEqual(counts('this-mac'))
+    expect(counts('guest')).toEqual([['#rail .rail-tab', 1], ['#rail .project-disc[data-chars]', 0]])
+    const flow = (c.steps as Loose[]).filter((s) => s.do !== 'count').map((s) => `${s.do} ${s.selector ?? ''}`.trim())
+    expect(flow).toEqual([
+      'hover #rail .rail-tab[data-project="garden"]', 'see #railTip:not([hidden])', 'picture',
+      'press #rail .rail-tab[data-project="garden"]', 'see #projectChip:not([hidden])', 'picture', 'measure',
+      'press .project-chip-clear', 'gone #projectChip:not([hidden])', 'picture', 'measure',
+    ])
+  })
+
+  it('look-rail-many seeds FIFTEEN, an ask in cellar and an archived attic, and scrolls the rail before the hold', () => {
+    const c = at('look-rail-many')
+    expect(c.seed.filter((op) => op.op === 'status').map((op) => (op as { project: string }).project)).toEqual([...FIFTEEN, 'attic'])
+    expect(c.seed.at(-1)).toEqual({ op: 'close', project: 'attic' })
+    const steps = c.steps as Loose[]
+    expect(steps.filter((s) => s.do === 'count').map((s) => [s.selector, s.equals])).toEqual([['#rail .rail-tab', 15], ['#rail .project-disc[data-chars="2"]', 2]])
+    const scroll = steps.findIndex((s) => s.do === 'scroll')
+    const still = steps.findIndex((s) => s.do === 'still')
+    expect(steps[scroll]).toEqual({ do: 'scroll', selector: '#rail', dy: 400 })
+    // a mark holds focus while the rail scrolls and polls: a rebuild hands it back without scrolling to it (R12)
+    expect(steps[scroll - 1]).toEqual({ do: 'press', selector: '#rail .rail-row:first-child .rail-tab' })
+    expect(still).toBe(scroll + 1)
+    expect(steps[still]!.during!.map((s) => s.do)).toEqual(['seed'])
+    // F over the scrolled rail, a mark cut at its top among them (Y6), then Escape before the last mark is pressed
+    expect(steps.slice(still + 1, still + 7).map((s) => `${s.do} ${(s as { key?: string }).key ?? s.selector ?? ''}`.trim())).toEqual([
+      'key f', 'see html.keys-shown', 'picture', 'key Escape', 'gone html.keys-shown', 'press #rail .rail-row:last-child .rail-tab',
+    ])
+    // the popover lies over the page, so it is measured alone, as look-dialogs measures it
+    expect(steps.slice(-4).map((s) => `${s.do} ${s.selector ?? (s as { scope?: string }).scope ?? ''}`.trim())).toEqual([
+      'press #closedProjectsTrigger', 'see #closedProjectsPopover', 'picture', 'measure #closedProjectsPopover',
+    ])
+  })
+
+  it('look-keys presses each G key, M and S on this Mac only, then F, Escape and ?', () => {
+    const c = at('look-keys')
+    const keys = (view: 'this-mac' | 'other-mac' | 'guest') => (stepsFor(c, view) as Array<Loose & { key?: string }>).filter((s) => s.do === 'key').map((s) => s.key).join(' ')
+    expect(keys('this-mac')).toBe('g d g i g p g f Escape g n g h g c Escape g m g s g a g o g l f Escape ?')
+    expect(keys('other-mac')).toBe('g d g i g p g f Escape g n g h g c Escape g a g o g l f Escape ?')
+    expect(keys('guest')).toBe(keys('other-mac'))
+    expect(c.seed[0]).toEqual({ op: 'mesh' })
+  })
+
+  it('look-keys sees Home focused after G D: Home shows from the start, so only the focus proves the key', () => {
+    for (const view of ['this-mac', 'other-mac', 'guest'] as const) {
+      const steps = stepsFor(at('look-keys'), view) as Array<Loose & { key?: string; selector?: string }>
+      const d = steps.findIndex((s, i) => s.key === 'd' && steps[i - 1]?.key === 'g')
+      expect(steps[d + 1], view).toEqual({ do: 'see', selector: '#dashboard:focus' })
+    }
+  })
+
+  it('look-keys sees Chats after G C for the owner, and All with no Chats chip for a guest, who has no chats, and Find\'s field focused in every view', () => {
+    const sees = (view: 'this-mac' | 'other-mac' | 'guest') => {
+      const steps = stepsFor(at('look-keys'), view) as Array<Loose & { key?: string; selector?: string }>
+      const c = steps.findIndex((s, i) => s.key === 'c' && steps[i - 1]?.key === 'g')
+      const next = steps.slice(c + 1)
+      return next.slice(0, next.findIndex((s) => s.do !== 'see')).map((s) => s.selector)
+    }
+    // G C opens Find with its field focused (openFind's focus: 'field') in every view, a guest's All included
+    for (const view of ['this-mac', 'other-mac'] as const) {
+      expect(sees(view)).toEqual(['#find:not([hidden]) [data-find-chip="chats"][aria-pressed="true"]', '#findQuery:focus'])
+    }
+    expect(sees('guest')).toEqual(['#find:not([hidden]) [data-find-chip="all"][aria-pressed="true"]', '#find:not([hidden]) [data-find-chip="chats"][hidden]', '#findQuery:focus'])
+  })
+})
+
 describe('every case', () => {
   const dir = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases')
   type Loose = { do: string; checks?: string[]; during?: Loose[] }
@@ -1464,7 +1562,7 @@ describe('every case', () => {
 
   it('turns colours on in every case and cvd in look-agents only (P14)', () => {
     const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
-    expect(names).toHaveLength(10)
+    expect(names).toHaveLength(13)
     for (const name of names) {
       const c = loadCase(join(dir, `${name}.json`))
       const measures = all(c.steps as Loose[]).filter((s) => s.do === 'measure')

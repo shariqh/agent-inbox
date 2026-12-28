@@ -1,6 +1,7 @@
-// Pure tab model for the content tabs. Dependency-free (Node-testable): the
-// attention count is INJECTED rather than imported, so the filter-blindness
-// rule is stated here instead of hiding inside a call site.
+// Pure tab model for the content tabs, the places at the top of the rail.
+// Dependency-free (Node-testable): the attention count is INJECTED rather than
+// imported, so the filter-blindness rule is stated here instead of hiding inside
+// a call site.
 
 // Home (`dashboard`) holds the asks and the lanes on one page: there is no separate Inbox tab
 // `find` (UX pass, slice 4) replaces Notes and History, and (step B) Chats: its Chats chip
@@ -14,9 +15,9 @@ export const DEFAULT_TAB = 'dashboard'
 // project/agent-narrowed view; `unreadNotes` is an ALREADY-COMPUTED number (the
 // caller decides what "unread" means). Home's count (the asks that need you) is
 // filter-blind by construction: selecting a project narrows the list, never the
-// global signal. Live is no longer a tab (spec §16) — it's an always-visible
-// footer strip, so it carries no count here at all. Find (UX pass, slice 4)
-// counts the unread notes; History's total went with its page.
+// global signal. Live is no longer a tab (spec §16): Sessions sits in the
+// bottom slot on every page, so it carries no count here at all. Find (UX pass,
+// slice 4) counts the unread notes; History's total went with its page.
 export function tabCounts({ globalAttention, unreadNotes, scoped }) {
   return {
     dashboard: globalAttention,

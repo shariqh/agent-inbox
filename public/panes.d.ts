@@ -1,7 +1,6 @@
-export type PaneKind = 'sidebar' | 'inspector'
+export type PaneKind = 'inspector'
 
 export interface PanePreferences {
-  sidebar?: number
   inspector?: number
 }
 
@@ -12,15 +11,15 @@ export interface PaneDimension {
 }
 
 export interface PaneLayout {
-  sidebar: PaneDimension
   inspector: PaneDimension
   center: number
 }
 
 export const PANE_DEFAULTS: Readonly<{
-  sidebar: number
   inspector: number
 }>
+
+export const RAIL_WIDTH: number
 
 export function resolvePaneLayout(
   viewportWidth: number,

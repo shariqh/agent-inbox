@@ -1,9 +1,10 @@
 // test/rail.test.ts
 import { describe, it, expect } from 'vitest'
 import {
-  railProjects, railEntries, filterRailEntries, shouldShowRailFilter,
-  splitClosed, closedRailEntries, suppressedTotal, closedFoldLabel,
+  railProjects, railEntries, markText,
+  splitClosed, closedRailEntries, suppressedTotal,
 } from '../public/rail.js'
+import * as rail from '../public/rail.js'
 
 describe('railProjects', () => {
   it('includes a project whose only trace is a live session', () => {
@@ -50,15 +51,13 @@ describe('railEntries', () => {
     ['web', { total: 2, escalated: 0 }],
   ])
 
-  it('pins All first with the summed global totals', () => {
-    const entries = railEntries(['api', 'web'], counts)
-    expect(entries[0]).toEqual({ key: '__all__', label: 'All', total: 5, escalated: 1, unknown: false })
-    expect(entries.map((e) => e.key)).toEqual(['__all__', 'api', 'web'])
+  it('lists projects only, with no All row', () => {
+    expect(railEntries(['garden', 'kitchen'], counts).map((e) => e.key)).toEqual(['garden', 'kitchen'])
   })
 
   it('gives projects with no attention a zero badge rather than dropping them', () => {
     const entries = railEntries(['api', 'quiet'], counts)
-    expect(entries.find((e) => e.key === 'quiet')).toEqual({ key: 'quiet', label: 'quiet', total: 0, escalated: 0, unknown: false })
+    expect(entries.find((e) => e.key === 'quiet')).toEqual({ key: 'quiet', label: 'quiet', total: 0, escalated: 0, unknown: false, mark: 'q' })
   })
 
   it('flags the unknown pseudo-project', () => {
@@ -67,13 +66,42 @@ describe('railEntries', () => {
     expect(entries.find((e) => e.key === 'api')!.unknown).toBe(false)
   })
 
-  // issue #32: renderRail feeds this the OPEN list only, so All automatically
-  // sums to exactly the suppressed global badge. Nothing else has to be
-  // subtracted anywhere, which is what keeps one predicate honest (tenet 3).
-  it('All sums only the projects it was given, so it equals the suppressed badge', () => {
-    const { open } = splitClosed(['api', 'web'], ['web'])
-    expect(railEntries(open, counts)[0]!.total).toBe(3)
-    expect(railEntries(open, counts).map((e) => e.key)).toEqual(['__all__', 'api'])
+  it('gives each entry its mark', () => {
+    expect(railEntries(['garden', 'unknown'], counts).map((e) => e.mark)).toEqual(['g', '?'])
+    expect(railEntries(['cellar', 'cottage', 'garden'], counts).map((e) => e.mark)).toEqual(['ce', 'co', 'g'])
+  })
+
+  it('markText is the disc letter, lower case', () => {
+    expect(markText('garden', ['garden'])).toBe('g')
+    expect(markText('Garden', [])).toBe('g')   // the disc letter is lower case whatever the name's case
+    expect(markText('unknown', [])).toBe('?')
+  })
+
+  it('markText adds a second character only when a first letter is shared', () => {
+    const keys = ['cellar', 'cottage', 'garden']
+    expect(markText('cellar', keys)).toBe('ce')
+    expect(markText('cottage', keys)).toBe('co')
+    expect(markText('garden', keys)).toBe('g')                          // nobody shares g
+    expect(markText('cellar', ['cellar'])).toBe('c')                    // its own key is not a share
+    expect(markText('Cellar', ['cottage'])).toBe('ce')                  // case does not hide a share
+    expect(markText('c-2', ['c-2', 'cellar'])).toBe('c2')               // the next letter or digit, past the hyphen
+    expect(markText('c', ['c', 'cellar'])).toBe('c')                    // no second character to show
+    expect(markText('unknown', ['unknown', 'utility'])).toBe('?')
+    expect(markText('utility', ['unknown', 'utility'])).toBe('u')       // the unknown project draws "?", so it shares nothing
+    expect(markText('@relay', ['@relay', 'dairy'])).toBe('du')          // read as "Duet"
+    expect(markText('dairy', ['@relay', 'dairy'])).toBe('da')
+    expect(markText('-ab', ['-ab', 'a1'])).toBe('ab')                   // the second match, wherever the hyphen sits
+    expect(markText('a1', ['-ab', 'a1'])).toBe('a1')
+    expect(markText('@@', ['@@', '@!'])).toBe('@')                      // no letter or digit: the first character, never a second
+  })
+
+  it('markText leaves two projects alike when their first two characters match', () => {
+    expect(markText('cabin', ['cabin', 'cave'])).toBe('ca')
+    expect(markText('cave', ['cabin', 'cave'])).toBe('ca')              // name and tip still tell them apart
+  })
+
+  it('no longer exports the filter or the fold', () => {
+    for (const n of ['filterRailEntries', 'shouldShowRailFilter', 'RAIL_FILTER_THRESHOLD', 'closedFoldLabel']) expect(Object.keys(rail)).not.toContain(n)
   })
 })
 
@@ -134,71 +162,5 @@ describe('suppressedTotal', () => {
   it('is 0 for an empty or missing fold', () => {
     expect(suppressedTotal([])).toBe(0)
     expect(suppressedTotal()).toBe(0)
-  })
-})
-
-describe('closedFoldLabel', () => {
-  it('is null when nothing is closed — no fold, no summary', () => {
-    expect(closedFoldLabel(0, 0)).toBeNull()
-  })
-
-  it('shows the project count and the muted total when attention is suppressed', () => {
-    const l = closedFoldLabel(2, 5)!
-    expect(l.text).toBe('Closed (2)')
-    expect(l.muted).toBe('5 muted')
-    expect(l.hint).toContain('not counted in the badge')
-  })
-
-  it('drops the muted chip when the closed projects hold no attention at all', () => {
-    const l = closedFoldLabel(1, 0)!
-    expect(l.muted).toBe('')
-    expect(l.hint).toBe('1 closed project')
-  })
-
-  it('degrades to the bare count at narrow width but keeps the sentence in the hint', () => {
-    const l = closedFoldLabel(3, 2, 'narrow')!
-    expect(l.text).toBe('3')
-    expect(l.hint).toContain('3 closed projects')
-    expect(l.hint).toContain('2 items muted')
-  })
-
-  it('says "item" and "project" in the singular — a count of one must not read as a bug', () => {
-    expect(closedFoldLabel(1, 1)!.hint).toBe('1 closed project · 1 item muted — not counted in the badge')
-  })
-})
-
-describe('shouldShowRailFilter', () => {
-  const names = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`)
-
-  it('stays hidden at twelve projects and appears at thirteen', () => {
-    expect(shouldShowRailFilter(names(12))).toBe(false)
-    expect(shouldShowRailFilter(names(13))).toBe(true)
-  })
-
-  it('is hidden for an empty or missing list', () => {
-    expect(shouldShowRailFilter([])).toBe(false)
-    expect(shouldShowRailFilter(undefined)).toBe(false)
-  })
-})
-
-describe('filterRailEntries', () => {
-  const entries = [
-    { key: '__all__', label: 'All', total: 5, escalated: 1, unknown: false },
-    { key: 'agent-inbox', label: 'agent-inbox', total: 3, escalated: 1, unknown: false },
-    { key: 'web', label: 'web', total: 2, escalated: 0, unknown: false },
-  ]
-
-  it('returns everything for an empty or whitespace query', () => {
-    expect(filterRailEntries(entries, '')).toEqual(entries)
-    expect(filterRailEntries(entries, '   ')).toEqual(entries)
-    expect(filterRailEntries(entries, undefined)).toEqual(entries)
-  })
-
-  it('matches case-insensitively on a substring of the label', () => {
-    expect(filterRailEntries(entries, 'INBOX').map((e) => e.key)).toEqual(['__all__', 'agent-inbox'])
-  })
-
-  it('always retains All, even when nothing else matches', () => {
-    expect(filterRailEntries(entries, 'zzz').map((e) => e.key)).toEqual(['__all__'])
   })
 })

@@ -9,7 +9,7 @@
   {
     "surface": "Shell",
     "releases": ["2"],
-    "selectors": [".tab[data-tab=", "#tabs", "#sessionsIndicator", ".brand-copy", "#pauseHint"],
+    "selectors": [".tab[data-tab=", "#tabs", "#sessionsIndicator", "#pauseHint", "#topbar", "#pageTitle", "#agentSelect", ".floating-search", "#agentSlot", "#railTip", "#projectChip"],
     "helpers": ["tabCount", "showInbox"]
   },
   {
@@ -57,7 +57,7 @@
   {
     "surface": "Dialogs",
     "releases": ["4", "6b"],
-    "selectors": [".launch-dialog", "#lightbox", "#relaybox", ".triage-btn", ".relay-btn", ".closed-fold", "#closedProjectsTrigger", "#closedProjectsPopover"],
+    "selectors": [".launch-dialog", "#lightbox", "#relaybox", ".triage-btn", ".relay-btn", "#closedProjectsTrigger", "#closedProjectsPopover"],
     "helpers": []
   },
   {

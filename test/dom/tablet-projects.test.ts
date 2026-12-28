@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { closeProject, closedProjects, insertItem, reopenProject } from '../../src/store.js'
 import {
-  advanceClock, bootApp, click, expectConsoleError, freshDb, pollTick, rowTitles, searchFor, setViewport,
-  settle, useDomTest,
+  advanceClock, bootApp, changedPollTick, click, expectConsoleError, freshDb, pollTick, rowTitles, rows, searchFor,
+  setViewport, settle, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -39,9 +39,19 @@ const archivedTrigger = (): HTMLButtonElement | null =>
 const archivedPopover = (): HTMLElement | null =>
   document.getElementById('closedProjectsPopover')
 
-function openProjectMenu(): void {
-  const toggle = document.getElementById('projectDisclosureToggle') as HTMLButtonElement
-  if (toggle.getAttribute('aria-expanded') !== 'true') click(toggle)
+const chip = (): HTMLElement => document.getElementById('projectChip')!
+
+const markDisc = (project: string): HTMLElement | null =>
+  document.querySelector<HTMLElement>(`#rail .rail-tab[data-project="${project}"] .project-disc`)
+
+// fifteen projects, seeded in this order; cellar and cottage share a first letter
+const FIFTEEN = ['garden', 'kitchen', 'orchard', 'cellar', 'porch', 'workshop', 'cottage', 'barn', 'dairy', 'field', 'hall', 'larder', 'meadow', 'shed', 'terrace']
+
+function seedFifteen(d: Database.Database): void {
+  for (const project of FIFTEEN) {
+    question(d, project)
+    advanceClock()
+  }
 }
 
 function pointer(el: Element, type: 'pointerdown' | 'pointerup'): void {
@@ -167,6 +177,7 @@ function holdProjectPosts(): { count(): number; release(index: number, status?: 
   }
 }
 
+
 it('keeps archived projects closed while the workspace search index changes', async () => {
   const d = open()
   question(d, 'alpha')
@@ -179,17 +190,14 @@ it('keeps archived projects closed while the workspace search index changes', as
     title: 'first second archived match',
   })
   closeProject(d, 'beta')
-  setViewport(900)
   await bootApp(d)
 
   await searchFor('first')
-  expect(document.getElementById('projectDisclosure')?.dataset.open).toBe('false')
   expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
   expect(document.querySelector('#searchResults [data-search-target]')?.textContent).toContain('first second archived match')
   expect(archivedPopover()).toBeNull()
 
   await searchFor('absent')
-  expect(document.getElementById('projectDisclosure')?.dataset.open).toBe('false')
   expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
   expect(document.querySelector('#searchResults .search-results-empty')?.textContent).toContain('No results')
   expect(archivedPopover()).toBeNull()
@@ -201,7 +209,6 @@ it('keeps an explicit Escape dismissal coherent through polling after a forced-o
   advanceClock()
   question(d, 'beta')
   closeProject(d, 'beta')
-  setViewport(900)
   await bootApp(d)
 
   click(archivedTrigger())
@@ -226,7 +233,8 @@ it('keeps an explicit Escape dismissal coherent through polling after a forced-o
   expect(archivedPopover()).toBeNull()
 })
 
-describe.each([768, 1024])('tablet project management at %ipx', (width) => {
+// The rail and its Archived popover are the same frame at every width (F6, R14), so these run wide and at 1000.
+describe.each([1000, 1440])('archived projects at %ipx', (width) => {
   it('archives through an x-only project action and reopens from the anchored popover', async () => {
     const d = open()
     question(d, 'alpha-project')
@@ -234,7 +242,6 @@ describe.each([768, 1024])('tablet project management at %ipx', (width) => {
     question(d, 'beta-project')
     setViewport(width)
     await bootApp(d)
-    openProjectMenu()
 
     const archive = archiveAction('beta-project')!
     expect(archive.querySelector('.rail-action-glyph')?.textContent).toBe('×')
@@ -246,7 +253,11 @@ describe.each([768, 1024])('tablet project management at %ipx', (width) => {
     await settle()
 
     expect(closedProjects(d)).toEqual(['beta-project'])
-    expect(archivedTrigger()?.textContent).toContain('Archived (1)')
+    expect(archivedTrigger()?.getAttribute('aria-label')).toBe('Archived (1), 1 item muted')
+    // archiving leaves the popover as it was (R18): the person opens it
+    expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
+    expect(archivedPopover()).toBeNull()
+    click(archivedTrigger())
     expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('true')
     expect(archivedPopover()).toBeTruthy()
     expect(archivedPopover()?.querySelector('[data-project="beta-project"] .closed-project-name')?.textContent)
@@ -267,74 +278,6 @@ describe.each([768, 1024])('tablet project management at %ipx', (width) => {
     expect(document.activeElement).toBe(projectTab('beta-project'))
     expect(projectTab('beta-project')?.tabIndex).toBe(0)
   })
-})
-
-describe('tablet archived-project popover behavior', () => {
-  it('updates the archived control when a rail-filter-excluded project closes and reopens', async () => {
-    const d = open()
-    for (let i = 0; i < 13; i += 1) {
-      question(d, `open-${i}`)
-      advanceClock()
-    }
-    insertItem(d, {
-      project: 'zero-attention',
-      stream: 'main',
-      agent: 'copilot',
-      kind: 'done',
-      title: 'already done',
-    })
-    setViewport(900)
-    await bootApp(d)
-
-    const filter = document.querySelector<HTMLInputElement>('#rail .rail-filter')!
-    filter.value = 'open'
-    filter.dispatchEvent(new window.Event('input', { bubbles: true }))
-    expect(archivedTrigger()).toBeNull()
-
-    closeProject(d, 'zero-attention')
-    await pollTick()
-    expect(archivedTrigger()?.textContent).toContain('Archived (1)')
-
-    reopenProject(d, 'zero-attention')
-    await pollTick()
-    expect(archivedTrigger()).toBeNull()
-  })
-
-  it('keeps archived disclosure explicit while restoring rail-filter focus', async () => {
-    const d = open()
-    for (let i = 0; i < 13; i += 1) {
-      question(d, `open-${i}`)
-      advanceClock()
-    }
-    insertItem(d, {
-      project: 'beta',
-      stream: 'main',
-      agent: 'copilot',
-      kind: 'question',
-      title: 'global archived needle',
-    })
-    closeProject(d, 'beta')
-    setViewport(900)
-    await bootApp(d)
-
-    let filter = document.querySelector<HTMLInputElement>('#rail .rail-filter')!
-    filter.value = 'open'
-    filter.dispatchEvent(new window.Event('input', { bubbles: true }))
-    await searchFor('needle')
-    expect(archivedPopover()).toBeNull()
-
-    filter = document.querySelector<HTMLInputElement>('#rail .rail-filter')!
-    filter.focus()
-    filter.value = 'beta'
-    filter.setSelectionRange(4, 4)
-    filter.dispatchEvent(new window.Event('input', { bubbles: true }))
-
-    expect(document.activeElement).toBe(document.querySelector('#rail .rail-filter'))
-    expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
-    expect(archivedPopover()).toBeNull()
-    click(archivedTrigger())
-    expect(archivedPopover()).toBeTruthy()
-  })
 
   it('restores trigger focus on Escape and closes on outside pointer interaction', async () => {
     const d = open()
@@ -342,7 +285,7 @@ describe('tablet archived-project popover behavior', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(834)
+    setViewport(width)
     await bootApp(d)
 
     click(archivedTrigger())
@@ -367,7 +310,7 @@ describe('tablet archived-project popover behavior', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(900)
+    setViewport(width)
     await bootApp(d)
 
     click(archivedTrigger())
@@ -390,9 +333,8 @@ describe('tablet archived-project popover behavior', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(1024)
+    setViewport(width)
     await bootApp(d)
-    openProjectMenu()
 
     const trigger = archivedTrigger()!
     trigger.focus()
@@ -427,9 +369,8 @@ describe('tablet archived-project popover behavior', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(900)
+    setViewport(width)
     await bootApp(d)
-    openProjectMenu()
 
     click(archivedTrigger())
     archivedPopover()?.querySelector<HTMLButtonElement>('[aria-label="Reopen project beta"]')?.focus()
@@ -449,9 +390,8 @@ describe('tablet archived-project popover behavior', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(900)
+    setViewport(width)
     await bootApp(d)
-    openProjectMenu()
     click(archivedTrigger())
     archivedPopover()?.querySelector<HTMLButtonElement>('[aria-label="View archived project beta"]')?.focus()
     reopenProject(d, 'beta')
@@ -467,9 +407,8 @@ describe('tablet archived-project popover behavior', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(900)
+    setViewport(width)
     await bootApp(d)
-    openProjectMenu()
 
     archivedTrigger()?.focus()
     reopenProject(d, 'beta')
@@ -483,168 +422,13 @@ describe('tablet archived-project popover behavior', () => {
       .filter((tab) => tab.tabIndex === 0)).toEqual([beta])
   })
 
-  it.each([
-    [1400, '.closed-fold summary'],
-    [560, '#projectDisclosureToggle'],
-  ])('falls back to an operable control when tablet archived focus becomes hidden at %ipx', async (width, selector) => {
-    const d = open()
-    question(d, 'alpha')
-    advanceClock()
-    question(d, 'beta')
-    advanceClock()
-    question(d, 'gamma')
-    closeProject(d, 'beta')
-    closeProject(d, 'gamma')
-    setViewport(900)
-    await bootApp(d)
-
-    click(archivedTrigger())
-    archivedPopover()?.querySelector<HTMLButtonElement>('[aria-label="View archived project beta"]')?.focus()
-    setViewport(width)
-    window.dispatchEvent(new window.Event('resize'))
-    await settle()
-
-    const fallback = document.querySelector<HTMLElement>(selector)!
-    expect(document.activeElement).toBe(fallback)
-    expect(document.querySelector<HTMLDetailsElement>('.closed-fold')?.open).toBe(false)
-    if (width === 1400) {
-      const visibleTabs = [...document.querySelectorAll<HTMLButtonElement>('#rail .rail-tab')]
-        .filter((tab) => !tab.closest('details:not([open])'))
-      expect(visibleTabs.filter((tab) => tab.tabIndex === 0)).toHaveLength(1)
-    }
-  })
-
-  it('restores bookmarked tablet focus after phone CSS hides the archived control', async () => {
-    const d = open()
-    question(d, 'alpha')
-    advanceClock()
-    question(d, 'beta')
-    closeProject(d, 'beta')
-    setViewport(900)
-    await bootApp(d)
-
-    click(archivedTrigger())
-    const peek = archivedPopover()
-      ?.querySelector<HTMLButtonElement>('[aria-label="View archived project beta"]')!
-    peek.focus()
-    // CSS hides a control, not the active browser document; jsdom conflates the two.
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    setViewport(560)
-    peek.blur()
-    expect(document.activeElement).toBe(document.body)
-    window.dispatchEvent(new window.Event('resize'))
-    await settle()
-
-    expect(document.activeElement).toBe(document.getElementById('projectDisclosureToggle'))
-  })
-
-  it('keeps the project focus bookmark when pointerdown lands on a control child', async () => {
-    const d = open()
-    question(d, 'alpha')
-    advanceClock()
-    question(d, 'beta')
-    closeProject(d, 'beta')
-    setViewport(900)
-    await bootApp(d)
-
-    const trigger = archivedTrigger()!
-    trigger.focus()
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    pointer(trigger.querySelector('span')!, 'pointerdown')
-    setViewport(560)
-    trigger.blur()
-    expect(document.activeElement).toBe(document.body)
-    window.dispatchEvent(new window.Event('resize'))
-    await settle()
-
-    expect(document.activeElement).toBe(document.getElementById('projectDisclosureToggle'))
-  })
-
-  it('does not use a stale project bookmark after focus moves elsewhere', async () => {
-    const d = open()
-    question(d, 'alpha')
-    advanceClock()
-    question(d, 'beta')
-    closeProject(d, 'beta')
-    setViewport(900)
-    await bootApp(d)
-
-    click(archivedTrigger())
-    archivedPopover()?.querySelector<HTMLButtonElement>('[aria-label="View archived project beta"]')?.focus()
-    const search = document.getElementById('search') as HTMLInputElement
-    search.focus()
-    setViewport(560)
-    window.dispatchEvent(new window.Event('resize'))
-    await settle()
-
-    expect(document.activeElement).toBe(search)
-  })
-
-  it('falls back to a visible project tab when the reopened project is rail-filtered away', async () => {
-    const d = open()
-    for (let i = 0; i < 13; i += 1) {
-      question(d, `project-${i}`)
-      advanceClock()
-    }
-    question(d, 'hidden-archived')
-    closeProject(d, 'hidden-archived')
-    setViewport(900)
-    await bootApp(d)
-    openProjectMenu()
-
-    const filter = document.querySelector<HTMLInputElement>('#rail .rail-filter')!
-    filter.value = 'project-2'
-    filter.dispatchEvent(new window.Event('input', { bubbles: true }))
-    archivedTrigger()?.focus()
-    reopenProject(d, 'hidden-archived')
-    await pollTick()
-
-    const visibleTabs = [...document.querySelectorAll<HTMLButtonElement>('#rail .rail-tab')]
-      .filter((tab) => !tab.closest('details:not([open])'))
-    const tabbable = visibleTabs.filter((tab) => tab.tabIndex === 0)
-    expect(projectTab('hidden-archived')).toBeNull()
-    expect(tabbable).toHaveLength(1)
-    expect(document.activeElement).toBe(tabbable[0])
-  })
-
-  it('maps a filtered desktop archived tab to the tablet archived trigger', async () => {
-    const d = open()
-    for (let i = 0; i < 13; i += 1) {
-      question(d, `project-${i}`)
-      advanceClock()
-    }
-    question(d, 'beta-archived')
-    advanceClock()
-    question(d, 'gamma-archived')
-    closeProject(d, 'beta-archived')
-    closeProject(d, 'gamma-archived')
-    setViewport(1400)
-    await bootApp(d)
-
-    const filter = document.querySelector<HTMLInputElement>('#rail .rail-filter')!
-    filter.value = 'beta'
-    filter.dispatchEvent(new window.Event('input', { bubbles: true }))
-    const fold = document.querySelector<HTMLDetailsElement>('.closed-fold')!
-    fold.open = true
-    fold.dispatchEvent(new window.Event('toggle'))
-    fold.querySelector<HTMLButtonElement>('.rail-tab[data-project="beta-archived"]')?.focus()
-
-    setViewport(900)
-    await settle()
-
-    expect(document.activeElement).toBe(archivedTrigger())
-    expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
-    expect(document.querySelector('.rail-tab[data-project="beta-archived"]')).toBeNull()
-  })
-
   it('makes a restored project tab the sole roving tab stop after a poll rebuild', async () => {
     const d = open()
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
+    setViewport(width)
     await bootApp(d)
-    openProjectMenu()
 
     const beta = projectTab('beta')!
     beta.focus()
@@ -666,7 +450,7 @@ describe('tablet archived-project popover behavior', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(900)
+    setViewport(width)
     await bootApp(d)
 
     click(archivedTrigger())
@@ -697,17 +481,15 @@ describe('tablet archived-project popover behavior', () => {
       title: 'unique archived needle',
     })
     closeProject(d, 'beta')
-    setViewport(900)
+    setViewport(width)
     await bootApp(d)
 
     await searchFor('needle')
 
-    expect(document.getElementById('projectDisclosure')?.dataset.open).toBe('false')
     expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
     expect(document.querySelector('#searchResults [data-search-target]')?.textContent).toContain('unique archived needle')
     expect(archivedPopover()).toBeNull()
 
-    openProjectMenu()
     click(archivedTrigger())
     const beta = archivedPopover()?.querySelector('[data-project="beta"]')
     expect(beta).toBeTruthy()
@@ -722,10 +504,10 @@ describe('tablet archived-project popover behavior', () => {
       closeProject(d, project)
       advanceClock()
     }
-    setViewport(1180)
+    setViewport(width)
     await bootApp(d)
 
-    expect(archivedTrigger()?.textContent).toContain('Archived (16)')
+    expect(archivedTrigger()?.getAttribute('aria-label')).toBe('Archived (16), 16 items muted')
     click(archivedTrigger())
 
     const popover = archivedPopover()!
@@ -736,30 +518,11 @@ describe('tablet archived-project popover behavior', () => {
     expect(popover.querySelectorAll('button')).toHaveLength(32)
   })
 
-  it('keeps one project tab keyboard-reachable when a closed project is selected before tablet mode', async () => {
-    const d = open()
-    question(d, 'alpha')
-    advanceClock()
-    question(d, 'beta')
-    closeProject(d, 'beta')
-    setViewport(1400)
-    await bootApp(d)
-
-    click(document.querySelector('.closed-fold .rail-tab[data-project="beta"]'))
-    await settle()
-    setViewport(834)
-
-    const tabbable = [...document.querySelectorAll<HTMLButtonElement>('#rail .rail-tab')]
-      .filter((tab) => tab.tabIndex === 0)
-    expect(tabbable).toHaveLength(1)
-    expect(tabbable[0]?.dataset.project).toBe('__all__')
-  })
-
   it('lets a higher-priority Settings surface consume Escape before the archived popover', async () => {
     const d = open()
     question(d, 'alpha')
     closeProject(d, 'alpha')
-    setViewport(900)
+    setViewport(width)
     await bootApp(d)
 
     click(document.getElementById('gear'))
@@ -773,38 +536,353 @@ describe('tablet archived-project popover behavior', () => {
     expect(document.activeElement, 'focus must stay on the higher-priority surface control').toBe(document.getElementById('gear'))
   })
 
-  it.each([560, 1400])('retains the existing details fold outside tablet mode at %ipx', async (width) => {
+  it('15 marks scroll inside #rail and the foot stays', async () => {
     const d = open()
-    question(d, 'alpha')
-    closeProject(d, 'alpha')
+    seedFifteen(d)
     setViewport(width)
     await bootApp(d)
-
-    expect(document.querySelector('#rail .closed-fold')).toBeTruthy()
-    expect(archivedTrigger()).toBeNull()
+    expect(document.querySelectorAll('#rail .rail-tab')).toHaveLength(15)
+    const rail = document.getElementById('rail')!
+    for (const id of ['keyboardHelp', 'gear']) {
+      const el = document.getElementById(id)!
+      expect(rail.contains(el), id).toBe(false)
+      expect(rail.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING, id).toBeTruthy()
+    }
   })
-})
 
-describe.each([560, 900, 1400])('roving project fallback at %ipx', (width) => {
-  it('keeps exactly one visible project tab tabbable when filtering removes the selection', async () => {
+  it('writes #rail scrollTop back across a changed poll', async () => {
     const d = open()
-    for (let i = 0; i < 13; i += 1) {
-      question(d, `project-${i}`)
+    seedFifteen(d)
+    setViewport(width)
+    await bootApp(d)
+    const rail = document.getElementById('rail')!
+    const writes: number[] = []
+    // jsdom keeps a set scrollTop, so reading it back proves nothing: record the writes instead
+    Object.defineProperty(rail, 'scrollTop', { configurable: true, get: () => 120, set: (value: number) => { writes.push(value) } })
+    writes.length = 0
+    advanceClock()
+    question(d, 'garden')
+    await changedPollTick(d)
+    expect(writes).toContain(120)
+  })
+
+  it('asks for every rail item\'s F code at its bottom left, in the rail\'s gutter, and for no other control\'s (Y6 for the rail)', async () => {
+    const d = open()
+    seedFifteen(d)
+    question(d, 'beta')
+    closeProject(d, 'beta')
+    setViewport(width)
+    await bootApp(d)
+    const marks = [...document.querySelectorAll('#rail .rail-tab')]
+    expect(marks).toHaveLength(15)
+    // the places (Agent cards among them, hidden while the mesh is off), each mark, Archived, Keys and Settings
+    const items = [...document.querySelectorAll('#tabs .tab'), ...marks, archivedTrigger(), document.getElementById('keyboardHelp'), document.getElementById('gear')]
+    expect(items.filter((el) => !el)).toEqual([])
+    for (const item of items) expect(item!.hasAttribute('data-key-hint-gutter'), item!.getAttribute('data-project') ?? item!.id ?? item!.getAttribute('data-tab')).toBe(true)
+    expect([...document.querySelectorAll('[data-key-hint-gutter]')].filter((el) => !items.includes(el))).toEqual([])
+    expect(document.querySelector('[data-key-hint-end]')).toBeNull()
+  })
+
+  it('hands focus back to a focused mark across a changed poll without scrolling the rail to it (R12)', async () => {
+    const d = open()
+    seedFifteen(d)
+    setViewport(width)
+    await bootApp(d)
+    projectTab('garden')!.focus()
+    expect(document.activeElement).toBe(projectTab('garden'))
+    // jsdom lays nothing out, so a scroll is seen only in the calls that would make one
+    const scrolled: Element[] = []
+    const focused: Array<{ el: Element; options: FocusOptions | undefined }> = []
+    const realFocus = HTMLElement.prototype.focus
+    const scrollSpy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this)
+    })
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      focused.push({ el: this, options })
+      realFocus.call(this, options)
+    })
+    try {
+      advanceClock()
+      question(d, 'kitchen')
+      await changedPollTick(d)
+      expect(scrolled.filter((el) => el.matches('#rail .rail-tab'))).toEqual([])
+      const marks = focused.filter(({ el }) => el.matches('#rail .rail-tab'))
+      expect(marks.length).toBeGreaterThan(0)
+      for (const { options } of marks) expect(options).toEqual({ preventScroll: true })
+      expect(document.activeElement).toBe(projectTab('garden'))
+    } finally {
+      scrollSpy.mockRestore()
+      focusSpy.mockRestore()
+    }
+  })
+
+  it('the chip clears the filter and focuses the mark', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'kitchen')
+    setViewport(width)
+    await bootApp(d)
+    click(projectTab('garden'))
+    await settle()
+    expect(chip().hidden).toBe(false)
+    expect(chip().querySelector('.project-chip-name')?.textContent).toBe('garden')
+    click(chip().querySelector('.project-chip-clear'))
+    await settle()
+    expect(chip().hidden).toBe(true)
+    expect(projectTab('garden')?.getAttribute('aria-selected')).toBe('false')
+    expect(document.activeElement).toBe(projectTab('garden'))
+  })
+
+  it('the chip clears an archived project\'s filter and focuses the Archived trigger', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'cellar')
+    closeProject(d, 'cellar')
+    setViewport(width)
+    await bootApp(d)
+    click(archivedTrigger())
+    click(archivedPopover()!.querySelector('.closed-project-peek'))
+    await settle()
+    expect(chip().hidden).toBe(false)
+    expect(chip().querySelector('.project-chip-name')?.textContent).toBe('cellar')
+    click(chip().querySelector('.project-chip-clear'))
+    await settle()
+    expect(chip().hidden).toBe(true)
+    // the project lives behind the Archived trigger, not on a mark
+    expect(document.activeElement).toBe(archivedTrigger())
+  })
+
+  it('pressing the selected mark keeps the filter', async () => {
+    const d = open()
+    // twelve garden asks: the queue shows ten and a Show more, so a press that re-filtered would
+    // put the list back to its first page
+    for (let index = 0; index < 12; index += 1) {
+      question(d, 'garden')
+      advanceClock()
+    }
+    question(d, 'kitchen')
+    setViewport(width)
+    await bootApp(d)
+    click(projectTab('garden'))
+    await settle()
+    expect(rows()).toHaveLength(10)
+    click(document.querySelector<HTMLButtonElement>('#needsYouList .show-more'))
+    await settle()
+    expect(rows()).toHaveLength(12)
+    click(projectTab('garden'))
+    await settle()
+    expect(projectTab('garden')?.getAttribute('aria-selected')).toBe('true')
+    expect(chip().hidden).toBe(false)
+    expect(new Set(rowTitles())).toEqual(new Set(['garden question']))
+    expect(rows(), 'the press keeps the page the person had shown').toHaveLength(12)
+  })
+
+  it('pressing the selected mark leaves Settings and keeps the filter', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'kitchen')
+    setViewport(width)
+    await bootApp(d)
+    click(projectTab('garden'))
+    await settle()
+    click(document.getElementById('gear'))
+    expect(document.body.classList.contains('settings-open')).toBe(true)
+    click(projectTab('garden'))
+    await settle()
+    expect(document.body.classList.contains('settings-open')).toBe(false)
+    expect(document.getElementById('setup')!.hidden).toBe(true)
+    expect(projectTab('garden')?.getAttribute('aria-selected')).toBe('true')
+    expect(chip().hidden).toBe(false)
+    expect(rowTitles()).toEqual(['garden question'])
+  })
+
+  it('names the Archived trigger and its tip', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'cellar')
+    advanceClock()
+    question(d, 'cellar')
+    closeProject(d, 'cellar')
+    setViewport(width)
+    await bootApp(d)
+    const trigger = archivedTrigger()!
+    expect(trigger.getAttribute('aria-label')).toBe('Archived (1), 2 items muted')
+    expect(trigger.dataset.tip).toBe('Archived (1), 2 items muted')
+    expect(trigger.hasAttribute('title')).toBe(false)
+  })
+
+  it('Tab from the open trigger reaches the first .closed-project-peek; Escape returns to the trigger', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'cellar')
+    advanceClock()
+    question(d, 'kitchen')
+    closeProject(d, 'cellar')
+    closeProject(d, 'kitchen')
+    setViewport(width)
+    await bootApp(d)
+    click(archivedTrigger())
+    // jsdom moves no focus on Tab: the next stop is the next focusable control in document order
+    const stops = [...document.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]')]
+      .filter((el) => el.tabIndex >= 0 && !el.closest('[hidden], [inert]'))
+    const next = stops[stops.indexOf(archivedTrigger()!) + 1]
+    expect(next).toBe(archivedPopover()?.querySelector('.closed-project-peek'))
+    next!.focus()
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(archivedPopover()).toBeNull()
+    expect(document.activeElement).toBe(archivedTrigger())
+  })
+
+  it('the name tip leaves when the popover opens, stays away while it is open and after its Escape', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'cellar')
+    closeProject(d, 'cellar')
+    setViewport(width)
+    await bootApp(d)
+    const tip = document.getElementById('railTip')!
+    archivedTrigger()!.focus()
+    expect(tip.hidden).toBe(false)
+    expect(tip.textContent).toBe('Archived (1), 1 item muted')
+    // the tip sits 10 px right of the trigger and the popover 8 px right of the rail, so a tip
+    // left showing would cover the popover's heading and first row
+    click(archivedTrigger())
+    expect(archivedPopover()).not.toBeNull()
+    expect(tip.hidden).toBe(true)
+    // the pointer moving over the open trigger's icon does not bring it back
+    archivedTrigger()!.querySelector('svg')!.dispatchEvent(new window.MouseEvent('pointerover', { bubbles: true }))
+    expect(tip.hidden).toBe(true)
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(archivedPopover()).toBeNull()
+    expect(document.activeElement).toBe(archivedTrigger())
+    expect(tip.hidden).toBe(true)
+  })
+
+  it('a poll during a peek leaves the popover as it was', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    const id = insertItem(d, { project: 'cellar', stream: 'main', agent: 'copilot', kind: 'note', title: 'Count the jars' })
+    closeProject(d, 'cellar')
+    setViewport(width)
+    await bootApp(d)
+    click(document.querySelector('.tab[data-tab="find"]'))
+    await settle()
+    // a landing on Find peeks the closed project (one hashchange, as a browser fires for one navigation)
+    history.replaceState(null, '', `#item/${id}`)
+    window.dispatchEvent(new window.HashChangeEvent('hashchange'))
+    await settle()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(chip().querySelector('.project-chip-name')?.textContent).toBe('cellar')
+    expect(archivedPopover()).toBeNull()
+    await changedPollTick(d)
+    expect(archivedPopover()).toBeNull()
+    expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('archiving leaves the popover closed and focuses the trigger', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'kitchen')
+    setViewport(width)
+    await bootApp(d)
+    projectTab('garden')!.focus()
+    projectTab('garden')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))
+    await settle()
+    expect(closedProjects(d)).toEqual(['garden'])
+    expect(archivedPopover()).toBeNull()
+    expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(archivedTrigger())
+  })
+
+  it('two marks with one first letter draw two characters each', async () => {
+    const d = open()
+    for (const project of ['cellar', 'cottage', 'garden']) {
+      question(d, project)
       advanceClock()
     }
     setViewport(width)
     await bootApp(d)
+    expect(markDisc('cellar')?.textContent).toBe('ce')
+    expect(markDisc('cellar')?.dataset.chars).toBe('2')
+    expect(markDisc('cottage')?.textContent).toBe('co')
+    expect(markDisc('cottage')?.dataset.chars).toBe('2')
+    expect(markDisc('garden')?.textContent).toBe('g')
+    expect(markDisc('garden')?.hasAttribute('data-chars')).toBe(false)
+    expect(projectTab('cellar')?.getAttribute('aria-label')).toBe('cellar')
+    expect(projectTab('cottage')?.getAttribute('aria-label')).toBe('cottage')
+    expect(projectTab('cellar')?.dataset.tip).not.toBe(projectTab('cottage')?.dataset.tip)
+  })
 
-    click(projectTab('project-1'))
+  it('a mark goes back to one letter when its twin is archived', async () => {
+    const d = open()
+    for (const project of ['cellar', 'cottage', 'garden']) {
+      question(d, project)
+      advanceClock()
+    }
+    setViewport(width)
+    await bootApp(d)
+    projectTab('cottage')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))
     await settle()
-    const filter = document.querySelector<HTMLInputElement>('#rail .rail-filter')!
-    filter.value = 'project-2'
-    filter.dispatchEvent(new window.Event('input', { bubbles: true }))
+    expect(closedProjects(d)).toEqual(['cottage'])
+    expect(markDisc('cellar')?.textContent).toBe('c')
+    expect(markDisc('cellar')?.hasAttribute('data-chars')).toBe(false)
+  })
 
-    const tabbable = [...document.querySelectorAll<HTMLButtonElement>('#rail .rail-tab')]
-      .filter((tab) => tab.tabIndex === 0)
-    expect(tabbable).toHaveLength(1)
-    expect(tabbable[0]?.dataset.project).toBe('__all__')
+  it('the chip and the Archived rows keep one letter', async () => {
+    const d = open()
+    for (const project of ['cellar', 'cottage', 'garden']) {
+      question(d, project)
+      advanceClock()
+    }
+    setViewport(width)
+    await bootApp(d)
+    click(projectTab('cellar'))
+    await settle()
+    expect(markDisc('cellar')?.textContent).toBe('ce')
+    expect(chip().querySelector('.project-disc')?.textContent).toBe('c')
+    projectTab('cottage')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))
+    await settle()
+    click(archivedTrigger())
+    expect(archivedPopover()?.querySelector('[data-project="cottage"] .project-disc')?.textContent).toBe('c')
+  })
+
+  it('one letter of two code points is still one character', async () => {
+    const d = open()
+    question(d, 'İstasyon')
+    setViewport(width)
+    await bootApp(d)
+    // its letter lower-cases to two code points: still release 1's one letter
+    expect(markDisc('İstasyon')?.textContent).toBe('İ'.toLocaleLowerCase('en'))
+    expect(markDisc('İstasyon')?.hasAttribute('data-chars')).toBe(false)
+  })
+
+  it('draws no marks before the version is read, then draws them', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'kitchen')
+    setViewport(width)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    await bootApp(d, {
+      interceptFetch: async (input, _init, next) => {
+        if (String(input) === '/api/version') await gate
+        return await next()
+      },
+    })
+    expect(rows().length).toBeGreaterThan(0)
+    expect(document.querySelectorAll('#rail .rail-tab')).toHaveLength(0)
+    release()
+    await settle()
+    expect([...document.querySelectorAll<HTMLElement>('#rail .rail-tab')].map((tab) => tab.dataset.project)).toEqual(['garden', 'kitchen'])
   })
 })
 
@@ -815,9 +893,7 @@ describe('async project mutation focus', () => {
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
     const bridge = await bootApp(d)
-    openProjectMenu()
     bridge.failPostsWith(500)
     archiveAction('beta')?.focus()
     click(archiveAction('beta'))
@@ -835,7 +911,6 @@ describe('async project mutation focus', () => {
     question(d, 'beta')
     advanceClock()
     question(d, 'gamma')
-    setViewport(900)
     await bootApp(d)
 
     const posts = holdArchivePosts()
@@ -861,7 +936,6 @@ describe('async project mutation focus', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     const posts = holdProjectPosts()
@@ -889,12 +963,12 @@ describe('async project mutation focus', () => {
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     const posts = holdProjectPosts()
     click(archiveAction('beta'))
     await settle()
+    click(archivedTrigger())
     click(archivedPopover()?.querySelector('[aria-label="Reopen project beta"]'))
     await settle()
     expect(posts.count()).toBe(1)
@@ -920,7 +994,6 @@ describe('async project mutation focus', () => {
     question(d, 'gamma')
     closeProject(d, 'beta')
     closeProject(d, 'gamma')
-    setViewport(900)
     await bootApp(d)
 
     const posts = holdProjectPosts()
@@ -948,7 +1021,6 @@ describe('async project mutation focus', () => {
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     const release = holdNextRequest('GET')
@@ -969,7 +1041,6 @@ describe('async project mutation focus', () => {
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     failNextRequest('GET')
@@ -991,7 +1062,6 @@ describe('async project mutation focus', () => {
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     const stale = holdClosedProjectsSnapshot()
@@ -1016,7 +1086,6 @@ describe('async project mutation focus', () => {
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     failNextUrl('/api/projects/closed')
@@ -1036,7 +1105,6 @@ describe('async project mutation focus', () => {
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     const posts = holdProjectPosts()
@@ -1046,6 +1114,7 @@ describe('async project mutation focus', () => {
     posts.release(0)
     await settle()
 
+    click(archivedTrigger())
     click(archivedPopover()?.querySelector('[aria-label="Reopen project beta"]'))
     await settle()
     expect(posts.count()).toBe(2)
@@ -1066,7 +1135,6 @@ describe('async project mutation focus', () => {
     expectConsoleError(/stale load failure/)
     const d = open()
     question(d, 'alpha')
-    setViewport(900)
     await bootApp(d)
 
     // every read after the held one, counted beneath the hold (which steps aside once it has its read)
@@ -1099,12 +1167,12 @@ describe('async project mutation focus', () => {
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     const posts = holdProjectPosts()
     click(archiveAction('beta'))
     await settle()
+    click(archivedTrigger())
     click(archivedPopover()?.querySelector('[aria-label="Reopen project beta"]'))
     await settle()
 
@@ -1124,7 +1192,6 @@ describe('async project mutation focus', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     const posts = holdProjectPosts()
@@ -1148,7 +1215,6 @@ describe('async project mutation focus', () => {
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     const release = holdNextRequest('GET')
@@ -1170,7 +1236,6 @@ describe('async project mutation focus', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(900)
     await bootApp(d)
 
     click(archivedTrigger())
@@ -1193,7 +1258,6 @@ describe('async project mutation focus', () => {
     question(d, 'alpha')
     advanceClock()
     question(d, 'beta')
-    setViewport(900)
     const bridge = await bootApp(d)
     bridge.failPostsWith(500)
 
@@ -1217,7 +1281,6 @@ describe('async project mutation focus', () => {
     advanceClock()
     question(d, 'beta')
     closeProject(d, 'beta')
-    setViewport(900)
     const bridge = await bootApp(d)
     bridge.failPostsWith(500)
 
@@ -1244,11 +1307,9 @@ it('clears stale tablet archived state when the last archived project disappears
   advanceClock()
   question(d, 'gamma')
   closeProject(d, 'beta')
-  setViewport(900)
   await bootApp(d)
 
   expect(archivedPopover()).toBeNull()
-  openProjectMenu()
   click(archivedTrigger())
   expect(archivedPopover()).toBeTruthy()
 
@@ -1270,91 +1331,4 @@ it('clears stale tablet archived state when the last archived project disappears
   await pollTick()
   expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
   expect(archivedPopover()).toBeNull()
-})
-
-it('does not persist an open compact project menu through a desktop round-trip', async () => {
-  const d = open()
-  question(d, 'alpha')
-  setViewport(560)
-  await bootApp(d)
-  click(document.getElementById('projectDisclosureToggle'))
-  expect(document.getElementById('projectDisclosure')?.dataset.open).toBe('true')
-  setViewport(1400)
-  await settle()
-  expect(document.getElementById('projectDisclosure')?.dataset.open).toBe('false')
-  setViewport(560)
-  await settle()
-  expect(document.getElementById('projectDisclosure')?.dataset.open).toBe('false')
-})
-
-it('closes archived project UI coherently across desktop and tablet transitions', async () => {
-  const d = open()
-  question(d, 'alpha')
-  advanceClock()
-  question(d, 'beta')
-  closeProject(d, 'beta')
-  setViewport(1400)
-  await bootApp(d)
-
-  click(document.querySelector('.closed-fold summary'))
-  expect(document.querySelector<HTMLDetailsElement>('.closed-fold')?.open).toBe(true)
-
-  setViewport(900)
-  await settle()
-  expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
-  expect(archivedPopover()).toBeNull()
-
-  click(archivedTrigger())
-  expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('true')
-  expect(archivedPopover()).toBeTruthy()
-
-  setViewport(1400)
-  await settle()
-  expect(archivedPopover()).toBeNull()
-  expect(document.querySelector<HTMLDetailsElement>('.closed-fold')?.open).toBe(false)
-})
-
-it('keeps a forced archived project dismissed after desktop-to-tablet transition polling', async () => {
-  const d = open()
-  question(d, 'alpha')
-  advanceClock()
-  question(d, 'beta')
-  closeProject(d, 'beta')
-  setViewport(1400)
-  await bootApp(d)
-
-  click(document.querySelector('.closed-fold .rail-tab[data-project="beta"]'))
-  await settle()
-  setViewport(900)
-  await settle()
-  expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
-  expect(archivedPopover()).toBeNull()
-
-  advanceClock()
-  question(d, 'gamma')
-  await pollTick()
-  expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('false')
-  expect(archivedPopover()).toBeNull()
-})
-
-describe.each([
-  [621, false],
-  [640, false],
-  [652, false],
-  [653, true],
-] as const)('project disclosure boundary at %ipx', (width, tablet) => {
-  it(`uses ${tablet ? 'tablet' : 'phone'} project controls`, async () => {
-    const d = open()
-    question(d, 'alpha')
-    advanceClock()
-    question(d, 'beta')
-    closeProject(d, 'beta')
-    setViewport(width)
-    await bootApp(d)
-
-    expect(document.getElementById('projectDisclosure')?.classList.contains('tablet-projects')).toBe(tablet)
-    expect(archiveAction('alpha')?.tabIndex).toBe(-1)
-    expect(archivedTrigger() !== null).toBe(tablet)
-    expect(document.querySelector('.closed-fold') !== null).toBe(!tablet)
-  })
 })

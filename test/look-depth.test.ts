@@ -15,7 +15,7 @@ const css = readFileSync(join(root, 'public', 'style.css'), 'utf8')
 /** `css` with every @media and @container block cut out: the top-level rules only. */
 const flat = topLevel(css)
 
-/** The narrow layout's block. It still holds nested at-rules (a second `#projectDisclosure #rail`, for one). */
+/** The narrow layout's block. It still holds nested at-rules (the top bar's two bands, for two). */
 const narrow = blockBody(css, '@media (max-width: 1279px)')
 
 describe('the rule reader', () => {
@@ -26,7 +26,7 @@ describe('the rule reader', () => {
     expect(rule(sample, '.c')).toBe('')
     expect(allRules(sample).map((r) => r.selector)).toEqual(['.a', '.a', '.a, .b', '.a'])
     expect(blockBody(sample, '@media (x)').trim()).toBe('.a { color: blue; }')
-    expect(narrow).toMatch(/@container compact-masthead \(max-width: 620px\)/)
+    expect(narrow).toMatch(/@container compact-masthead \(max-width: 899px\)/)
     expect(flat).not.toMatch(/@(media|container)\b/)
   })
 })
@@ -64,7 +64,7 @@ describe('cards (S3, S40)', () => {
 })
 
 describe('hover and state fills (K4)', () => {
-  it.each(['.sidebar-collapse:hover', '.tab:hover', '.rail-tab:hover', '.gear:hover, .gear.active'])('%s hovers to the rail hover', (selector) => {
+  it.each(['.tab:hover', '.rail-tab:hover', '.gear:hover, .gear.active', '#keyboardHelp:hover', '.closed-projects-trigger:hover'])('%s hovers to the rail hover', (selector) => {
     expect(rule(flat, selector)).toMatch(/background: var\(--app-rail-hover\);/)
   })
   it('reads no removed surface name in a hover, focus, pressed, expanded or active rule', () => {
@@ -97,7 +97,8 @@ describe('insets, chips, counts and the page (K4)', () => {
     expect(rule(flat, '.src-chip.tone-stale')).toBe('color: var(--app-muted); border-color: var(--app-border); opacity: .45; background: transparent;')
     expect(rule(flat, '.src-chip.tone-bad')).toMatch(/background: transparent;$/)
   })
-  it.each(['.rail-badge', '.project-disclosure-count'])('%s is a count', (s) => expect(rule(flat, s)).toMatch(/background: var\(--app-count\);/))
+  it.each(['.tab-count'])('%s is a count', (s) => expect(rule(flat, s)).toMatch(/background: var\(--app-count\);/))
+  it('draws a mark\'s count as grey words with no fill (R7)', () => expect(rule(flat, '.rail-badge')).toMatch(/background: none;[^}]*color: var\(--app-muted\);/))
   it('puts the sidebar on the page ground and drops the tabs\' scroll shades', () => {
     expect(rule(flat, '.sidebar-shell')).toMatch(/background: var\(--app-bg\);/)
     expect(rule(flat, '.sidebar-shell')).toMatch(/border-right: 1px solid var\(--app-border\)/)
@@ -128,7 +129,6 @@ describe('edges (K7, K8, K43)', () => {
   it('reads no border-strong (K43)', () => {
     expect(css).not.toMatch(/var\(--app-border-strong\)/)
   })
-  it('draws the All dot in the edge colour (K43)', () => expect(rule(flat, '.rail-dot.all')).toBe('background: var(--app-edge);'))
 })
 
 describe('the dead wash (M12)', () => {
@@ -142,7 +142,7 @@ describe('shadows (S4, K9)', () => {
   const FLOATS = [
     { sheet: 'flat', selector: '.search-results' }, { sheet: 'flat', selector: '.dash-ribbon-tip' },
     { sheet: 'flat', selector: '.keyboard-status, .selection-copy-status, .link-open-status' },
-    { sheet: 'narrow', selector: '.closed-projects-popover' }, { sheet: 'narrow', selector: '#projectDisclosure #rail' },
+    { sheet: 'flat', selector: '.closed-projects-popover' }, { sheet: 'flat', selector: '.rail-tip' },
   ] as const
   it('reads no --app-shadow name', () => expect(css).not.toMatch(/--app-shadow(-popover|-overlay)?\b/))
   it.each(FLOATS)('gives every floating thing its rim and no visible border: $selector', ({ sheet, selector }) => {
@@ -164,7 +164,7 @@ describe('shadows (S4, K9)', () => {
     expect(rule(flat, '.guide-sheet')).toMatch(/box-shadow: var\(--app-sheet-shadow\);/)
     expect(rule(flat, '.rail-tab[aria-selected="true"]')).toMatch(/box-shadow: var\(--app-rail-current-shadow\);/)
   })
-  it.each(['.project-disclosure-toggle'])('rests %s with no shadow', (s) => {
+  it.each(['.floating-search'])('rests %s with no shadow', (s) => {
     expect(rule(flat, s)).toMatch(/box-shadow: none;/)
   })
 })
@@ -208,10 +208,9 @@ describe('sheets and dialogs (S6, S7, S30, K22)', () => {
   it('squares the guide sheet', () => {
     expect(rule(flat, '.guide-sheet')).toMatch(/border: 0;[^}]*border-radius: 0;/)
   })
-  it('draws the archived popover as a menu and the fold as a list', () => {
-    expect(rule(narrow, '.closed-projects-popover')).toMatch(/border-radius: var\(--radius-menu\);/)
-    expect(rule(flat, '.closed-fold > summary')).toMatch(/border-top: 1px solid var\(--app-border\);/)
-    expect(rule(flat, '.closed-fold .rail-badge')).toMatch(/background: var\(--app-count\);/)
+  it('draws the archived popover as a menu, the same at every width (R14)', () => {
+    expect(rule(flat, '.closed-projects-popover')).toMatch(/border-radius: var\(--radius-menu\);/)
+    expect(rule(narrow, '.closed-projects-popover')).toBe('')
   })
   it('uses no window corner any more', () => expect(css.replace(/--radius-window:[^;]*;/, '')).not.toMatch(/--radius-window/))
 })
@@ -242,8 +241,8 @@ describe('selection (S9)', () => {
   })
 })
 
-describe('the sidebar (S10, K27)', () => {
-  it.each([['flat', '.tab[aria-selected="true"]'], ['flat', '.rail-tab[aria-selected="true"]'], ['flat', '.gear.active'], ['narrow', '#tabs .tab[aria-selected="true"]']] as const)('lifts the current %s tab %s with the rail material and ink words', (sheet, s) => {
+describe('the rail (S10, K27)', () => {
+  it.each([['flat', '.tab[aria-selected="true"]'], ['flat', '.rail-tab[aria-selected="true"]'], ['flat', '.gear.active'], ['flat', '.closed-projects-trigger[aria-expanded="true"]']] as const)('lifts the current %s tab %s with the rail material and ink words', (sheet, s) => {
     const body = rule(sheet === 'flat' ? flat : narrow, s)
     expect(body).toMatch(/background: var\(--app-rail-current\);/)
     expect(body).toMatch(/box-shadow: var\(--app-rail-current-shadow\);/)

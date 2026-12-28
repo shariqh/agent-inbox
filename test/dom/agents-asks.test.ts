@@ -98,7 +98,7 @@ describe('every ask in Home’s list (#454 A.1; the Needs you lane before UX sli
     click(document.querySelector('#rail button.rail-tab[data-project="beta"]'))
     await settle()
     expect(needsYou()).toBe(2)
-    click(document.querySelector('#rail [data-project="__all__"]'))
+    click(document.querySelector('#projectChip .project-chip-clear'))
     await settle()
     const agents = document.getElementById('agentSelect') as HTMLSelectElement
     agents.value = 'claude-code'

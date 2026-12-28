@@ -83,8 +83,7 @@ const ENTRY_POINTS = new Map<string, string>([
 // it, the entry must go, so it cannot sit here widening the guard. The reachability check sees only
 // a destructuring require, `const { … } = require('…')`, so the wiring must use that form, or the
 // stale-entry check never fires.
-const NOT_YET_WIRED = new Map<string, string>([
-])
+const NOT_YET_WIRED = new Map<string, string>([])
 
 // electron/*.cjs is read as a CONSUMER only, never scanned for exports: it
 // exports through CommonJS `module.exports`, a different form, and its one

@@ -31,27 +31,40 @@ function open(): Database.Database {
 const q = (d: Database.Database, project: string, title: string, over: { session?: string } = {}) =>
   insertItem(d, { project, stream: 'main', agent: 'claude', kind: 'question', title, ...over })
 
-/** The rail tab for a project, whether it sits in the open rail or in the fold. */
+/** A project's mark in the rail; the rail holds open projects only (R14). */
 const railTab = (project: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`#rail button.rail-tab[data-project="${project}"]`)
 
-/** Only the OPEN rail — a `.rail-row` that is not inside the closed fold. */
-const openRailTab = (project: string): HTMLElement | null =>
-  [...document.querySelectorAll<HTMLElement>(`#rail button.rail-tab[data-project="${project}"]`)]
-    .find((el) => !el.closest('.closed-fold')) ?? null
+const openRailTab = railTab
 
-const foldTab = (project: string): HTMLElement | null =>
-  document.querySelector<HTMLElement>(`#rail .closed-fold button.rail-tab[data-project="${project}"]`)
+const archivedTrigger = () => document.getElementById('closedProjectsTrigger')
 
-/** The ×/↩ button that is a SIBLING of a project's tab (never a child of it). */
-const rowAction = (project: string, cls: 'rail-close' | 'rail-reopen'): HTMLElement | null =>
+/** Opens the Archived popover as a person would, when it is shut. */
+function openArchived(): void {
+  const trigger = archivedTrigger()
+  if (trigger && trigger.getAttribute('aria-expanded') !== 'true') click(trigger)
+}
+
+/** An archived project's row in the Archived popover: its peek, after opening the popover. */
+const foldTab = (project: string): HTMLElement | null => {
+  openArchived()
+  return document.querySelector<HTMLElement>(`#closedProjectsPopover [data-project="${project}"] .closed-project-peek`)
+}
+
+/** The × that is a SIBLING of a project's mark (never a child of it). */
+const rowAction = (project: string, cls: 'rail-close'): HTMLElement | null =>
   railTab(project)?.parentElement?.querySelector<HTMLElement>(`.${cls}`) ?? null
 
-const foldSummary = () => document.querySelector<HTMLElement>('#rail .closed-fold > summary')
+/** An archived project's Reopen, in the Archived popover. */
+const reopenAction = (project: string): HTMLElement | null => {
+  openArchived()
+  return document.querySelector<HTMLElement>(`#closedProjectsPopover [data-project="${project}"] .closed-project-reopen`)
+}
+
 const banner = () => document.querySelector<HTMLElement>('.closed-banner')
 
 describe('closing a project from the rail (issue #32)', () => {
-  it('retires the tab into the fold and drops the project out of every count', async () => {
+  it('retires the mark into the Archived popover and drops the project out of every count', async () => {
     const d = open()
     q(d, 'alpha', 'a-question')
     advanceClock()
@@ -79,9 +92,9 @@ describe('closing a project from the rail (issue #32)', () => {
     expect(openRailTab('alpha')).toBeTruthy()
   })
 
-  it('relocates the suppressed number into the fold instead of destroying it, and never paints it red', async () => {
+  it('relocates the suppressed number into the Archived popover instead of destroying it, and never paints it red', async () => {
     const d = open()
-    // a blocked board row always escalates in the open rail — the fold must not
+    // a blocked board row always escalates in the open rail, said in words (R8); the popover must not
     upsertBoard(d, {
       project: 'beta', stream: 'main', agent: 'claude', title: 'Rollout',
       rows: [{ label: 'deploy', status: 'blocked' }],
@@ -90,17 +103,16 @@ describe('closing a project from the rail (issue #32)', () => {
     q(d, 'beta', 'b-question')
 
     await bootApp(d)
-    expect(railTab('beta')?.querySelector('.rail-badge')?.classList.contains('escalated')).toBe(true)
+    expect(railTab('beta')?.getAttribute('aria-description')).toBe('2 waiting on you, 1 for over an hour')
 
     click(rowAction('beta', 'rail-close'))
     await settle()
 
     const badge = foldTab('beta')!.querySelector('.rail-badge')!
-    expect(badge.textContent, 'the fold shows what the badge is no longer counting').toBe('2')
+    expect(badge.textContent, 'the popover shows what the badge is no longer counting').toBe('2')
     expect(badge.classList.contains('escalated'), 'a suppressed project must not alarm').toBe(false)
-    expect(foldSummary()?.textContent).toContain('Closed (1)')
-    expect(document.querySelector('.closed-muted')?.textContent).toBe('2 muted')
-    expect(foldSummary()?.title).toContain('not counted in the badge')
+    expect(archivedTrigger()?.getAttribute('aria-label')).toBe('Archived (1), 2 items muted')
+    expect(archivedTrigger()?.querySelector('.rail-badge')?.textContent).toBe('1')
     expect(badgeCount()).toBe(0)
   })
 
@@ -168,7 +180,7 @@ describe('peeking into a closed project (issue #32)', () => {
 
     expect(rowTitles()).toEqual(['b-question'])
     expect(closedProjects(d), 'a peek must not reopen').toEqual(['beta'])
-    expect(foldTab('beta'), 'the tab stays in the fold while peeked').toBeTruthy()
+    expect(foldTab('beta'), 'the project stays in the popover while peeked').toBeTruthy()
     // the peek does NOT resurrect the suppressed count
     expect(badgeCount()).toBe(1)
   })
@@ -206,14 +218,14 @@ describe('peeking into a closed project (issue #32)', () => {
     expect(closedProjects(d)).toEqual([])
     expect(banner()).toBeNull()
     expect(openRailTab('beta')).toBeTruthy()
-    expect(document.querySelector('#rail .closed-fold')).toBeNull()
+    expect(archivedTrigger()).toBeNull()
     expect(badgeCount()).toBe(2)
   })
 
-  it('the fold’s ↩ reopens without needing a peek first', async () => {
+  it('the popover’s Reopen reopens without needing a peek first', async () => {
     const d = await closedBeta()
 
-    click(rowAction('beta', 'rail-reopen'))
+    click(reopenAction('beta'))
     await settle()
 
     expect(closedProjects(d)).toEqual([])
@@ -228,7 +240,8 @@ describe('peeking into a closed project (issue #32)', () => {
     // three more renders' worth of reconciliation
     await pollTick()
 
-    expect(document.querySelector('#rail button.rail-tab[data-project="beta"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(foldTab('beta')?.getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelector('#projectChip .project-chip-name')?.textContent).toBe('beta')
     expect(rowTitles()).toEqual(['b-question'])
   })
 })
@@ -251,7 +264,7 @@ describe('implicit reopen — nothing an agent raises stays muted (issue #32)', 
 
     expect(closedProjects(d), 'reopen is DERIVED — nothing wrote a row').toEqual([])
     expect(openRailTab('beta')).toBeTruthy()
-    expect(document.querySelector('#rail .closed-fold')).toBeNull()
+    expect(archivedTrigger()).toBeNull()
     // BOTH beta questions come back, not just the new one
     expect(badgeCount()).toBe(3)
     expect(rowTitles().sort()).toEqual(['a-question', 'fresh-question', 'old-question'])
@@ -275,7 +288,7 @@ describe('implicit reopen — nothing an agent raises stays muted (issue #32)', 
   })
 })
 
-describe('the closed fold and keyboard reachability (issue #32)', () => {
+describe('the Archived popover and keyboard reachability (issue #32)', () => {
   it('close/reopen buttons are siblings of the tab and stay out of the tab order (§13)', async () => {
     const d = open()
     q(d, 'beta', 'b-question')
@@ -304,43 +317,32 @@ describe('the closed fold and keyboard reachability (issue #32)', () => {
     expect(foldTab('beta')).toBeTruthy()
   })
 
-  it('arrow-keys skip the rows sealed inside a collapsed fold instead of focusing nothing', async () => {
+  it('arrow keys move between the marks only, never into the Archived popover', async () => {
     const d = open()
     q(d, 'alpha', 'a-question')
     advanceClock()
     q(d, 'beta', 'b-question')
+    advanceClock()
+    q(d, 'gamma', 'c-question')
     await bootApp(d)
 
-    click(rowAction('beta', 'rail-close'))
+    click(rowAction('gamma', 'rail-close'))
     await settle()
-    // collapse it again: the fold's rows stay in the DOM but are display:none,
-    // so arrow-keying into one makes focus vanish for the user
-    const fold = document.querySelector<HTMLDetailsElement>('#rail .closed-fold')!
-    fold.open = false
-    expect(fold.matches('details:not([open])'), 'jsdom must reflect .open for the filter to be meaningful').toBe(true)
+    openArchived()
+    expect(foldTab('gamma')).toBeTruthy()
 
-    railTab('alpha')!.focus()
-    expect(document.activeElement).toBe(railTab('alpha'))
+    railTab('beta')!.focus()
+    expect(document.activeElement).toBe(railTab('beta'))
     // NOT bubbling: app.js also owns a document-level arrow-key router for the
     // Needs-you list, and this assertion is about wireTablist's own handler
     document.getElementById('rail')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown' }))
 
-    // alpha is the LAST open tab, so a correct list wraps back to All; an
-    // unfiltered list would step into the invisible fold row instead
-    expect(document.activeElement).toBe(railTab('__all__'))
-    expect(document.activeElement).not.toBe(foldTab('beta'))
+    // beta is the LAST mark, so the list wraps back to alpha; the popover is outside the tablist
+    expect(document.activeElement).toBe(railTab('alpha'))
+    expect(document.activeElement).not.toBe(foldTab('gamma'))
   })
 
-  it('never offers to close the All pseudo-project', async () => {
-    const d = open()
-    q(d, 'beta', 'b-question')
-    await bootApp(d)
-
-    expect(railTab('__all__')).toBeTruthy()
-    expect(rowAction('__all__', 'rail-close')).toBeNull()
-  })
-
-  it('the fold survives the poll rebuild once opened, like every other <details> the poll owns', async () => {
+  it('the popover survives the poll rebuild once opened', async () => {
     const d = open()
     q(d, 'alpha', 'a-question')
     advanceClock()
@@ -349,10 +351,14 @@ describe('the closed fold and keyboard reachability (issue #32)', () => {
 
     click(rowAction('beta', 'rail-close'))
     await settle()
-    const fold = document.querySelector<HTMLDetailsElement>('#rail .closed-fold')!
-    expect(fold.open, 'closing a project opens the fold so the human sees where the tab went').toBe(true)
+    expect(document.getElementById('closedProjectsPopover'), 'archiving leaves the popover shut (R18)').toBeNull()
+    openArchived()
+    expect(document.getElementById('closedProjectsPopover')).toBeTruthy()
 
+    advanceClock()
+    q(d, 'alpha', 'a-second')
     await pollTick()
-    expect(document.querySelector<HTMLDetailsElement>('#rail .closed-fold')!.open).toBe(true)
+    expect(document.getElementById('closedProjectsPopover')).toBeTruthy()
+    expect(archivedTrigger()?.getAttribute('aria-expanded')).toBe('true')
   })
 })

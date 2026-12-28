@@ -37,8 +37,7 @@ function seed(d: Database.Database) {
 }
 
 const railTab = (project: string): HTMLElement | null =>
-  [...document.querySelectorAll<HTMLElement>(`#rail button.rail-tab[data-project="${project}"]`)]
-    .find((el) => !el.closest('.closed-fold')) ?? null
+  document.querySelector<HTMLElement>(`#rail button.rail-tab[data-project="${project}"]`)
 const labelChip = (id: string) => row(id)?.querySelector<HTMLElement>('.nrow-meta .project-label-chip') ?? null
 const subtitle = (id: string) => row(id)?.querySelector<HTMLElement>('.nrow-card-head > div > span')?.textContent ?? null
 const detailsMeta = (id: string) => row(id)?.querySelector<HTMLElement>('.card-context .card-meta')?.textContent ?? null
@@ -68,7 +67,9 @@ describe('connector questions read as Duet, with their project label', () => {
     await showInbox()
     const tab = railTab('@relay')
     expect(tab?.querySelector('.rail-name')?.textContent).toBe('Duet')
-    expect(tab?.title).toBe('Duet')
+    // the tip names it (R9); a mark carries no title, which would show a second tip
+    expect(tab?.dataset.tip).toBe('Duet · 3 waiting')
+    expect(tab?.hasAttribute('title')).toBe(false)
     expect(tab?.getAttribute('aria-label')).toBe('Duet')
     // the disc carries the letter of the name a person reads, not of the key
     expect(tab?.querySelector<HTMLElement>('.rail-dot')?.textContent).toBe('d')

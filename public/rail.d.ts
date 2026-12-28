@@ -22,28 +22,19 @@ export interface RailEntry {
   total: number
   escalated: number
   unknown: boolean
+  /** the letters a mark draws (R19); archived rows carry none */
+  mark?: string
 }
-
-export const RAIL_FILTER_THRESHOLD: number
 
 export function railProjects(sources?: RailSources): string[]
 export function railEntries(
   projects: string[],
   counts: Map<string, { total: number; escalated: number }>,
 ): RailEntry[]
-export function shouldShowRailFilter(projects?: readonly unknown[]): boolean
-export function filterRailEntries(entries: RailEntry[], query: string | undefined): RailEntry[]
+/** a mark's text: the disc letter, plus the next letter or digit when another of `keys` shares the letter */
+export function markText(key: string, keys: readonly string[]): string
 
 export type ClosedProjects = Set<string> | readonly string[]
-
-export interface ClosedFoldLabel {
-  /** the summary's own text — 'Closed (2)', or the bare count at narrow width */
-  text: string
-  /** the 'N muted' chip, or '' when the fold holds no attention */
-  muted: string
-  /** the full sentence, for the summary's title attribute */
-  hint: string
-}
 
 export function splitClosed(
   projects: string[],
@@ -54,8 +45,3 @@ export function closedRailEntries(
   counts: Map<string, { total: number; escalated: number }>,
 ): RailEntry[]
 export function suppressedTotal(entries?: readonly RailEntry[]): number
-export function closedFoldLabel(
-  count: number,
-  suppressed?: number,
-  mode?: 'wide' | 'narrow',
-): ClosedFoldLabel | null

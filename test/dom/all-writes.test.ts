@@ -33,7 +33,7 @@ function launchBridge(): void {
 
 const status = () => document.getElementById('status')?.textContent ?? ''
 const posts = (page: { bridge: { posts: Array<{ url: string }> } }) => page.bridge.posts.map((p) => p.url)
-const railAction = (project: string, cls: 'rail-close' | 'rail-reopen'): HTMLElement | null =>
+const railAction = (project: string, cls: 'rail-close'): HTMLElement | null =>
   document.querySelector<HTMLElement>(`#rail button.rail-tab[data-project="${project}"]`)?.parentElement?.querySelector<HTMLElement>(`.${cls}`) ?? null
 
 async function answer(id: string, text: string): Promise<void> {
@@ -154,7 +154,8 @@ describe('writes in All go to the Mac that holds the record', () => {
     expect(closedProjects(studio)).toEqual([])
     expect(closedProjects(laptop)).toEqual([])
     // the project is back where it was
-    expect(document.querySelector('#rail .closed-fold button.rail-tab[data-project="garden"]')).toBeNull()
+    expect(document.getElementById('closedProjectsTrigger')).toBeNull()
+    expect(document.querySelector('#rail button.rail-tab[data-project="garden"]')).not.toBeNull()
     expect(badgeCount()).toBe(1)
   })
 

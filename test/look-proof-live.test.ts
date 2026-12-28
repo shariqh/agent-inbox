@@ -57,6 +57,7 @@ const MIN_IDLE_MS = 2000
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
   'home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline',
+  'look-rail-few', 'look-rail-many', 'look-keys',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
@@ -152,13 +153,12 @@ const CARDS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 const SHEETS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
-// owner's views, the archived projects (archived): the rail's fold open at 1440x900, measured over the whole page, and
-// the project menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing, and a guest's deck
-// finds what the owner's does. A guest has no archived project and measures Home (home), where the queue's filter
-// buttons, left open since the Review queue, fail contrast in the light theme at both sizes (the disabled Updates
-// filter, under the kept dim of a disabled button). Since step 13 the fold's closed row, its note and its Reopen
-// glyph, and the ask in front's star, are solid grey steps and pass, and since step 22 the deck's reply field and the
-// ask in front's, open by itself at 1440x900, count their border and are not clipped
+// owner's views, the archived projects (archived): the rail's Archived popover, measured alone at both sizes since
+// release 2 (P3). Handoffs and the popover find nothing, and a guest's deck finds what the owner's does. A guest has
+// no archived project and measures Home (home), where the queue's filter buttons, left open since the Review queue,
+// fail contrast in the light theme at both sizes (the disabled Updates filter, under the kept dim of a disabled
+// button). Since step 13 the ask in front's star is a solid grey step and passes, and since step 22 the deck's reply
+// field counts its border and is not clipped
 const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
 const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
 // the Review queue, the same in every view: its Back button, disabled on the first ask, under a disabled button's kept
@@ -167,14 +167,14 @@ const REVIEW: Record<'dark' | 'light', string[]> = {
   dark: [`review: contrast 2.49 at ${DECK_PREV}`],
   light: [`review: contrast 1.86 at ${DECK_PREV}`],
 }
-// the owner's views find the Review queue's Back button, and in the light theme at 1440x900 the queue's filter
-// buttons, left open since the Review queue, in the archived projects; a guest's light theme finds the filter buttons
-// at both sizes; all under the kept dim of a disabled button (KEPT_DIMS), so no view leaves a line in TODAY
+// the owner's views find the Review queue's Back button; a guest's light theme finds the queue's filter buttons, left
+// open since the Review queue, at both sizes; all under the kept dim of a disabled button (KEPT_DIMS), so no view
+// leaves a line in TODAY
 const DIALOGS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 const DIALOGS: Record<string, string[]> = {
   'dark-1440x900': REVIEW.dark,
   'dark-1000x700': REVIEW.dark,
-  'light-1440x900': [...REVIEW.light, `archived: contrast 3.21 at ${FILTERS}`],
+  'light-1440x900': REVIEW.light,
   'light-1000x700': REVIEW.light,
 }
 const GUEST_DIALOGS: Record<string, string[]> = {
@@ -190,6 +190,12 @@ const GUEST_DIALOGS: Record<string, string[]> = {
 const EMPTY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // look-offline: the offline page (offline) finds nothing
 const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// release 2's frame: look-rail-few (three marks: the tip, the chip, every project again), look-rail-many (fifteen marks,
+// the rail scrolled, the last mark chosen and the Archived popover) and look-keys (each G key, F and ?) find nothing.
+// A finding the frame causes is fixed in the frame, never listed here
+const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+const KEYS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', () => HOME),
@@ -202,6 +208,9 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('look-calm', () => QUIET_HOME),
   ...listsOf('look-empty', () => EMPTY),
   ...listsOf('look-offline', () => OFFLINE),
+  ...listsOf('look-rail-few', () => RAIL_FEW),
+  ...listsOf('look-rail-many', () => RAIL_MANY),
+  ...listsOf('look-keys', () => KEYS),
 }
 
 /** Each combination's list in TODAY; a combination with none fails here, before its run starts. */
@@ -278,7 +287,7 @@ const KITCHEN = { selector: '#dashboard [data-session-card][aria-label*=" in kit
 // what each view must see that the others do not (the see steps the case limits by view)
 const OWN_SEES: Record<View, Array<{ selector: string; text?: string }>> = {
   'this-mac': [KITCHEN],
-  'other-mac': [KITCHEN, { selector: '.brand-copy small', text: 'studio\u2019s Inbox' }],
+  'other-mac': [KITCHEN, { selector: '#hubBrand', text: 'studio\u2019s Inbox' }],
   guest: [{ selector: 'html[data-guest]' }],
 }
 type ComboReport = Report['combos'][number]
@@ -1087,13 +1096,13 @@ describe('KEPT_DIMS', () => {
   const count = (kind: KeptDimKind): number => Object.values(KEPT_DIMS[kind].lines).reduce((n, list) => n + list.length, 0)
   const LINE = /^[\w-]+: contrast [\d.]+ at (.+)$/
 
-  it('holds every dim kept on purpose, by kind, 92 lines today', () => {
+  it('holds every dim kept on purpose, by kind, 90 lines today', () => {
     expect(Object.keys(KEPT_DIMS)).toEqual([...KEPT_DIM_KINDS])
     expect(Object.fromEntries(KEPT_DIM_KINDS.map((kind) => [kind, count(kind)]))).toEqual({
-      'answered row': 72, 'disabled control': 20, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
+      'answered row': 72, 'disabled control': 18, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
     })
     const byCase = Object.fromEntries(CASES.map((name) => [name, expandCase(LOADED[name]!).reduce((n, x) => n + keptOf(x.id).length, 0)]))
-    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 76, 'look-dialogs': 16 } as Record<string, number>)[name] ?? 0])))
+    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 76, 'look-dialogs': 14 } as Record<string, number>)[name] ?? 0])))
   })
 
   it('keeps only contrast lines, each at a path its kind names, and every path still found', () => {

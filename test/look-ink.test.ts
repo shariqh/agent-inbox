@@ -78,7 +78,7 @@ describe('the colour-moves list (P15)', () => {
 })
 
 describe('counts and needs-you marks (S13, S14, M33)', () => {
-  it.each(['.queue-count', '.sp-approval-count', '.sp-asks-count', '.plan-section-count', '.rail-badge.escalated'])('%s is a flat pink-mark pill', (selector) => {
+  it.each(['.queue-count', '.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a flat pink-mark pill', (selector) => {
     const body = rule(flat, selector)
     expect(body).toMatch(/background: var\(--app-accent-mark\);/)
     expect(body).toMatch(/color: var\(--app-on-mark\);/)
@@ -92,9 +92,13 @@ describe('counts and needs-you marks (S13, S14, M33)', () => {
     expect(body).toContain('color: var(--app-on-mark);')
     expect(body).toContain('box-shadow: var(--app-badge-shadow);')
   })
-  it.each(['.tab-count', '.rail-badge'])('%s is a grey count pill', (selector) => {
+  it.each(['.tab-count'])('%s is a grey count pill', (selector) => {
     expect(rule(flat, selector)).toMatch(/background: var\(--app-count\);/)
     expect(rule(flat, selector)).toMatch(/color: var\(--app-muted\);/)
+  })
+  it('draws a mark\'s count in ink2 with no fill, and never escalated (R7)', () => {
+    expect(rule(flat, '.rail-badge')).toMatch(/background: none;[^}]*color: var\(--app-muted\);/)
+    expect(css).not.toMatch(/\.rail-badge\.escalated/)
   })
   it.each(['.chip-hot', '.chip-blocked', '.sc-asking'])('%s is a soft pink pill with ink words', (selector) => {
     expect(rule(flat, selector)).toMatch(/background: var\(--app-accent-soft\);/)
@@ -220,21 +224,20 @@ describe('dimmed words as grey steps (S19)', () => {
 describe('dimmed controls, rail and glyphs (S19)', () => {
   it.each([
     ['.rail-tab.quiet', 'color: var(--app-text-soft);'], ['.row-expand', 'color: var(--app-text-soft);'], ['.caret', 'color: var(--app-text-soft);'],
-    ['.closed-fold .rail-tab', 'color: var(--app-text-soft);'], ['.closed-banner', 'color: var(--app-muted);'],
+    ['.closed-banner', 'color: var(--app-muted);'],
     ['.star-btn', 'color: var(--app-muted);'], ['.disposition-btn', 'color: var(--app-muted);'], ['.disposition-btn.decline', 'color: var(--app-danger);'],
   ])('%s takes %s at full opacity', (selector, declaration) => {
     expect(rule(flat, selector)).toContain(declaration)
     expect(rule(flat, selector)).not.toMatch(/opacity:\s*\./)
   })
   it('keeps the controls it reveals visible', () => {
-    for (const selector of ['.closed-fold .rail-reopen', '.nrow:hover .nrow-dismiss, .nrow:focus-within .nrow-dismiss']) {
+    for (const selector of ['.nrow:hover .nrow-dismiss, .nrow:focus-within .nrow-dismiss']) {
       expect(rule(flat, selector), selector).toMatch(/opacity: 1;[^}]*color: var\(--app-text-soft\);/)
     }
     expect(rule(flat, '.nrow:hover .nrow-dismiss:hover')).toBe('color: var(--app-text);')
   })
-  it('keeps the closed fold\'s reopen glyph at full strength on a touch screen', () => {
+  it('shows the selected mark\'s archive cross on a touch screen (R15)', () => {
     const touch = blockBody(css, '@media (hover: none), (pointer: coarse), (any-pointer: coarse)')
-    expect(rule(touch, '#projectDisclosure #rail .rail-close, #projectDisclosure #rail .rail-reopen')).toContain('opacity: .65;')
-    expect(rule(touch, '#projectDisclosure #rail .closed-fold .rail-reopen')).toBe('opacity: 1;')
+    expect(rule(touch, '.rail-row:has(.rail-tab[aria-selected="true"]) .rail-close')).toContain('opacity: 1;')
   })
 })

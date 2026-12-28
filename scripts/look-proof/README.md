@@ -52,7 +52,7 @@ own. What counts as content is text (by the rects of its lines), an image, svg, 
 form control (a button included, by its box), and any in-flow element, by its box, whatever it
 holds: a status dot, a progress fill, a divider or a swatch counts as text does. An element
 positioned `relative` or `sticky` is in flow. What does not count is an absolutely positioned
-descendant with no text of its own, such as the sidebar's resize handle; a pseudo-element, such as
+descendant with no text of its own, such as the inspector's resize handle; a pseudo-element, such as
 Plan flow's connector line and any words drawn by `::before` or `::after`; and a fixed descendant.
 Only the absolutely positioned element's own box is left out: what it holds is still read, so an
 in-flow element inside it counts by its box.
@@ -187,7 +187,7 @@ the hub's `Host`, the Tailscale login and the pairing secret, rewrites a sent `O
 `https://studio.example.ts.net`, and drops a `Tailscale-Funnel-Request`. Everything behind it,
 the gate included, is the app's own. In the page, the app's hub view would give it a bridge
 (`electron/remote-preload.cjs`) saying it is studio's; the tool sets a stand-in for that bridge
-before the page's own code runs (`deskBridge`), so the sidebar reads "studio's Inbox".
+before the page's own code runs (`deskBridge`), so the top bar reads "studio's Inbox".
 
 So the tool's `other-mac` and `guest` pictures show the real remote entry and gate, and the real
 page as the hub serves it, inside a stand-in shell: not the app's window, not Tailscale. Two
@@ -232,9 +232,8 @@ test checks that number. A finding is one line per path and ratio in a state, so
 share a path and a ratio make one line, and a count of lines is not a count of distinct defects.
 
 Three shapes are not findings: an absolutely positioned handle or a drawn line that reaches past its
-box cuts nothing (the sidebar's resize handle, Plan flow's connector); a control scrolled under a sticky bar
-is hidden, not overlapped (under the top bar at 1440x900 and the compact masthead at 1000x700 in
-look-plans' `archived`); and a line of text that is taller than its glyphs adds to a box's scroll
+box cuts nothing (the inspector's resize handle, Plan flow's connector); a control scrolled under a sticky bar
+is hidden, not overlapped (under the top bar in look-plans' `archived`); and a line of text that is taller than its glyphs adds to a box's scroll
 size without painting anything past its edge (the close button of an open card: its line is 32 px
 in a 30 px box, its glyph's rect passes the edge by 1 px, and its ink ends 9 px inside). A person
 looks at the first two (items 14 and 15 of "What only a person can check"), and at tight labels
@@ -478,14 +477,14 @@ Settings and the sheets, with one ask in garden, in all three views, which find 
 presses the gear and sees Settings shown before the `settings` picture, then presses the guide button
 in Settings' heading and sees the guide sheet before the `guide` picture; between the two, with the
 pointer on the guide button, it measures that button alone for contrast (`guide-hover`). It closes the sheet with
-its close button and Settings with the gear, counting each closed, then presses `Keyboard` and sees
+its close button and Settings with the gear, counting each closed, then presses the Keys icon (`#keyboardHelp`) and sees
 the keyboard sheet before the `keys` picture, measures the sheet again for contrast with the pointer
 on its `Show keys on this screen` button (`keys-hover`), and closes it with Escape. Last it types `soil` in the
 top bar's search, waits one poll, as Find does, and sees the ask in the results before the `search`
 picture. `settings` is measured over Settings' own panel (`#setup`: its heading, the guide button,
-its groups and their rows), the page heading it names (`#topbar .page-heading`, "Agent Inbox" over
-"Settings") and the gear that closes it (`#gear`), not over the whole page: while Settings is open
-the app keeps the sidebar and the search dimmed to a third of their opacity (`body.settings-open`),
+its groups and their rows), the page heading it names (`#topbar .page-heading`, "Settings") and the gear
+that closes it (`#gear`), not over the whole page: while Settings is open
+the app keeps the rail and the search dimmed to a third of their opacity (`body.settings-open`),
 on purpose, and no step of this release changes that, so a person judges the dim (item 13 of "What
 only a person can check") and it is not recorded as a finding. The guide sheet and the keyboard
 sheet lie over the page, so each is measured alone (`#guideSheet`, `#keyboardbox`), and `search`
@@ -509,21 +508,21 @@ picture, and closes it with Escape. A guest has both: the guest view hides an as
 and snoozes (`public/guest-view.js`), but not the queue's tools, so the guest's deck is a surface of
 its own and is measured too. Each dialog covers the page with a scrim, so each is measured alone
 (`#lightbox`, `#relaybox`). Then, in this-mac and other-mac, the archived projects (`archived`): at
-1440x900 the case presses the rail's `Closed (1)` fold and sees it open, measured over the whole
-page; at 1000x700, where the rail sits behind the project menu, it opens the menu, presses
-`Archived (1)` and sees the popover, measured alone. Handoffs and the popover find nothing. A guest,
-given garden only, has no archived project: the case counts neither the fold nor the menu's
-`Archived` button, by the selector the owner's views see, and measures Home as `home`.
+both sizes the case sees the rail's Archived trigger (`#closedProjectsTrigger`), presses it and sees
+its popover, which lies over the page and is measured alone. Handoffs and the popover find nothing.
+A guest, given garden only, has no archived project: the case counts no Archived trigger, by the
+selector the owner's views see, and measures Home as `home`.
 
 - **Contrast, the Review queue**, in `review`, in every view: its `Back` button, disabled on the
   first ask, 2.49 to 1 dark and 1.86 to 1 light. A kept dim (disabled control), listed in
   `KEPT_DIMS`.
-- **Contrast, the archived projects at 1440x900**, in `archived`, light theme: the queue tools'
-  filter buttons, left open since the Review queue (3.21 to 1: the disabled `Updates` filter). A
-  kept dim (disabled control), listed in `KEPT_DIMS`.
 - **Guest**: in the light theme, at both sizes, the queue tools' filter buttons, left open since the
   Review queue (3.21 to 1, the disabled `Updates` filter): kept dims (disabled control), listed in
   `KEPT_DIMS`.
+
+Gone with release 2's frame: in `archived` at 1440x900, light theme, the queue tools' filter buttons
+(3.21 to 1, a kept dim, disabled control), now that the archived projects are the rail's popover,
+measured alone at both sizes, and no longer the fold measured over the whole page.
 
 Gone with the depth step: in the dark theme, the fold's `1 muted` note (4.19 to 1) and its `Reopen`
 glyph (4.35 to 1), in this-mac and other-mac, now that the sidebar stands on the page ground; and
@@ -607,6 +606,74 @@ The case takes the `offline` picture, sees the title read exactly "Can’t reach
 
 Lines in `TODAY`: 0.
 
+### look-rail-few
+
+The rail with three projects, in all three views: sessions in garden, kitchen and orchard and an
+ask in garden. The case counts three marks in the owner's views and one for a guest, given garden
+only, and no mark of two characters, since no two of the three share a first letter. It moves the
+pointer onto garden's mark and sees the name tip read `garden · 1 waiting` (`tip`), presses the mark
+and sees the chip beside the title name garden (`filtered`, measured over the whole page), then
+presses the chip's cross and counts the chip gone (`every`, measured over the whole page again).
+Its one exception, with its reason in the case file, is an `overlap` one: the archive cross
+(`.rail-close`) sits inside the selected mark's row at its top right and shows only while that mark
+is hovered or focused, by design (R15).
+
+- **Contrast, clipping and overlaps**: nothing, in every view and state.
+
+Lines in `TODAY`: 0.
+
+### look-rail-many
+
+The rail with fifteen projects, in this-mac and other-mac: a session in each of garden, kitchen,
+orchard, cellar, porch, workshop, cottage, barn, dairy, field, hall, larder, meadow, shed and
+terrace, an ask in cellar, and attic, archived after its session. Colours go by first sight in the
+rail's A to Z order, so barn, cellar, cottage, dairy, field and garden take the six colours and the
+other nine are stone; both two-character marks are coloured. The case counts fifteen marks and two of two characters, cellar's `ce` and
+cottage's `co` (R19), and measures the page at rest (`rail`). It presses the first mark, so a mark
+holds focus, scrolls the rail to its end with a real wheel, and holds the last mark and the Archived
+trigger still while an ask arrives in workshop and the page polls twice: the rebuild hands focus back
+to the first mark without scrolling the rail to it (R12). It then shows the keys with `F` over the
+scrolled rail (`keys`), where each rail item's code sits at its bottom left, in the rail's gutter,
+off its icon or letter, and a mark cut to less than half at the rail's top has none (Y6), and leaves
+them with Escape. It presses the
+last mark and sees it chosen and focused (`last`, measured over the whole page), then presses the
+Archived trigger and sees attic in its popover (`archived`, measured alone). It lists the archive
+cross as an overlap exception, as look-rail-few does.
+
+- **Contrast, clipping and overlaps**: nothing, in either view.
+
+Lines in `TODAY`: 0.
+
+### look-keys
+
+The keys in the new frame, in all three views, with the mesh on and an ask in garden. The case
+presses `G` and each destination key and sees where it lands: `D` Home, focused (Home shows from the
+start, so only its focus proves the key), `I` an ask in Needs you,
+focused, `P` Plans, `F` Find's field, focused (Escape leaves it), `N`, `H` and `C` Find with its
+Notes, All or Chats chip pressed (a guest has no chats, so `C` leaves a guest on All, with no Chats
+chip), and after `C` Find's field focused in every view, `M` Agent cards and `S` Settings in this-mac only, `A` the agent
+menu, focused (the case then blurs it), `O` a project mark, focused, and `L` the working lane's
+title, focused; at 1000x700 it takes the `landed` picture there. Then `F` shows the keys (`keys`,
+the rail measured alone with every key tile drawn), Escape leaves them, since while they show any key
+other than a letter goes to their codes, and `?` opens the keyboard sheet (`sheet`).
+
+- **Contrast, clipping and overlaps**: nothing, in every view.
+
+Lines in `TODAY`: 0.
+
+What a person looks at in the pictures of these three cases, by eye at the gate: the key tiles on
+the rail's places, Keys and Settings, and F's codes (Y3, Y6); the name tip beside its mark; the
+two-character marks in both themes (R19; look-rail-many draws both in colour, so a stone one is
+checked by hand); the rail's scrollbar; the focus ring
+on the first and the fifteenth mark, the Archived trigger, Keys and Settings (R12); the Archived
+popover beside its trigger, clear of the bottom slot; at 1000x700 and at 1280x800 (where the empty
+notices cell takes half the bar), a long project name in the chip and a long agent name in the agent
+menu, each cut with an ellipsis, and the page title whole (T2); a
+page scrolled to its end, its last row clear of the bottom slot (F1); items 8, 13 and 15 below; the
+desk at 1000x700 (F10); widths under 900, where the bar takes two rows and the rail stays (F7, F8);
+the guest's title (T11); fifteen marks for a guest (P4); and the All view and the strip (P10, item
+1).
+
 ## Dims kept on purpose
 
 A kept dim is text the design draws faint on purpose, so it measures under the contrast floor and
@@ -618,7 +685,7 @@ stops being faint leaves the list in the same change. The six kinds, with how ma
 over every combination of every case today:
 
 - **answered row**, 72 lines: An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design's choice, not an inactive control.
-- **disabled control**, 20 lines: A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.
+- **disabled control**, 18 lines: A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.
 - **folded section**, no line: The Later, pinned and snoozed folds (.78) and the stale fold (.6) recede on purpose, so open work leads.
 - **staged row**, no line: An answer just sent with one tap is faded while its Undo stands, so it reads as not yet landed.
 - **stale plan group head**, no line: A plan group whose source is out of date is faded, so current plans lead.
@@ -648,10 +715,13 @@ app and with the pictures of the build under test (pictures stay out of the repo
 what to look at and why the tool cannot.
 
 1. **The strip above another Mac's page, the other Mac's view and All**, in both themes and both
-   sizes: eight pictures, the recipe in "The three views". Look at the offline Mac's red ring and
-   its words, and at the reconnect line while the strip waits. Why not the tool: the strip is drawn
-   by the viewing Mac's own page in the window's inset (`public/hub-strip.js`), and the tool has
-   one Mac's page in a stand-in shell, not the app's window.
+   sizes: eight pictures, the recipe in "The three views", with the other Mac updated first. Look at
+   the offline Mac's red ring and its words, and at the reconnect line while the strip waits. The
+   tool's hub pages start at the top of the window; in the app the other Mac's page starts 36 px
+   lower, under the strip, so look that the rail, the top bar and the bottom slot all sit under the
+   strip, none of them behind it. Why not the tool: the strip is drawn by the viewing Mac's own
+   page in the window's inset (`public/hub-strip.js`), and the tool has one Mac's page in a
+   stand-in shell, not the app's window.
 2. **The All view's merged records**: both Macs' asks, plans and sessions on one page, each record
    marked with its Mac, one Mac stale or offline. Why not the tool: All is built by the viewing
    Mac's page from two hubs (`public/all-view.js`), and the tool has no second hub behind one
@@ -692,23 +762,26 @@ what to look at and why the tool cannot.
 12. **The launch dialog** (`.launch-dialog`): the New session dialog, in both themes. Why not the
     tool: it opens only when the desktop bridge grants launches (`public/launch-ui.js`), which no
     view of the tool has.
-13. **The page under Settings**: while Settings is open, the sidebar and the search are dimmed to a
-    third of their opacity (`body.settings-open`) and still take a press. Look at them in both
+13. **The page under Settings**: while Settings is open, the rail (the logo, the places, the project
+    marks, the Archived trigger and Keys, never Settings itself) and the search are dimmed to a
+    third of their opacity (`body.settings-open`) and still take a press; the agent menu and
+    Sessions are not dimmed. Look at them in both
     themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
     kept on purpose, so its low contrast is a judgement of the picture, not a finding, and
     `look-sheets` measures Settings without the dimmed page.
-14. **A handle or a drawn line that leaves its box**: the sidebar's resize handle at 1440x900
-    (6 px past its right edge), Plan flow's connector lines, in both themes, and any word drawn
-    by `::before` or `::after` near a box's edge. Look that each sits where it should and covers
+14. **A handle or a drawn line that leaves its box**: Plan flow's connector lines, in both themes,
+    and any word drawn by `::before` or `::after` near a box's edge, such as the key tile of a rail
+    item, which sits just past its 40 px button while keys show. Look that each sits where it should and covers
     nothing a person reads or presses. Why not the tool: an absolutely positioned or fixed element
     with no text and a pseudo-element are decoration to the clip check, so it no longer reports
     them.
 15. **What sits under a sticky bar or a fixed panel when the page scrolls**: scroll Plans with the
-    archived plans open at both sizes, and look at the rows passing under the top bar at 1440x900 and
-    under the compact masthead at 1000x700, in both themes: the bar is opaque, nothing under it shows
-    through, and nothing under it can be pressed through it. Look the same way at fixed panels, which
-    never scroll clear: the ask in front at 1440x900 and the guide sheet, that no control of the page
-    lies under them where a person cannot scroll it free. Why not the tool: a control under a sticky
+    archived plans open at both sizes, and look at the rows passing under the top bar and over the
+    bottom slot, in both themes: the bar and the slot are opaque, nothing under them shows through,
+    nothing under them can be pressed through them, and the page's last row scrolls clear above the
+    slot. Look the same way at fixed panels, which never scroll clear: the ask in front at 1440x900
+    and the guide sheet, that no control of the page lies under them where a person cannot scroll
+    it free. Why not the tool: a control under a sticky
     bar once the page scrolled, or under a fixed bar while a scroll can still bring it whole clear of
     that bar and the bars beside it, is hidden; the tool reports one no scroll frees, but whether a
     bar is opaque, and a control freed only sideways, are by eye.
@@ -730,8 +803,8 @@ what to look at and why the tool cannot.
     look at a card, the Keys sheet, a menu, the launch dialog, the hub strip's switch and a plan's
     step marks. The tool emulates one palette in Chrome.
 
-The archived-projects surfaces (the fold in the rail at 1440x900, the popover at 1000x700) are not
-on this list: `look-dialogs` reaches both.
+The Archived popover is not on this list: `look-dialogs` and `look-rail-many` reach it at both
+sizes.
 
 ## Forced colours
 
@@ -918,7 +991,7 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   A step with `sizes` (`1440x900`, `1000x700`, or both) runs only at those sizes, inside `during` too, as a step
   with `views` runs only in those views; it does not count as a `see`, `press`, `hover` or `scroll` for a later `gone`.
   A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
-  only in those views: `home-today` checks `html[data-guest]` in guest only and the sidebar's
+  only in those views: `home-today` checks `html[data-guest]` in guest only and the top bar's
   "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,
   beside a `see` of the same selector in the views that show it, so the selector is proven to match:
   `home-today` sees the kitchen session's card in this-mac and other-mac and counts none in guest.

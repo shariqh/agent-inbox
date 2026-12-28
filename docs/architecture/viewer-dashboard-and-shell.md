@@ -447,17 +447,13 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `frameInputs()` by `meshSetup.state()`; a repaint updates text, disabled states and option lists
   in place, so it never closes a page, clears a field or moves focus. One operation runs at a time:
   every control that starts one is disabled meanwhile and the pressed one says what it is doing.
-- The sidebar's Sessions line (`#sessionsIndicator`, #454, where the Live footer strip
+- The Sessions line in the bottom slot (`#sessionsIndicator`, #454, where the Live footer strip
   was) is the one session signal on every tab: `sessionsSummary` (`public/livebar.js`)
   over the GLOBAL `lastData.activity`, never the lens or closure ("N working · M
   connected", "N on an older build"; with none working, "M connected" over "all quiet",
   never "no task reported", #466). It and G L open Home with the Working lane's
   heading focused (its label ends "Show the sessions on Home"), and each re-reads `/api/version`.
-  Under 1280px the compact masthead keeps the tabs alone on its first row (scrolling in
-  their own cell when they do not fit) and puts the line on the selectors' row as a chip
-  ("● 2 working", its G L tile kept) beside Settings, with a CSS-only shade at the tab
-  row's end while more tabs wait past it; under 620px the chip and Settings
-  share the brand's row, and under 440px the chip is its dot. It never covers a tab.
+  The slot is the same at every width, beside the rail, and its line never wraps.
 - The Today ribbon, Just landed and "Since you last looked" (#305) replaced the
   activity bar chart and Recent outcomes with no new read. `buildRibbon`
   (`public/ribbon.js`, pure): one lane per project (12 most recently active, drawn by
@@ -797,19 +793,22 @@ These landed after v1 and still hold invariants; the release history itself is i
   (`DESIGN.md`). At 1280px+ `.nrow-card` is CSS-positioned as a fixed inspector but MUST
   remain a descendant of its `.nrow`; moving it into a portal breaks row-scoped writes, draft
   persistence, focus, deep links and the poll gate. `public/panes.js` is the pure source of
-  truth for adjustable widths: library 220px default / 180–320px, inspector (the ask in front)
-  640px default / 360–720px, with at least 400px left for the queue. Preferences persist under
-  `agent-inbox-sidebar-width` and `agent-inbox-inspector-width`; mouse drag, separator keyboard
-  controls, viewport reclamping and double-click reset must update CSS and ARIA together. Inside
-  the single EOF width block, `@media (max-width: 1279px)`, the splitters hide, the item card returns
-  to static inline layout, and the library becomes a compact masthead. At desktop width the
-  agent picker belongs at the bottom of the library sidebar above Settings. In the broad masthead
-  it sits immediately right of the project selector; at 900px those controls share a second row,
-  at 620px the complete four-tab library gets its own row above them, and at 440px the two
-  selectors stack. The project selector opens the existing rail as a vertically scrollable,
-  contained menu with inline counts and project-owned archive/reopen actions. The menu closes on
-  project selection, outside pointer/focus, Escape (with focus restoration), or a breakpoint
-  transition. Disclosure state is window-local and non-persistent. Workspace search lives in
+  truth for the one adjustable width, the inspector (the ask in front): 640px by default, 360px
+  to 720px, with at least 400px left for the queue beside the 64px rail (`RAIL_WIDTH`, the CSS
+  `--rail-w`), which never resizes. The preference persists under `agent-inbox-inspector-width`
+  (boot removes the old `agent-inbox-sidebar-width`); mouse drag, separator keyboard controls,
+  viewport reclamping and double-click reset must update CSS and ARIA together. Inside the single
+  EOF width block, `@media (max-width: 1279px)`, the splitter hides and the item card returns to
+  static inline layout. The frame is the same at every width (`DESIGN.md`, Information
+  Architecture and Responsive Contract): a fixed 64px rail (the logo, the places, the project
+  marks in `#rail`, the Archived trigger, Keys and Settings), a sticky 60px top bar of three
+  cells (the title group with the project chip and the agent picker, the search field, and the
+  notices), and a fixed 48px bottom slot that holds Sessions. Only the bar changes: from 1180px
+  it tightens, and under 900px it takes two rows, 100px in all. The marks scroll in `#rail` on their own, and a
+  poll's rebuild keeps that scroll. Archived projects sit behind one trigger whose popover
+  (`#closedProjectsPopover`) lists them with look and reopen actions; it closes from its trigger,
+  on an outside press or focus, on a scroll of the rail, and on Escape (focus going back to the
+  trigger). The chosen project is window-local and never saved. Workspace search lives in
   the sticky topbar. While its results are open, raise that parent stacking context above
   the desktop inspector and resize handles, but below phone action cards and modal
   owners; raising only the child dropdown cannot escape a lower parent context. Closing
@@ -846,9 +845,9 @@ These landed after v1 and still hold invariants; the release history itself is i
   Above 620px the title and its metadata share a line only while the title keeps 18rem; a row
   whose metadata is wider moves it to a line of its own, right-aligned, rather than squeezing the
   title to a letter per line (#590).
-  `test/editorial-shell.test.ts`, `test/panes.test.ts`, `test/layout.test.ts`,
-  `test/dom/search-index.test.ts`, `test/dom/boot.test.ts`, and
-  `test/dom/project-disclosure.test.ts` pin the contract; jsdom still
+  `test/editorial-shell.test.ts`, `test/look-shell.test.ts`, `test/panes.test.ts`,
+  `test/layout.test.ts`, `test/dom/search-index.test.ts`, `test/dom/boot.test.ts`, and
+  `test/dom/tablet-projects.test.ts` pin the contract; jsdom still
   cannot validate the responsive media layer or CSS vars.
 - **Attention-first cold launch** — every fresh viewer opens Home with All projects,
   all agents and All action types; on a wide window the first waiting ask is in front from

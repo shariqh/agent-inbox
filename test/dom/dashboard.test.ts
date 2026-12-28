@@ -522,8 +522,8 @@ describe('Live Operations Desk dashboard', () => {
     await bootApp(d)
     expect(chip('needs')).toBe('0')
 
-    click(document.querySelector('#rail .closed-fold > summary'))
-    click(document.querySelector('#rail .closed-fold .rail-tab[data-project="alpha"]'))
+    click(document.getElementById('closedProjectsTrigger'))
+    click(document.querySelector('#closedProjectsPopover [data-project="alpha"] .closed-project-peek'))
     await settle()
 
     expect(chip('needs')).toBe('1')

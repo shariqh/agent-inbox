@@ -83,7 +83,7 @@ describe('the Guide link on a Settings group', () => {
     expect(sheetTitle()).toBe(PAGES.get('general'))
   })
 
-  it('× closes the sheet and gives the keyboard back to the ?', async () => {
+  it('× closes the sheet and gives the keyboard back to the Guide link', async () => {
     await bootApp(seed())
     await openSettings()
     click(question())
@@ -123,15 +123,23 @@ describe('the Guide link on a Settings group', () => {
     expect(sheet().hidden).toBe(true)
 
     await openSettings()
-    click(question())
+    // the link that opened the sheet: General's, before Macs is pressed
+    const opener = question()
+    click(opener)
     click(tab('Macs'))
     expect(sheet().hidden).toBe(false)
+    // Find takes the keyboard for its own field afterwards, so the focus the closing sheet gives is
+    // caught as it happens: never the opener inside the hidden Settings
+    const focusedInSettings: Element[] = []
+    document.getElementById('setup')!.addEventListener('focusin', (event) => focusedInSettings.push(event.target as Element))
     const find = document.querySelector<HTMLButtonElement>('#tabs .tab[data-tab="find"]')!
     click(find)
     await settle()
     expect(settingsShown()).toBe(false)
     expect(sheet().hidden).toBe(true)
-    expect(document.activeElement).not.toBe(question())
+    expect(focusedInSettings).toEqual([])
+    expect(document.activeElement).not.toBe(opener)
+    expect(document.getElementById('setup')!.contains(document.activeElement)).toBe(false)
   })
 
   it('leaves a sheet opened from elsewhere open when Settings closes', async () => {
@@ -146,7 +154,7 @@ describe('the Guide link on a Settings group', () => {
     expect(sheet().hidden).toBe(false)
   })
 
-  it('gives the keyboard to a visible control when the ? that opened the sheet is hidden', async () => {
+  it('gives the keyboard to a visible control when the Guide link that opened the sheet is hidden', async () => {
     await bootApp(seed())
     await openSettings()
     click(question())

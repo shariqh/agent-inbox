@@ -170,6 +170,15 @@ describe('claimEnds: one solid rule for pills, the session header and charts (re
   it('reads effective_ended_at as the end', () => {
     expect(claimEnds(span({ session: 's2', agent: 'copilot', started: '13:50', active: '14:20', effective: '14:50' }), { nowMs })!.tailEndMs).toBe(at('14:50'))
   })
+  it('ends a silence of exactly the grace solid at the last sign, and does not hold on a claim_until of now', () => {
+    expect(claimEnds(s1('14:45', { ended: '14:48' }), { nowMs })!.solidEndMs).toBe(at('14:45'))
+    const open = span({ session: 's1', agent: 'claude-code', started: '14:20', active: '14:40' })
+    expect(claimEnds(open, { nowMs, row: { session: 's1', claim_until: iso('15:00') } })).toMatchObject({ solidEndMs: at('14:40'), held: false })
+  })
+  it('never puts the last sign before the start', () => {
+    expect(claimEnds(span({ session: 's1', agent: 'claude-code', started: '14:40', active: '14:00', ended: '14:50' }), { nowMs }))
+      .toEqual({ startMs: at('14:40'), solidEndMs: at('14:40'), tailEndMs: at('14:50'), live: false, held: false })
+  })
   it('gives each tool its grace', () => {
     expect([graceMs('claude-code'), graceMs('copilot'), graceMs('opencode'), graceMs('something')]).toEqual([180_000, 180_000, 600_000, 600_000])
     expect(WINDOW_MS).toBe(1_800_000)
@@ -180,6 +189,12 @@ describe('solidSegments', () => {
   it('is the solid piece, unclipped, or nothing', () => {
     expect(solidSegments(span({ session: 's1', agent: 'claude-code', started: '13:00', active: '14:44', ended: '14:48' }), { nowMs })).toEqual([{ from: at('13:00'), to: at('14:44') }])
     expect(solidSegments(span({ session: 's1', agent: 'claude-code', started: '14:50', active: '14:50', ended: '14:58' }), { nowMs })).toEqual([])
+  })
+  it('gives nothing for a claim that ends before it starts', () => {
+    const inverted = span({ session: 's1', agent: 'claude-code', started: '14:50', active: '14:50', ended: '14:40' })
+    expect(claimEnds(inverted, { nowMs })).toMatchObject({ solidEndMs: at('14:40'), tailEndMs: at('14:40') })
+    expect(solidSegments(inverted, { nowMs })).toEqual([])
+    expect(buildLane([inverted], { nowMs })).toEqual([])
   })
 })
 
@@ -206,6 +221,9 @@ describe('buildLane: the sweep (release 5)', () => {
       [`s1@${iso('14:40')}:0`, at('14:40'), at('14:45'), at('14:45')],
       [`s1@${iso('14:30')}:1`, at('14:45'), at('14:55'), at('14:55')],
     ])
+    const pills = buildLane([a, b], { nowMs })
+    expect([pills[0]!.claimSolidEnd, pills[0]!.claimEnd]).toEqual([at('14:55'), at('14:55')])
+    expect(pills.map((p) => p.cut)).toEqual([false, false, false])
   })
   it('lets solid beat a tail', () => {
     const a = cc('s1', '14:20', '14:30', '14:50')
@@ -220,8 +238,43 @@ describe('buildLane: the sweep (release 5)', () => {
     const [p] = buildLane([cc('s1', '14:00', '14:40', '14:40')], { nowMs })
     expect([p!.from, p!.solidTo, p!.to, p!.cut, p!.claimStart, p!.claimEnd]).toEqual([at('14:30'), at('14:40'), at('14:40'), true, at('14:00'), at('14:40')])
   })
+  it('keeps the claim times unclipped on each pill (R4)', () => {
+    const [p] = buildLane([cc('s1', '12:00', '12:00', '14:50')], { nowMs })
+    expect([p!.from, p!.solidTo, p!.to, p!.claimSolidEnd, p!.claimEnd]).toEqual([at('14:30'), at('14:30'), at('14:50'), at('12:00'), at('14:50')])
+  })
+  it('does not mark cut a claim that starts at the window start', () => {
+    const [p] = buildLane([cc('s1', '14:30', '14:40', '14:40')], { nowMs })
+    expect([p!.from, p!.cut]).toEqual([at('14:30'), false])
+  })
+  it('clips to a window of the given length', () => {
+    const [p] = buildLane([cc('s1', '14:00', '14:55', '14:55')], { nowMs, windowMs: 600_000 })
+    expect([p!.from, p!.solidTo, p!.to, p!.cut]).toEqual([at('14:50'), at('14:55'), at('14:55'), true])
+  })
   it('drops a tail under 60 seconds left in the window (L2)', () => {
     expect(buildLane([cc('s1', '13:50', '14:00', '14:30:30')], { nowMs })).toEqual([])
+  })
+  it('trims a short tail off a pill with a solid part, and keeps a tail of 60 seconds (L2)', () => {
+    expect(shape(buildLane([cc('s1', '14:40', '14:50', '14:58'), cc('s1', '14:50:30', '14:59', '14:59')], { nowMs }))).toEqual([
+      [`s1@${iso('14:40')}:0`, at('14:40'), at('14:50'), at('14:50')],
+      [`s1@${iso('14:50:30')}:0`, at('14:50:30'), at('14:59'), at('14:59')],
+    ])
+    const [p] = buildLane([cc('s1', '13:50', '14:00', '14:31')], { nowMs })
+    expect([p!.from, p!.solidTo, p!.to]).toEqual([at('14:30'), at('14:30'), at('14:31')])
+  })
+  it('starts the tail at the start when the last sign is earlier', () => {
+    expect(shape(buildLane([cc('s1', '14:40', '14:00', '14:50')], { nowMs }))).toEqual([[`s1@${iso('14:40')}:0`, at('14:40'), at('14:40'), at('14:50')]])
+  })
+  it('marks live only the pill that reaches now', () => {
+    const pills = buildLane([cc('s1', '14:40', '14:59'), cc('s1', '14:50', '14:55', '14:55')], { nowMs })
+    expect(pills.map((p) => [p.key, p.from, p.to, p.live])).toEqual([
+      [`s1@${iso('14:40')}:0`, at('14:40'), at('14:50'), false],
+      [`s1@${iso('14:50')}:0`, at('14:50'), at('14:55'), false],
+      [`s1@${iso('14:40')}:1`, at('14:55'), nowMs, true],
+    ])
+  })
+  it("ends an unlisted session's open claim as a cold one, never live (R4)", () => {
+    const pills = buildLane([cc('s1', '14:00', '14:10')], { nowMs, listed: () => false })
+    expect(pills.map((p) => [p.from, p.solidTo, p.to, p.live, p.cut])).toEqual([[at('14:30'), at('14:30'), at('14:40'), false, true]])
   })
   it('marks the open claim live and held as claimEnds says', () => {
     const pills = buildLane([cc('s1', '14:52', '14:56')], { nowMs, rows: [{ session: 's1', claim_until: iso('15:30') }] })

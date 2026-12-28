@@ -344,6 +344,20 @@ export function needsYouEntries(items, boards, nowMs, liveSessionIds, extra = []
   return sortNeedsYou([...attentionEntries(items, boards, nowMs, liveSessionIds, [], viewer), ...extra], nowMs)
 }
 
+// Release 6 (L9): the ask that takes the front when the one in front leaves; `rowInPlaceOf` on ids.
+// `order` is the queue's ids before the change, `place` its ids now.
+export function nextFront(order, frontId, place) {
+  if (place.includes(frontId)) return frontId
+  const at = order.indexOf(frontId)
+  if (at < 0 || place.length === 0) return null
+  const listed = new Set(place)
+  const after = order.slice(at + 1).find((id) => listed.has(id))
+  if (after !== undefined) return after
+  const before = order.slice(0, at).findLast((id) => listed.has(id))
+  if (before !== undefined) return place[place.indexOf(before) + 1] ?? before
+  return place[0]
+}
+
 // Stale = nobody is listening and it is older than STALE_MS. It must stay
 // reachable (never deleted) but must not sit in the active list (§6).
 export function staleFoldLabel(n) {

@@ -182,6 +182,7 @@ export function needsYouEntries(
   extra?: AttentionEntry[],
   viewer?: Viewer,
 ): AttentionEntry[]
+export function nextFront(order: readonly string[], frontId: string, place: readonly string[]): string | null
 export function staleFoldLabel(n: number): string
 export const SECONDARY_BUDGET: number
 export function rowStarOption(model: RowModel, item: RowItem): RowOption | null

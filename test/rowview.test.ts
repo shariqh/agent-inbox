@@ -4,7 +4,7 @@ import {
   secondaryLine, streamCounts, agentCounts, rowModel, urgencyChip, relMs,
   FRESH_MS, AGING_MS, freshnessTone, needsYouEntries, staleFoldLabel,
   SECONDARY_BUDGET, rowStarOption, stagedLabel, undoRefusal, handledUndoRefusal, repliedEntries,
-  ASK_SORT_OPTIONS, currentAskAt, askTimeModel, shortAge, sortNeedsYouByAsk, sortLaterEntries, laterBreakdown, runsAnswerWatcher,
+  nextFront, ASK_SORT_OPTIONS, currentAskAt, askTimeModel, shortAge, sortNeedsYouByAsk, sortLaterEntries, laterBreakdown, runsAnswerWatcher,
 } from '../public/rowview.js'
 import type { RowItem, Entry } from '../public/rowview.js'
 import { attentionCount } from '../public/attention.js'
@@ -548,6 +548,27 @@ describe('needsYouEntries', () => {
     const extra = [{ kind: 'item' as const, item: item({ id: 'ans', reply: 'go' }), liveness: 'parked' as const }]
     const out = needsYouEntries(items, [], T0, new Set<string>(), extra)
     expect(out.map((e) => (e.kind === 'item' ? e.item.id : ''))).toEqual(['q-api', 'ans'])
+  })
+})
+
+describe('nextFront (L9)', () => {
+  it('keeps the ask in front while it is still listed', () => {
+    expect(nextFront(['a', 'b', 'c'], 'b', ['a', 'b', 'c'])).toBe('b')
+  })
+  it('takes the next listed ask after the one that left', () => {
+    expect(nextFront(['a', 'b', 'c', 'd'], 'b', ['a', 'c', 'd'])).toBe('c')
+    expect(nextFront(['a', 'b', 'c', 'd'], 'a', ['d', 'c'])).toBe('c')
+  })
+  it('takes the ask after the last one before it when nothing after it is left', () => {
+    expect(nextFront(['a', 'b', 'c', 'd'], 'd', ['a', 'b', 'c'])).toBe('c')
+    expect(nextFront(['a', 'b'], 'b', ['a', 'x'])).toBe('x')
+  })
+  it('takes the first listed ask when none of the old order is left', () => {
+    expect(nextFront(['a', 'b'], 'a', ['x', 'y'])).toBe('x')
+  })
+  it('is null for an ask not in the old order, or an empty list', () => {
+    expect(nextFront(['a'], 'z', ['a'])).toBeNull()
+    expect(nextFront(['a', 'b'], 'a', [])).toBeNull()
   })
 })
 

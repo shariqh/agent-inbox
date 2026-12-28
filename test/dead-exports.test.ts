@@ -58,6 +58,11 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:listRequests', 'GET /api/requests serves it (PR 4, spec §3.7)'],
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
   ['sessions.js:stripModel', 'release 5: public/app.js renderAgentStrip calls it (task B4)'],
+  // release 6 pull request 2 builds these in wave A; tasks B2 and B3 are their consumers and drop these lines
+  ['layout.js:homeNarrow', 'release 6 pull request 2, task B2: Home folds to one line with it (L4)'],
+  ['layout.js:homeAskRoom', 'release 6 pull request 2, task B2: row 1 is sized with it (L2, L3)'],
+  ['card.js:firstSentence', 'release 6 pull request 2, task B2: a tile shows its first sentence (L13)'],
+  ['rowview.js:nextFront', 'release 6 pull request 2, task B3: the next ask in front (L9)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is

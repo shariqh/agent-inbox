@@ -1,7 +1,7 @@
 // test/card.test.ts
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { actionPresentation, optionOrder, recommendedWarning, cardSections } from '../public/card.js'
+import { actionPresentation, optionOrder, recommendedWarning, cardSections, firstSentence } from '../public/card.js'
 import type { CardItem } from '../public/card.js'
 
 const base: CardItem = {
@@ -279,5 +279,27 @@ describe('app.js wiring (source-level pins)', () => {
     expect(fn).toContain('rowAnswerEl(b, r, onSaved)')
     expect(fn).not.toContain('triageDeck')
     expect(js).toContain('() => triageRemoveEntry(renderedDeck, renderedEntryKey)')
+  })
+})
+
+describe('firstSentence (L13)', () => {
+  it('ends after the first full stop, question or exclamation mark that a space follows', () => {
+    expect(firstSentence('Check a small group first. Then widen.')).toBe('Check a small group first.')
+    expect(firstSentence('Why now? Because the window closes.')).toBe('Why now?')
+    expect(firstSentence('Ship it! Nobody waits.')).toBe('Ship it!')
+  })
+  it('stops at a line break', () => {
+    expect(firstSentence('Line one\nline two. More.')).toBe('Line one')
+  })
+  it('keeps a mark no space follows, and a text with no sentence end whole', () => {
+    expect(firstSentence('v1.2 is out')).toBe('v1.2 is out')
+    expect(firstSentence('Done!')).toBe('Done!')
+    expect(firstSentence('  Cheaper.  ')).toBe('Cheaper.')
+  })
+  it('is empty for empty or missing text', () => {
+    expect(firstSentence('')).toBe('')
+    expect(firstSentence('   ')).toBe('')
+    expect(firstSentence(null)).toBe('')
+    expect(firstSentence(undefined)).toBe('')
   })
 })

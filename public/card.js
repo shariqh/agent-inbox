@@ -43,6 +43,14 @@ export function recommendedWarning(options) {
   return n > 1 ? `${n} options are marked recommended — one-tap accept is disabled` : null
 }
 
+// Release 6 (L13): a tile shows the first sentence of its detail; Details and the tile's description
+// hold all of it. The sentence ends after the first . ? or ! that a space follows, or at a line break.
+export function firstSentence(text) {
+  const line = String(text ?? '').trim().split('\n')[0].trim()
+  const end = line.search(/[.?!] /)
+  return end < 0 ? line : line.slice(0, end + 1)
+}
+
 export function cardSections(it, { done = false } = {}) {
   const open = it.status === 'open'
   const responded = it.kind === 'question' && Boolean(it.reply || it.reply_kind)

@@ -87,8 +87,7 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
     onAnnounce: announce,
   })
 
-  function rememberFocus() {
-    const element = document.activeElement
+  function rememberFocus(element = document.activeElement) {
     const owner = element?.closest?.('[data-card-id], [data-row-id]')
     return {
       element,
@@ -128,11 +127,13 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
     if (restore) restoreFocus()
   }
 
-  function openHelp() {
+  // `from`: where closing gives focus back, when the opener is already gone (release 4: a launcher row); a click's
+  // event is not an element, so the Keyboard button keeps the focused element
+  function openHelp(from) {
     clearGo()
     hints.close()
     if (!box.hidden) return
-    returnFocus = rememberFocus()
+    returnFocus = rememberFocus(from instanceof HTMLElement ? from : document.activeElement)
     box.hidden = false
     helpButton.setAttribute('aria-expanded', 'true')
     panel.focus({ preventScroll: true })

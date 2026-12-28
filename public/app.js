@@ -2639,6 +2639,8 @@ async function chooseLauncherEntry(choice, how) {
     }
     launchUi.closeDialog()
   }
+  // WC-4: a sheet the row opens (a guide page, the Keys sheet) gives focus back where the launcher opened
+  const from = launcherWayBack()
   closeLauncher({ restoreFocus: false })
   // L8: what lies under the launcher closes in today's Escape order; no close moves focus back first
   if (higherPriorityEscapeSurfaceOpen()) {
@@ -2649,7 +2651,14 @@ async function chooseLauncherEntry(choice, how) {
     keyboardUI?.close()
   }
   if (LAUNCHER_RECENT_KINDS.has(choice.kind)) rememberRecent(localStorage, { kind: choice.kind, id: choice.id })
-  runPaletteAction(how === 'alt' ? choice.alt : choice.action)
+  runPaletteAction(how === 'alt' ? choice.alt : choice.action, { from })
+}
+
+// where the launcher would give focus back: its opener while connected and not inert, else #search (L5)
+function launcherWayBack() {
+  const opener = launcherOpener
+  if (opener instanceof HTMLElement && opener.isConnected && !opener.closest('[inert]')) return opener
+  return document.getElementById('search')
 }
 
 // C6: the Find row clears the project and agent filters, then opens Find under All with the query
@@ -2679,14 +2688,14 @@ function landOnProject(name, { archived = false } = {}) {
   railTip?.hide()
 }
 
-// A chosen row's action, which is data (public/launcher.js Action)
-function runPaletteAction(action) {
+// A chosen row's action, which is data (public/launcher.js Action); `from` is where a sheet it opens gives focus back
+function runPaletteAction(action, { from = null } = {}) {
   switch (action?.type) {
     case 'go':
       navigateKeyboard(action.id)
       return
     case 'help':
-      keyboardUI?.open()
+      keyboardUI?.open(from)
       return
     case 'ask': {
       const entry = paletteAsks().find((candidate) => needsEntryId(candidate) === action.id)
@@ -2730,7 +2739,7 @@ function runPaletteAction(action) {
       return
     case 'guide':
       if (action.id === 'logs' || action.id === 'told') openHelp(action.id)
-      else guideSheet?.open(action.id)
+      else guideSheet?.open(action.id, from)
       return
     case 'find':
       findFromLauncher(action.query)

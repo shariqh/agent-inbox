@@ -426,6 +426,29 @@ describe('the launcher on the page', () => {
     expect(document.getElementById('railTip')?.hidden ?? true).toBe(true)
   })
 
+  it('a guide page or the Keys sheet opened from the launcher gives focus back where the launcher opened (WC-4)', async () => {
+    db = freshDb()
+    insertItem(db, { project: 'garden', ...A, kind: 'question', title: 'Which bed first?' })
+    await bootApp(db)
+    const gear = document.getElementById('gear')!
+    gear.focus()
+    await search('get started')
+    await choose('Get started with Agent Inbox')
+    expect(document.getElementById('guideSheet')?.hidden).toBe(false)
+    click(document.querySelector('#guideSheet .guide-close'))
+    await settle()
+    expect(document.activeElement).toBe(gear)
+
+    gear.focus()
+    await search('keyboard shortcuts')
+    await choose('Keyboard shortcuts')
+    expect(document.getElementById('keyboardbox')?.hidden).toBe(false)
+    key(document.activeElement, { key: 'Escape' })
+    await settle()
+    expect(document.getElementById('keyboardbox')?.hidden).toBe(true)
+    expect(document.activeElement).toBe(gear)
+  })
+
   it('a Chat row opens that chat on Find', async () => {
     db = freshDb()
     const chat = chatEntry(1, { title: 'Weed the garden beds' })

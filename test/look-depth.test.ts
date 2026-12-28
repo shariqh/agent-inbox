@@ -31,7 +31,7 @@ describe('the rule reader', () => {
   })
 })
 
-const CARDS = ['.item, .board, #setup', '.nrow-card', '.dashboard-card', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc', '.closed-banner', '.stalled-fold']
+const CARDS = ['.item, .board, .settings-list', '.nrow-card', '.dashboard-card', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc', '.closed-banner', '.stalled-fold']
 
 describe('cards (S3, S40)', () => {
   it.each(CARDS)('draws %s as a card: no outer hairline, the card fill, the ring', (selector) => {
@@ -255,8 +255,8 @@ describe('the small round (Ruling D-1)', () => {
   /** Where the last top-level rule written as `selector {` on its own line starts in `flat`; -1 when none. */
   const at = (selector: string) => flat.lastIndexOf(`\n${selector} {`)
 
-  it('keeps no dead border on a single #setup rule: the card group draws it with border: 0', () => {
-    const setups = allRules(flat).filter((r) => r.selector === '#setup')
+  it('keeps no dead border on a single .settings-list rule: the card group draws it with border: 0', () => {
+    const setups = allRules(flat).filter((r) => r.selector === '.settings-list')
     expect(setups.length).toBeGreaterThan(0)
     const edge = /(?:^|;)\s*border(?:-(?:top|right|bottom|left|color|style|width|block|inline)[a-z-]*)?\s*:\s*(?!0\s*;)/
     for (const r of setups) expect(r.body).not.toMatch(edge)

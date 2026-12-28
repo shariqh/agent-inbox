@@ -245,13 +245,13 @@ describe("agent time and tokens on Home's card (#693)", () => {
       scrollInto.mockRestore()
       focus.mockRestore()
     }
-    // the row clears the sticky top bar (116px) and keeps a gap under it
+    // the row clears the top bar: the window's scroll padding holds the bar, and the groups' and rows' scroll
+    // margin keeps a gap under it; at the foot it clears the bottom slot by a step
     const css = readFileSync(join(import.meta.dirname, '../../public/style.css'), 'utf8')
     const rule = /\.count-tokens-settings\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
-    // the top margin is a named layout size, --settings-scroll-room
-    expect(/scroll-margin-top:\s*var\(--settings-scroll-room\)/.test(rule)).toBe(true)
-    expect(Number(/--settings-scroll-room:\s*(\d+)px/.exec(css)?.[1])).toBeGreaterThanOrEqual(124)
+    expect(css).toMatch(/\.settings-group, \.settings-row\s*\{\s*scroll-margin-top:\s*var\(--sp-5\);?\s*\}/)
     expect(/scroll-margin-bottom:\s*var\(--sp-[1-6]\)/.test(rule)).toBe(true)
+    expect(css).not.toMatch(/--settings-scroll-room/)
   })
 
   it('reads at once when counting is turned on in Settings, and stops when it is turned off', async () => {

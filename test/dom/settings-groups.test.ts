@@ -362,8 +362,53 @@ describe('the layout rules', () => {
     }
   })
 
-  it('draws a hidden group as nothing, since .settings-group sets its own display', () => {
-    expect(css).toMatch(/\.settings-group\[hidden\]\s*\{\s*display:\s*none;?\s*\}/)
+  it('draws no rule for a hidden group: every group shows', () => {
+    expect(css).not.toMatch(/\.settings-group\[hidden\]/)
+  })
+
+  it('lays the page out as a centred column beside a sticky index under the bar', () => {
+    expect(css).toMatch(/\.settings-layout\s*\{[^}]*grid-template-columns:\s*200px minmax\(0, 720px\);[^}]*justify-content:\s*center;[^}]*gap:\s*var\(--sp-6\)/)
+    expect(css).toMatch(/\.settings-side\s*\{[^}]*position:\s*sticky;[^}]*top:\s*calc\(var\(--top-h\) \+ var\(--hub-strip-h, 0px\) \+ var\(--sp-5\)\);[^}]*align-self:\s*start/)
+    expect(/\.settings-side\s*\{([^}]*)\}/.exec(css)![1]).not.toMatch(/border-right/)
+    expect(css).toMatch(/\.settings-panes::after\s*\{[^}]*height:\s*50vh/)
+  })
+
+  it("lands a chosen group below the bar with the previous group's foot above the band", () => {
+    expect(css).toMatch(/\.settings-group, \.settings-row\s*\{\s*scroll-margin-top:\s*var\(--sp-5\);?\s*\}/)
+    expect(css).toMatch(/\.settings-group \+ \.settings-group\s*\{\s*margin-top:\s*var\(--sp-6\);?\s*\}/) // 32 > 24
+    expect(css).not.toMatch(/--settings-scroll-room/)
+  })
+
+  it("marks the current entry with the rail's lift, and the heading takes no ring", () => {
+    expect(css).toMatch(/\.settings-tab\s*\{[^}]*height:\s*34px;[^}]*border-radius:\s*var\(--radius-control\);[^}]*background:\s*transparent;[^}]*color:\s*var\(--app-muted\)/)
+    expect(css).toMatch(/\.settings-tab:hover\s*\{\s*background:\s*var\(--app-surface\);\s*color:\s*var\(--app-text\);?\s*\}/)
+    expect(css).toMatch(/\.settings-tab\[aria-current="true"\]\s*\{\s*background:\s*var\(--app-rail-current\);\s*box-shadow:\s*var\(--app-rail-current-shadow\);\s*color:\s*var\(--app-text\);\s*font-weight:\s*500;?\s*\}/)
+    expect(css).not.toMatch(/\.settings-tab\[aria-selected/)
+    expect(css).toMatch(/\.settings-heading:focus\s*\{\s*outline:\s*none;?\s*\}/)
+    expect(css).toMatch(/\.settings-index-title\s*\{[^}]*font-size:\s*var\(--fs-page\);[^}]*font-weight:\s*600/)
+  })
+
+  it('draws each group as a heading with a quiet Guide link over a card of rows (P12 to P14, G2)', () => {
+    expect(css).toMatch(/\.settings-heading\s*\{[^}]*font-size:\s*var\(--fs-title\);[^}]*font-weight:\s*500/)
+    expect(css).toMatch(/\.settings-head \.guide-link\s*\{[^}]*color:\s*var\(--app-muted\);[^}]*font-size:\s*var\(--fs-meta\);[^}]*text-decoration-color:\s*var\(--app-edge\);[^}]*text-underline-offset:\s*3px/)
+    expect(css).toMatch(/\.settings-list\s*\{\s*padding:\s*0 var\(--sp-18px\);?\s*\}/)
+    expect(css).toMatch(/\.settings-row\s*\{[^}]*padding:\s*var\(--sp-14px\) 0;/)
+    expect(css).toMatch(/\.settings-list > \.settings-row:last-child, \.settings-list > :last-child > \.settings-row:last-child\s*\{\s*border-bottom:\s*0;?\s*\}/)
+    expect(css).toMatch(/\.settings-row-label\s*\{[^}]*font-weight:\s*400/)
+    expect(css).toMatch(/\.settings-row-hint\s*\{[^}]*color:\s*var\(--app-muted\);[^}]*max-width:\s*52ch/)
+    // #setup is no longer a card: each group's rows are
+    expect(css).not.toMatch(/(?:^|\n)#setup\s*\{/)
+  })
+
+  it("turns the fold's chevron 90 degrees, and not under Calm", () => {
+    expect(css).toMatch(/\.settings-fold\[hidden\]\s*\{\s*display:\s*none;?\s*\}/)
+    expect(css).toMatch(/\.settings-fold > summary\s*\{[^}]*list-style:\s*none/)
+    expect(css).toMatch(/\.settings-fold > summary::-webkit-details-marker\s*\{\s*display:\s*none;?\s*\}/)
+    expect(css).toMatch(/\.settings-fold-mark\s*\{[^}]*transform:\s*rotate\(-45deg\);[^}]*transition:\s*transform var\(--motion-fast\) var\(--motion-ease\)/)
+    expect(css).toMatch(/\.settings-fold\[open\] > summary \.settings-fold-mark\s*\{\s*transform:\s*rotate\(45deg\);?\s*\}/)
+    // Calm drops the turn by its property: every transition value names a motion token (motion-css.test.ts)
+    expect(css).toMatch(/:root\[data-motion="calm"\] \.settings-fold-mark\s*\{\s*transition-property:\s*none;?\s*\}/)
+    expect(css).toMatch(/\.settings-fold-when\s*\{[^}]*color:\s*var\(--app-muted\)/)
   })
 
   it('sizes a block heading inside a group as a title, not as a page heading', () => {
@@ -374,10 +419,14 @@ describe('the layout rules', () => {
     expect(css).toMatch(/#remote-settings \+ #connect-settings\s*\{[^}]*margin-top:\s*var\(--sp-4\)/)
   })
 
-  it('has one width rule, last in the sheet, and lays the list out as a row of buttons there', () => {
+  it('has one width rule, last in the sheet: a narrower index column, and a row above the groups under 900', () => {
     expect(css.match(/@media \(max-width: 1279px\)/g)).toHaveLength(1)
     const narrow = css.slice(narrowAt)
-    expect(narrow).toMatch(/\.settings-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
-    expect(narrow).toMatch(/\.settings-nav\s*\{[^}]*display:\s*flex[^}]*overflow-x:\s*auto/)
+    expect(narrow).toMatch(/\.settings-layout\s*\{[^}]*grid-template-columns:\s*170px minmax\(0, 1fr\);[^}]*gap:\s*var\(--sp-5\)/)
+    const band = narrow.slice(narrow.indexOf('@container compact-masthead (max-width: 899px)'))
+    expect(band).toMatch(/\.settings-layout\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\);?\s*\}/)
+    expect(band).toMatch(/\.settings-side\s*\{\s*position:\s*static;?\s*\}/)
+    expect(band).toMatch(/\.settings-nav\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap/)
+    expect(band).toMatch(/\.settings-index-title\s*\{\s*flex:\s*0 0 100%;?\s*\}/)
   })
 })

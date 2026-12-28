@@ -34,31 +34,11 @@ const GOOD = [
 
 const swap = (from: string, to: string) => GOOD.replace(from, to)
 
-// Labels a guide page still names that the app no longer draws. The guide pages are customer-facing
-// words, changed only after the owner says yes, so a release that moves a control lists the label
-// here until the follow-up that rewrites the page's sentence, which removes the line.
-const AWAITING_NEW_WORDS: readonly { page: string; label: string; why: string }[] = [
-  { page: 'general', label: 'Keyboard', why: 'release 2 turned the Keyboard button into the Keys icon at the foot of the rail, named "Keyboard shortcuts"' },
-]
-
-// Settings labels their group's guide page does not name yet (G5). The guide pages are customer-facing words, changed
-// only after the owner says yes; the change that names a label on its page removes its id here.
-const GUIDE_WORDS_WAITING: readonly string[] = [
-  'drive.what', 'drive.mine', 'macs.your-name', 'macs.make-private', 'macs.looks-right', 'macs.switch-on-remove',
-  'macs.show-all', 'macs.join', 'macs.relay-turn-off',
-]
+// G5: every setting in the index is named on its group's guide page
 const named = (label: string, page: string) => new RegExp(`(?<![\\p{L}\\p{N}])${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(read(page).replace(/\*\*/g, ''))
 const pageOf = (group: string) => SETTINGS_GROUPS.find((g) => g.id === group)!.guide
 it('names every setting in the index on its group\'s guide page (G5)', () => {
-  for (const e of SETTINGS_INDEX.filter((x) => !GUIDE_WORDS_WAITING.includes(x.id))) {
-    expect({ id: e.id, named: named(e.label, pageOf(e.group)) }).toEqual({ id: e.id, named: true })
-  }
-})
-it('each setting waiting for guide words is still in the index and still not named on its page', () => {
-  for (const id of GUIDE_WORDS_WAITING) {
-    const e = SETTINGS_INDEX.find((x) => x.id === id)
-    expect({ id, inIndex: !!e, named: e ? named(e.label, pageOf(e.group)) : null }).toEqual({ id, inIndex: true, named: false })
-  }
+  expect(SETTINGS_INDEX.filter((e) => !named(e.label, pageOf(e.group))).map((e) => e.id)).toEqual([])
 })
 
 function literalTexts(name: string, source: string): string[] {
@@ -150,18 +130,8 @@ describe('guide pages', () => {
     const texts = drawnTexts()
     for (const id of GUIDE_ORDER) {
       for (const label of guideLabels(read(id))) {
-        if (AWAITING_NEW_WORDS.some((w) => w.page === id && w.label === label)) continue
         expect({ page: id, label, drawn: labelDrawn(label, texts) }).toEqual({ page: id, label, drawn: true })
       }
-    }
-  })
-
-  it('each label waiting for new guide words is still on its page and still not drawn', () => {
-    // so the line below goes in the same change that rewrites the page's sentence
-    const texts = drawnTexts()
-    for (const { page, label } of AWAITING_NEW_WORDS) {
-      expect({ page, label, onPage: guideLabels(read(page)).includes(label), drawn: labelDrawn(label, texts) })
-        .toEqual({ page, label, onPage: true, drawn: false })
     }
   })
 

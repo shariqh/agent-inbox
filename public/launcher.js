@@ -70,6 +70,15 @@ function ladder(query, title, extra) {
   return 0
 }
 
+// WC-1: a query holding '-' or '_' is also read with them as spaces, as the rail's narrow label writes a name (an
+// archived row's title) and as a field's words are split, so a name typed whole still finds its rows
+const folded = (query) => query.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim()
+function bestLadder(query, title, extra) {
+  const base = ladder(query, title, extra)
+  const other = folded(query)
+  return other && other !== query ? Math.max(base, ladder(other, title, extra)) : base
+}
+
 const extraOf = (entry) => [...(entry.keywords ?? []), entry.sub ?? ''].join(' ').toLowerCase()
 
 // The kind and project modifiers on a base score above zero.
@@ -91,7 +100,7 @@ function adjust(base, entry, projectQuery) {
 export function scoreEntry(query, entry, projectQuery) {
   const q = norm(query)
   if (!q) return 0
-  return adjust(ladder(q, String(entry.title ?? ''), extraOf(entry)), entry, projectQuery)
+  return adjust(bestLadder(q, String(entry.title ?? ''), extraOf(entry)), entry, projectQuery)
 }
 
 /** The first project name that starts with the query, when the query has two letters or more. */
@@ -149,7 +158,7 @@ export function launcherGroups(query, { entries = [], records = [], findCount = 
   }
   all.forEach((entry, order) => {
     // C9: an archived project is listed only when its title (its name) matches.
-    if (entry.kind === 'Archived project' && !ladder(q, String(entry.title ?? ''), null)) return
+    if (entry.kind === 'Archived project' && !bestLadder(q, String(entry.title ?? ''), null)) return
     const score = scoreEntry(q, entry, projectQuery)
     if (score <= 0) return
     const g = slot(entry.kind)

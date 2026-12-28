@@ -188,6 +188,22 @@ describe('scoreEntry and launcherGroups', () => {
     expect(launcherGroups('wait', { entries, records: [], findCount: 0 }).groups).toEqual([])
   })
 
+  it('a name with a hyphen or an underscore is found typed whole (WC-1)', () => {
+    // the archived row's title is the rail's narrow label, which writes '-' and '_' as spaces (plan ruling 23)
+    const rose = { ...archived('rose-garden'), title: 'rose garden', keywords: ['rose-garden', 'rose-garden'] }
+    const herb = { ...archived('herb_bed'), title: 'herb bed', keywords: ['herb_bed', 'herb_bed'] }
+    for (const [typed, title] of [['rose-garden', 'rose garden'], ['rose-g', 'rose garden'], ['herb_bed', 'herb bed']]) {
+      const out = launcherGroups(typed, { entries: [rose, herb], records: [], findCount: 0 })
+      expect(out.groups[0]?.items.map((e) => e.title), typed).toEqual([title])
+    }
+    expect(scoreEntry('rose-garden', rose, null)).toBe(scoreEntry('rose garden', rose, null))
+    // a session in that project, found by the project's name typed whole
+    const session = entry({ kind: 'Session', title: 'Weeding the beds', sub: 'Session · rose-garden · working', keywords: ['rose-garden'], project: 'rose-garden' })
+    expect(scoreEntry('rose-garden', session, null)).toBeGreaterThan(0)
+    // a title that holds the hyphen itself keeps its exact match
+    expect(scoreEntry('pear-tree', project('pear-tree'), null)).toBe(120 + 8)
+  })
+
   it('the find count passes through', () => {
     expect(launcherGroups('pick', { entries: [], records: [ask('Pick pear 1', 'garden')], findCount: 7 }).findCount).toBe(7)
   })

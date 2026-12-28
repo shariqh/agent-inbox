@@ -9,11 +9,18 @@ describe('keyAction — list keys', () => {
     expect(keyAction('k', {})).toEqual({ type: 'move', delta: -1 })
     expect(keyAction('ArrowUp', {})).toEqual({ type: 'move', delta: -1 })
   })
-  it('Enter expands, x dismisses, e resolves, / focuses search', () => {
-    expect(keyAction('Enter', {})).toEqual({ type: 'expand' })
+  it('Enter does nothing; x dismisses, e resolves, s snoozes, p pins, / focuses search (K1, K5)', () => {
+    expect(keyAction('Enter', {})).toBeNull()
     expect(keyAction('x', {})).toEqual({ type: 'dismiss' })
     expect(keyAction('e', {})).toEqual({ type: 'resolve' })
+    expect(keyAction('s', {})).toEqual({ type: 'snooze' })
+    expect(keyAction('p', {})).toEqual({ type: 'pin' })
     expect(keyAction('/', {})).toEqual({ type: 'search' })
+  })
+  it('Space shows Details, m opens More, n adds a note (K5)', () => {
+    expect(keyAction(' ', {})).toEqual({ type: 'details' })
+    expect(keyAction('m', {})).toEqual({ type: 'more' })
+    expect(keyAction('n', {})).toEqual({ type: 'note' })
   })
   it('1-4 pick option N — but only options that exist', () => {
     expect(keyAction('1', { optionCount: 3 })).toEqual({ type: 'option', index: 0 })
@@ -33,29 +40,31 @@ describe('keyAction — never steal a keystroke from an input', () => {
     expect(keyAction('x', { typing: true })).toBeNull()
     expect(keyAction('1', { typing: true, optionCount: 3 })).toBeNull()
     expect(keyAction('Escape', { typing: true })).toEqual({ type: 'blur' })
+    for (const key of ['t', 's', 'p', ' ', 'm', 'n', 'Enter']) expect(keyAction(key, { typing: true })).toBeNull()
   })
 })
 
-// The Now strip's "Triage →" button is gone (Task 6); 't' is the deck's only
-// remaining door, and it must not fight the deck's own keys once open.
-describe("keyAction — 't' opens the triage deck", () => {
-  it('opens the deck when it is closed', () => {
-    expect(keyAction('t', {})).toEqual({ type: 'openDeck' })
+describe("keyAction: 't' goes to the first ask (K4)", () => {
+  it('is the first intent', () => {
+    expect(keyAction('t', {})).toEqual({ type: 'first' })
   })
-  it('is inert once the deck is already open — deck keys own the keyboard there', () => {
-    expect(keyAction('t', { deckOpen: true })).toBeNull()
-  })
-  it('never steals a "t" typed into a field', () => {
-    expect(keyAction('t', { typing: true })).toBeNull()
+  it('is inert while the deck is open, as every Home key is', () => {
+    for (const key of ['t', 's', 'p', ' ', 'm', 'n']) expect(keyAction(key, { deckOpen: true })).toBeNull()
   })
 })
 
-describe('keyAction — the Escape ladder', () => {
-  it('closes the deck first, then collapses, exits an archived peek, then clears the selection', () => {
-    expect(keyAction('Escape', { deckOpen: true, expanded: true, peeking: true })).toEqual({ type: 'closeDeck' })
-    expect(keyAction('Escape', { expanded: true, peeking: true })).toEqual({ type: 'collapse' })
+describe('keyAction: the Escape ladder (K7)', () => {
+  it('closes the deck, then Priority, then More, then Details, then an archived peek, then clears the selection', () => {
+    const all = { deckOpen: true, priorityOpen: true, moreOpen: true, detailsOpen: true, peeking: true }
+    expect(keyAction('Escape', all)).toEqual({ type: 'closeDeck' })
+    expect(keyAction('Escape', { ...all, deckOpen: false })).toEqual({ type: 'closePriority' })
+    expect(keyAction('Escape', { moreOpen: true, detailsOpen: true, peeking: true })).toEqual({ type: 'closeMore' })
+    expect(keyAction('Escape', { detailsOpen: true, peeking: true })).toEqual({ type: 'closeDetails' })
     expect(keyAction('Escape', { peeking: true })).toEqual({ type: 'exitPeek' })
     expect(keyAction('Escape', {})).toEqual({ type: 'clearSelection' })
+  })
+  it('never closes the ask in front: no collapse intent is left', () => {
+    expect(keyAction('Escape', { expanded: true } as never)).toEqual({ type: 'clearSelection' })
   })
 })
 
@@ -280,6 +289,36 @@ describe('KEYBOARD_COMMANDS: the launcher rows of release 4', () => {
     expect(by('launcherMove')).toMatchObject({ key: 'ArrowDown', display: '↑↓ ← →', label: 'Move between tiles and results', legacy: true, group: 'Start here' })
     expect(ids.indexOf('launcherReopen')).toBe(ids.indexOf('search') + 1)
     expect(ids.indexOf('launcherMove')).toBe(ids.indexOf('search') + 2)
+  })
+})
+
+// Release 6, pull request 2 (K10): the rows of the ask in front.
+describe('KEYBOARD_COMMANDS: the rows of release 6, pull request 2', () => {
+  const by = (id: string) => KEYBOARD_COMMANDS.find((c) => c.id === id)
+  const ids = () => KEYBOARD_COMMANDS.map((c) => c.id)
+  it('rewords open, submit and dismiss', () => {
+    expect(by('open')).toMatchObject({ key: 'Enter', display: 'Enter', label: 'Bring a line’s ask to the front, or press the focused tile or control', legacy: true })
+    expect(by('submit')).toMatchObject({ key: 'mod+Enter', display: 'Mod Enter', label: 'Send from Plans, Find and other editors; plain Enter keeps a new line', legacy: true })
+    expect(by('dismiss')).toMatchObject({ key: 'x', display: 'X', label: 'Dismiss the current item', legacy: true })
+  })
+  it('adds send, first, snooze, pin, details, more and note, and drops review', () => {
+    expect(by('review')).toBeUndefined()
+    expect(by('send')).toMatchObject({ key: 'Enter', display: 'Enter', label: 'Send the ask’s answer; Shift Enter makes a new line', group: 'Work through items', legacy: true })
+    expect(by('first')).toMatchObject({ key: 't', display: 'T', label: 'Go back to the first ask', group: 'Work through items', legacy: true })
+    expect(by('snooze')).toMatchObject({ key: 's', display: 'S', label: 'Snooze the ask in front for 4 hours', group: 'Work through items', legacy: true })
+    expect(by('pin')).toMatchObject({ key: 'p', display: 'P', label: 'Pin the ask in front for later', group: 'Work through items', legacy: true })
+    expect(by('details')).toMatchObject({ key: ' ', display: 'Space', label: 'Show or hide the ask’s details', group: 'Work through items', legacy: true })
+    expect(by('more')).toMatchObject({ key: 'm', display: 'M', label: 'Open More for the ask in front', group: 'Work through items', legacy: true })
+    expect(by('note')).toMatchObject({ key: 'n', display: 'N', label: 'Add a note to the ask in front', group: 'Work through items', legacy: true })
+  })
+  it('puts send before submit and the new rows after dismiss, in this order', () => {
+    expect(ids().indexOf('send')).toBe(ids().indexOf('submit') - 1)
+    const at = ids().indexOf('dismiss')
+    expect(ids().slice(at + 1, at + 7)).toEqual(['first', 'snooze', 'pin', 'details', 'more', 'note'])
+  })
+  it('leaves release 5’s session-page rows alone', () => {
+    expect(by('askSnooze')?.key).toBe('s')
+    expect(by('askPin')?.key).toBe('p')
   })
 })
 

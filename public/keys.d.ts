@@ -1,26 +1,34 @@
 export interface KeyContext {
   typing?: boolean
   deckOpen?: boolean
-  expanded?: boolean
-  peeking?: boolean
   optionCount?: number
+  priorityOpen?: boolean
+  moreOpen?: boolean
+  detailsOpen?: boolean
+  peeking?: boolean
 }
 
 export type KeyIntent =
   | { type: 'move'; delta: number }
-  | { type: 'expand' }
-  | { type: 'collapse' }
+  | { type: 'first' }
+  | { type: 'option'; index: number }
+  | { type: 'resolve' }
+  | { type: 'dismiss' }
+  | { type: 'snooze' }
+  | { type: 'pin' }
+  | { type: 'details' }
+  | { type: 'more' }
+  | { type: 'note' }
+  | { type: 'closePriority' }
+  | { type: 'closeMore' }
+  | { type: 'closeDetails' }
   | { type: 'exitPeek' }
   | { type: 'clearSelection' }
   | { type: 'blur' }
-  | { type: 'option'; index: number }
-  | { type: 'dismiss' }
-  | { type: 'resolve' }
   | { type: 'search' }
   | { type: 'deckPrev' }
   | { type: 'deckNext' }
   | { type: 'closeDeck' }
-  | { type: 'openDeck' }
 
 export const KEYS: { next: string[]; prev: string[] }
 export interface KeyboardCommand {

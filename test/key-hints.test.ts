@@ -984,4 +984,38 @@ describe('createKeyboardUI without the Show keys button', () => {
     showKeys.click(); expect(keysShown()).toBe(true)
     showKeys.click(); expect(keysShown()).toBe(false)
   })
+
+  it('decorates Send anywhere, and Details and More only inside the action scope; review is gone (K10)', async () => {
+    platform('MacIntel')
+    document.body.insertAdjacentHTML('beforeend', `
+      <section id="p62Scope">
+        <button id="p62Send" type="button" data-shortcut-id="send">Send</button>
+        <button id="p62Details" type="button" data-shortcut-id="details">Details</button>
+        <details><summary id="p62More" data-shortcut-id="more">More</summary></details>
+      </section>
+      <button id="p62Outside" type="button" data-shortcut-id="more">More</button>
+      <button id="p62Review" type="button" data-shortcut-id="review">Review queue</button>`)
+    createKeyboardUI({ getScope: () => document.body, getActionScope: () => document.getElementById('p62Scope'), navigate: () => {} })
+    await frame()
+    expect(element('#p62Send').getAttribute('data-shortcut')).toBe('Enter')
+    expect(element('#p62Details').getAttribute('data-shortcut')).toBe('Space')
+    expect(element('#p62Details').getAttribute('aria-keyshortcuts')).toBe('Space')
+    expect(element('#p62More').getAttribute('data-shortcut')).toBe('M')
+    expect(element('#p62Outside').hasAttribute('data-shortcut')).toBe(false)
+    expect(element('#p62Review').hasAttribute('data-shortcut')).toBe(false)
+  })
+
+  it('leaves Space on a focused Details button to the button (K3)', async () => {
+    platform('MacIntel')
+    document.body.insertAdjacentHTML('beforeend', `<section id="p62Scope2"><button id="p62Details2" type="button" data-shortcut-id="details">Details</button></section>`)
+    createKeyboardUI({ getScope: () => document.body, getActionScope: () => document.getElementById('p62Scope2'), navigate: () => {} })
+    await frame()
+    const button = element<HTMLButtonElement>('#p62Details2')
+    // red before A2 (no `details` cap yet); the guard below is what this test keeps
+    expect(button.getAttribute('data-shortcut')).toBe('Space')
+    button.focus()
+    const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    button.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+  })
 })

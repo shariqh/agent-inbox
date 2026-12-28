@@ -1396,7 +1396,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 }
 .launcher-tile[aria-selected="true"] .launcher-tile-title { color: var(--app-launcher-chosen-ink); }
 .launcher-tile[aria-selected="true"] .launcher-tile-sub { color: var(--app-launcher-chosen-sub); }
-.launcher-tile[aria-selected="true"] .launcher-tile-icon { color: var(--app-launcher-chosen-sub); }
+.launcher-tile[aria-selected="true"] .launcher-tile-icon { color: var(--app-launcher-chosen-ink); }
 /* the tiles' small live pictures (T3), drawn by launcher.js and hidden from screen readers */
 .tile-pic { display: flex; height: 14px; min-width: 0; align-items: center; padding-top: var(--sp-3); box-sizing: content-box; }
 .tile-pic-queue { gap: var(--sp-6px); }

@@ -356,7 +356,7 @@ describe('the launcher (release 4: K4, T3)', () => {
     expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-sub', ['color: var(--app-launcher-chosen-sub);'])
   })
 
-  it('draws each tile\'s icon top left as the mockup does: a 20 px line icon in ink2, the chosen sub-line ink on the white tile (C53)', () => {
+  it('draws each tile\'s icon top left as the mockup does: a 20 px line icon in ink2, the chosen ink on the white tile (C53)', () => {
     // the mockup's svg.i is 20 px at a 1.6 stroke on its 20 grid; the app's paths are on a 16 grid, so the rail's
     // 1.3 draws the same 1.6 px line, and one place's icon looks the same in the rail and on its tile
     expectRule(flat, '.launcher-tile-icon', [
@@ -364,7 +364,7 @@ describe('the launcher (release 4: K4, T3)', () => {
       'fill: none;', 'stroke: currentColor;', 'stroke-width: 1.3;',
     ])
     expect(rule(flat, '.tab-icon')).toContain('stroke-width: 1.3;')
-    expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-icon', ['color: var(--app-launcher-chosen-sub);'])
+    expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-icon', ['color: var(--app-launcher-chosen-ink);'])
     // the picture and the words keep their own areas, so the icon never shares a row with them
     expectRule(flat, '.launcher-tile .tile-pic', ['grid-area: pic;'])
     expectRule(flat, '.launcher-tile .search-result-keys', ['grid-area: keys;'])

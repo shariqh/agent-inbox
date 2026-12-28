@@ -471,6 +471,12 @@ describe('the layout rules', () => {
     expect(/(?:^|\n)\.settings-head\s*\{([^}]*)\}/.exec(css)![1]).toMatch(/margin:\s*0 0 var\(--sp-3\) var\(--sp-1\);?/)
   })
 
+  it("gives the heading's Guide link room inside its keyboard ring, and leaves other guide links' ring alone (WV-5)", () => {
+    const ring = /\.settings-head \.guide-link:focus-visible\s*\{([^}]*)\}/.exec(css)
+    expect(ring?.[1]).toMatch(/outline-offset:\s*4px;[^}]*border-radius:\s*var\(--radius-control\);?/)
+    expect(css).toMatch(/\.guide-button:focus-visible, \.guide-link:focus-visible\s*\{\s*outline:\s*2px solid var\(--app-focus\);\s*outline-offset:\s*2px;?\s*\}/)
+  })
+
   it("draws the heading's Guide link at normal weight, as the mockup, not the bold of other guide links (B-3)", () => {
     expect(/\.settings-head \.guide-link\s*\{([^}]*)\}/.exec(css)![1]).toMatch(/font-weight:\s*400;?/)
     // the general rule stays bold for the guide's own links

@@ -3161,6 +3161,8 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .guide-button:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
 .page-title-row { display: flex; min-width: 0; align-items: center; gap: var(--sp-2); }
 .guide-button:focus-visible, .guide-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+/* the heading's Guide link has no padding: its ring stands clear of the word and its underline */
+.settings-head .guide-link:focus-visible { outline-offset: 4px; border-radius: var(--radius-control); }
 .guide-sheet { position: fixed; top: calc(100px + var(--hub-strip-h, 0px)); right: var(--sp-5); bottom: calc(var(--slot-h) + var(--sp-5)); z-index: 30; display: flex; flex-direction: column; width: var(--guide-width); overflow: hidden; border: 0; border-radius: 0; background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-sheet-shadow); }
 .guide-sheet[hidden] { display: none; }
 .guide-sheet-head { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-5) var(--sp-5) var(--sp-3); border-bottom: 1px solid var(--app-border); }

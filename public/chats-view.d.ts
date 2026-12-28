@@ -56,6 +56,8 @@ export interface ChatsView {
   /** Release 4 (C4): one passive, quiet, uncounted read when nothing is listed and none is in flight; undefined otherwise. */
   readOnce(): Promise<void> | undefined
   tool(): 'all' | 'claude' | 'copilot'
+  /** Release 4: the Chats line's tool toggle set to `tool`, as its press does; nothing when it is already. */
+  showTool(tool: 'all' | 'claude' | 'copilot'): void
   failed(): boolean
   loading(): boolean
   live(key: string): boolean

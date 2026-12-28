@@ -1042,6 +1042,12 @@ export function installChatsView({
     },
     /** The Chats line's tool toggle. */
     tool: () => filter.tool,
+    /** Release 4 (WC-5): the toggle set to `tool`, as its press does; nothing when it is already. */
+    showTool(tool) {
+      if (filter.tool === tool || !TOOL_FILTERS.some(([value]) => value === tool)) return
+      filter.tool = tool
+      notify({ reset: true })
+    },
     /** Whether the last read failed. */
     failed: () => error !== null,
     /** Whether a read is in flight. */

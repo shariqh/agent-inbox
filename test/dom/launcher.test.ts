@@ -465,6 +465,22 @@ describe('the launcher on the page', () => {
     expect(document.activeElement).toBe(listed?.querySelector(':scope > .find-row-main'))
   })
 
+  it('a Chat row lands on its chat when the Chats line names the other tool (WC-5)', async () => {
+    db = freshDb()
+    const chat = chatEntry(1, { title: 'Weed the garden beds' })
+    await bootApp(db, { viewer: { chatIndex: chatIndex([chat]) } })
+    await search('weed')
+    await choose('Weed the garden beds')
+    click(document.querySelector('#find [data-chats-tool="copilot"]'))
+    await settle()
+    expect(document.querySelector(`#findList > [data-find-key="chat:claude:${chat.id}"]`)).toBeNull()
+    await search('weed')
+    await choose('Weed the garden beds')
+    const listed = document.querySelector(`#findList > [data-find-key="chat:claude:${chat.id}"]`)
+    expect(listed).not.toBeNull()
+    expect(document.activeElement).toBe(listed?.querySelector(':scope > .find-row-main'))
+  })
+
   it('an ask answered elsewhere between polls: Enter keeps the launcher open and the row is gone', async () => {
     const d = freshDb()
     db = d

@@ -2675,6 +2675,9 @@ function findFromLauncher(query) {
 
 // A chat's row on Find, open and focused (no per-chat deep link exists)
 function openFindChat(key) {
+  // WC-5: a toggle naming the other tool would leave the chat off the list, so it shows every tool
+  const tool = key.slice(0, key.indexOf(':'))
+  if (chatsView.tool() !== 'all' && chatsView.tool() !== tool) chatsView.showTool('all')
   openFind({ chip: 'chats', clearQuery: true, focus: 'list' })
   findOpen.add(`chat:${key}`)
   forceRender()

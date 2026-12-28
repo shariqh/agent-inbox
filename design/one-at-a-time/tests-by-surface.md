@@ -137,7 +137,7 @@ DOM tests (`test/dom`):
 - `test/dom/later-dimming.test.ts`: `showInbox(`
 - `test/dom/later-review-tab.test.ts`: `.tab[data-tab=`
 - `test/dom/later-section.test.ts`: `.tab[data-tab=`, `tabCount(`, `showInbox(`
-- `test/dom/launcher-actions.test.ts`: `.tab[data-tab=`
+- `test/dom/launcher-actions.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/launcher-panel.test.ts`: `.tab[data-tab=`
 - `test/dom/launcher.test.ts`: `.tab[data-tab=`, `#tabs`, `#projectChip`
 - `test/dom/link-settings.test.ts`: `showInbox(`
@@ -437,7 +437,7 @@ DOM tests (`test/dom`):
 - `test/dom/later-review-tab.test.ts`: `.reply-input`, `answerInput(`
 - `test/dom/later-section.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/launch-ask-refusal.test.ts`: `.write-error`, `answerInput(`
-- `test/dom/launcher-actions.test.ts`: `data-press-control`
+- `test/dom/launcher-actions.test.ts`: `data-press-control`, `answerInput(`
 - `test/dom/mission-focus.test.ts`: `.reply-input`
 - `test/dom/mobile-card-hierarchy.test.ts`: `.opt-detail`, `.compare-toggle`
 - `test/dom/motion.test.ts`: `answerInput(`
@@ -680,7 +680,7 @@ DOM tests (`test/dom`):
 - `test/dom/later-section.test.ts`: `#setup`, `settings-group-`
 - `test/dom/launcher-actions.test.ts`: `#setup`, `.settings-row`
 - `test/dom/launcher-panel.test.ts`: `#gear`
-- `test/dom/launcher-settings.test.ts`: `#setup`, `settings-group-`, `.settings-row`, `.settings-fold`, `settings-section-`, `settings-heading-`
+- `test/dom/launcher-settings.test.ts`: `#setup`, `settings-group-`, `.settings-row`, `.settings-tab`, `.settings-fold`, `settings-section-`, `settings-heading-`
 - `test/dom/launcher.test.ts`: `#guideSheet`, `.guide-close`
 - `test/dom/motion.test.ts`: `#setup`
 - `test/dom/plan-grouping.test.ts`: `#setup`
@@ -869,6 +869,7 @@ DOM tests (`test/dom`):
 - `test/dom/guest-hub.test.ts`: `data-guest`
 - `test/dom/guide-sheet.test.ts`: `data-guest`
 - `test/dom/hub-strip.test.ts`: `#hubStrip`, `.hub-strip`, `.hub-strip-all`
+- `test/dom/launcher-actions.test.ts`: `#hubStrip`, `.hub-strip-all`
 - `test/dom/launcher-settings.test.ts`: `data-guest`
 - `test/dom/relay-project-label.test.ts`: `.mac-chip`
 - `test/dom/settings-views.test.ts`: `data-guest`

@@ -17,6 +17,11 @@ const block = (group, within, off, rows) =>
   })
 
 const DRIVE_OFF = '[data-state="unavailable"]'
+// B-4: an entry is not "in another state" while its own state is drawn without it. While Disconnect waits for its
+// confirm, Open the folder and Disconnect are not drawn; while Google asks to sign in again, Connect again is drawn
+// unless this build cannot sign in (a line takes its place) or Disconnect waits for its confirm
+const DRIVE_CONFIRMING = `${DRIVE_OFF}, [data-shared-focus="disconnect-confirm"]`
+const DRIVE_SIGN_IN_AGAIN = `${DRIVE_OFF}, [data-state="needs_reconnect"]`
 
 /** @type {readonly import('./settings-index.js').SettingEntry[]} */
 export const SETTINGS_INDEX = Object.freeze([
@@ -35,9 +40,15 @@ export const SETTINGS_INDEX = Object.freeze([
     ['connect', 'Connect Google Drive', '[data-shared-focus="connect"]', 'Google Drive is not connected', { text: 'Connect Google Drive' }],
     ['what', 'What is copied', '.shared-what', 'Google Drive is not connected'],
     ['cancel', 'Cancel', '[data-shared-focus="cancel"]', 'a sign-in is waiting'],
+  ]),
+  ...block('drive', '#shared-settings', DRIVE_SIGN_IN_AGAIN, [
     ['connect-again', 'Connect again', '[data-shared-focus="connect"]', 'Google asks you to sign in again', { text: 'Connect again' }],
+  ]),
+  ...block('drive', '#shared-settings', DRIVE_CONFIRMING, [
     ['open-folder', 'Open the folder', '.shared-account-row .shared-link', 'Google Drive is connected'],
     ['disconnect', 'Disconnect', '[data-shared-focus="disconnect"]', 'Google Drive is connected'],
+  ]),
+  ...block('drive', '#shared-settings', DRIVE_OFF, [
     ['projects', 'Projects', '.shared-projects', 'Google Drive is connected'],
   ]),
   ...block('drive', '#settings-group-drive', '#shared-settings[data-state="unavailable"]', [

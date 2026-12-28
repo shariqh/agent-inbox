@@ -216,6 +216,38 @@ describe('resolve and folded', () => {
     expect(folded(root, 'drive')).toEqual([])
   })
 
+  it('folded drops Open the folder and Disconnect while Disconnect waits for its confirm (B-4)', () => {
+    const drive = (body: string, state = 'connected') =>
+      '<div id="settings-group-drive">' +
+        `<section id="shared-settings" data-state="${state}"><p class="shared-intro" hidden></p><div class="shared-body">${body}<div class="shared-projects"></div></div>` +
+        '<details class="shared-what" hidden><summary>What is copied</summary></details></section>' +
+        '</div>'
+    const account = '<div class="settings-row shared-account-row"><p class="settings-row-label shared-account">Connected</p></div>'
+    const confirm = '<p>Disconnect Google Drive?</p><div class="shared-actions"><button data-shared-focus="disconnect-confirm">Disconnect</button><button data-shared-focus="keep">Keep connected</button></div>'
+    setup(drive(account + confirm))
+    expect(folded(root, 'drive').map((e) => e.id)).toEqual(['drive.connect', 'drive.what', 'drive.cancel', 'drive.connect-again', 'drive.mine'])
+    root.remove()
+    // the same wait while Google asks to sign in again
+    setup(drive('<p>Sign in again.</p>' + confirm, 'needs_reconnect'))
+    expect(folded(root, 'drive').map((e) => e.id)).not.toContain('drive.disconnect')
+    root.remove()
+    // without the confirm, Disconnect is drawn and Open the folder is named for the connected state
+    setup(drive('<p>Sign in again.</p><div class="shared-actions"><button data-shared-focus="connect">Connect again</button><button data-shared-focus="disconnect">Disconnect</button></div>', 'needs_reconnect'))
+    expect(folded(root, 'drive').map((e) => e.id)).toEqual(['drive.connect', 'drive.what', 'drive.cancel', 'drive.open-folder', 'drive.mine'])
+  })
+
+  it('folded never names Connect again while Google asks to sign in again, as on a build that cannot sign in (B-4)', () => {
+    setup(
+      '<div id="settings-group-drive">' +
+        '<section id="shared-settings" data-state="needs_reconnect"><p class="shared-intro" hidden></p><div class="shared-body">' +
+        '<p>This build can’t connect to Google Drive. The released Mac app can.</p>' +
+        '<div class="shared-actions"><button data-shared-focus="disconnect">Disconnect</button></div><div class="shared-projects"></div></div>' +
+        '<details class="shared-what" hidden><summary>What is copied</summary></details></section>' +
+        '</div>',
+    )
+    expect(folded(root, 'drive').map((e) => e.id)).toEqual(['drive.connect', 'drive.what', 'drive.cancel', 'drive.open-folder', 'drive.mine'])
+  })
+
   it('folded skips a block whose off matches inside within', () => {
     setup(
       '<div id="settings-group-macs"><section id="relay-settings">' +

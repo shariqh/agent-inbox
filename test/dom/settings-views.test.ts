@@ -196,6 +196,30 @@ describe('the settings index on the page and the folds (F6 to F8)', () => {
     expect(shown[0]!.closest('section.settings-group')!.id).toBe('settings-section-agents')
   })
 
+  it("Google Drive's fold names nothing of the state it is in (B-4)", async () => {
+    await bootApp(seed())
+    await openSettings()
+    const drive = document.getElementById('shared-settings')!
+    const body = drive.querySelector<HTMLElement>('.shared-body')!
+    const rows = () => [...fold('drive').querySelectorAll<HTMLElement>('.settings-fold-row')].map((row) => row.dataset.setting)
+    // drawn as shared-settings.js paints a connected Drive while Disconnect waits for its confirm
+    drive.dataset.state = 'connected'
+    body.innerHTML = '<div class="settings-row shared-account-row"><p class="settings-row-label shared-account">Connected</p></div>' +
+      '<p>Disconnect Google Drive?</p><div class="shared-actions"><button data-shared-focus="disconnect-confirm">Disconnect</button></div>' +
+      '<div class="shared-projects"></div>'
+    await settle()
+    expect(fold('drive').hidden).toBe(false)
+    expect(rows()).not.toContain('drive.open-folder')
+    expect(rows()).not.toContain('drive.disconnect')
+    // and as it paints Google asking to sign in again on a build that cannot sign in
+    drive.dataset.state = 'needs_reconnect'
+    body.innerHTML = '<p>This build can’t connect to Google Drive. The released Mac app can.</p>' +
+      '<div class="shared-actions"><button data-shared-focus="disconnect">Disconnect</button></div><div class="shared-projects"></div>'
+    await settle()
+    expect(rows()).toContain('drive.open-folder')
+    expect(rows()).not.toContain('drive.connect-again')
+  })
+
   it('asks for one fold paint per frame however many cards change', async () => {
     await bootApp(seed())
     await openSettings()

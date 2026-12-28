@@ -396,6 +396,46 @@ describe('an action and its target (C11)', () => {
     expect(posts(bridge).filter((url) => url.startsWith('/api/'))).toEqual([])
   })
 
+  it('a project archived while the leave question waits runs no Archive after Leave', async () => {
+    launchBridge()
+    const { db } = seed()
+    const bridge = await bootApp(db)
+    await pollTick()
+    await draftInNewSession()
+    await searchFor('Archive garden')
+    option('action:act-61:garden')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+    key(field(), { key: 'Enter' })
+    await settle()
+    expect(leaveAsked()).toBe(true)
+    closeProject(db, 'garden')
+    await changedPollTick(db)
+    expect(document.querySelector('#rail .rail-tab[data-project="garden"]')).toBeNull()
+    click(document.querySelector('#launcher button[data-leave="go"]'))
+    await settle()
+    expect(bridge.posts.filter((p) => p.url === '/api/projects/close')).toEqual([])
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('an agent gone from the picker while the leave question waits filters nothing after Leave', async () => {
+    launchBridge()
+    const { db } = seed()
+    await bootApp(db)
+    await pollTick()
+    const select = document.getElementById('agentSelect') as HTMLSelectElement
+    await draftInNewSession()
+    await searchFor('Filter by agent')
+    titled('Filter by agent: copilot')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+    key(field(), { key: 'Enter' })
+    await settle()
+    expect(leaveAsked()).toBe(true)
+    for (const o of [...select.options]) if (o.value === 'copilot') o.remove()
+    click(document.querySelector('#launcher button[data-leave="go"]'))
+    await settle()
+    // the picker keeps the choice it had, never a blank one
+    expect(select.value).toBe('')
+    expect(select.selectedIndex).toBe(0)
+  })
+
   it('a project archived elsewhere while the list is held runs no Archive at Enter', async () => {
     launchBridge()
     const { db } = seed()
@@ -665,6 +705,24 @@ describe('Settings and the app (C13, C14)', () => {
     expect(document.querySelector('dialog.launch-dialog')).not.toBeNull()
   })
 
+  it('New session switched off before Enter runs nothing and the launcher stays open', async () => {
+    const api = launchBridge()
+    const { db } = seed()
+    await bootApp(db)
+    await pollTick()
+    await searchFor('New session')
+    const row = option('action:act-34')
+    expect(row).not.toBeNull()
+    // the switch in Settings turned off, as a person turns it off there
+    api.available.mockImplementation(async () => ({ owned: true, enabled: false, available: false, canEnable: true }))
+    click(document.getElementById('launch-switch'))
+    await settle()
+    expect(api.setEnabled).toHaveBeenCalledWith(false)
+    await chooseNode(row, 'action:act-34')
+    expect(launcher()).not.toBeNull()
+    expect(document.querySelector('dialog.launch-dialog')).toBeNull()
+  })
+
   it('Show keys shows the key caps', async () => {
     const { db } = seed()
     await bootApp(db)
@@ -725,6 +783,19 @@ describe('agents and Macs (C15)', () => {
     expect(option('action:act-60:copilot')).toBeNull()
   })
 
+  it('an agent gone from the picker before Enter runs nothing and the launcher stays open', async () => {
+    const { db } = seed()
+    await bootApp(db)
+    const select = document.getElementById('agentSelect') as HTMLSelectElement
+    await searchFor('Filter by agent')
+    const row = titled('Filter by agent: copilot')
+    expect(row).not.toBeNull()
+    for (const o of [...select.options]) if (o.value === 'copilot') o.remove()
+    await chooseNode(row, 'Filter by agent: copilot')
+    expect(launcher()).not.toBeNull()
+    expect(select.selectedIndex).toBe(0)
+  })
+
   it('no Mac rows without the strip', async () => {
     const { db } = seed()
     await bootApp(db)
@@ -754,6 +825,18 @@ describe('agents and Macs (C15)', () => {
     expect(page.connect.show).toHaveBeenCalledTimes(1)
     expect(page.connect.show).toHaveBeenCalledWith(HUB)
     expect(document.activeElement).toBe(gear)
+  })
+
+  it('a Mac row the strip disables before Enter runs nothing and the launcher stays open', async () => {
+    const page = await bootStrip()
+    await searchFor('Show all Inboxes')
+    const row = option('action:act-65')
+    expect(row).not.toBeNull()
+    document.querySelector<HTMLButtonElement>('#hubStrip .hub-strip-all')!.disabled = true
+    page.connect.show.mockClear()
+    await chooseNode(row, 'action:act-65')
+    expect(launcher()).not.toBeNull()
+    expect(page.connect.show).not.toHaveBeenCalled()
   })
 
   /** The strip's page, with main's answers about studio's update (settings-connect.test.ts READY): studio can update. */

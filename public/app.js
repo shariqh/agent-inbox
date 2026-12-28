@@ -2916,8 +2916,12 @@ function landBack(from) {
 function runAction(action, { from = null } = {}) {
   const row = ACTIONS.find((candidate) => candidate.id === action.id)
   const t = launcherTargets
-  // the leave question over a New session or Continue dialog waits after the check; a poll can answer the ask meanwhile
-  if (!row || !t || askLeft(row, t)) return
+  // the leave question over a New session or Continue dialog waits after the check; a poll can take the target
+  // (an ask, a project, a control) meanwhile, so it is checked again
+  if (!row || !t || !actionStillThere(action)) {
+    landBack(from)
+    return
+  }
   const run = row.run
   switch (run.type) {
     case 'intent': {
@@ -3148,13 +3152,14 @@ function runPaletteAction(action, { from = null } = {}) {
       runAction(action, { from })
       return
     case 'mac':
-      void hubStrip?.show(action.to)
+      // checked again after a leave question, as runAction does
+      if (actionStillThere(action)) void hubStrip?.show(action.to)
       landBack(from)
       return
     case 'agent': {
       // the select's own change path (initAgentSelect), as a person's choice there runs it
       const select = document.getElementById('agentSelect')
-      if (select) {
+      if (select && actionStillThere(action)) {
         select.value = action.value
         select.dispatchEvent(new Event('change', { bubbles: true }))
       }

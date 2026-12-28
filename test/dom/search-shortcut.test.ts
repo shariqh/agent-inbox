@@ -232,9 +232,10 @@ describe('the launcher\'s keys', () => {
     expect(document.querySelector('dialog.launch-dialog')).not.toBeNull()
     expect(document.activeElement).toBe(prompt)
     expect(prompt.value).toBe('plant the beans')
+    // the second Escape reaches the dialog and closes it, as its Cancel does
     key(prompt, { key: 'Escape' })
     expect(launcher()).toBeNull()
-    click(buttonLabelled('Cancel', document.querySelector('dialog.launch-dialog') ?? document))
+    expect(document.querySelector('dialog.launch-dialog')).toBeNull()
     await settle()
 
     // a session panel

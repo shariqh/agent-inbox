@@ -430,6 +430,12 @@ describe('the layout rules', () => {
     expect(css).not.toMatch(/(?:^|\n)#setup\s*\{/)
   })
 
+  it("draws the heading's Guide link at normal weight, as the mockup, not the bold of other guide links (B-3)", () => {
+    expect(/\.settings-head \.guide-link\s*\{([^}]*)\}/.exec(css)![1]).toMatch(/font-weight:\s*400;?/)
+    // the general rule stays bold for the guide's own links
+    expect(/(?:^|\n)\.guide-link\s*\{([^}]*)\}/.exec(css)![1]).toMatch(/font-weight:\s*600/)
+  })
+
   it("gives a card a row's room above a first block and below a last block that are not rows (B-2)", () => {
     const top = /(\.settings-list > :first-child:not\([^{]*\))\s*\{\s*margin-top:\s*var\(--sp-14px\);?\s*\}/.exec(css)
     const foot = /(\.settings-list > :last-child:not\([^{]*\))\s*\{\s*margin-bottom:\s*var\(--sp-14px\);?\s*\}/.exec(css)

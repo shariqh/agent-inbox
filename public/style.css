@@ -3152,7 +3152,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .settings-heading { margin: 0; font-size: var(--fs-title); font-weight: 500; }
 /* a press on the index focuses the heading so Tab goes on into the group; it draws no ring, as the guide's title */
 .settings-heading:focus { outline: none; }
-.settings-head .guide-link { color: var(--app-muted); font-size: var(--fs-meta); text-decoration: underline; text-decoration-color: var(--app-edge); text-underline-offset: 3px; }
+.settings-head .guide-link { color: var(--app-muted); font-size: var(--fs-meta); font-weight: 400; text-decoration: underline; text-decoration-color: var(--app-edge); text-underline-offset: 3px; }
 .guide-button { width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 600; line-height: 1; cursor: pointer; }
 .guide-button:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
 .page-title-row { display: flex; min-width: 0; align-items: center; gap: var(--sp-2); }

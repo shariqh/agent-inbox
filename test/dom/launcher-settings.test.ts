@@ -231,6 +231,37 @@ describe('Enter opens Settings where the setting is', () => {
       .toBe('background: var(--app-raise); border-radius: var(--radius-small);')
   })
 
+  it('a setting whose block a bridge draws a frame late lands on its control, not the heading (ruling 18)', async () => {
+    await boot('this')
+    const block = document.querySelector<HTMLElement>('#settings-group-inbox .later-settings')!
+    const parent = block.parentElement!
+    const next = block.nextSibling
+    await searchFor('Later section for pinned and snoozed asks')
+    block.remove()
+    // drawn on the frame after Settings opens, as a card a bridge answers late
+    requestAnimationFrame(() => parent.insertBefore(block, next))
+    chooseNow(`setting:${idOf('Later section for pinned and snoozed asks')}`)
+    await vi.advanceTimersByTimeAsync(200)
+    const box = block.querySelector('input[type="checkbox"]')
+    expect(document.activeElement).toBe(box)
+    expect(box!.closest('.settings-row')!.classList.contains('settings-flash')).toBe(true)
+  })
+
+  it('Settings closed while a setting waits for its block lands nowhere in the closed Settings', async () => {
+    await boot('this')
+    document.querySelector('#settings-group-inbox .later-settings')!.remove()
+    await searchFor('Later section for pinned and snoozed asks')
+    chooseNow(`setting:${idOf('Later section for pinned and snoozed asks')}`)
+    expect(setup().hidden).toBe(false)
+    // the person closes Settings before the wait ends
+    key(document.activeElement, { key: 'Escape' })
+    expect(setup().hidden).toBe(true)
+    const before = document.activeElement
+    await vi.advanceTimersByTimeAsync(200)
+    expect(setup().contains(document.activeElement)).toBe(false)
+    expect(document.activeElement).toBe(before)
+  })
+
   it('a radio setting focuses its chosen radio', async () => {
     await boot('this')
     await searchFor('Appearance')

@@ -3080,6 +3080,8 @@ async function openSettingsAt(id) {
     paintSettingsFolds()
     if (folded(setup, entry.group).some((candidate) => candidate.id === id) && landOnFold(entry)) return true
     await nextFrame()
+    // Settings closed during the wait: nothing to land on
+    if (!settingsOpen()) return false
   }
   settingsGroups?.select(entry.group, { focus: true })
   return false

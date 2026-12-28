@@ -39,11 +39,24 @@ export function installRailTip({ rail, tip }) {
     shownFor = el
   }
 
+  const list = rail.querySelector('#rail')
+  // a mark #rail has scrolled out of view (a poll hands focus back to it where it is, R12): a tip
+  // beside it would stand over the places, beside nothing
+  const outOfView = (el) => {
+    if (!list?.contains(el)) return false
+    const box = list.getBoundingClientRect()
+    // a rail with no height has laid nothing out (as in a test document), so nothing is judged
+    if (!box.height) return false
+    const rect = el.getBoundingClientRect()
+    const middle = rect.top + rect.height / 2
+    return middle < box.top || middle > box.bottom
+  }
+
   const enter = (event) => {
     const el = tipped(rail, event.target)
     // a button whose popup is open (the Archived trigger) shows no tip: the popup sits where the
     // tip would, and already names what the button holds
-    if (el && el.getAttribute('aria-expanded') !== 'true') show(el)
+    if (el && el.getAttribute('aria-expanded') !== 'true' && !outOfView(el)) show(el)
     else hide()
   }
 
@@ -59,7 +72,7 @@ export function installRailTip({ rail, tip }) {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !tip.hidden) hide()
   }, true)
-  rail.querySelector('#rail')?.addEventListener('scroll', hide, { passive: true })
+  list?.addEventListener('scroll', hide, { passive: true })
 
   return { hide }
 }

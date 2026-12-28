@@ -117,3 +117,19 @@ it('never shows for a button whose popup is open, and shows again once it closes
   expect(tip.hidden).toBe(false)
   expect(tip.textContent).toBe('garden · 2 waiting')
 })
+
+it('shows no tip for a mark #rail has scrolled out of view, as when a poll hands focus back to it', () => {
+  installRailTip({ rail, tip })
+  const box = (top: number, height: number) => () => ({ top, bottom: top + height, height, left: 12, right: 52, width: 40, x: 12, y: top, toJSON: () => ({}) }) as DOMRect
+  list.getBoundingClientRect = box(200, 400)
+  // above the rail's box: the rail was scrolled down past it
+  garden.getBoundingClientRect = box(120, 40)
+  garden.focus()
+  expect(tip.hidden).toBe(true)
+  garden.blur()
+  // half shown at the rail's top: its middle is inside, so the tip stands beside what shows
+  garden.getBoundingClientRect = box(185, 40)
+  garden.focus()
+  expect(tip.hidden).toBe(false)
+  expect(tip.textContent).toBe('garden · 2 waiting')
+})

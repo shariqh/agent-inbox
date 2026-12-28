@@ -7431,6 +7431,9 @@ function railRowEl(e) {
   b.dataset.project = e.key
   b.setAttribute('role', 'tab')
   b.setAttribute('aria-selected', String(projectFilter === e.key))
+  // Y6: F's code sits at the mark's bottom right, off its letter, and a mark less than half shown in the
+  // scrolled rail gets none (key-hints.js)
+  b.setAttribute('data-key-hint-end', '')
   if (!e.total) b.classList.add('quiet')
   if (e.unknown) b.classList.add('unknown')
   // R8: the accessible name is the bare name, and what waits is said in its description.

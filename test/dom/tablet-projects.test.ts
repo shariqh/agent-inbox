@@ -566,6 +566,17 @@ describe.each([1000, 1440])('archived projects at %ipx', (width) => {
     expect(writes).toContain(120)
   })
 
+  it('asks for each mark\'s F code at its end, off its letter, and for no other rail control\'s (Y6)', async () => {
+    const d = open()
+    seedFifteen(d)
+    setViewport(width)
+    await bootApp(d)
+    const marks = [...document.querySelectorAll('#rail .rail-tab')]
+    expect(marks).toHaveLength(15)
+    for (const mark of marks) expect(mark.hasAttribute('data-key-hint-end'), mark.getAttribute('data-project')!).toBe(true)
+    expect([...document.querySelectorAll('[data-key-hint-end]')].filter((el) => !el.matches('#rail .rail-tab'))).toEqual([])
+  })
+
   it('hands focus back to a focused mark across a changed poll without scrolling the rail to it (R12)', async () => {
     const d = open()
     seedFifteen(d)

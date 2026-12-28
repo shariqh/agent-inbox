@@ -155,6 +155,10 @@ function visibilityReader(document) {
       // inheriting that row's clipping; a transformed containing block is different.
       if (['fixed', 'absolute'].includes(style.position)) escaping = style.position
     }
+    // A control marked data-key-hint-end (the rail's project marks) has its code at the bottom right of what
+    // shows, off the letter in its middle, and none while less than half of it shows: its code would leave the
+    // scroll box and land on a neighbour's
+    const atEnd = element.hasAttribute('data-key-hint-end')
     for (const box of element.getClientRects()) {
       if (![box.left, box.right, box.top, box.bottom].every(Number.isFinite)) continue
       const visible = {
@@ -166,6 +170,7 @@ function visibilityReader(document) {
         if (clip.y) { visible.top = Math.max(visible.top, clip.box.top); visible.bottom = Math.min(visible.bottom, clip.box.bottom) }
       }
       if (visible.right - visible.left < 1 || visible.bottom - visible.top < 1) continue
+      if (atEnd && ((visible.right - visible.left) * 2 < box.right - box.left || (visible.bottom - visible.top) * 2 < box.bottom - box.top)) continue
       const padX = Math.min(2, (visible.right - visible.left) / 2)
       const padY = Math.min(2, (visible.bottom - visible.top) / 2)
       const xs = [visible.left + padX, (visible.left + visible.right) / 2, visible.right - padX]
@@ -181,7 +186,7 @@ function visibilityReader(document) {
             }
             if (nestedAction) continue
           }
-          return { x, y }
+          return atEnd ? { x: visible.right, y: visible.bottom, end: true } : { x, y }
         }
       }
     }
@@ -325,8 +330,12 @@ export function createKeyHints({ getScope = () => globalThis.document, onChange 
     for (const { entry, box } of measurements) {
       const width = box.width || entry.code.length * 8 + 8
       const height = box.height || 20
-      const left = `${Math.max(screen.left, Math.min(entry.point.x - 2, screen.right - width))}px`
-      const top = `${Math.max(screen.top, Math.min(entry.point.y - 2, screen.bottom - height))}px`
+      // a code at a control's end starts 12 px inside its right edge and sits on its bottom; any other just
+      // above and left of its first visible point
+      const x = entry.point.end ? entry.point.x - 12 : entry.point.x - 2
+      const y = entry.point.end ? entry.point.y - height : entry.point.y - 2
+      const left = `${Math.max(screen.left, Math.min(x, screen.right - width))}px`
+      const top = `${Math.max(screen.top, Math.min(y, screen.bottom - height))}px`
       if (entry.badge.style.left !== left) entry.badge.style.left = left
       if (entry.badge.style.top !== top) entry.badge.style.top = top
     }

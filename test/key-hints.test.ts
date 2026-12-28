@@ -333,6 +333,56 @@ describe('operable targets only', () => {
   })
 })
 
+describe('a code at a control\'s end (data-key-hint-end, the rail\'s marks)', () => {
+  // A project mark is a 40 px disc button whose letter is its middle: a code at its top left lands on the
+  // letter. data-key-hint-end puts the code at the bottom right of what shows, starting 12 px inside the right
+  // edge, and gives none to a control less than half shown in its scroll box, whose code would leave the box
+  it('puts the code at the bottom right of a marked control and leaves other controls where they were', () => {
+    mount('<div id="rail" style="overflow-y:auto"><button id="mark" data-key-hint-end>g</button></div><button id="plain">Home</button>')
+    paint(element('#rail'), 0, 0, 64, 400)
+    paint(element('#mark'), 12, 100, 40, 40)
+    paint(element('#plain'), 12, 500, 40, 40)
+    start()
+    const at = (selector: string) => {
+      const index = [...document.querySelectorAll('button')].indexOf(element(selector))
+      const badge = badges().find((b) => b.dataset.code === codes()[index])!
+      return [parseFloat(badge.style.left), parseFloat(badge.style.top)]
+    }
+    expect(badges()).toHaveLength(2)
+    // the 28 x 20 code: its left 12 px inside the mark's right edge (52), its bottom on the mark's (140)
+    expect(at('#mark')).toEqual([40, 120])
+    // release 1's place: the first visible sample, less 2 px
+    expect(at('#plain')).toEqual([12, 500])
+  })
+
+  it('gives no code to a marked control less than half shown in its scroll box, and keeps a half-shown one\'s code inside', () => {
+    mount(`<div id="rail" style="overflow-y:auto">
+      <button id="cut-top" data-key-hint-end>a</button><button id="whole" data-key-hint-end>b</button>
+      <button id="half-foot" data-key-hint-end>c</button><button id="sliver" data-key-hint-end>d</button>
+      <button id="plain-sliver">e</button>
+    </div>`)
+    paint(element('#rail'), 0, 100, 64, 200)
+    paint(element('#cut-top'), 12, 85, 40, 40)
+    paint(element('#whole'), 12, 150, 40, 40)
+    paint(element('#half-foot'), 12, 276, 40, 40)
+    paint(element('#sliver'), 12, 290, 40, 40)
+    paint(element('#plain-sliver'), 12, 295, 40, 40)
+    start()
+    const placed = Object.fromEntries(badges().map((badge, index) => [codes()[index], [parseFloat(badge.style.left), parseFloat(badge.style.top)]]))
+    const codeOf = (id: string) => {
+      const order = ['cut-top', 'whole', 'half-foot', 'plain-sliver'].indexOf(id)
+      return order < 0 ? undefined : codes()[order]
+    }
+    // the sliver (10 px of 40) has no code; the control without the attribute keeps release 1's rule
+    expect(badges()).toHaveLength(4)
+    // 25 of 40 shown at the box's top: the code sits on what shows, its bottom on the mark's (125)
+    expect(placed[codeOf('cut-top')!]).toEqual([40, 105])
+    expect(placed[codeOf('whole')!]).toEqual([40, 170])
+    // 24 of 40 shown at the box's foot: the code's bottom on the box's (300), not the mark's (316)
+    expect(placed[codeOf('half-foot')!]).toEqual([40, 280])
+  })
+})
+
 describe('keyboard ownership', () => {
   it('edits prefixes, keeps full codes visible, and consumes Escape without dispatching an action', () => {
     mount(Array.from({ length: 28 }, (_, i) => `<button id="button-${i}">${i}</button>`).join(''))

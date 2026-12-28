@@ -183,9 +183,9 @@ scroll; the rail and the slot stay where they are, and the bar sticks to the top
 The rail runs, from top to bottom:
 
 1. The logo.
-2. The places, as icons named on hover and focus: Home, Plans, Find, and Agent cards only while
-   the mesh is on (Agent cards step 1). Home carries its pink count of the asks that need you,
-   Find a grey count of unread notes, and Plans no count.
+2. The places, as icons named on hover and focus: Home, Plans, Agents, Find, and Agent cards
+   only while the mesh is on (Agent cards step 1). Home carries its pink count of the asks that
+   need you, Find a grey count of unread notes, and Plans and Agents no count.
 3. The projects, as letters in one list that scrolls on its own when there are more than fit. A
    project is a disc with the first letter of its name. When another project in the rail starts
    with the same letter, each of them shows a second character, the next letter or digit of its
@@ -200,7 +200,10 @@ The rail runs, from top to bottom:
 The top bar has three cells: the title group (the page's name, the project chip while a project
 is chosen, and the agent menu), the "Go to or do anything" button that opens the launcher (⌘K,
 Ctrl K or /), and the notices on the right. In another Mac's view, the title names that Mac's
-Inbox in place of the page's name. The bottom slot holds Sessions on every page.
+Inbox in place of the page's name. The bottom slot holds the strip on every page: "N working",
+one item for each working session and each quiet one that is asking you, "+N working" for those
+that do not fit, then "N quiet", sessions on an older build and any Mac that is offline. Its
+count and "+N working" open Agents; an item opens its session's page.
 
 Home is the cold-launch view and the one place for asks: the focused action queue
 (Needs you) comes first, the opened ask in front beside it, then the lanes that monitor
@@ -229,9 +232,13 @@ Home is one page. The first viewport contains, top to bottom:
 - the **Quiet** lane: one table row per idle, quiet or parked session, with the folds at
   its end;
 - the **Plans in progress** lane: one row per active plan with open steps;
-- **Just landed**: recent outcomes;
-- **Today**: the activity ribbon of local agent-claim history, with explicit empty and
-  error states, last on the page.
+- **Just landed**: recent outcomes.
+
+**Agents** is its own place: a head with the page's name, a lead such as "3 working, 2 quiet on
+This Mac" and a Period control (24 hours, 7 days, 30 days), then Working and Quiet, the same
+lanes Home shows, then **Today**, the activity ribbon of local agent-claim history, with
+explicit empty and error states, last on the page. Everything on Agents follows the project and
+agent lens.
 
 The filters (All, Decisions, To do, Updates), Sort, Handoffs and Review queue rest out of
 sight behind **Filter**; an active filter or a sort other than the saved default keeps them
@@ -245,25 +252,25 @@ no focus and scrolling nothing; the person's ✕ or Esc keeps it closed until th
 ask again, come back to Home, or a new ask arrives when none was waiting. After the ask in
 front is resolved, dismissed, snoozed or pinned, the next one comes forward; an answered
 ask stays. While an ask is in front, the list and every lane sit in a column beside it;
-with nothing in front they use the full width. The ask and the session panel never show
-together: opening one closes the other, and closing the panel brings the ask back at once.
+with nothing in front they use the full width. A session opens as its own page in Agents, so
+the ask in front and a session never show together.
 While the page is in use (focus rests in the lanes, or the pointer is over the list or the
 lanes) the list keeps updating, and an ask waits to come forward until it no longer is, so
 nothing narrows under a control in use; an ask that replaces one that just left comes
-forward at once, since nothing beside it moves. Keys pressed in the lanes or the session
-panel, Esc included, never reach the list's selected ask. Below 1280px
+forward at once, since nothing beside it moves. Keys pressed in the lanes or on a session's
+page, Esc included, never reach the list's selected ask. Below 1280px
 nothing opens by itself: Home is one column, the list with its inline card or phone sheet,
 then the lanes.
 
-**One look for Home's sections.** Needs you, Working, Quiet, Plans in progress, Just landed
-and Today share one quiet heading and sit on the page itself, edge to edge; only what a
+**One look for Home's sections.** Needs you, Working, Quiet, Plans in progress and Just landed
+share one quiet heading and sit on the page itself, edge to edge; only what a
 section holds (an ask's row, a session's card) is boxed. Projects with working sessions sit
 side by side where there is room. When nothing waits, the list is one line, "Nothing needs
 you", with no count chips.
 
 A session card never shows an ask. A session that has asks carries a pink "Asking you · N"
 chip, which puts its first waiting ask in front. An ask in the list names its session
-("live · branch", or "session ended"). The session panel keeps its Asking you section, so
+("live · branch", or "session ended"). The session page keeps its Asking you section, so
 you can answer while reading that session's transcript.
 
 Every live session is in exactly one place: Working, Quiet or a fold. **Working** holds the
@@ -272,7 +279,7 @@ name, session count, at the group-head size). A card leads with one meta line (s
 agent, branch, time since its last call; a long time wraps under the agent and branch
 instead of squeezing the branch), then what the session is doing at the lead size,
 up to two lines, then its subagents and plan progress. Its first button is **Open**, the
-session panel; **Message** follows it. **Quiet** is a compact table: state, session (project
+session's page; **Message** follows it. **Quiet** is a compact table: state, session (project
 and agent), branch, last caption, since, and the state's main action (Open and Message for an
 idle session, Take over and Resume… for a parked one). Each row is one line, ending in an
 ellipsis, and when a message reaches the session is in Message's tooltip. The folds follow the
@@ -298,20 +305,22 @@ show, then one line, "All plans ›" ("All plans · N more ›" when more qualif
 Plans under the same lens. A row is one link-like control: a click or Enter opens that plan
 in Plans, as every other link to a plan does, and it holds no button and never answers. The
 lane's header carries no count. Empty, it says "No plan in this view has open steps." and
-keeps its place. **Just landed** and the **Today** ribbon follow it as full-width lanes,
-their content unchanged.
+keeps its place. **Just landed** follows it as a full-width lane, its content unchanged.
 
 Keyboard: Tab reaches the list of asks, then each lane in page order. In the list J/K and
 the arrow keys move between asks and Enter opens one; in each lane, Plans in progress
 included, they move between its cards or rows with one roving tab stop, never into the next
-lane, and Enter opens the session panel or the plan. G D is Home; G I focuses the first ask.
+lane, and Enter opens the session's page or the plan. G L opens Agents. G D is Home; G I
+focuses the first ask.
 
-The session panel: at 1280px and wider it opens beside Working and Quiet as a split. The
-lanes take the left column and reflow to it: Working to the card columns that fit, each
-Quiet row on two lines once the lanes are under 900px wide. The panel takes a 360–460px
-right column, stays in view under the top bar with its own scroll, and covers nothing.
-Opening or closing it keeps the card or row you opened where it was on screen, and closing
-gives the lanes their full width back. Below 1280px it opens inline under its card or row.
+The session page: a session opens as a page in Agents, in place of the Agents page, and the
+rail marks Agents. Its head row holds a back button that names the page it returns to, the
+project and branch, and at the right Copy attach command and "…", which holds the session's
+other actions. The heading is the session's task, on one line. Below, two columns: the asks,
+the message box and the transcript on the left; the plan, a short facts list, outcomes and
+links on the right; one column at 1180px and narrower. The back button and Esc return to the
+page it was opened from, scrolled where it was, with focus on what opened it. The page reads
+every session, whatever the lens.
 
 Every summary is a working entry point into an existing view. Home's lane data never
 enters the attention predicate, badge count, or alert system.
@@ -339,7 +348,7 @@ DOM but becomes a full-viewport fixed surface. It has:
 - one primary scroll body;
 - a bounded response footer;
 - 2–4 direct options;
-- each option's detail in full under it, never cut (only the compact session panel keeps **Compare options**);
+- each option's detail in full under it, never cut (only the compact session page keeps **Compare options**);
 - secondary snooze/clarify/decline actions behind **More**.
 
 A wide window's inspector is as tall as its content and grows to the window's
@@ -363,10 +372,9 @@ reachable by focus. Main's answer, a refusal or a notice, goes in one quiet line
 controls.
 
 A chat a session of this app holds (running, parked, or stopped with its session) offers
-**Show session** in place of Continue here…, which opens that session's panel on the
-Dashboard; Copy resume and Resume are off beside it ("This chat has a session here: use Show
-session, then Take over."). While that session runs, the Live cell reads "Live · here" in
-ink2. The session panel of a continued chat says "Continued from a Copilot chat
+**Show session** in place of Continue here…, which opens that session's page; Copy resume and
+Resume are off beside it ("This chat has a session here: use Show session, then Take over."). While that session runs, the Live cell reads "Live · here" in
+ink2. The session page of a continued chat says "Continued from a Copilot chat
 (1a2b3c4d)", linked to Find's Chats chip.
 
 The **Continue in Agent Inbox** dialog is New session's dialog in miniature: the chat's title
@@ -384,27 +392,21 @@ with the message kept. Escape and Cancel close it and return focus to the row's 
   layout: a narrow window keeps the side rail.
 - **1280px and wider:** the page keeps 32px sides; the ask in
   front at the right, resizable (640px by default), the list and the lanes beside it only while
-  an ask is in front; with the session panel closed, Working cards three a row
-  at 1440px and two at 1280px; an open session panel splits the lanes: lanes left,
-  panel right, nothing covered, with one Working card a row beside it up to about
-  1485px wide and two above, and each Quiet row on two lines. Plans in progress,
-  Just landed and the Today ribbon span the page: a plan row on one line, Just
-  landed four across.
+  an ask is in front; Working cards three a row at 1440px and two at 1280px. Plans in progress
+  and Just landed span the page: a plan row on one line, Just landed four across.
 - **1180px and narrower:** the top bar tightens: smaller sides and gaps, a 300px launcher button,
   and notices of at most 240px.
 - **900 to 1279px:** the page keeps 16px sides; inline queue detail, nothing opens by itself;
-  two Working cards a row, and the session panel inline under
-  its card or Quiet row.
+  two Working cards a row.
 - **Below 900px:** the top bar takes two rows, 100px in all: the title group and the notices on
   the first, the launcher button at full width on the second.
 - **620 to 899px:** stacked regions, one Working card a row, reflowed metadata, and each Quiet row on two lines with no header
-  (keyed on the lanes' own width, so also beside an open session panel);
+  (keyed on the lanes' own width);
   a plan row on two lines, Just landed two across.
 - **Below 620px:** Home is single-column; a plan row stacks, Just landed is one across.
 - **440px and below:** full-viewport action card. Verify at 320px, 375px, and
   430px.
-- **Every width:** the Today ribbon is Home's last lane, as wide as the lanes are (the column
-  beside an ask in front on a wide window, the full width otherwise).
+- **Every width:** the Today ribbon is the last lane on Agents, as wide as the page.
 
 Responsive design reflows meaning. It never removes ownership, attention, actions,
 outcomes, or global counts.

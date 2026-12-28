@@ -97,6 +97,38 @@ function namesIn(selector: string): { ids: string[]; classes: string[]; data: Ar
   }
 }
 
+// The words besides the label a person may type, by entry id: a second copy, so a change is a deliberate edit in two places.
+const KEYWORDS: Record<string, string[]> = {
+  'general.appearance': ['theme', 'dark', 'light', 'system'],
+  'general.motion': ['calm', 'animation'],
+  'general.copy': ['clipboard'],
+  'general.count-tokens': ['tokens', 'usage'],
+  'inbox.order': ['sort', 'priority', 'newest', 'oldest'],
+  'inbox.later': ['pin', 'snooze'],
+  'inbox.group-plans': ['parent issue', 'github'],
+  'drive.connect': ['sign in', 'google'],
+  'drive.connect-again': ['sign in', 'google'],
+  'drive.disconnect': ['sign out'],
+  'files.web': ['links', 'browser'],
+  'files.markdown': ['md'],
+  'files.add-type': ['file type', 'extension'],
+  'files.terminal': ['shell'],
+  'macs.share': ['sharing', 'remote'],
+  'macs.login': ['startup'],
+  'macs.add-mac': ['pair'],
+  'macs.add-guest': ['share', 'guest'],
+  'macs.connect': ['remote'],
+  'macs.update': ['update'],
+  'macs.relay-key': ['connector'],
+  'agents.setup': ['install', 'claude code', 'copilot', 'opencode'],
+  'agents.start-sessions': ['launch', 'new session'],
+  'agents.worktree': ['folder'],
+  'updates.check': ['update', 'version'],
+  'updates.automatic': ['update'],
+  'updates.download': ['update'],
+  'updates.install': ['update', 'restart'],
+}
+
 /** The names in `selector` the drawing code does not hold. */
 function missing(selector: string): string[] {
   const { ids, classes, data } = namesIn(selector)
@@ -143,6 +175,29 @@ describe('SETTINGS_INDEX', () => {
         expect(missing(e.within), `${e.id} within ${e.within}`).toEqual([])
       }
     }
+  })
+
+  it('every entry is weak exactly when it shows only in some state', () => {
+    for (const e of SETTINGS_INDEX) expect(e.weak, e.id).toBe(e.when !== null)
+  })
+
+  it('keywords are lower-case words, and only these', () => {
+    for (const e of SETTINGS_INDEX) {
+      expect(Array.isArray(e.keywords), `${e.id} keywords`).toBe(true)
+      expect(Object.isFrozen(e.keywords), `${e.id} keywords are frozen`).toBe(true)
+      for (const word of e.keywords) {
+        expect(word, `${e.id} keyword`).toBe(word.trim().toLowerCase())
+        expect(word.length, `${e.id} keyword is not empty`).toBeGreaterThan(0)
+      }
+    }
+    const withKeywords = Object.fromEntries(SETTINGS_INDEX.filter((e) => e.keywords.length > 0).map((e) => [e.id, [...e.keywords]]))
+    expect(withKeywords).toEqual(KEYWORDS)
+    expect(Object.keys(withKeywords)).toHaveLength(28)
+  })
+
+  it('keywords name ids that exist', () => {
+    const ids = new Set(SETTINGS_INDEX.map((e) => e.id))
+    for (const id of Object.keys(KEYWORDS)) expect(ids.has(id), id).toBe(true)
   })
 })
 

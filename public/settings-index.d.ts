@@ -17,6 +17,10 @@ export interface SettingEntry {
   off?: string
   /** The trimmed text the match must have, where one selector serves two controls. */
   text?: string
+  /** Words besides the label a person may type to find it. */
+  keywords: readonly string[]
+  /** Shows only in some state, so it ranks below a setting always drawn. */
+  weak: boolean
 }
 
 export const SETTINGS_INDEX: readonly SettingEntry[]

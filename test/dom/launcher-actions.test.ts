@@ -124,7 +124,7 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0
 function chat(n: number, over: Partial<ChatEntry> = {}): ChatEntry {
   return {
     id: uuid(n), tool: 'copilot', title: `Chat ${n}`, titleAuto: false, project: 'garden',
-    cwd: '/Users/tester/dev/garden', branch: 'main', createdAt: new Date(T0 - 600 * 60_000).toISOString(),
+    cwd: '/work/garden', branch: 'main', createdAt: new Date(T0 - 600 * 60_000).toISOString(),
     lastActiveAt: new Date(T0 - n * 60_000).toISOString(), live: false, pr: null, hidden: [], ...over,
   }
 }

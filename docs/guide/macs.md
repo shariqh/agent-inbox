@@ -18,7 +18,8 @@ Do this on the Mac that holds the Inbox. Both Macs need Tailscale installed and 
 1. On the Mac you are using, open Settings, choose **Macs** and press **Connect to another Mac**.
 2. Enter the other Mac’s address and code, then press **Connect**.
 3. Press **Show its Inbox** to view it. A strip across the top says whose Inbox you are viewing.
-4. Press **Disconnect** to stop using it, then **Disconnect** again to confirm. Press **Keep** to stay connected.
+4. Press **Show all Inboxes** to see this Mac’s Inbox and the other Mac’s together.
+5. Press **Disconnect** to stop using it, then **Disconnect** again to confirm. Press **Keep** to stay connected.
 
 While another Mac’s Inbox is showing, Settings lists only General, Inbox and Google Drive. Sharing, pairing and the relay are set on the Mac that holds the Inbox.
 
@@ -35,6 +36,15 @@ While another Mac’s Inbox is showing, Settings lists only General, Inbox and G
 3. Choose the projects they can see and press **Next**. Read the line first: Someone else’s Mac sees only the projects you pick. Their answers reach your agents in those projects, and those agents can still do anything on this Mac.
 4. Give them the address and the code. They connect the same way as above.
 5. To change what they see later, press **Change projects** beside their name.
+6. To change the name they see for you, type it in **Your name** and press **Save**.
+
+On their Mac, each project you share has a row that says **Your project that joins it**, where they choose which of their own projects joins it.
+
+## Answer a line about sharing
+
+1. If a line says the sharing settings file can be read by others, press **Make it private**. Sharing turns off, and paired Macs may be removed; add them again with **Add a Mac** when you turn sharing back on.
+2. If a line says the sharing settings were changed outside Agent Inbox and you made that change, press **Looks right**.
+3. If turning sharing on says it would remove your paired Macs, press **Switch on and remove them**, or **Switch on and remove it** for one Mac. Then add each Mac again with **Add a Mac**.
 
 ## Open a session’s desk on another Mac
 
@@ -54,6 +64,8 @@ While another Mac’s Inbox is showing, Settings lists only General, Inbox and G
 3. Press **Copy** beside **This Inbox’s key** and give the key to whoever runs the relay.
 4. When the state says Connected, give the connection a label, press **Create connector key**, and copy the address and key it shows. They are shown once.
 5. In claude.ai, open Customize, then Connectors, then Add custom connector, and paste them. Press **Done** here when you have finished.
+
+To stop using the relay, press **Turn off**.
 
 ## What you should see
 

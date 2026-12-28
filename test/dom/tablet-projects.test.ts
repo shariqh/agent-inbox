@@ -566,6 +566,39 @@ describe.each([1000, 1440])('archived projects at %ipx', (width) => {
     expect(writes).toContain(120)
   })
 
+  it('hands focus back to a focused mark across a changed poll without scrolling the rail to it (R12)', async () => {
+    const d = open()
+    seedFifteen(d)
+    setViewport(width)
+    await bootApp(d)
+    projectTab('garden')!.focus()
+    expect(document.activeElement).toBe(projectTab('garden'))
+    // jsdom lays nothing out, so a scroll is seen only in the calls that would make one
+    const scrolled: Element[] = []
+    const focused: Array<{ el: Element; options: FocusOptions | undefined }> = []
+    const realFocus = HTMLElement.prototype.focus
+    const scrollSpy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this)
+    })
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      focused.push({ el: this, options })
+      realFocus.call(this, options)
+    })
+    try {
+      advanceClock()
+      question(d, 'kitchen')
+      await changedPollTick(d)
+      expect(scrolled.filter((el) => el.matches('#rail .rail-tab'))).toEqual([])
+      const marks = focused.filter(({ el }) => el.matches('#rail .rail-tab'))
+      expect(marks.length).toBeGreaterThan(0)
+      for (const { options } of marks) expect(options).toEqual({ preventScroll: true })
+      expect(document.activeElement).toBe(projectTab('garden'))
+    } finally {
+      scrollSpy.mockRestore()
+      focusSpy.mockRestore()
+    }
+  })
+
   it('the chip clears the filter and focuses the mark', async () => {
     const d = open()
     question(d, 'garden')

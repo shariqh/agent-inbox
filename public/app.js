@@ -7506,12 +7506,18 @@ function projectControlIsOperable(target) {
   return true
 }
 
-function promoteProjectTab(selector) {
+// scroll: false is for a rebuild handing focus back to the mark that had it, which keeps the
+// rail where the person scrolled it (R12); a landing (G O, the chip, archive, reopen) scrolls
+function promoteProjectTab(selector, { scroll = true } = {}) {
   const target = document.querySelector(selector)
   if (!projectTabIsOperable(target)) return false
   if (!target) return false
   for (const tab of document.querySelectorAll('#rail .rail-tab')) tab.tabIndex = -1
   target.tabIndex = 0
+  if (!scroll) {
+    target.focus({ preventScroll: true })
+    return true
+  }
   target.focus()
   // focus() does not scroll when the mark already has focus, so the rail is brought back to it
   target.scrollIntoView?.({ block: 'nearest' })
@@ -7637,7 +7643,8 @@ function restoreProjectFocus(state) {
   }
   if ((state.kind === 'tab' || state.kind === 'reopen' || state.kind === 'peek')
     && target?.classList.contains('rail-tab')) {
-    if (!promoteProjectTab(`#rail .rail-tab[data-project="${project}"]`)) {
+    // the mark that had focus gets it back where it is; a reopen or a peek lands on its mark
+    if (!promoteProjectTab(`#rail .rail-tab[data-project="${project}"]`, { scroll: state.kind !== 'tab' })) {
       focusProjectFallback(state.project, { preferArchived: closedSet().has(state.project) })
     }
     return
@@ -7646,7 +7653,8 @@ function restoreProjectFocus(state) {
     focusProjectFallback(state.project, { preferArchived: closedSet().has(state.project) })
     return
   }
-  target.focus()
+  // the selected mark's cross that had focus keeps the rail where it was scrolled too (R12)
+  target.focus(state.kind === 'archive' ? { preventScroll: true } : undefined)
 }
 
 // The popover is drawn from the entries renderRail last drew, right after its trigger, and

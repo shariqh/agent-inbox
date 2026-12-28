@@ -57,6 +57,7 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:adoptChatRequests', 'session-start and prompt-submit move a resumed chat’s requests to its new session (PR 3, spec §3.8)'],
   ['store.ts:listRequests', 'GET /api/requests serves it (PR 4, spec §3.7)'],
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
+  ['sessions.js:stripModel', 'release 5: public/app.js renderAgentStrip calls it (task B4)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is

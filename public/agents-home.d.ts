@@ -83,7 +83,7 @@ export const QUIET_EMPTY: string
 export const READING: string
 
 export function installAgentsHome(deps: AgentsHomeDeps): {
-  /** the Working and Quiet lanes in one wrapper, made once; renderDashboard mounts it in the Dashboard grid */
+  /** the Working and Quiet lanes in one wrapper, made once; placeLanes moves it into Home's or Agents' .lanes-slot */
   element(): HTMLElement
   paint(host: Element, input: AgentsHomeInput): void
   /** repaints the cards from the last paint's input (a closed panel's draft shows on its card at once) */

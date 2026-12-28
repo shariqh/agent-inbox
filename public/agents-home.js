@@ -14,9 +14,10 @@
 // rail or the dock. It fetches nothing and runs no timer; a working card pulses
 // once on a new call, through the page's one-shot (#304). Agent text reaches
 // the DOM only through textContent. Painted from app.js's
-// renderDashboardAmbient, so from both render entries. (The mesh's agent cards
+// renderDashboardAmbient, so from both render entries. It is mounted in Home's
+// or Agents' `.lanes-slot` (release 5, A3). (The mesh's agent cards
 // moved to the Agent cards tab in Agent cards step 1: public/mesh-section.js.)
-import { groupCards, laneCounts, laneOf, messageHint, sessionCards, splitLanes } from './sessions.js'
+import { cardForAsk as cardWithAsk, cardForKey, groupCards, laneCounts, laneOf, messageHint, sessionCards, splitLanes } from './sessions.js'
 import { deliveryState } from './messages.js'
 import { forgettable } from './launches.js'
 import { pinLaneOrder, planBarLabel, planSegments, tracePath } from './lanes.js'
@@ -374,7 +375,7 @@ export function installAgentsHome(deps) {
     const app = deps.launches?.()?.terminalName?.() ?? 'Terminal'
     const named = (label) => (app === 'Terminal' ? '' : `${label} (${app})`)
     const session = card.session
-    if (open && (card.base === 'working' || card.base === 'idle')) out.push(['open', 'Open', 'Open this session’s panel'])
+    if (open && (card.base === 'working' || card.base === 'idle')) out.push(['open', 'Open', 'Open this session’s page'])
     const message = () => {
       if (!session || deliveryState(card.row).state === 'none') return
       const draft = deps.hasDraft?.(session) === true
@@ -694,12 +695,12 @@ export function installAgentsHome(deps) {
   }
 
   /**
-   * @param {Element} host `#dashboard .dashboard`, once its grid is mounted
+   * @param {Element} host `host` is kept for the call site until release 5's B2; the lanes paint their own element wherever `placeLanes` put it
    * @param {import('./agents-home.js').AgentsHomeInput} input
    */
   function paint(host, input) {
     last = { host, input }
-    const home = host?.querySelector('.dashboard-grid .agents-home')
+    const home = mounted
     if (!home) return
     const workingLane = home.querySelector('.working-lane')
     const quietLane = home.querySelector('.quiet-lane')
@@ -875,15 +876,12 @@ export function installAgentsHome(deps) {
 
   /** The card holding an ask, by its id (every attention entry is on exactly one card). */
   function cardForAsk(id) {
-    for (const card of byId.values()) if (card.asks.some((entry) => askId(entry) === id)) return card
-    return null
+    return cardWithAsk([...byId.values()], id)
   }
 
   /** The card a session panel key names: a card id, a live session, or a session a launch remembers. */
   function cardFor(key) {
-    if (!key) return null
-    const cards = [...byId.values()]
-    return byId.get(key) ?? cards.find((card) => card.session === key) ?? cards.find((card) => card.sessions.includes(key)) ?? null
+    return cardForKey([...byId.values()], key)
   }
 
   let mounted = null

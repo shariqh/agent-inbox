@@ -393,6 +393,60 @@ export function laneCounts(cards) {
 }
 
 /**
+ * Release 5 (T3): the strip's model. Its items are the Working cards and the
+ * Quiet cards with an open ask, in the cards' order; `working` counts the
+ * Working cards and `quiet` the Quiet cards without an ask.
+ * @param {any[]} cards
+ */
+export function stripModel(cards) {
+  const items = []
+  let working = 0
+  let quiet = 0
+  for (const card of cards) {
+    const lane = laneOf(card)
+    if (!lane) continue
+    const asking = card.asks.length > 0
+    if (lane === 'working') working += 1
+    else if (!asking) {
+      quiet += 1
+      continue
+    }
+    items.push({
+      key: card.launch ? card.id : card.session,
+      project: card.project,
+      doing: card.line,
+      mac: card.row ? macOf(card.row) : 'this',
+      lastCallAt: card.lastCallAt,
+      asking,
+      working: lane === 'working',
+    })
+  }
+  return { items, working, quiet }
+}
+
+/**
+ * Release 5: agents-home's lookups, moved so the session page can read every card.
+ * The card a session page key names: a card id, a live session, or a session a launch remembers.
+ * @param {any[]} cards
+ * @param {string | null | undefined} key
+ */
+export function cardForKey(cards, key) {
+  if (!key) return null
+  return cards.find((card) => card.id === key) ?? cards.find((card) => card.session === key) ?? cards.find((card) => card.sessions.includes(key)) ?? null
+}
+
+/**
+ * Release 5: agents-home's lookups, moved so the session page can read every card.
+ * The card holding an ask, by its id: a row's `row.id`, else the item's `item.id`.
+ * @param {any[]} cards
+ * @param {string} id
+ */
+export function cardForAsk(cards, id) {
+  const askId = (entry) => (entry?.kind === 'row' ? entry.row?.id : entry?.item?.id) ?? null
+  return cards.find((card) => card.asks.some((entry) => askId(entry) === id)) ?? null
+}
+
+/**
  * The Working lane's project groups, keeping the order the cards come in: a
  * group sits where its first card does (the lane pins that order, §3.3).
  * @param {any[]} cards

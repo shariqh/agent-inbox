@@ -97,6 +97,8 @@ describe('the Agents home (#454)', () => {
       ['demo', ['session:c2']],
     ])
     expect(quietRows()).toEqual(['session:k2'])
+    // release 5 (S10): a card's Open opens the session's page
+    expect(card('session:k1')?.querySelector<HTMLElement>('[data-ah-action="open"]')?.title).toBe('Open this session’s page')
     // no filter, group-by or count beside a heading
     expect([document.querySelectorAll('#dashboard .working-lane .ah-cards [data-session-card]').length, document.querySelectorAll('#dashboard .quiet-lane .qt-rows [data-session-card]').length]).toEqual([3, 1])
     expect(document.querySelector('.agents-home [data-ah-filter], .agents-home .ah-count, .agents-home .ah-group-by')).toBeNull()

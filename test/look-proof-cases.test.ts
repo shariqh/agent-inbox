@@ -327,6 +327,21 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see, press or hover of .answered in view this-mac, other-mac, guest'])
   })
 
+  it('accepts a scroll step and refuses one with no selector or a dy that is 0 or not whole', () => {
+    const c = base()
+    c.steps = [{ do: 'scroll', dy: 40 }, { do: 'scroll', selector: '#rail', dy: 0 }, { do: 'scroll', selector: '#rail', dy: 1.5 }, { do: 'scroll', selector: '#rail', dy: -40 }]
+    expect(validateCase(c)).toEqual(['step 1: scroll needs a selector',
+      'step 2: scroll needs a whole number of pixels in dy, not 0', 'step 3: scroll needs a whole number of pixels in dy, not 0'])
+  })
+
+  it('takes a scroll as the earlier check a gone needs, and as putting the pointer back at rest', () => {
+    const c = base()
+    c.pairs = [{ a: '.p1', b: '.p2', normal: 10, simulated: 6 }]
+    c.steps = [{ do: 'hover', selector: '.tab' }, { do: 'scroll', selector: '#rail', dy: 40 }, { do: 'gone', selector: '#rail' },
+      { do: 'measure', scope: 'body', checks: ['cvd'] }]
+    expect(validateCase(c)).toEqual([])
+  })
+
   it('does not take a count, or a see of another selector, for the earlier step', () => {
     const c = base()
     c.steps.push({ do: 'count', selector: '.answered', equals: 1 }, { do: 'see', selector: '.answered ' }, { do: 'gone', selector: '.answered' })

@@ -56,7 +56,13 @@ export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean
 /** `ok` only when the pointer is on the element's centre and the page says it is `:hover`; a missing element is not moved to, a covered one is. */
 export type HoverStepResult = { ok: boolean; problems: string[]; hit: boolean; hovered: boolean }
 
-/** What a step handler gets. `hovering` is the selector the real pointer was last moved to, or null after a press. */
+/**
+ * `ok` only when the wheel moved the scroller's `scrollTop`. `scroller` is `document` or a path of up to four
+ * segments, as a control's; `before` is its `scrollTop` at the aim, `after` where it settled (null when it was not read).
+ */
+export type ScrollStepResult = { ok: boolean; problems: string[]; hit: boolean; scroller: string | null; before: number | null; after: number | null }
+
+/** What a step handler gets. `hovering` is the selector the real pointer was last moved to, or null after a press or a scroll. */
 export type StepContext = {
   page: Page
   marker: string
@@ -81,6 +87,8 @@ export function emulateMedia(page: Page, combo: Combo): Promise<void>
 export function pickViewerPage(list: unknown, viewerPort: number): { id: string; webSocketDebuggerUrl: string } | undefined
 export function pressStep(page: Page, selector: string): Promise<PressStepResult>
 export function hoverStep(page: Page, selector: string): Promise<HoverStepResult>
+/** One real mouse wheel of `dy` CSS px (down when positive) at the centre of the element's part in the window, then the pointer at rest. */
+export function scrollStep(page: Page, selector: string, dy: number): Promise<ScrollStepResult>
 /** The step handlers by `do`, exported for tests only. */
 export const STEPS: Readonly<Record<string, (step: Step, ctx: StepContext) => Promise<{ problems: string[]; [measured: string]: unknown }>>>
 /** The seeded ids an /api/items answer (needsYou and notes by project, and done) does not list, in order. */

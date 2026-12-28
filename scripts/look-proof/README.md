@@ -67,18 +67,32 @@ whose box or text passes that edge farthest (for text, the element holding it), 
 nothing passes or the axis was judged by size alone.
 
 The overlap check reports two controls only when both can be hit across the place where their boxes
-cross. A control that a sticky or fixed bar is drawn over there is hidden, not overlapped, but only
-once something under the bar has scrolled: a sticky bar at rest on a page nothing scrolled, a layer
-that paints nothing (transparent or `opacity: 0`) and a fixed control such as a floating button do
-not count as a bar. A bar counts only through its own paint: what a control inside it paints, or
+cross. A control that a bar is drawn over there is hidden, not overlapped, but only while a person
+could see it some other way. Under a sticky bar, that is once something under the bar has scrolled,
+something that holds the bar: a sticky bar at rest on a page nothing scrolled does not count. Under a
+fixed bar, that is while a scroll can still bring the control whole into the band between that bar
+and the nearest other bar across the control's width that paints its own background (or the
+window's edge): one box the control sits in, or the page, has that much left to scroll up or down,
+at rest or after a scroll. A box other than the page shows the control only inside the part of its
+own padding box that the boxes around it show, so only the part of the band inside that counts, and
+the scroll must bring all of the control clear, even a part that box itself cuts off. A control no
+scroll brings whole into that band, at the page's end, inside another fixed panel, in a box shown
+too little beside the bar or too near the end of what its box can scroll, is an overlap. A layer that paints nothing (transparent or `opacity: 0`)
+and a fixed control such as a floating button do not count as a bar. A bar counts only through its own paint: what a control inside it paints, or
 anything inside that control, does not count. So a fixed wrapper with no background around a
 floating button is not a bar, and a control scrolled under that button is still an overlap. Two
 controls drawn over each other in one layer or one bar still overlap, and so does a control that a
-bar covers only in part, where the crossing is not wholly under the bar. The live tests `skips a
-control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each
-other`, `counts a clip where content passes the edge of a box that cuts nothing, and not a handle
-or a drawn line` and `reports a control scrolled under a floating button whose wrapper paints
-nothing, and not one under a bar that paints itself` check these rules on small pages.
+bar covers only in part, where the crossing is not wholly under the bar. A control counts only by
+the part its scroll boxes show: an ancestor whose overflow on an axis is not `visible` cuts it
+there, and a control cut away entirely is not a control. An absolutely positioned control is cut
+only by boxes on its containing-block chain; nothing above a fixed box cuts it. The live tests
+`skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over
+each other`, `counts a clip where content passes the edge of a box that cuts nothing, and not a
+handle or a drawn line`, `reports a control scrolled under a floating button whose wrapper paints
+nothing, and not one under a bar that paints itself`, `skips a control its scroll box clips
+out, and still reports two controls drawn over each other inside it` and `skips a control under a
+fixed foot while the page can still scroll it clear, and still reports one stuck under it or inside
+a fixed panel` check these rules on small pages.
 
 ## A press on a label
 
@@ -695,7 +709,9 @@ what to look at and why the tool cannot.
     through, and nothing under it can be pressed through it. Look the same way at fixed panels, which
     never scroll clear: the ask in front at 1440x900 and the guide sheet, that no control of the page
     lies under them where a person cannot scroll it free. Why not the tool: a control under a sticky
-    or fixed bar, once the page scrolled, is hidden, so the overlap check no longer reports it.
+    bar once the page scrolled, or under a fixed bar while a scroll can still bring it whole clear of
+    that bar and the bars beside it, is hidden; the tool reports one no scroll frees, but whether a
+    bar is opaque, and a control freed only sideways, are by eye.
 16. **Content that passes only the top or the left edge of a box, and ink outside its text's
     rect**: a person looks at tight buttons, tags and counts with capitals, accents and italics. Why
     not the tool: a box's scroll size does not count what lies above or to the left of it, so a box
@@ -875,7 +891,7 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `mesh` (turns the mesh on, once per case: it writes `mesh.json` naming one agent with no
   address, which the viewer marks invalid and never contacts, and waits up to 10 seconds for the
   viewer to read it).
-- `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `key`, `type`, `blur`, `wait` (for polls), `picture`,
+- `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
@@ -896,10 +912,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
   check that could measure no text (or no declared mark), a colours check that could read no colour
   (none found, or every one it found unmeasured), or an overlap check with no control.
-  A `gone` step needs an earlier `see`, `press` or `hover` of the same selector, in each view it runs in,
+  A `see` of a selector ending `:focus` matches the focused element: the tool turns on Chrome's focus emulation.
+  A `gone` step needs an earlier `see`, `press`, `hover` or `scroll` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.
   A step with `sizes` (`1440x900`, `1000x700`, or both) runs only at those sizes, inside `during` too, as a step
-  with `views` runs only in those views; it does not count as a `see`, `press` or `hover` for a later `gone`.
+  with `views` runs only in those views; it does not count as a `see`, `press`, `hover` or `scroll` for a later `gone`.
   A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
   only in those views: `home-today` checks `html[data-guest]` in guest only and the sidebar's
   "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,

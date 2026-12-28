@@ -37,7 +37,7 @@ import {
   boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
   offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
-import { hoverStep, pressStep, type Report } from '../scripts/look-proof/proof.mjs'
+import { hoverStep, pressStep, scrollStep, STEPS, type Report } from '../scripts/look-proof/proof.mjs'
 import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -435,9 +435,9 @@ async function proveCase(name: string, view: View): Promise<void> {
   expect(report.pids.length).toBeGreaterThanOrEqual(isPage ? 1 : 4)
   await waitUntil(() => report.pids.every(gone), `the pids ${report.pids.join(', ')} to be gone`)
 
-  expect(report.combos.map((x) => x.id).sort()).toEqual(Object.keys(expected).sort())
-  expect(report.combos.flatMap((x) => [...(x.error ? [`${x.id}: ${x.error}`] : []), ...otherProblems(x.steps, `${x.id}: `)])).toEqual([])
-  expect(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(x.steps, statesOf(stepsOf[x.id]!), heldOf(stepsOf[x.id]!))])))
+  expect.soft(report.combos.map((x) => x.id).sort()).toEqual(Object.keys(expected).sort())
+  expect.soft(report.combos.flatMap((x) => [...(x.error ? [`${x.id}: ${x.error}`] : []), ...otherProblems(x.steps, `${x.id}: `)])).toEqual([])
+  expect.soft(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(x.steps, statesOf(stepsOf[x.id]!), heldOf(stepsOf[x.id]!))])))
     .toEqual(Object.fromEntries(Object.entries(expected).map(([id, list]) => [id, [...new Set(list)].sort()])))
   // the tool fails the run while any finding stands, a kept dim's included
   const failing = Object.values(expected).some((list) => list.length > 0)
@@ -662,6 +662,21 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(r.problems[0]).toBe('#h is covered at its centre')
   }, 60_000)
 
+  it('scrolls a scroll box by a real wheel, and fails when the wheel cannot move it', async () => {
+    const marks = Array.from({ length: 15 }, (_, i) => `<button id="m${i + 1}" style="display:block;width:160px;height:40px">Mark ${i + 1}</button>`).join('')
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:2000px">
+<div id="list" style="position:absolute;left:0;top:0;width:200px;height:120px;overflow-y:auto">${marks}</div>
+<script>window.wheels = []; addEventListener('wheel', (e) => window.wheels.push(e.isTrusted), { capture: true, passive: true })</script></body>`)
+    const down = await scrollStep(page, '#list', 480)
+    expect(down).toMatchObject({ ok: true, problems: [], hit: true, scroller: 'div#list', before: 0 })
+    expect(down.after).toBeGreaterThan(0)
+    expect(await page.evaluate('window.wheels')).toEqual([true])
+    expect(await page.evaluate('window.scrollY')).toBe(0)
+    let last = down
+    for (let i = 0; i < 4 && last.ok; i++) last = await scrollStep(page, '#list', 480)
+    expect(last.problems).toEqual(['the wheel did not scroll div#list: scrollTop stayed 480'])
+  }, 60_000)
+
   it('counts a press on a label as one landed, trusted press, though Chrome also clicks its control', async () => {
     const page = await chromeWith(`<!doctype html><body style="margin:0">
 <label id="l" for="c" style="position:absolute;left:40px;top:40px;width:120px;height:40px;display:block">Loam</label>
@@ -828,6 +843,57 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(named(overlappingPairs(controls))).toEqual(['button#under and button#add'])
   }, 60_000)
 
+  it('skips a control its scroll box clips out, and still reports two controls drawn over each other inside it', async () => {
+    const marks = Array.from({ length: 15 }, (_, i) => `<button id="m${i + 1}" style="display:block;width:160px;height:40px">Mark ${i + 1}</button>`).join('')
+    const page = await chromeWith(`<!doctype html><body style="margin:0">
+<div id="box" style="position:absolute;left:0;top:0;width:200px;height:120px;overflow-y:auto">${marks}</div>
+<button id="foot" style="position:absolute;left:0;top:120px;width:200px;height:40px">Foot</button>
+<div id="pair" style="position:absolute;left:300px;top:0;width:200px;height:120px;overflow:hidden">
+<button id="p1" style="position:absolute;left:10px;top:10px;width:80px;height:30px">Beds</button>
+<button id="p2" style="position:absolute;left:40px;top:10px;width:80px;height:30px">Rows</button></div>
+<div id="wrap" style="position:absolute;left:600px;top:0"><div id="cut" style="width:100px;height:50px;overflow:hidden">
+<button id="esc" style="position:absolute;left:0;top:60px">Escape</button></div></div>
+<div style="position:absolute;left:900px;top:0;width:20px;height:20px;overflow:hidden">
+<button id="float" style="position:fixed;left:800px;top:300px">Float</button></div></body>`)
+    // headless Chrome's own window is 800 px wide, which would put #float at its edge, outside
+    await page.size(1000, 700)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    const at = await page.evaluate(collectControls, 'body', [])
+    expect(at.map((c) => c.path.split(' > ').pop())).toEqual(expect.arrayContaining(['button#m1', 'button#m3', 'button#foot', 'button#esc', 'button#float']))
+    expect(at.map((c) => c.path)).not.toContainEqual(expect.stringContaining('button#m4'))
+    expect(named(overlappingPairs(at))).toEqual(['button#p1 and button#p2'])
+    await page.evaluate('document.getElementById("box").scrollTop = 20')
+    const again = await page.evaluate(collectControls, 'body', [])
+    expect(again.find((c) => c.path.endsWith('button#m4'))?.box).toEqual({ x: 0, y: 100, width: 160, height: 20 })
+    expect(named(overlappingPairs(again))).toEqual(['button#p1 and button#p2'])
+  }, 60_000)
+
+  it('skips a control under a fixed foot while the page can still scroll it clear, and still reports one stuck under it or inside a fixed panel', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:2000px">
+<button id="late" style="position:absolute;left:10px;top:660px;width:100px;height:30px">Late</button>
+<button id="end" style="position:absolute;left:10px;top:1960px;width:100px;height:30px">End</button>
+<aside id="card" style="position:fixed;right:0;top:100px;width:300px;height:600px">
+<button id="send" style="position:absolute;left:0;top:560px;width:120px;height:30px">Send</button></aside>
+<footer id="slot" style="position:fixed;left:0;right:0;bottom:0;height:48px;background:#fff;z-index:30">
+<button id="sessions" style="display:block;width:100%;height:40px">Sessions</button></footer></body>`)
+    await page.size(1000, 700)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    expect(named(overlappingPairs(await page.evaluate(collectControls, 'body', [])))).toEqual(['button#send and button#sessions'])
+    await page.evaluate((win) => win.scrollTo(0, 2000))
+    expect(named(overlappingPairs(await page.evaluate(collectControls, 'body', []))))
+      .toEqual(['button#end and button#sessions', 'button#send and button#sessions'])
+  }, 60_000)
+
+  it('sees a field a key focused as :focus', async () => {
+    const page = await chromeWith(`<!doctype html><body><input id="field" aria-label="Find">
+<script>addEventListener('keydown', (e) => { if (e.key === '/') { e.preventDefault(); document.getElementById('field').focus() } })</script></body>`, '#field')
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    const see = async () => (await STEPS.see!({ do: 'see', selector: '#field:focus' }, { page, refs: {}, hovering: null } as never)).problems
+    expect(await see()).toEqual(['nothing matches #field:focus'])
+    await page.key('/')
+    expect(await see()).toEqual([])
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
@@ -980,6 +1046,15 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
 })
 
 describe('TODAY', () => {
+  it('proveCase checks combinations, problems and findings softly, so one run shows them all', () => {
+    const src = readFileSync(join(REPO, 'test', 'look-proof-live.test.ts'), 'utf8')
+    const from = src.indexOf('async function proveCase(')
+    const body = src.slice(from, src.indexOf('\n}\n', from))
+    expect(body.match(/expect\.soft\(/g) ?? []).toHaveLength(3)
+    expect(body).toContain('expect.soft(report.combos.map((x) => x.id).sort())')
+    expect(body).toContain('expect.soft(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(')
+  })
+
   it('CASES names every case file in scripts/look-proof/cases/, and nothing else', () => {
     const files = readdirSync(join(REPO, 'scripts', 'look-proof', 'cases')).filter((entry) => entry.endsWith('.json')).map((entry) => entry.slice(0, -'.json'.length))
     expect([...CASES].sort()).toEqual(files.sort())
@@ -1145,6 +1220,8 @@ describe('README', () => {
       'skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each other',
       'counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line',
       'reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself',
+      'skips a control its scroll box clips out, and still reports two controls drawn over each other inside it',
+      'skips a control under a fixed foot while the page can still scroll it clear, and still reports one stuck under it or inside a fixed panel',
     ]) expect(part).toContain(name)
     expect(part).toContain('spillByX')
     expect(part).toContain('an absolutely positioned descendant with no text')

@@ -131,6 +131,16 @@ describe('openPage', () => {
     ])
   })
 
+  it('wheel sends one mouseWheel at the point, then moves the pointer to rest', async () => {
+    const devtools = await fakeDevTools()
+    const page = await opened(devtools)
+    await page.wheel(32, 300.5, 400)
+    expect(sent(devtools.seen.messages)).toEqual([
+      { method: 'Input.dispatchMouseEvent', params: { type: 'mouseWheel', x: 32, y: 300.5, deltaX: 0, deltaY: 400 } },
+      { method: 'Input.dispatchMouseEvent', params: { type: 'mouseMoved', x: 2, y: 2 } },
+    ])
+  })
+
   it('vision sends the deficiency to emulate', async () => {
     const devtools = await fakeDevTools()
     const page = await opened(devtools)

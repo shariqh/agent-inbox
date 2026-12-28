@@ -1353,7 +1353,9 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   top: calc(100% + 8px);
   right: 0;
   bottom: auto;
-  left: 0;
+  left: auto;
+  width: 100%;
+  min-width: min(380px, calc(100vw - var(--rail-w) - 2 * var(--sp-4)));
   display: flex;
   max-height: min(420px, calc(100vh - 180px));
   flex-direction: column;

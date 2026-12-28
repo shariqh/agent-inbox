@@ -125,6 +125,9 @@ describe('the top bar (T1 to T3, T6 to T8, T10)', () => {
     expect(zOf('#topbar:has(#searchResults:not([hidden]))')).toBe('45')
     expectRule(flat, '.floating-search', ['flex: 0 1 380px;', 'height: 36px;', 'border-radius: var(--radius-pill);', 'background: var(--app-surface);', 'box-shadow: none;'])
     expectRule(flat, '.floating-search:hover', ['background: var(--app-raise);'])
+    // the results keep the desktop field's 380 px when the bar narrows the field to 300 px (1000x700), hung from
+    // its right edge and never wider than the page beside the rail: a real browser found a result's title cut there
+    expectRule(flat, '.search-results', ['right: 0;', 'left: auto;', 'width: 100%;', 'min-width: min(380px, calc(100vw - var(--rail-w) - 2 * var(--sp-4)));'])
     expectRule(flat, '.topbar-notices', ['flex: 1 1 0;', 'align-items: flex-end;'])
   })
 

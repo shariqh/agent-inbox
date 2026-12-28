@@ -49,6 +49,8 @@ export type Step = Limited &
   (
     | { do: 'press'; selector: string }
     | { do: 'hover'; selector: string }
+    /** A real mouse wheel of `dy` CSS px (a whole number other than 0, down when positive) at the element's centre in the window. */
+    | { do: 'scroll'; selector: string; dy: number }
     | { do: 'key'; key: string; meta?: boolean; ctrl?: boolean; shift?: boolean }
     | { do: 'type'; text: string }
     | { do: 'blur' }

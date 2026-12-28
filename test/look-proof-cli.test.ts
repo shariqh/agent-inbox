@@ -612,6 +612,8 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
   const calls: string[] = []
   const hovers: Array<[number, number]> = []
   const mice: Array<[number, number]> = []
+  // a wheel is input, not a page function: it goes to `wheels`, never to `calls`
+  const wheels: Array<[number, number, number]> = []
   const page = {
     evaluate: async (fn: { name: string }, ...args: unknown[]) => {
       calls.push(fn.name)
@@ -619,10 +621,11 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
     },
     hover: async (x: number, y: number) => { hovers.push([x, y]) },
     mouse: async (x: number, y: number) => { mice.push([x, y]) },
+    wheel: async (x: number, y: number, dy: number) => { wheels.push([x, y, dy]) },
     picture: async () => {},
     vision: async () => {},
   } as unknown as Page
-  return { page, calls, hovers, mice }
+  return { page, calls, hovers, mice, wheels }
 }
 
 // what pollsIn answers on each ask: a count, or 'gone' for the old document going away under the ask
@@ -707,6 +710,29 @@ describe('STEPS', () => {
     expect(m).toEqual({ selector: '#none', hit: false, hovered: false, problems: ['nothing to hover at #none'] })
     expect(missing.hovers).toEqual([])
     expect(next.hovering).toBeNull()
+  })
+
+  const aim = (scroller: string, top: number, hit = true) => () => ({ aim: { x: 32, y: 300, hit }, scroller, top })
+  const scrolled = async (answers: Record<string, (...a: unknown[]) => unknown>, selector = '#rail', hovering: string | null = null) => {
+    const f = fakePage({ twoFrames: () => true, ...answers })
+    const ctx = { page: f.page, refs: {}, hovering }
+    const r = await STEPS.scroll!({ do: 'scroll', selector, dy: 400 } as never, ctx as never)
+    return { r, wheels: f.wheels, hovering: ctx.hovering }
+  }
+  it('scroll wheels at the aim, reads the scroller again, and clears the hover', async () => {
+    const tops = [0, 0, 160, 160]
+    expect(await scrolled({ aimScroll: aim('aside > nav#rail', 0), scrollTopNow: () => tops.shift() }, '#rail', '#gear')).toEqual({
+      r: { selector: '#rail', dy: 400, scroller: 'aside > nav#rail', before: 0, after: 160, hit: true, problems: [] },
+      wheels: [[32, 300, 400]], hovering: null })
+  })
+  it('scroll proves nothing it did not see', async () => {
+    expect(await scrolled({ aimScroll: aim('nav#rail', 0, false) })).toMatchObject(
+      { r: { problems: ['the centre of #rail (32, 300) is covered by another element'] }, wheels: [] })
+    expect((await scrolled({ aimScroll: aim('document', 900), scrollTopNow: () => 900 }, 'main')).r.problems)
+      .toEqual(['the wheel did not scroll document: scrollTop stayed 900'])
+    expect((await scrolled({ aimScroll: aim('nav#rail', 0), scrollTopNow: () => null })).r.problems)
+      .toEqual(['nav#rail left the page during the wheel'])
+    expect((await scrolled({ aimScroll: () => null }, '#nope')).r.problems).toEqual(['nothing matches #nope'])
   })
 
   // the failing text of the test below, and a measure step's page with nothing else to read

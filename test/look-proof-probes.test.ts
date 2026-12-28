@@ -843,6 +843,14 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     dock: place(600, 400, 40, 40), pin: place(600, 400, 40, 40), pinmark: place(610, 410, 20, 20), under: place(605, 405, 30, 30),
     tray: place(700, 400, 60, 40), tool: place(700, 400, 60, 40), beneath: place(705, 405, 30, 30),
     strip: place(800, 500, 80, 40), shaded: place(805, 505, 30, 30),
+    box: place(0, 600, 200, 120), m1: place(0, 600, 160, 40), m3: place(0, 680, 160, 40), m4: place(0, 720, 160, 40),
+    top: place(0, 0, 400, 80),
+    card: place(600, 0, 400, 768), slot: place(0, 720, 1024, 48), sessions: place(0, 724, 1024, 40), send: place(600, 730, 120, 30),
+    ledge: place(600, 700, 400, 68), shelf: place(600, 400, 400, 368),
+    crown: place(0, 0, 1024, 48), find: place(0, 4, 1024, 40), gem: place(600, 10, 120, 30),
+    lip: place(600, 0, 400, 68), well: place(600, 0, 400, 368),
+    deep: place(600, 400, 400, 340), tail: place(600, 725, 120, 30), brim: place(600, 30, 400, 370), cap: place(600, 15, 120, 30),
+    rim: place(600, 700, 400, 68), hull: place(600, 400, 400, 368), core: place(600, 300, 400, 800), nest: place(600, 730, 120, 30),
   }
   const page = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null }
   const scroll = (el: Element, top: number) => Object.defineProperty(el, 'scrollTop', { value: top, configurable: true })
@@ -874,6 +882,8 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
   })
   afterEach(() => {
     delete (document.documentElement as unknown as { scrollTop?: number }).scrollTop
+    delete (document.documentElement as unknown as { scrollHeight?: number }).scrollHeight
+    delete (document.documentElement as unknown as { clientHeight?: number }).clientHeight
     const main = document.querySelector('main')
     if (main) delete (main as unknown as { scrollTop?: number }).scrollTop
     delete page.elementFromPoint
@@ -933,16 +943,99 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     expect(coveredOf('shaded')).toEqual([{ x: 805, y: 505, width: 30, height: 30 }])
   })
 
-  it('takes no bar on a page nothing scrolled, and a sticky bar only when what scrolled holds it', () => {
+  it('takes no sticky bar on a page nothing scrolled, and one only when what scrolled holds it', () => {
     scroll(document.documentElement, 0)
     const stub = onTop('key')
     expect(coveredOf('open')).toEqual([])
     expect(stub).not.toHaveBeenCalledWith(340, 35)
-    // main scrolled, the root still not: main does not hold the sticky #bar, but a fixed bar needs only some scrolled ancestor
+    // main scrolled, the root still not: main does not hold the sticky #bar
     scroll(document.querySelector('main') as Element, 50)
     expect(coveredOf('open')).toEqual([])
-    onTop('side')
+  })
+
+  const tall = (h: number) => {
+    Object.defineProperty(document.documentElement, 'scrollHeight', { value: h, configurable: true })
+    Object.defineProperty(document.documentElement, 'clientHeight', { value: 768, configurable: true })
+  }
+  it('takes a fixed bar at rest when the page can still scroll the control clear of it', () => {
+    scroll(document.documentElement, 0); tall(2000); onTop('side')   // band above #side: 90 - 60 (#bar) = 30
     expect(coveredOf('free')).toEqual([{ x: 10, y: 100, width: 60, height: 30 }])
+  })
+  it('takes no fixed bar where no scroll is left to bring the control clear, scrolled or not', () => {
+    scroll(document.documentElement, 0); tall(768); onTop('side')
+    expect(coveredOf('free')).toEqual([])
+    scroll(document.documentElement, 20)   // #free needs 50 to pass below #side
+    expect(coveredOf('free')).toEqual([])
+  })
+  it('takes no fixed bar where the only band a scroll reaches lies under another bar', () => {
+    document.body.insertAdjacentHTML('afterbegin', '<header id="top" style="position: sticky; background-color: rgb(255, 255, 255)"></header>')
+    scroll(document.documentElement, 20); tall(2000); onTop('side')   // above: 90 - 80 = 10 free; below needs 50
+    expect(coveredOf('free')).toEqual([])
+  })
+  it('takes no fixed bar over a control inside another fixed panel, which the page cannot scroll', () => {
+    tall(2000); document.querySelector('main')!.setAttribute('style', 'position: fixed'); onTop('side')
+    expect(coveredOf('free')).toEqual([])
+  })
+  // a fixed panel holding a scroll box, beside a fixed bar that holds a control of its own: the box brings `control`
+  // clear only inside the part of it shown beside the bar
+  const panel = (box: string, at: number, bar: string, held: string, control: string, length = 1000) => {
+    document.body.innerHTML = `<aside id="card" style="position: fixed"><div id="${box}" style="overflow-x: hidden; overflow-y: auto"><button id="${control}">Send</button></div></aside>
+<footer id="${bar}" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="${held}">Sessions</button></footer>`
+    const el = document.getElementById(box)!
+    scroll(el, at)
+    Object.defineProperty(el, 'scrollHeight', { value: length, configurable: true })
+    Object.defineProperty(el, 'clientHeight', { value: PLACES[box]!.height, configurable: true })
+    onTop(bar)
+    return coveredOf(control)
+  }
+  it('takes no fixed bar where the scroll box shows less than the control beside it, and takes it where the box shows more', () => {
+    expect(panel('ledge', 0, 'slot', 'sessions', 'send')).toEqual([])   // the box shows 700 to 720 above #slot: 20 for 30
+    expect(panel('shelf', 0, 'slot', 'sessions', 'send')).toEqual([{ x: 600, y: 730, width: 120, height: 30 }])
+    expect(panel('lip', 200, 'crown', 'find', 'gem')).toEqual([])   // the box shows 48 to 68 below #crown: 20 for 30
+    expect(panel('well', 200, 'crown', 'find', 'gem')).toEqual([{ x: 600, y: 10, width: 120, height: 30 }])
+  })
+  // #deep shows 400 to 740, so #tail (725 to 755) shows 725 to 740: freeing all of it above #slot takes 35 px of scroll
+  it('takes no fixed bar over a control its scroll box cuts in half when the box has too little left to scroll', () => {
+    expect(panel('deep', 300, 'slot', 'sessions', 'tail', 665)).toEqual([])   // 25 px left down: it stops 10 px under
+    expect(panel('deep', 300, 'slot', 'sessions', 'tail')).toEqual([{ x: 600, y: 725, width: 120, height: 15 }])
+  })
+  // #brim shows 30 to 400, so #cap (15 to 45) shows 30 to 45: freeing all of it below #crown takes 33 px of scroll
+  it('takes no fixed bar over a control cut in half at the top of its scroll box when the box has too little to scroll up', () => {
+    expect(panel('brim', 20, 'crown', 'find', 'cap')).toEqual([])   // 20 px left up: it stops 13 px under
+    expect(panel('brim', 40, 'crown', 'find', 'cap')).toEqual([{ x: 600, y: 30, width: 120, height: 15 }])
+  })
+  // a scroll box inside another: the inner box's band counts only where the outer box shows it
+  const nested = (outer: string) => {
+    document.body.innerHTML = `<aside id="card" style="position: fixed"><div id="${outer}" style="overflow-x: hidden; overflow-y: auto"><div id="core" style="overflow-x: hidden; overflow-y: auto"><button id="nest">Send</button></div></div></aside>
+<footer id="slot" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="sessions">Sessions</button></footer>`
+    for (const [id, at, size] of [[outer, 400, PLACES[outer]!.height], ['core', 0, 800]] as const) {
+      const el = document.getElementById(id)!
+      scroll(el, at)
+      Object.defineProperty(el, 'scrollHeight', { value: 2000, configurable: true })
+      Object.defineProperty(el, 'clientHeight', { value: size, configurable: true })
+    }
+    onTop('slot')
+    return coveredOf('nest')
+  }
+  it('takes no fixed bar where an outer scroll box shows less than the control of an inner one beside it', () => {
+    expect(nested('rim')).toEqual([])   // #rim shows 700 to 720 above #slot: 20 for 30, however far #core scrolls
+    expect(nested('hull')).toEqual([{ x: 600, y: 730, width: 120, height: 30 }])
+  })
+
+  const hide = 'overflow-x: hidden; overflow-y: hidden'
+  const last = () => samples().map((c) => c.path.split(' > ').pop())
+  it('takes no control its scroll box clips out, and the shown part of one it cuts', () => {
+    document.body.innerHTML = `<div id="box" style="${hide}"><button id="m1">Garden</button><button id="m3">Kitchen</button><button id="m4">Orchard</button></div>`
+    expect(samples().map((c) => [c.path.split(' > ').pop(), (c as unknown as { box: unknown }).box]))
+      .toEqual([['button#m1', { x: 0, y: 600, width: 160, height: 40 }], ['button#m3', { x: 0, y: 680, width: 160, height: 40 }]])
+  })
+  it('lets an absolute control out of a static scroll box, and a fixed one out of any', () => {
+    document.body.innerHTML = `<div id="box" style="${hide}"><button id="m4" style="position: absolute">Out</button></div>`
+    expect(last()).toEqual(['button#m4'])
+    document.body.innerHTML = `<div id="box" style="${hide}; position: relative"><button id="m4" style="position: absolute">In</button></div>`
+    expect(samples()).toEqual([])
+    document.body.innerHTML = `<div id="box" style="${hide}; position: relative"><button id="m4" style="position: fixed">Float</button></div>`
+    expect(last()).toEqual(['button#m4'])
   })
 })
 

@@ -812,11 +812,12 @@ These landed after v1 and still hold invariants; the release history itself is i
   it reaches the page. Its records are an index over the open asks, Notes, finished
   things, and active/archived Plans; it never filters the queue, project rail, tab badges,
   or the Sessions line. Results are grouped by kind (`launcherGroups`), each group placed by
-  the best row it shows, so past work never outranks current action. Every result explains its match: visible title characters are rendered
+  the best row it shows, so an old answer that matches closely can come before a weaker open ask;
+  inside a group, records keep the search's order. Every result explains its match: visible title characters are rendered
   through safe `<mark>` nodes, while hidden-field matches get a bounded, source-labelled snippet
   with ranges adjusted into snippet coordinates. Agent text still enters the DOM only through
-  `textContent`/text nodes; never turn match highlighting into authored `innerHTML`. The initially
-  highlighted first option is the strongest match. Records navigate
+  `textContent`/text nodes; never turn match highlighting into authored `innerHTML`. The first row of
+  the first group is highlighted at first. Records navigate
   through the existing deep-link path, carrying the exact matched field and plan-row identity:
   hidden Background sources open on arrival and the matched text is safely highlighted in the
   destination through poll rebuilds. Arrow keys/Enter operate the listbox without moving focus,

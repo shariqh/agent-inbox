@@ -687,7 +687,8 @@ Letters do not run shortcuts while you are typing or using a select.
 | `G C` | Find with Chats, the query cleared and the field focused |
 | `G M` | Agent cards, while the tab shows |
 | `G S` / `G O` / `G A` / `G L` | Settings / project picker / agent filter / Sessions (the Agents view) |
-| `Cmd/Ctrl K` or `/` | Open or close the launcher (`/` outside a text field) |
+| `Cmd/Ctrl K` | Open or close the launcher |
+| `/` | Open the launcher (outside a text field; inside the launcher it types) |
 | `J` / `K`, then `Enter` | Move through the queue and expand an item |
 | `R` / `1`-`4` | Focus the current reply / choose an answer |
 | `Cmd/Ctrl Enter` | Send a multiline response; plain Enter adds a line |

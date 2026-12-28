@@ -734,8 +734,9 @@ for the stand-in launch bridge (`bridges`), so New session opens its dialog ther
 6. On this Mac, `G` `L`, New session, and `Water the beds` typed in its dialog; Command-K opens the
    launcher over the dialog and a press lands on its field. `plans` and Enter ask first ("Leave New
    session? What you typed is kept for next time.", `launcher-leave`, Stay focused); Stay closes the
-   launcher, and the dialog is still open with its field focused. A second Escape reaches the dialog
-   and closes it; New session again opens it with its field focused. Again with Leave: the dialog
+   launcher, and the dialog is still open with its field focused. Command-K again, and Escape closes
+   the launcher only, the dialog's field focused as before; a second Escape reaches the dialog and
+   closes it; New session again opens it with its field focused. Again with Leave: the dialog
    closes and Plans shows. Then New session again, Start, and the dialog says it is starting
    Copilot; `plans` and Enter say "New session is starting. Stop it in its dialog first." with no
    Leave, and Escape closes the launcher with the dialog still open and Plans not shown, so nothing

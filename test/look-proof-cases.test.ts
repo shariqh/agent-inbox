@@ -1610,7 +1610,9 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
       'key meta k', 'see #launcher:modal', 'press #launcherInput', 'type plans', 'wait', 'key Enter',
       'see #launcherFoot .launcher-leave', 'see #launcherFoot button[data-leave="stay"]:focus', 'picture launcher-leave', 'measure #launcher',
       'press #launcherFoot button[data-leave="stay"]', 'count #launcher', 'see dialog.launch-dialog[open] .launch-prompt:focus',
-      // WP-6: Escape then reaches the dialog under the launcher and closes it; New session again has the text
+      // WP-6: the launcher again over the dialog: the first Escape closes the launcher only, the second reaches the
+      // dialog under it and closes it; New session again has the text
+      'key meta k', 'see #launcher:modal', 'key Escape', 'count #launcher', 'see dialog.launch-dialog[open] .launch-prompt:focus',
       'key Escape', 'count dialog.launch-dialog', 'press .ah-new', 'see dialog.launch-dialog[open] .launch-prompt:focus',
       'key meta k', 'type plans', 'wait', 'key Enter', 'press #launcherFoot button[data-leave="go"]', 'count #launcher', 'count dialog.launch-dialog',
       'see #boards:not([hidden])',
@@ -1626,8 +1628,9 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
     expect(seen('#launcherFoot .launcher-leave')).toEqual(['Leave New session? What you typed is kept for next time.'])
     expect(seen('#launcherLeaveText')).toEqual(['New session is starting. Stop it in its dialog first.'])
     expect(list.slice(from - 2, from).map(label)).toEqual(['key g', 'key l'])
-    const escape = list.findIndex((s, i) => i > from && s.do === 'key' && s.key === 'Escape')
-    expect(list[escape + 1]).toEqual({ do: 'count', selector: 'dialog.launch-dialog', equals: 0, views: ['this-mac'] })
+    const escapes = list.map((s, i) => (i > from && s.do === 'key' && s.key === 'Escape' ? i : -1)).filter((i) => i >= 0)
+    expect(list[escapes[0]! + 1]).toEqual({ do: 'count', selector: '#launcher', equals: 0, views: ['this-mac'] })
+    expect(list[escapes[1]! + 1]).toEqual({ do: 'count', selector: 'dialog.launch-dialog', equals: 0, views: ['this-mac'] })
   })
 
   it('uses only real input: a key, a type or a press opens, chooses and closes, never a script', () => {

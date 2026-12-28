@@ -440,7 +440,7 @@ describe('closed projects (issue #32)', () => {
 describe('closed-project css (issue #32)', () => {
   it('ships the fold, the row actions and the peek banner', () => {
     // release 2: the fold and its reopen arrow go; Archived is a trigger and a popover (R14)
-    for (const rule of ['.rail-close', '.closed-muted', '.closed-banner', '.rail-row', '.closed-projects-popover']) {
+    for (const rule of ['.rail-close', '.closed-banner', '.rail-row', '.closed-projects-popover']) {
       expect(css, rule).toContain(rule)
     }
   })

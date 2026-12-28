@@ -129,7 +129,6 @@ describe('edges (K7, K8, K43)', () => {
   it('reads no border-strong (K43)', () => {
     expect(css).not.toMatch(/var\(--app-border-strong\)/)
   })
-  it('draws the All dot in the edge colour (K43)', () => expect(rule(flat, '.rail-dot.all')).toBe('background: var(--app-edge);'))
 })
 
 describe('the dead wash (M12)', () => {

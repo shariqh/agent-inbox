@@ -230,6 +230,11 @@ describe('the markup (R1, Y1, Y2)', () => {
     expect(css).not.toMatch(/\.rail-filter\b/)
   })
 
+  it('keeps no rule for the gone All row or the fold\'s muted summary', () => {
+    expect(css).not.toMatch(/\.rail-dot\.all\b/)
+    expect(css).not.toMatch(/\.closed-muted\b/)
+  })
+
   it('puts the title group, the field and the notices in the bar, and Sessions in the slot', () => {
     expect(page.querySelector('#topbar > .top-title > .page-heading > #hubBrand[hidden]')).not.toBeNull()
     expect(page.querySelector('#topbar > .top-title > #projectChip[hidden] > .project-chip-clear')!.getAttribute('aria-label')).toBe('Show every project')

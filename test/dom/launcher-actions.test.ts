@@ -6,7 +6,7 @@
 // studio, laptop, garden, kitchen, owner@example.com.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { closeProject, createLaunch, insertItem, parkLaunch, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
+import { advanceBoardRow, closeProject, createLaunch, insertItem, listBoards, parkLaunch, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import type { ChatEntry, ChatIndex } from '../../src/chat-index.js'
 import { createViewer } from '../../src/viewer.js'
 import { ACTIONS } from '../../public/palette.js'
@@ -17,7 +17,7 @@ import { releaseRuntime } from '../release-runtime.js'
 import { scratchDir } from '../scratch.js'
 import { bootAll, useAllBridges } from './all-page.js'
 import {
-  advanceClock, bootApp, changedPollTick, click, freshDb, openChatRow, openFindChats, pollTick, row, searchFor, settle, T0, type, useDomTest,
+  advanceClock, answerInput, bootApp, changedPollTick, click, freshDb, openChatRow, openFindChats, pollTick, row, searchFor, settle, showInbox, T0, type, useDomTest,
 } from './harness.js'
 import type { BootOptions, ViewerBridge } from './harness.js'
 import { agent, fakeMesh } from './agent-cards-fake.js'
@@ -484,6 +484,66 @@ describe('an action and its target (C11)', () => {
     expect(archive.textContent).toBe('Really archive?')
     expect(document.activeElement).toBe(archive)
     expect(posts(bridge).filter((url) => url.startsWith('/api/'))).toEqual([])
+  })
+
+  it('an unsent response\'s actions only while it is beside its row', async () => {
+    const d = freshDb()
+    dbs.push(d)
+    const plan = { project: 'garden', stream: 'main', agent: 'claude', title: 'Spring planting' } as const
+    upsertBoard(d, {
+      ...plan,
+      rows: [{ label: 'Bed layout', status: 'blocked', note: 'Two layouts are drawn.', next_step: 'Choose a layout', action_owner: 'decision', impact: 'Planting' }],
+    } as never)
+    const rowId = listBoards(d)[0]!.rows[0]!.id
+    await bootApp(d)
+    await showInbox()
+    click(row(rowId))
+    await settle()
+    await searchFor('Discard')
+    expect(optionIds()).not.toContain('action:act-21')
+    await escape()
+    // text typed for the row, then the row moved on to its next step while the person was away (#563, #636)
+    type(answerInput(rowId), 'The north layout')
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    advanceClock(10 * 60_000)
+    const board = listBoards(d)[0]!
+    const step = board.rows[0]!
+    expect(advanceBoardRow(d, {
+      ...plan, label: step.label, expectedBoardVersion: board.revision, expectedRevision: step.revision,
+      note: 'The north layout is in.', next_step: 'Order the seeds', action_owner: 'decision', impact: 'Planting',
+    } as never).ok).toBe(true)
+    await pollTick()
+    await showInbox()
+    click(row(rowId))
+    await settle()
+    expect(row(rowId)?.querySelector('.row-recovery[data-recovery-line]')).not.toBeNull()
+    await searchFor('Discard')
+    expect(optionIds('Action')).toContain('action:act-21')
+    expect(subOf('action:act-21')).toBe('Action · unsent response')
+  })
+
+  it('a page\'s actions only on that page: Hide completed rows on Plans, never on Home', async () => {
+    // completed rows shown, so the button offers to hide them
+    localStorage.setItem('agent-inbox-hide-completed', 'false')
+    const { db } = seed()
+    await bootApp(db)
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    // the button is under the Plans header's View, out of sight until it is used
+    click(document.getElementById('plans-view-toggle'))
+    await settle()
+    expect(document.getElementById('plans-hide-done')?.closest('[hidden]')).toBeNull()
+    await searchFor('Hide completed rows')
+    expect(optionIds('Action')).toContain('action:act-30')
+    expect(subOf('action:act-30')).toBe('Action')
+    await escape()
+    // Home is in front: the Plans panel and its button are still drawn, under a hidden page
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    expect(document.getElementById('plans-hide-done')).not.toBeNull()
+    await searchFor('Hide completed rows')
+    expect(optionIds()).not.toContain('action:act-30')
   })
 
   it('a plan\'s actions only with the plan open', async () => {

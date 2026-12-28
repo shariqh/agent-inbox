@@ -7458,9 +7458,10 @@ function railRowEl(e) {
   badge.hidden = !e.total
   b.append(dot, name, badge)
   b.addEventListener('click', () => {
-    // R11: pressing the selected mark keeps it; the bar's chip shows every project again
-    if (projectFilter === e.key) return
+    // R11: pressing the selected mark keeps it; the bar's chip shows every project again. Every
+    // mark leaves Settings, the lit one too
     closeSettings()
+    if (projectFilter === e.key) return
     projectFilter = e.key
     resetPaging()
     forceRender()

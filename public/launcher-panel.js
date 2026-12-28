@@ -16,9 +16,13 @@ const CARDS_ICON = '<path d="M2.7 6l1.1-2.7h8.4L13.3 6M2.7 6h10.6M3.7 6v6.7h8.6V
 // a session's pulse: the rail has no Agents tab, so the agents tile takes it too
 const PULSE_ICON = '<path d="M2 8h3l1.5-3.5 3 7L11 8h3"></path>'
 const TICK_ICON = '<path d="M3 8.5l3 3 7-7"></path>'
+// the Settings control's sliders (public/index.html, #gear): the place a Setting and a Settings group open
+const SETTINGS_ICON = '<path d="M2 4.25h6.5M11.5 4.25H14M2 11.75h2.5M7.5 11.75H14"></path>' +
+  '<circle cx="10" cy="4.25" r="1.5"></circle><circle cx="6" cy="11.75" r="1.5"></circle>'
 
 // A kind's 16 px line icon, for a row without a project disc (plan ruling 28). Plans, Agent cards and the
-// Find row reuse their rail tabs' paths; the rest are the mockup's shapes, the Guide's open book scaled to 16.
+// Find row reuse their rail tabs' paths and the two Settings kinds the Settings control's; the rest are the mockup's
+// shapes scaled from its 20 grid to 16 (the Guide's open book, the Action's bolt, the Mac's display).
 const KIND_ICON = {
   'Go to': '<path d="M6 3.5 10.5 8 6 12.5"></path>',
   Plan: PLANS_ICON,
@@ -31,6 +35,10 @@ const KIND_ICON = {
   Answer: TICK_ICON,
   Finished: TICK_ICON,
   Find: FIELD_ICON,
+  Setting: SETTINGS_ICON,
+  'Settings group': SETTINGS_ICON,
+  Action: '<path d="M8.8 2.24L4 8.8h3.68l-.64 4.96L12 7.2h-3.68z"></path>',
+  Mac: '<path d="M2.8 3.6h10.4v7.2h-10.4zM6 13.2h4M8 10.8v2.4"></path>',
 }
 
 // A Do next tile's icon, top left: the icon of the place it opens (C53)

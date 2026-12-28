@@ -948,6 +948,28 @@ describe('agents and Macs (C15)', () => {
     expect(updateHub).not.toHaveBeenCalled()
   })
 
+  it('a Macs setting that names no Mac in its label names the other Mac in its sub-line', async () => {
+    await bootStudioUpdate()
+    expect(document.getElementById('connect-hub-name')?.textContent).toBe('studio')
+    await searchFor('Update')
+    expect(subOf('setting:macs.update')).toBe('Setting · Macs · studio')
+    await escape()
+    await searchFor('Show its Inbox')
+    expect(subOf('setting:macs.show-inbox')).toBe('Setting · Macs · studio')
+    await escape()
+    // a label that says what it changes keeps the plain sub-line
+    await searchFor('Show all Inboxes')
+    expect(subOf('setting:macs.show-all')).toBe('Setting · Macs')
+  })
+
+  it('with no other Mac set up, a Macs setting keeps the plain sub-line', async () => {
+    updatesBridge('current')
+    const { db } = seed()
+    await bootApp(db)
+    await searchFor('Show its Inbox')
+    expect(subOf('setting:macs.show-inbox')).toBe('Setting · Macs')
+  })
+
   it('no Update studio while its block is switched off', async () => {
     await bootStudioUpdate()
     // the block's `off` (settings-index.js): the hint that says Connect is not offered here

@@ -2980,9 +2980,14 @@ function runAction(action, { from = null } = {}) {
   landBack(from)
 }
 
+// The other Mac's settings whose label names no Mac ("Update", "Show its Inbox"): their sub-line names it, as the
+// Settings page shows them beside its name
+const NAMES_THE_OTHER_MAC = new Set(['macs.show-inbox', 'macs.disconnect', 'macs.desk', 'macs.update', 'macs.join'])
+
 // C12: a Settings group and each setting of the groups this view's Settings draws, every state's (ruling 29)
 function settingsEntries() {
   const entries = []
+  const otherMac = (document.getElementById('connect-hub-name')?.textContent ?? '').trim()
   for (const group of groupsForView({ local: hubMode.local(), guest: guestHub() })) {
     entries.push({
       id: `group:${group.id}`, kind: 'Settings group', title: group.label, sub: 'Settings group', keywords: [],
@@ -2991,7 +2996,8 @@ function settingsEntries() {
     for (const entry of SETTINGS_INDEX) {
       if (entry.group !== group.id) continue
       entries.push({
-        id: `setting:${entry.id}`, kind: 'Setting', title: entry.label, sub: `Setting · ${group.label}`,
+        id: `setting:${entry.id}`, kind: 'Setting', title: entry.label,
+        sub: otherMac && NAMES_THE_OTHER_MAC.has(entry.id) ? `Setting · ${group.label} · ${otherMac}` : `Setting · ${group.label}`,
         keywords: [...entry.keywords], project: null, weak: entry.weak, keys: '', guest: true,
         action: { type: 'setting', id: entry.id },
       })

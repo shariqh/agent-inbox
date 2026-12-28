@@ -2007,7 +2007,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .relay-dot.outcome { background: var(--app-success); }
 .mission-root-column::after, .mission-path::before { background: var(--app-edge); }
 .mission-arrow { color: var(--app-text-soft); }
-body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #railArchived, #keyboardTools) { opacity: .32; }
+body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #keyboardTools) { opacity: .32; }
 
 /* ── Live Operations Desk ─────────────────────────────────────────────────── */
 #dashboard { padding: 0 var(--sp-6) var(--page-end); }

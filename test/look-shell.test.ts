@@ -135,8 +135,11 @@ describe('the top bar (T1 to T3, T6 to T8, T10)', () => {
   it('keeps long names on one line in the bar', () => {
     expectRule(flat, '.top-title', ['flex: 1 1 0;', 'min-width: 0;'])
     // the chip and the menu give way before the title (T2): from 1280 px the empty notices cell takes half the
-    // free width, and a title that shrank with them in proportion read "Ho…" beside a long project's chip
-    expectRule(flat, '.page-heading', ['flex: 0 0 auto;', 'max-width: 50%;', 'min-width: 0;'])
+    // free width, and a title that shrank with them in proportion read "Ho…" beside a long project's chip.
+    // Its cap leaves only what the menu, and the chip when it shows, need at their smallest: a cap at half the
+    // cell cut request-post's agent page to "request…" at 1440 beside an empty stretch of the bar
+    expectRule(flat, '.page-heading', ['flex: 0 0 auto;', 'max-width: calc(100% - var(--sp-3) - 72px);', 'min-width: 0;'])
+    expectRule(flat, '.top-title:has(> #projectChip:not([hidden])) > .page-heading', ['max-width: calc(100% - 2 * var(--sp-3) - 64px - 72px);'])
     expectRule(flat, '.project-chip-name', ['max-width: 160px;', 'overflow: hidden;', 'text-overflow: ellipsis;', 'white-space: nowrap;'])
     expectRule(flat, '#agentSelect', ['max-width: 160px;', 'height: 32px;', 'border-radius: var(--radius-control);', 'font-size: var(--fs-meta);', 'color: var(--app-muted);', 'background: transparent;'])
     expectRule(flat, '#pageTitle', ['font-size: var(--fs-title);', 'font-weight: 600;', 'overflow: hidden;', 'text-overflow: ellipsis;', 'white-space: nowrap;'])

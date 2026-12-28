@@ -1281,8 +1281,10 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 /* The bar's three cells (T2): the title group, the field and the notices. Long names are cut on one line. */
 .top-title { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: var(--sp-3); }
 /* The title gives way last: it never shrinks with the chip and the menu, and a long one (an agent's name)
-   is cut at half the cell (T2). */
-.page-heading { display: flex; flex: 0 0 auto; max-width: 50%; min-width: 0; align-items: baseline; gap: var(--sp-2); }
+   is cut only where the menu (its arrow and two or three letters, 72 px) and, when it shows, the chip
+   (its disc and cross, 64 px) would have no room left (T2). */
+.page-heading { display: flex; flex: 0 0 auto; max-width: calc(100% - var(--sp-3) - 72px); min-width: 0; align-items: baseline; gap: var(--sp-2); }
+.top-title:has(> #projectChip:not([hidden])) > .page-heading { max-width: calc(100% - 2 * var(--sp-3) - 64px - 72px); }
 .page-kicker {
   display: block;
   flex: none;

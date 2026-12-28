@@ -7905,8 +7905,9 @@ function paintProjectChip() {
   if (unknown) setText(disc, '?')
 }
 
-// R11, T6: the chip's × shows every project again and gives focus to the mark that was chosen.
-// Nothing is saved: the page keeps no filter across launches (F13).
+// R11, T6: the chip's × shows every project again and gives focus to the mark that was chosen,
+// or to the Archived trigger when that project is archived. Nothing is saved: the page keeps no
+// filter across launches (F13).
 function clearProjectFilter() {
   const was = projectFilter
   if (!was) return
@@ -7915,7 +7916,7 @@ function clearProjectFilter() {
   resetPaging()
   forceRender()
   requestHistoryPaint()
-  focusProjectFallback(was)
+  focusProjectFallback(was, { preferArchived: closedSet().has(was) })
 }
 
 // the top bar's agent filter — a demoted dropdown scoped to the selected project.

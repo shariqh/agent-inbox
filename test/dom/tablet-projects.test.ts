@@ -584,6 +584,26 @@ describe.each([1000, 1440])('archived projects at %ipx', (width) => {
     expect(document.activeElement).toBe(projectTab('garden'))
   })
 
+  it('the chip clears an archived project\'s filter and focuses the Archived trigger', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'cellar')
+    closeProject(d, 'cellar')
+    setViewport(width)
+    await bootApp(d)
+    click(archivedTrigger())
+    click(archivedPopover()!.querySelector('.closed-project-peek'))
+    await settle()
+    expect(chip().hidden).toBe(false)
+    expect(chip().querySelector('.project-chip-name')?.textContent).toBe('cellar')
+    click(chip().querySelector('.project-chip-clear'))
+    await settle()
+    expect(chip().hidden).toBe(true)
+    // the project lives behind the Archived trigger, not on a mark
+    expect(document.activeElement).toBe(archivedTrigger())
+  })
+
   it('pressing the selected mark keeps the filter', async () => {
     const d = open()
     // twelve garden asks: the queue shows ten and a Show more, so a press that re-filtered would

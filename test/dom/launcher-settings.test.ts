@@ -255,7 +255,6 @@ describe('Enter opens Settings where the setting is', () => {
     await searchFor('Later section for pinned and snoozed asks')
     chooseNow(`setting:${idOf('Later section for pinned and snoozed asks')}`)
     expect(setup().hidden).toBe(false)
-    // the person closes Settings before the wait ends
     key(document.activeElement, { key: 'Escape' })
     expect(setup().hidden).toBe(true)
     const before = document.activeElement

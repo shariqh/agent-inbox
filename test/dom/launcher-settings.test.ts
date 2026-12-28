@@ -196,7 +196,8 @@ describe('every setting the launcher knows', () => {
         expect(optionIds('Setting').slice(0, 6), entry.label).toContain(`setting:${entry.id}`)
         await escape()
       }
-    })
+      // one search and Escape per setting, up to 55 of them: about 5 seconds alone, more under a full run's load
+    }, 60_000)
   }
 })
 

@@ -314,12 +314,15 @@ export function validateCase(json) {
     if (Array.isArray(json.views) && json.views.length > 0 && json.views.every((v) => VIEWS.includes(v))) caseViews = json.views
     else out.push(`views: expected one or more of ${VIEWS.join(', ')}`)
   }
-  if (json.bridges !== undefined) {
+  // a page case is refused its bridges whole (below), so its list is not read
+  if (json.bridges !== undefined && json.page === undefined) {
     if (!isObject(json.bridges)) out.push('bridges: expected an object')
     else {
       for (const [member, list] of Object.entries(json.bridges)) {
         if (!BRIDGES.includes(member)) out.push(`bridges: unknown member ${JSON.stringify(member)}`)
         else if (!(Array.isArray(list) && list.length > 0 && list.every((v) => VIEWS.includes(v)))) out.push(`bridges.${member}: expected one or more of ${VIEWS.join(', ')}`)
+        // the app gives its launch bridge only to its own window (electron/setup-preload.cjs): a hub page never has it
+        else if (member === 'launch' && list.some((v) => v !== 'this-mac')) out.push('bridges.launch: only this-mac has the launch bridge')
         else for (const v of list.filter((v) => !caseViews.includes(v))) out.push(`bridges.${member}: ${v} is a view the case does not run`)
       }
     }

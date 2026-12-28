@@ -201,10 +201,11 @@ export function launchBridge() {
 
 /**
  * The start-up source for one view of a case: `desk` (deskBridge, on a hub page; undefined on this Mac's) and, after
- * it, launchBridge when the case lists the view under `bridges.launch`. Undefined when there is neither.
+ * it, launchBridge when the case lists the view under `bridges.launch` and it is this Mac's (the app gives the launch
+ * bridge only to its own window). Undefined when there is neither.
  */
 export function bridgeSource(c, view, desk) {
-  const launch = c.bridges?.launch?.includes(view) ? launchBridge() : undefined
+  const launch = view === 'this-mac' && c.bridges?.launch?.includes(view) ? launchBridge() : undefined
   const parts = [desk, launch].filter((part) => part !== undefined)
   return parts.length > 0 ? parts.join('\n') : undefined
 }

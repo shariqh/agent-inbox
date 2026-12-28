@@ -77,9 +77,9 @@ export type Case = {
   page?: string
   /**
    * Stand-in bridges by view (views.mjs bridgeSource): `launch` lists the views whose page gets the stand-in for the
-   * app's launch bridge (launchBridge), which a hub page never has. Not in a page case.
+   * app's launch bridge (launchBridge), which a hub page never has, so only `this-mac` is accepted. Not in a page case.
    */
-  bridges?: { launch?: View[] }
+  bridges?: { launch?: ['this-mac'] }
   storage?: Record<string, string>
   exceptions?: { contrast?: Exception[]; clip?: Exception[]; overlap?: Exception[]; colours?: Exception[]; cvd?: PairException[] }
   marks?: string[]

@@ -236,12 +236,14 @@ describe('bridgeSource', () => {
     expect(bridgeSource({}, 'other-mac', desk)).toBe(desk)
   })
 
-  it('keeps the desk bridge first when a hub view lists the launch bridge too', () => {
-    const both = bridgeSource({ bridges: { launch: ['other-mac' as const] } }, 'other-mac', desk)
-    expect(both).toBe(`${desk}\n${launchBridge()}`)
-    const win: Record<string, any> = {}
-    new Function('window', both!)(win)
-    expect(Object.keys(win).sort()).toEqual(['agentInboxDesk', 'agentInboxLaunch'])
+  it('gives a hub view no launch bridge even when listed, as the app gives it only to its own window (WP-8)', () => {
+    for (const view of ['other-mac', 'guest'] as const) {
+      const source = bridgeSource({ bridges: { launch: [view] } }, view, desk)
+      expect(source).toBe(desk)
+      const win: Record<string, any> = {}
+      new Function('window', source!)(win)
+      expect(Object.keys(win)).toEqual(['agentInboxDesk'])
+    }
   })
 })
 

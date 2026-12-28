@@ -1032,13 +1032,14 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   so `electron/remote-offline.html` reads "Can’t reach studio". The page takes its theme from
   `prefers-color-scheme`, which the tool emulates for each combination's theme, not from
   `localStorage`.
-- `bridges`: stand-in bridges by view, as `{ "launch": [views] }`. In each view it lists, before the
-  page's own code runs and after a hub page's desk bridge, a stand-in for the app's launch bridge
+- `bridges`: stand-in bridges by view, as `{ "launch": ["this-mac"] }`. In this Mac's view, before the
+  page's own code runs, a stand-in for the app's launch bridge
   (`launchBridge` in `views.mjs`, `window.agentInboxLaunch`) answers that this Mac's launches are
   granted and on, so New session opens its dialog; it launches nothing and changes nothing, and a
   start says it is starting Copilot and never ends until it is stopped, so the page holds a start in
   flight. Every other action answers that it was not done. The tool refuses an unknown member, an
-  empty list, a view it does not know, a view the case does not run, and `bridges` in a page case.
+  empty list, a view it does not know, a view the case does not run, any view but `this-mac` (the app gives
+  its launch bridge only to its own window, never to a hub page), and `bridges` in a page case.
   Attach mode drives the app's own page and adds no stand-in. Only `look-launcher` asks for it, on
   this Mac.
 - `storage`: keys set in the page's `localStorage` before it loads.

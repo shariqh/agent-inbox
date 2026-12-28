@@ -612,9 +612,14 @@ describe('validateCase', () => {
 })
 
 describe('the bridges member (release 4, P1)', () => {
-  it('accepts the stand-in launch bridge for a view the case runs', () => {
+  it('accepts the stand-in launch bridge for this Mac, the one view whose page the app gives it', () => {
     expect(validateCase({ ...base(), bridges: { launch: ['this-mac'] } })).toEqual([])
-    expect(validateCase({ ...base(), views: ['this-mac', 'other-mac'], bridges: { launch: ['this-mac', 'other-mac'] } })).toEqual([])
+  })
+
+  it('refuses the launch bridge for a hub view, which the app never gives it (WP-8)', () => {
+    const hubs = { ...base(), views: ['this-mac', 'other-mac', 'guest'] }
+    expect(validateCase({ ...hubs, bridges: { launch: ['this-mac', 'other-mac'] } })).toEqual(['bridges.launch: only this-mac has the launch bridge'])
+    expect(validateCase({ ...hubs, bridges: { launch: ['guest'] } })).toEqual(['bridges.launch: only this-mac has the launch bridge'])
   })
 
   it('refuses an unknown view, a view the case does not run, an empty list and an unknown member', () => {

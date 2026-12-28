@@ -526,7 +526,8 @@ describe('the layout rules', () => {
     const narrow = css.slice(narrowAt)
     expect(narrow).toMatch(/\.settings-layout\s*\{[^}]*grid-template-columns:\s*170px minmax\(0, 1fr\);[^}]*gap:\s*var\(--sp-5\)/)
     const band = narrow.slice(narrow.indexOf('@container compact-masthead (max-width: 899px)'))
-    expect(band).toMatch(/\.settings-layout\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\);?\s*\}/)
+    // the index row ends a group gap above the first group, so a chosen General leaves none of the row under the bar
+    expect(band).toMatch(/\.settings-layout\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\);\s*row-gap:\s*var\(--sp-6\);?\s*\}/)
     expect(band).toMatch(/\.settings-side\s*\{\s*position:\s*static;?\s*\}/)
     expect(band).toMatch(/\.settings-nav\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap/)
     expect(band).toMatch(/\.settings-index-title\s*\{\s*flex:\s*0 0 100%;?\s*\}/)

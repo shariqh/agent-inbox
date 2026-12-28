@@ -3339,8 +3339,9 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     .top-title, .topbar-notices { height: 52px; }
     .floating-search { order: 1; flex: 1 0 100%; height: 36px; }
     /* Settings: the index is a static row above the groups, its title on its own line and its entries
-       wrapping onto more lines, all in reach (no sideways scroll) */
-    .settings-layout { grid-template-columns: minmax(0, 1fr); }
+       wrapping onto more lines, all in reach (no sideways scroll); it ends a group gap above General, so a
+       chosen General leaves none of the row showing under the bar */
+    .settings-layout { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-6); }
     .settings-side { position: static; }
     .settings-nav { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
     .settings-index-title { flex: 0 0 100%; }

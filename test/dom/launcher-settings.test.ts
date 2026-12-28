@@ -227,9 +227,10 @@ describe('Enter opens Settings where the setting is', () => {
     expect(row.classList.contains('settings-flash')).toBe(true)
     vi.advanceTimersByTime(1)
     expect(row.classList.contains('settings-flash')).toBe(false)
-    // the stylesheet draws it: grey, the small radius, no motion
+    // the stylesheet draws it: grey, the small radius, no motion, and a band past the row's edges on every side (a
+    // shadow, so nothing moves) so its words and its switch's focus ring sit inside the grey
     expect(rule(topLevel(stripComments(readRepo('public/style.css'))), '#setup .settings-flash'))
-      .toBe('background: var(--app-raise); border-radius: var(--radius-small);')
+      .toBe('background: var(--app-raise); border-radius: var(--radius-small); box-shadow: 0 0 0 var(--sp-2) var(--app-raise);')
   })
 
   it('a setting whose block a bridge draws a frame late lands on its control, not the heading (ruling 18)', async () => {

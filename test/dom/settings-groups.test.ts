@@ -251,6 +251,36 @@ describe('the index follows the scroll (P8)', () => {
     }
   })
 
+  it("reads the band's top from html's scroll padding on each pass", async () => {
+    draw()
+    stubBoxes()
+    page({ scrollY: 500 })
+    // Inbox's foot ends at 90: inside the band under a 60 px padding, above it under 104 (under 900)
+    boxes.set('inbox', { top: -200, bottom: 90 })
+    boxes.set('drive', { top: 120, bottom: 400 })
+    await scrolled()
+    expect(currentIds()).toEqual(['inbox'])
+    document.documentElement.style.scrollPaddingTop = '104px'
+    await scrolled()
+    expect(currentIds()).toEqual(['drive'])
+  })
+
+  it('counts a scroll padding it cannot read as 0', async () => {
+    draw()
+    stubBoxes()
+    page({ scrollY: 500 })
+    // jsdom with the stylesheet attached can hand back the unresolved calc(...) text
+    const real = window.getComputedStyle.bind(window)
+    define(window, 'getComputedStyle', (el: Element, pseudo?: string | null) => (
+      el === document.documentElement ? { scrollPaddingTop: 'calc(var(--top-h) + 4px)' } as CSSStyleDeclaration : real(el, pseudo)
+    ))
+    // Inbox crosses a band from 0 only; Drive would win a band from any top over 30
+    boxes.set('inbox', { top: -40, bottom: 30 })
+    boxes.set('drive', { top: 62, bottom: 300 })
+    await scrolled()
+    expect(currentIds()).toEqual(['inbox'])
+  })
+
   it('keeps the current group when no section crosses the band', async () => {
     draw()
     stubBoxes()

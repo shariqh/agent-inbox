@@ -201,7 +201,9 @@ describe('desktop update settings', () => {
     expect(document.getElementById('setup')?.hidden).toBe(false)
     expect(document.activeElement).toBe(document.getElementById('updates-settings'))
     expect(bridge.check).toHaveBeenCalledTimes(1)
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+    // O4: the Updates group is scrolled to the top by the index, not to the centre after it
+    expect(scrollIntoView).not.toHaveBeenCalledWith({ block: 'center' })
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
 
     bridge.open()
     await settle()

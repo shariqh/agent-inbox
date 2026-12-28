@@ -42,8 +42,8 @@ describe('cards, panels and lists at 26 (K20, K21)', () => {
     expect(cornersOf('.no-such-rule')).toEqual([])
   })
   it.each([
-    ['.relay-lane', [PANEL]], ['.mission-graph', [PANEL]], ['#setup', [PANEL]], ['.board', [PANEL]], ['.item', [PANEL]],
-    ['.calm-panel', [PANEL, PANEL]], ['.nrow-card', [PANEL]], ['.item, .board, #setup', [PANEL]], ['.dashboard-card', [PANEL]],
+    ['.relay-lane', [PANEL]], ['.mission-graph', [PANEL]], ['.board', [PANEL]], ['.item', [PANEL]],
+    ['.calm-panel', [PANEL, PANEL]], ['.nrow-card', [PANEL]], ['.item, .board, .settings-list', [PANEL]], ['.dashboard-card', [PANEL]],
     ['.dash-focus', [PANEL]], ['.ma-card', [PANEL]], ['.ms-rows', [PANEL]], ['.ms-review', [PANEL]], ['.chats-usage-block', [PANEL]],
     ['.sc', [PANEL]], ['#boards .board[data-form="full"]', [PANEL]], ['.stalled-fold', [PANEL]],
   ] as const)('%s takes the panel corner', (selector, want) => {

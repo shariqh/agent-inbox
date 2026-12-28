@@ -642,7 +642,7 @@ Other tests:
 
 Releases: 3
 
-Selectors: `#gear`, `#setup`, `settings-group-`, `.settings-nav`, `.settings-row`, `theme-preference`, `#guideSheet`, `.guide-close`, `data-guide`
+Selectors: `#gear`, `#setup`, `settings-group-`, `.settings-nav`, `.settings-row`, `theme-preference`, `#guideSheet`, `.guide-close`, `data-guide`, `.settings-tab`, `.settings-list`, `.settings-fold`, `settings-section-`, `settings-heading-`
 
 DOM tests (`test/dom`):
 
@@ -654,22 +654,24 @@ DOM tests (`test/dom`):
 - `test/dom/chats-usage.test.ts`: `#setup`
 - `test/dom/copy-on-select.test.ts`: `#setup`
 - `test/dom/css-cascade.test.ts`: `#gear`
-- `test/dom/dashboard-hours-tokens.test.ts`: `#setup`
-- `test/dom/guide-entry.test.ts`: `#setup`, `settings-group-`, `.settings-nav`, `.guide-close`, `data-guide`
-- `test/dom/guide-sheet-escape.test.ts`: `#setup`
-- `test/dom/guide-sheet.test.ts`: `#setup`, `.settings-nav`, `#guideSheet`, `.guide-close`, `data-guide`
-- `test/dom/hub-mode.test.ts`: `#setup`, `settings-group-`
+- `test/dom/dashboard-hours-tokens.test.ts`: `#setup`, `.settings-row`, `settings-section-`
+- `test/dom/guide-entry.test.ts`: `#setup`, `settings-group-`, `.settings-nav`, `.guide-close`, `data-guide`, `.settings-tab`
+- `test/dom/guide-sheet-escape.test.ts`: `settings-section-`, `settings-heading-`
+- `test/dom/guide-sheet.test.ts`: `#setup`, `.settings-nav`, `#guideSheet`, `.guide-close`, `data-guide`, `.settings-tab`
+- `test/dom/hub-mode.test.ts`: `#setup`, `settings-group-`, `.settings-tab`
 - `test/dom/idle-frame.test.ts`: `theme-preference`
 - `test/dom/later-section.test.ts`: `#setup`, `settings-group-`
 - `test/dom/motion.test.ts`: `#setup`
 - `test/dom/plan-grouping.test.ts`: `#setup`
 - `test/dom/runtimes-setup.test.ts`: `data-guide`
 - `test/dom/settings-connect.test.ts`: `#setup`
+- `test/dom/settings-fold.test.ts`: `settings-group-`
 - `test/dom/settings-group-words.test.ts`: `#setup`, `settings-group-`, `.settings-row`
-- `test/dom/settings-groups.test.ts`: `#setup`, `settings-group-`, `.settings-nav`
+- `test/dom/settings-groups.test.ts`: `#setup`, `settings-group-`, `.settings-nav`, `.settings-row`, `.settings-tab`, `.settings-list`, `.settings-fold`, `settings-section-`, `settings-heading-`
 - `test/dom/settings-one-place-drive.test.ts`: `settings-group-`
 - `test/dom/settings-one-place.test.ts`: `#setup`, `theme-preference`
 - `test/dom/settings-relay.test.ts`: `settings-group-`
+- `test/dom/settings-views.test.ts`: `#setup`, `settings-group-`, `.settings-nav`, `.settings-tab`, `.settings-fold`, `settings-section-`, `settings-heading-`
 - `test/dom/setup-install.test.ts`: `#setup`, `settings-group-`
 - `test/dom/theme.test.ts`: `theme-preference`
 - `test/dom/updates.test.ts`: `settings-group-`
@@ -682,11 +684,13 @@ Other tests:
 - `test/guide-render.test.ts`: `data-guide`
 - `test/guide-sheet-css.test.ts`: `#setup`, `#guideSheet`
 - `test/look-controls.test.ts`: `.settings-row`, `.guide-close`
-- `test/look-corners.test.ts`: `#setup`, `#guideSheet`
-- `test/look-depth.test.ts`: `#setup`
-- `test/look-forced.test.ts`: `#setup`
+- `test/look-corners.test.ts`: `#guideSheet`, `.settings-list`
+- `test/look-depth.test.ts`: `.settings-list`
+- `test/look-forced.test.ts`: `.settings-list`
+- `test/look-ink.test.ts`: `.settings-tab`
 - `test/look-shell.test.ts`: `#gear`
 - `test/main-ipc.test.ts`: `theme-preference`
+- `test/settings-index.test.ts`: `settings-group-`
 - `test/setup-runner.test.ts`: `theme-preference`
 
 ## Search and Find
@@ -841,6 +845,7 @@ DOM tests (`test/dom`):
 - `test/dom/guide-sheet.test.ts`: `data-guest`
 - `test/dom/hub-strip.test.ts`: `#hubStrip`, `.hub-strip`, `.hub-strip-all`
 - `test/dom/relay-project-label.test.ts`: `.mac-chip`
+- `test/dom/settings-views.test.ts`: `data-guest`
 
 Other tests:
 

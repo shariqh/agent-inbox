@@ -16,7 +16,7 @@ const forced = blockBody(css, FORCED)
 const LOST: Record<'surface' | 'card' | 'held' | 'switch' | 'offline', string[]> = {
   // cards, insets and floating things
   surface: [
-    '#setup', '.item', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc',
+    '.settings-list', '.item', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc',
     '.stalled-fold',
     '.card-context', '.connect-confirm', '.ma-json-text', '.mac-approval', '.rs-confirm', '.rs-made', '.sp-appr', '.sp-ask',
     '.sp-transcript-box', '.structured-code',

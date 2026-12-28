@@ -50,7 +50,6 @@
   --body-end: 48px;
   --page-end: 64px;
   --scroll-room: 64px;
-  --settings-scroll-room: 132px;
   --close-room: 40px;
   --guide-width: 400px;
   --ask-lift: -44px;
@@ -588,7 +587,6 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .runtimes-result.success { border: 1px solid var(--app-border); border-radius: var(--radius-tile); background: var(--app-inset); }
 .runtimes-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-tile); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 .agents-restart ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-size: var(--fs-body); }
-#setup { padding: var(--sp-4); border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating-search { opacity: .32; }
 .meta { font-size: var(--fs-meta); color: var(--app-text-soft); }
 .title { font-weight: 600; margin: var(--sp-1) 0; }
@@ -1734,7 +1732,7 @@ a.link-file-action { text-decoration: none; }
 .reply-input:focus { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .calm-panel { border-color: var(--app-border); border-radius: var(--radius-panel); background: var(--app-surface); }
 .notes-chip { border-color: var(--app-border); border-radius: var(--radius-pill); }
-.item, .board, #setup {
+.item, .board, .settings-list {
   border: 0;
   border-radius: var(--radius-panel);
   background: var(--app-surface);
@@ -1752,9 +1750,12 @@ a.link-file-action { text-decoration: none; }
 .annotation-dot { color: var(--app-muted); font-size: var(--fs-meta); font-weight: 600; }
 .archived-fold > summary { color: var(--app-text-soft); opacity: 1; }
 .show-more { border-color: transparent; border-radius: var(--radius-control); color: var(--app-muted); opacity: 1; }
-#setup { padding: var(--sp-5); }
-/* Turn on in Settings (#693) scrolls this row into view: clear the 116px sticky top bar and keep a gap under it */
-.count-tokens-settings { scroll-margin-top: var(--settings-scroll-room); scroll-margin-bottom: var(--sp-5); }
+/* A chosen group or row lands a step under the bar: the window's scroll padding holds the bar, this margin the gap.
+   The gap between groups (32) is more than this margin (24), so the group above a landed one ends above the band
+   the Settings index reads. Turn on in Settings (#693) scrolls the token row into view the same way, and keeps a
+   step clear of the bottom slot. */
+.settings-group, .settings-row { scroll-margin-top: var(--sp-5); }
+.count-tokens-settings { scroll-margin-bottom: var(--sp-5); }
 .setup-body pre { background: var(--app-inset); }
 .link-rules { display: grid; }
 /* an added type sits under Other file types, a step in */
@@ -1813,28 +1814,57 @@ a.link-file-action { text-decoration: none; }
 .shared-settings .shared-problem { color: var(--app-danger); }
 /* Settings slice 2: a Mac that shows another Mac's Inbox draws two blocks, the hub's and its own, one under the other */
 .shared-settings + .shared-settings { margin-top: var(--sp-6); }
-/* Settings in groups (public/settings-groups.js, public/settings-rows.js): the list of groups on the
-   left, one group's rows on the right. A row is a label and a control; a switch is the app's
+/* Settings as one page (public/settings-groups.js, public/settings-rows.js): every group in the window's
+   scroll, a centred column beside a sticky index of groups under the bar. Each group is a heading with a
+   Guide link, a card of rows and a closed fold. A row is a label and a control; a switch is the app's
    checkbox on the right; a choice of a few is a segmented radio group in the app's selected look.
    Hover and focus change colours and outlines only, never a size or a place. */
-.settings-layout { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: var(--sp-6); align-items: stretch; min-height: 440px; }
-.settings-side { display: flex; flex-direction: column; gap: var(--sp-4); padding-right: var(--sp-4); border-right: 1px solid var(--app-border); }
+/* the top padding is the index's sticky step under the bar, so at open the groups and the index start level */
+.settings-layout { display: grid; grid-template-columns: 200px minmax(0, 720px); justify-content: center; gap: var(--sp-6); align-items: start; padding-top: var(--sp-5); }
+/* align-self: a stretched column would not stick; the top clears the bar by the groups' scroll margin */
+.settings-side { position: sticky; top: calc(var(--top-h) + var(--hub-strip-h, 0px) + var(--sp-5)); align-self: start; display: flex; flex-direction: column; gap: var(--sp-4); }
 .settings-nav { display: grid; align-content: start; gap: var(--sp-1); }
-.settings-tab { display: block; width: 100%; padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-text-soft); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
-.settings-tab:hover { background: var(--app-inset); color: var(--app-text); }
-.settings-tab[aria-selected="true"] { background: var(--app-inset); color: var(--app-text); font-weight: 600; }
+.settings-index-title { margin: 0 0 var(--sp-3); padding-left: var(--sp-3); color: var(--app-text); font-size: var(--fs-page); font-weight: 600; line-height: 1.2; }
+.settings-tab { display: block; width: 100%; height: 34px; padding: 0 var(--sp-3); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.settings-tab:hover { background: var(--app-surface); color: var(--app-text); }
+/* the group in view: the rail's current lift, so the two indexes mark their place alike */
+.settings-tab[aria-current="true"] { background: var(--app-rail-current); box-shadow: var(--app-rail-current-shadow); color: var(--app-text); font-weight: 500; }
 .settings-tab:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .settings-side .hub-settings-note { margin: 0; }
 .settings-panes { min-width: 0; }
+/* room after the last group, so most groups can scroll up to the bar */
+.settings-panes::after { content: ""; display: block; height: 50vh; }
 .settings-group { display: grid; align-content: start; min-width: 0; }
-.settings-group[hidden] { display: none; }
-.settings-group > p.setup-hint { margin: var(--sp-3) 0 0; }
+.settings-group + .settings-group { margin-top: var(--sp-6); }
+.settings-list { padding: 0 var(--sp-18px); }
+.settings-list > p.setup-hint { margin: var(--sp-3) 0; }
+/* A card has no vertical padding, so a first or last block that is not a row (a line, a hint, a heading, a list, a
+   button block) takes a row's room at the card's top or foot. A block that starts or ends with a row already has the
+   row's padding, and so does a connected Drive whose account row starts the section under its hidden intro (the
+   other Mac's Drive starts with its heading). */
+.settings-list > :first-child:not(.settings-row, :has(> .settings-row:first-child), :has(> .shared-intro[hidden]:first-child + .shared-body > .settings-row:first-child), :has(> .agents-status:first-child)) { margin-top: var(--sp-14px); }
+/* Agents' host list: its 40 px items centre their words, so a step above it gives a row's room */
+.settings-list > :first-child:has(> .agents-status:first-child) { margin-top: var(--sp-1); }
+.settings-list > :last-child:not(.settings-row, :has(> .settings-row:last-child)) { margin-bottom: var(--sp-14px); }
 .settings-group h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-title); }
 .settings-group h4 { margin: 0; font-size: var(--fs-body); }
-.settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 48px; padding: var(--sp-2) 0; border-bottom: 1px solid var(--app-border); }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 48px; padding: var(--sp-14px) 0; border-bottom: 1px solid var(--app-border); }
+/* a hairline between rows and none at a card's foot */
+.settings-list > .settings-row:last-child, .settings-list > :last-child > .settings-row:last-child { border-bottom: 0; }
 .settings-row-text { display: grid; gap: var(--sp-1); min-width: 0; }
-.settings-row-label { margin: 0; color: var(--app-text); font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
-.settings-row-hint { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 400; line-height: 1.4; }
+.settings-row-label { margin: 0; color: var(--app-text); font-size: var(--fs-body); font-weight: 400; overflow-wrap: anywhere; }
+.settings-row-hint { color: var(--app-muted); max-width: 52ch; font-size: var(--fs-meta); font-weight: 400; line-height: 1.4; }
+/* The fold under a group: the controls it draws only in other states, named as text (F5). Its chevron turns a
+   quarter when it opens, instantly under Calm (here) and reduced motion (the motion block). */
+.settings-fold { margin-top: var(--sp-2); padding: 0 var(--sp-18px); }
+.settings-fold[hidden] { display: none; }
+.settings-fold > summary { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; color: var(--app-muted); font-size: var(--fs-meta); list-style: none; cursor: pointer; }
+.settings-fold > summary::-webkit-details-marker { display: none; }
+.settings-fold-mark { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--motion-fast) var(--motion-ease); }
+.settings-fold[open] > summary .settings-fold-mark { transform: rotate(45deg); }
+:root[data-motion="calm"] .settings-fold-mark { transition-property: none; }
+.settings-fold-row { display: grid; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: 1px solid var(--app-border); color: var(--app-text); font-size: var(--fs-body); }
+.settings-fold-when { color: var(--app-muted); font-size: var(--fs-meta); }
 .settings-switch-row { cursor: pointer; }
 .settings-switch-row > input[type="checkbox"] { flex: none; width: 40px; height: 24px; margin: 0; appearance: none; border-radius: var(--radius-control); background: radial-gradient(circle at 12px 12px, var(--app-edge) 8px, transparent 8.5px); box-shadow: inset 0 0 0 1.5px var(--app-edge); cursor: pointer; }
 .settings-switch-row > input[type="checkbox"]:checked { background: radial-gradient(circle at 28px 12px, var(--app-on-primary) 8px, transparent 8.5px), var(--app-primary); box-shadow: none; }
@@ -1851,7 +1881,7 @@ a.link-file-action { text-decoration: none; }
 @media (forced-colors: active) {
   .settings-switch-row > input[type="checkbox"] { appearance: auto; width: 18px; height: 18px; }
   /* Forced colours: each surface that lost its border gets a 1 px edge; nothing moves (issue 830). */
-  :where(#setup, .item, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc, .stalled-fold, .card-context,
+  :where(.settings-list, .item, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc, .stalled-fold, .card-context,
     .connect-confirm, .ma-json-text, .mac-approval, .rs-confirm, .rs-made, .sp-appr, .sp-ask, .sp-transcript-box, .structured-code, .launch-dialog,
     .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel, .search-results, .dash-ribbon-tip, .keyboard-status, .selection-copy-status,
     .link-open-status, .guide-sheet, .closed-projects-popover, .rail-tip):not(:focus-visible) {
@@ -3120,14 +3150,19 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .rs-connection-keys { color: var(--app-text-soft); font-size: var(--fs-meta); }
 .rs-confirm, .rs-made { margin-top: var(--sp-2); padding: var(--sp-3); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); }
 
-/* The guide (public/guide-sheet.js): a ? beside each Settings heading opens a page in a sheet beside Settings, which
-   makes room for it. Under 1280px the sheet covers the page instead (the one media block below). */
-.settings-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--sp-2); }
-.settings-heading { margin: 0; font-size: var(--fs-title); }
+/* The guide (public/guide-sheet.js): a Guide link beside each Settings group's heading opens a page in a sheet beside
+   Settings, which makes room for it. Under 1280px the sheet covers the page instead (the one media block below). */
+.settings-head { display: flex; align-items: baseline; gap: var(--sp-3); margin: 0 0 var(--sp-3) var(--sp-1); }
+.settings-heading { margin: 0; font-size: var(--fs-title); font-weight: 500; }
+/* a press on the index focuses the heading so Tab goes on into the group; it draws no ring, as the guide's title */
+.settings-heading:focus { outline: none; }
+.settings-head .guide-link { color: var(--app-muted); font-size: var(--fs-meta); font-weight: 400; text-decoration: underline; text-decoration-color: var(--app-edge); text-underline-offset: 3px; }
 .guide-button { width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 600; line-height: 1; cursor: pointer; }
 .guide-button:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
 .page-title-row { display: flex; min-width: 0; align-items: center; gap: var(--sp-2); }
 .guide-button:focus-visible, .guide-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+/* the heading's Guide link has no padding: its ring stands clear of the word and its underline */
+.settings-head .guide-link:focus-visible { outline-offset: 4px; border-radius: var(--radius-control); }
 .guide-sheet { position: fixed; top: calc(100px + var(--hub-strip-h, 0px)); right: var(--sp-5); bottom: calc(var(--slot-h) + var(--sp-5)); z-index: 30; display: flex; flex-direction: column; width: var(--guide-width); overflow: hidden; border: 0; border-radius: 0; background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-sheet-shadow); }
 .guide-sheet[hidden] { display: none; }
 .guide-sheet-head { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-5) var(--sp-5) var(--sp-3); border-bottom: 1px solid var(--app-border); }
@@ -3192,11 +3227,8 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
 }
 
 @media (max-width: 1279px) {
-  /* Settings: the list of groups becomes a row of buttons above the group */
-  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); min-height: 0; }
-  .settings-side { padding-right: 0; border-right: 0; }
-  .settings-nav { display: flex; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
-  .settings-tab { flex: 0 0 auto; width: auto; padding: var(--sp-2) var(--sp-3); }
+  /* Settings: a narrower index column; under 900 the index is a row above the groups (the 899 band) */
+  .settings-layout { grid-template-columns: 170px minmax(0, 1fr); gap: var(--sp-5); }
   .settings-row { flex-wrap: wrap; }
   body:has(#guideSheet:not([hidden])) main { padding-right: var(--sp-4); }
   .guide-sheet { inset: 0; top: var(--hub-strip-h, 0px); z-index: 90; width: auto; border: 0; border-radius: 0; }
@@ -3308,9 +3340,16 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     #topbar { flex-wrap: wrap; align-content: center; padding: 0 var(--sp-4); row-gap: 0; }
     .top-title, .topbar-notices { height: 52px; }
     .floating-search { order: 1; flex: 1 0 100%; height: 36px; }
+    /* Settings: the index is a static row above the groups, its title on its own line and its entries
+       wrapping onto more lines, all in reach (no sideways scroll); it ends a group gap above General, so a
+       chosen General leaves none of the row showing under the bar */
+    .settings-layout { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-6); }
+    .settings-side { position: static; }
+    .settings-nav { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+    .settings-index-title { flex: 0 0 100%; }
+    .settings-tab { width: auto; }
   }
   @container compact-masthead (max-width: 440px) {
-    #setup { padding: var(--sp-4); }
     .updates-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
     .updates-actions button { width: 100%; }
   }

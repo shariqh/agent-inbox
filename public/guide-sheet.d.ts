@@ -21,10 +21,8 @@ export interface GuideSheet {
   settingsClosed(): void
 }
 
-/** The ? beside a heading, labelled "Guide: <groupLabel>". */
-export function guideButton(documentRef: Document, pageId: string, groupLabel: string): HTMLButtonElement
-/** A link-style button that opens a page; its text is "Guide" unless given. */
-export function guideLink(documentRef: Document, pageId: string, text?: string): HTMLButtonElement
+/** A link-style button that opens a page; its text is "Guide" unless given. With `groupLabel`, its `aria-label` is "Guide: <groupLabel>". */
+export function guideLink(documentRef: Document, pageId: string, text?: string, groupLabel?: string): HTMLButtonElement
 /** Wires #guideSheet: its ×, Escape, and one click listener for every [data-guide] element. */
 export function installGuideSheet(opts: { documentRef?: Document; pages: readonly GuidePage[] }): GuideSheet
 

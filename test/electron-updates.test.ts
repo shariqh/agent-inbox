@@ -859,7 +859,8 @@ describe('Electron updater integration', () => {
     expect(app).toContain("if (!settingsOpen()) showPanel('setup')")
     // Check for Updates… opens the Updates group (Settings in groups)
     expect(app).toContain("openSettingsGroup('updates')")
-    expect(app).toContain("section.scrollIntoView({ block: 'center' })")
+    // O4: openUpdates no longer centres its section; the index's select scrolls it to the top
+    expect(app).not.toContain("section.scrollIntoView({ block: 'center' })")
     expect(app).not.toContain("section.scrollIntoView({ block: 'start' })")
     expect(css).toContain('.updates-actions button {\n  min-height: 44px;')
     expect(css).toContain('.updates-actions { display: grid; grid-template-columns: minmax(0, 1fr); }')

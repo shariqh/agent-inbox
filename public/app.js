@@ -29,10 +29,11 @@ import { FIND_CHIPS, FIND_PAGE, buildFindRows, findAge, findRow } from '/find.js
 import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
 import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '/agents.js'
 import { RELEASED_ONLY, runtimesAction, runtimesNote } from '/runtimes.js'
-import { renderSettingsGroups } from '/settings-groups.js'
+import { groupsForView, renderSettingsGroups } from '/settings-groups.js'
+import { folded } from '/settings-index.js'
 import { GUIDE_PAGES } from '/guide-pages.js'
 import { guideLink, installGuideSheet, logsView, toldView } from '/guide-sheet.js'
-import { segmentedRow, switchRow } from '/settings-rows.js'
+import { paintFold, segmentedRow, switchRow } from '/settings-rows.js'
 import { esc } from '/esc.js'
 import { initStructuredTextCopy, writeClipboard } from '/structured-copy.js'
 import {
@@ -340,6 +341,8 @@ localStorage.removeItem('agent-inbox-project-filter')
 // Release 2: the rail neither resizes nor collapses, so its two old preferences are retired too
 localStorage.removeItem('agent-inbox-sidebar-width')
 localStorage.removeItem('agent-inbox-sidebar-collapsed')
+// Release 3: Settings opens at the top and keeps no group
+localStorage.removeItem('agent-inbox-settings-group')
 let agentFilter = null
 let projectFilter = null
 let hideCompleted = localStorage.getItem(HIDE_DONE_KEY) !== 'false' // default ON
@@ -7157,7 +7160,7 @@ const PAGE_META = {
   find: { kicker: '', title: 'Find' },
   // with an agent's page open, the kicker is the tab and the title the agent's name
   cards: { kicker: '', title: 'Agent cards' },
-  setup: { kicker: 'Agent Inbox', title: 'Settings' },
+  setup: { kicker: '', title: 'Settings' },
 }
 
 const liveSessionIds = () => new Set((lastData.activity ?? []).map((a) => a.session))
@@ -7993,6 +7996,9 @@ function showPanel(id, { here = false } = {}) {
     settingsFocusWhenUncovered = null
   }
   const openingSettings = id === 'setup' && document.getElementById('setup').hidden
+  const closingSettings = id !== 'setup' && !document.getElementById('setup').hidden
+  // read before the panels change: hiding the page under Settings can clamp it
+  if (openingSettings) settingsCovered = { tab: activeTab, y: window.scrollY }
   const panel = id
   // Home is two panels, the list of asks and then the lanes, shown and hidden together
   const shows = (p) => p.id === panel || (panel === 'dashboard' && p.id === 'needsYou')
@@ -8006,6 +8012,15 @@ function showPanel(id, { here = false } = {}) {
   const topSearch = document.querySelector('#topbar .floating-search')
   if (topSearch) topSearch.hidden = id === 'find'
   syncAskFront()
+  if (closingSettings) {
+    // Settings is a long page that opened at the top: the page it covered gets its own scroll back,
+    // and any other place starts at its top, as a go-to destination does
+    const covered = settingsCovered
+    settingsCovered = null
+    if (covered?.tab === id) {
+      if (window.scrollY !== covered.y) window.scrollTo(0, covered.y)
+    } else scrollPageToTop()
+  }
   const gear = document.getElementById('gear')
   gear.classList.toggle('active', id === 'setup')
   gear.setAttribute('aria-pressed', String(id === 'setup'))
@@ -8014,6 +8029,9 @@ function showPanel(id, { here = false } = {}) {
   // whether this window may run one-click Setup, after a reload, and (#300)
   // whether it may open local files
   if (openingSettings) {
+    // Release 3 (O2): Settings opens at the top of the page, on its first group, every fold closed
+    scrollPageToTop()
+    settingsGroups?.reset()
     refreshAgents()
     refreshSetupAvailability()
     refreshLinkPermission()
@@ -8023,12 +8041,17 @@ function showPanel(id, { here = false } = {}) {
     refreshConnectSettings()
     refreshRelaySettings()
     refreshSharedSettings()
+    // F8: the folds name what each group draws only in other states, read now that #setup is shown
+    paintSettingsFolds()
   }
 }
 
 function settingsOpen() {
   return !document.getElementById('setup').hidden
 }
+
+// the tab Settings opened over and that page's scroll, given back when Settings closes to it (showPanel)
+let settingsCovered = null
 
 // the projects of the open items and active plans the page holds, for Settings → Shared location
 function pageProjects() {
@@ -8096,7 +8119,6 @@ function openUpdates(fromHub) {
     if (fromHub === true) focusForSettings(document.getElementById('setup'))
     return
   }
-  section.scrollIntoView({ block: 'center' })
   section.focus()
   // under the strip that focus() did nothing: again once the page is uncovered
   if (fromHub === true) settingsFocusWhenUncovered = section
@@ -13997,6 +14019,8 @@ function initKeys() {
     if (!intent) return
     // only Home has rows to move through and an ask to close: elsewhere the arrows scroll the page
     // and Escape is left alone
+    // P18: with Settings open, the arrows, J and K scroll the page, never Home's hidden list
+    if (intent.type === 'move' && settingsOpen()) return
     if ((intent.type === 'move' || intent.type === 'collapse') && activeTab !== 'dashboard') return
     // UX pass, slice 4: printable shortcuts that act elsewhere (Home's, the Review queue's) do
     // nothing on Find, and Escape inside Find leaves the peek and the selection alone
@@ -14803,33 +14827,28 @@ function renderThemeSettings(host) {
   host.appendChild(row)
 }
 
+// P16: the saved order is three choices, one press each, as Appearance and Motion are
 function renderSortSettings(host) {
-  const row = document.createElement('div')
-  row.className = 'settings-row sort-settings'
-  const label = document.createElement('span')
-  label.className = 'settings-row-text'
-  const name = document.createElement('span')
-  name.className = 'settings-row-label'
-  name.textContent = 'Order'
-  label.append(name)
-  const select = document.createElement('select')
-  select.setAttribute('aria-label', 'Order')
-  appendSortOptions(select)
-  select.value = savedAskSort()
-  select.addEventListener('change', () => {
-    try {
-      chooseDefaultSort(select.value)
-    } catch (err) {
-      select.value = savedAskSort()
-      console.error('Default sort order could not be saved', err)
-      document.getElementById('status').textContent = 'default sort order not saved'
-      return
-    }
-    // The human's own choice: renderIfIdle() would hold it behind any open draft.
-    forceRender()
-    viewPreferences?.report()
+  const { row, set } = segmentedRow(document, {
+    label: 'Order',
+    name: 'default-sort',
+    choices: ASK_SORT_OPTIONS.map((option) => [option.value, option.label]),
+    value: savedAskSort(),
+    onChoose(value) {
+      try {
+        chooseDefaultSort(value)
+      } catch (err) {
+        set(savedAskSort())
+        console.error('Default sort order could not be saved', err)
+        document.getElementById('status').textContent = 'default sort order not saved'
+        return
+      }
+      // The human's own choice: renderIfIdle() would hold it behind any open draft.
+      forceRender()
+      viewPreferences?.report()
+    },
   })
-  row.append(label, select)
+  row.classList.add('sort-settings')
   host.appendChild(row)
 }
 
@@ -15296,25 +15315,55 @@ function renderBuildLine(host, s) {
   }
 }
 
-// Settings in groups: the list on the left and one group's rows on the right
-// (public/settings-groups.js). /api/setup is fetched once, not on the poll.
-const SETTINGS_GROUPS = [
-  { id: 'general', label: 'General', guide: 'general' },
-  { id: 'inbox', label: 'Inbox', guide: 'inbox' },
-  { id: 'drive', label: 'Google Drive', guide: 'google-drive' },
-  { id: 'files', label: 'Opening files', guide: 'opening-files' },
-  { id: 'macs', label: 'Macs', guide: 'macs' },
-  { id: 'agents', label: 'Agents', guide: 'agents' },
-  { id: 'updates', label: 'Updates', guide: 'updates' },
-]
-// What the other Mac's page sets, until slice 2: its look and its Google Drive
-const HUB_SETTINGS_GROUPS = new Set(['general', 'inbox', 'drive'])
+// Settings as one page: the index on the left and every group the view has below one another
+// (public/settings-groups.js, which also says which groups each view has). /api/setup is fetched
+// once, not on the poll.
 let settingsGroups = null
+// the ids of the groups the view has, in order
+let settingsGroupIds = []
 
 /** Shows a group of Settings, opening Settings first; false for a group this page does not have. */
 function openSettingsGroup(id) {
   if (!settingsOpen()) showPanel('setup')
   return settingsGroups?.select(id) ?? false
+}
+
+// F6, F8: each group's fold names, as text, what the group draws only in other states
+// (public/settings-index.js). Read with #setup shown, since a setting under [hidden] is not drawn.
+function paintSettingsFolds() {
+  if (!settingsGroups || !settingsOpen()) return
+  const setup = document.getElementById('setup')
+  for (const id of settingsGroupIds) {
+    const fold = settingsGroups.fold(id)
+    if (fold) paintFold(fold, folded(setup, id), document)
+  }
+}
+
+// F8: while Settings is open, a change in any group's card (a module's repaint, a poll's answer)
+// repaints the folds, once per frame however many cards changed. A fold rebuilds only when its
+// list changes and keeps `open`, so a poll that changes nothing moves nothing. Ruling 20: renderSetup
+// can run again with new cards, so the earlier observers go first.
+let settingsFoldObservers = []
+let settingsFoldFrame = false
+function watchSettingsFolds() {
+  for (const observer of settingsFoldObservers) observer.disconnect()
+  settingsFoldObservers = []
+  if (!settingsGroups) return
+  const changed = () => {
+    if (settingsFoldFrame || !settingsOpen()) return
+    settingsFoldFrame = true
+    requestAnimationFrame(() => {
+      settingsFoldFrame = false
+      paintSettingsFolds()
+    })
+  }
+  for (const id of settingsGroupIds) {
+    const card = settingsGroups.pane(id)
+    if (!card) continue
+    const observer = new MutationObserver(changed)
+    observer.observe(card, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-state'] })
+    settingsFoldObservers.push(observer)
+  }
 }
 
 // Settings slice 2 (decisions 6 and 7): This Mac's Google Drive group. With another Mac's Inbox in use it is two blocks: that
@@ -15366,6 +15415,15 @@ function followDriveGroup(host) {
   })
 }
 
+// A card's one line where its controls are drawn only in the app (V4)
+function browserLine(id, text) {
+  const line = document.createElement('p')
+  line.className = 'setup-hint'
+  line.id = id
+  line.textContent = text
+  return line
+}
+
 async function renderSetup() {
   const host = document.querySelector('#setup .setup-body')
   host.replaceChildren()
@@ -15373,9 +15431,12 @@ async function renderSetup() {
   const local = hubMode.local()
   // #701: the shared location is the hub's; a guest's page, known from its version, has no Google Drive group
   if (!local && !versionSettled) await refreshLiveVersion()
-  const hubGroups = (g) => HUB_SETTINGS_GROUPS.has(g.id) && !(g.id === 'drive' && guestHub())
-  settingsGroups = renderSettingsGroups(host, { groups: local ? SETTINGS_GROUPS : SETTINGS_GROUPS.filter(hubGroups) })
+  const groups = groupsForView({ local, guest: guestHub() })
+  settingsGroups = renderSettingsGroups(host, { groups })
+  settingsGroupIds = groups.map((group) => group.id)
   const pane = (id) => settingsGroups.pane(id)
+  // F8: the cards exist, so every row drawn into them from here on repaints the folds
+  watchSettingsFolds()
   renderThemeSettings(pane('general'))
   renderMotionSettings(pane('general'))
   renderCopySettings(pane('general'))
@@ -15409,6 +15470,10 @@ async function renderSetup() {
   // Task 4.2: a guest's hub offers this Mac's own projects to join its shared ones
   renderConnectSettings(pane('macs'), { projects: ownProjects, allStatus: () => allView.offer() })
   renderRelaySettings(pane('macs'))
+  // V4: in a browser no sharing, pairing or relay bridge draws here, so the card says where they live
+  if (!window.agentInboxRemoteEntry && !window.agentInboxConnect && !window.agentInboxRelay) {
+    pane('macs').appendChild(browserLine('settings-macs-hint', 'Set up sharing and other Macs in the Agent Inbox app.'))
+  }
   // Agents: the status and its one button, the sessions switch, then old runtimes
   const agentsHost = document.createElement('div')
   const runtimesHost = document.createElement('div')
@@ -15416,6 +15481,11 @@ async function renderSetup() {
   renderLaunchSettings(pane('agents'), { onChange: (state) => launchUi?.setState(state) })
   pane('agents').append(runtimesHost)
   renderUpdateSettings(pane('updates'))
+  // V4, ruling 8: a browser has neither bridge; a checkout build of the app has the setup bridge
+  // but no updates one, and checks for updates nowhere, so it gets the build line alone
+  if (!window.agentInboxUpdates && !window.agentInboxSetup) {
+    pane('updates').appendChild(browserLine('settings-updates-hint', 'Check for updates in the Agent Inbox app.'))
+  }
   try {
     const s = await (await fetch('/api/setup')).json()
     // Which build is this (issue #40): the Updates group's one line where this build has no

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// test/dom/guide-sheet.test.ts — the ? on every Settings group and the guide sheet it opens: the page
-// each group names, Escape closing only the sheet, the sheet surviving the poll and a Google Drive
-// redraw, and the other Mac's page and a guest's page having the ? too.
+// test/dom/guide-sheet.test.ts: the Guide link on every Settings group and the guide sheet it opens:
+// the page each group names, Escape closing only the sheet, the sheet surviving the poll and a Google
+// Drive redraw, and the other Mac's page and a guest's page having the links too.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { GUIDE_PAGES } from '../../public/guide-pages.js'
@@ -31,11 +31,14 @@ function seed() {
   return db
 }
 
-const tab = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('#setup .settings-nav [role="tab"]')].find((t) => t.textContent === label)!
+const tab = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('#setup .settings-nav .settings-tab')].find((t) => t.textContent === label)!
+// the group the index marks current: a press on its entry chose it
+const currentGroup = () => document.querySelector<HTMLElement>('#setup .settings-nav .settings-tab[aria-current="true"]')!.dataset.group
+const groupHead = () => document.querySelector<HTMLElement>(`#setup .settings-group[data-group="${currentGroup()}"] .settings-head`)!
 const sheet = () => document.getElementById('guideSheet') as HTMLElement
 const scroller = () => sheet().querySelector<HTMLElement>('.guide-scroll')!
 const sheetTitle = () => document.getElementById('guideSheetTitle')!.textContent
-const question = () => document.querySelector<HTMLButtonElement>('#setup .settings-head button')!
+const question = () => groupHead().querySelector<HTMLButtonElement>('.guide-link')!
 const settingsShown = () => !document.getElementById('setup')!.hidden
 
 async function openSettings() {
@@ -43,14 +46,14 @@ async function openSettings() {
   await settle()
 }
 
-describe('the ? on a Settings group', () => {
-  it('every Settings group has a ? that opens its page', async () => {
+describe('the Guide link on a Settings group', () => {
+  it('every Settings group has a Guide link that opens its page', async () => {
     await bootApp(seed())
     await openSettings()
     expect(sheet().hidden).toBe(true)
     for (const [label, page] of GROUPS) {
       click(tab(label))
-      expect(document.querySelector('#setup .settings-heading')?.textContent).toBe(label)
+      expect(groupHead().querySelector('.settings-heading')?.textContent).toBe(label)
       expect(question().getAttribute('aria-label')).toBe(`Guide: ${label}`)
       click(question())
       expect({ label, shown: !sheet().hidden, title: sheetTitle() }).toEqual({ label, shown: true, title: PAGES.get(page) })
@@ -80,7 +83,7 @@ describe('the ? on a Settings group', () => {
     expect(sheetTitle()).toBe(PAGES.get('general'))
   })
 
-  it('× closes the sheet and gives the keyboard back to the ?', async () => {
+  it('× closes the sheet and gives the keyboard back to the Guide link', async () => {
     await bootApp(seed())
     await openSettings()
     click(question())
@@ -120,15 +123,23 @@ describe('the ? on a Settings group', () => {
     expect(sheet().hidden).toBe(true)
 
     await openSettings()
-    click(question())
+    // the link that opened the sheet: General's, before Macs is pressed
+    const opener = question()
+    click(opener)
     click(tab('Macs'))
     expect(sheet().hidden).toBe(false)
+    // Find takes the keyboard for its own field afterwards, so the focus the closing sheet gives is
+    // caught as it happens: never the opener inside the hidden Settings
+    const focusedInSettings: Element[] = []
+    document.getElementById('setup')!.addEventListener('focusin', (event) => focusedInSettings.push(event.target as Element))
     const find = document.querySelector<HTMLButtonElement>('#tabs .tab[data-tab="find"]')!
     click(find)
     await settle()
     expect(settingsShown()).toBe(false)
     expect(sheet().hidden).toBe(true)
-    expect(document.activeElement).not.toBe(question())
+    expect(focusedInSettings).toEqual([])
+    expect(document.activeElement).not.toBe(opener)
+    expect(document.getElementById('setup')!.contains(document.activeElement)).toBe(false)
   })
 
   it('leaves a sheet opened from elsewhere open when Settings closes', async () => {
@@ -143,7 +154,7 @@ describe('the ? on a Settings group', () => {
     expect(sheet().hidden).toBe(false)
   })
 
-  it('gives the keyboard to a visible control when the ? that opened the sheet is hidden', async () => {
+  it('gives the keyboard to a visible control when the Guide link that opened the sheet is hidden', async () => {
     await bootApp(seed())
     await openSettings()
     click(question())
@@ -156,7 +167,7 @@ describe('the ? on a Settings group', () => {
 
     document.getElementById('setup')!.hidden = false
     click(question())
-    document.querySelector('#setup .settings-head')!.replaceChildren()
+    groupHead().replaceChildren()
     click(document.querySelector('.guide-close'))
     expect(document.activeElement).toBe(document.getElementById('gear'))
   })
@@ -356,7 +367,7 @@ describe('Help menu items', () => {
 describe('the other Mac’s page and a guest’s page', () => {
   const requests: string[] = []
 
-  it('the other Mac’s page has the ? on its three groups, and no page is fetched', async () => {
+  it('the other Mac’s page has the Guide link on its three groups, and no page is fetched', async () => {
     Object.defineProperty(window, 'agentInboxDesk', {
       configurable: true,
       value: {
@@ -369,6 +380,7 @@ describe('the other Mac’s page and a guest’s page', () => {
     requests.length = 0
     await bootApp(seed(), { interceptFetch: async (input, _init, next) => { requests.push(String(input)); return await next() } })
     await openSettings()
+    expect(document.querySelectorAll('#setup .settings-head .guide-link')).toHaveLength(3)
     const before = requests.length
     for (const [label, page] of GROUPS.slice(0, 3)) {
       click(tab(label))
@@ -378,7 +390,7 @@ describe('the other Mac’s page and a guest’s page', () => {
     expect(requests.slice(before).filter((url) => url.startsWith('/api/'))).toEqual([])
   })
 
-  it('a guest’s page has the ? on General and Inbox', async () => {
+  it('a guest’s page has the Guide link on General and Inbox', async () => {
     const d = seed()
     const home = scratchDir('guide-sheet-guest-')
     const viewer = createViewer(d, { agentHome: home, scope: ['garden'], guestOf: () => ({ login: 'friend@example.com', name: null, projects: ['garden'], agents: [] }) })
@@ -395,8 +407,9 @@ describe('the other Mac’s page and a guest’s page', () => {
     await bootApp(d, { interceptFetch: async (input, init) => { requests.push(String(input)); return await viewer.request(String(input), init) } })
     await openSettings()
     expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
-    const labels = [...document.querySelectorAll('#setup .settings-nav [role="tab"]')].map((t) => t.textContent)
+    const labels = [...document.querySelectorAll('#setup .settings-nav .settings-tab')].map((t) => t.textContent)
     expect(labels).toEqual(['General', 'Inbox'])
+    expect(document.querySelectorAll('#setup .settings-head .guide-link')).toHaveLength(2)
     const before = requests.length
     for (const [label, page] of GROUPS.slice(0, 2)) {
       click(tab(label))

@@ -1,28 +1,35 @@
-// Types for public/settings-groups.js: Settings' list of groups, one group shown at a time.
+// Types for public/settings-groups.js: Settings as one page, every group drawn at once, with an index.
+import type { SettingsGroupId } from './settings-index.js'
 
 export interface SettingsGroup {
-  id: string
+  id: SettingsGroupId
   label: string
-  /** The guide page its ? opens. */
+  /** Its guide page. */
   guide: string
 }
 
+/** The seven groups, in order. */
+export const SETTINGS_GROUPS: readonly SettingsGroup[]
+
+/** Seven on this Mac; General, Inbox and Google Drive on another Mac's page; General and Inbox on a guest's. */
+export function groupsForView(view: { local: boolean; guest: boolean }): SettingsGroup[]
+
 export interface SettingsGroups {
-  /** The pane a group's rows go in, or null for a group this page does not have. */
+  /** The rows card, `div.settings-list#settings-group-<id>`, or null for a group this view lacks. */
   pane(id: string): HTMLElement | null
-  /** Shows the group and, unless `keep` is false, keeps the choice; false for a group this page does not have. */
-  select(id: string, opts?: { focus?: boolean; keep?: boolean }): boolean
-  /** The group shown now. */
+  section(id: string): HTMLElement | null
+  fold(id: string): HTMLDetailsElement | null
+  /** Marks `id` current, scrolls its section to the top, and with `focus` focuses its heading; false for a group this view lacks. */
+  select(id: string, opts?: { focus?: boolean }): boolean
   current(): string | null
-  /** The place under the list, for a closing line. */
+  /** Settings has just opened at the top: the first group current, no choice kept, every fold closed. */
+  reset(): void
+  /** The column under the index, for a closing line. */
   side: HTMLElement
 }
 
 /**
- * Draws the list of `groups` (in order) and one pane for each, and shows the group kept in
- * `storage` from last time, or the first.
+ * Draws the index of `groups` (in order) and one section per group, the first group current and
+ * nothing scrolled, and follows the window's scroll until its page leaves the document.
  */
-export function renderSettingsGroups(
-  host: Element,
-  opts: { groups: SettingsGroup[]; storage?: Storage | null; documentRef?: Document },
-): SettingsGroups
+export function renderSettingsGroups(host: Element, opts: { groups: readonly SettingsGroup[]; documentRef?: Document }): SettingsGroups

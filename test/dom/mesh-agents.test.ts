@@ -881,7 +881,7 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
       expect(heading()).toEqual(['Agent cards', 'unslop'])
       click(document.getElementById('gear'))
       await settle()
-      expect(heading()).toEqual(['Agent Inbox', 'Settings'])
+      expect(heading()).toEqual(['', 'Settings'])
       s.body = body(unslop({ checkedAt: at(0) }), requestPost())
       await pollTick()
       // a lens change forces a paint
@@ -889,7 +889,7 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
       agent.value = 'copilot'
       agent.dispatchEvent(new Event('change', { bubbles: true }))
       await settle()
-      expect(heading()).toEqual(['Agent Inbox', 'Settings'])
+      expect(heading()).toEqual(['', 'Settings'])
       click(document.getElementById('gear'))
       await settle()
       expect([activeTab(), heading()]).toEqual(['cards', ['Agent cards', 'unslop']])

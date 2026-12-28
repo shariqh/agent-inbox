@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { SETTINGS_GROUPS } from '../public/settings-groups.js'
+import { SETTINGS_INDEX } from '../public/settings-index.js'
 import { GUIDE_ORDER, buildGuideModule, checkGuidePage, guideLabels, labelDrawn } from '../scripts/guide-pages.mjs'
 
 const root = resolve(process.cwd())
@@ -38,6 +40,26 @@ const swap = (from: string, to: string) => GOOD.replace(from, to)
 const AWAITING_NEW_WORDS: readonly { page: string; label: string; why: string }[] = [
   { page: 'general', label: 'Keyboard', why: 'release 2 turned the Keyboard button into the Keys icon at the foot of the rail, named "Keyboard shortcuts"' },
 ]
+
+// Settings labels their group's guide page does not name yet (G5). The guide pages are customer-facing words, changed
+// only after the owner says yes; the change that names a label on its page removes its id here.
+const GUIDE_WORDS_WAITING: readonly string[] = [
+  'drive.what', 'drive.mine', 'macs.your-name', 'macs.make-private', 'macs.looks-right', 'macs.switch-on-remove',
+  'macs.show-all', 'macs.join', 'macs.relay-turn-off',
+]
+const named = (label: string, page: string) => new RegExp(`(?<![\\p{L}\\p{N}])${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(read(page).replace(/\*\*/g, ''))
+const pageOf = (group: string) => SETTINGS_GROUPS.find((g) => g.id === group)!.guide
+it('names every setting in the index on its group\'s guide page (G5)', () => {
+  for (const e of SETTINGS_INDEX.filter((x) => !GUIDE_WORDS_WAITING.includes(x.id))) {
+    expect({ id: e.id, named: named(e.label, pageOf(e.group)) }).toEqual({ id: e.id, named: true })
+  }
+})
+it('each setting waiting for guide words is still in the index and still not named on its page', () => {
+  for (const id of GUIDE_WORDS_WAITING) {
+    const e = SETTINGS_INDEX.find((x) => x.id === id)
+    expect({ id, inIndex: !!e, named: e ? named(e.label, pageOf(e.group)) : null }).toEqual({ id, inIndex: true, named: false })
+  }
+})
 
 function literalTexts(name: string, source: string): string[] {
   const texts: string[] = []

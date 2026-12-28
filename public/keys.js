@@ -51,6 +51,8 @@ export const KEYBOARD_COMMANDS = [
   { id: 'messageClose', key: 'Escape', display: 'Esc', label: 'Close the session panel from its composer: the text is kept', group: 'Messages', legacy: true },
   // release 2: Delete or Backspace on a focused project in the rail archives it (handled by the rail itself)
   { id: 'archiveProject', key: 'Delete', display: 'Delete / ⌫', label: 'Archive the focused project', group: 'Every control', legacy: true },
+  // release 3: the Settings index moves between groups (handled by the index itself)
+  { id: 'settingsGroups', key: 'j', display: 'Arrows or J K', label: 'Move between Settings groups', group: 'Every control', legacy: true },
   { id: 'focus', key: 'Tab', display: 'Tab / Shift Tab', label: 'Move through controls; use arrows for pickers and the divider', group: 'Every control', legacy: true },
   { id: 'escape', key: 'Escape', display: 'Esc', label: 'Leave hints, cancel a shortcut, or close the current surface', group: 'Every control', legacy: true, selector: '.keyboard-close, .lb-close, .relay-close, .mission-close, .mission-detail-close, .dash-focus-close' },
 ]

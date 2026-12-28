@@ -13,6 +13,7 @@ import { ACTIONS } from '../../public/palette.js'
 import { GUEST_HIDDEN, guestWriteAllowed } from '../../public/guest-view.js'
 import { RECENT_KEY } from '../../public/launcher.js'
 import { HUB, freshDb as freshAllDb } from '../all-fixtures.js'
+import { releaseRuntime } from '../release-runtime.js'
 import { scratchDir } from '../scratch.js'
 import { bootAll, useAllBridges } from './all-page.js'
 import {
@@ -458,6 +459,41 @@ describe('Settings and the app (C13, C14)', () => {
     expect(offered.download).not.toHaveBeenCalled()
   })
 
+  /** The agents block of a desktop app whose Setup can install, with Claude Code and Copilot on `version`'s runtime. */
+  async function bootAgents(version: string) {
+    const release = releaseRuntime('2.0.0')
+    for (const host of ['claude', 'copilot']) release.register(host, version === '2.0.0' ? release.install() : release.installVersion(version))
+    const install = vi.fn(async (target: unknown) => ({ ok: true, exitCode: 0, target: String(target), timedOut: false, output: '' }))
+    Object.defineProperty(window, 'agentInboxSetup', { configurable: true, value: { available: async () => true, install } })
+    const { db } = seed()
+    await bootApp(db, { viewer: { ...release.viewer, stamp: async () => null as never } })
+    await settle()
+    return install
+  }
+
+  it('Update agents only opens Settings at its button, drawn while Settings is closed', async () => {
+    const install = await bootAgents('1.2.8')
+    expect(document.getElementById('setup')!.hidden).toBe(true)
+    expect(document.querySelector('#setup .agents-update-btn')).not.toBeNull()
+    await searchFor('Update agents')
+    await choose('action:act-81')
+    expect(document.getElementById('setup')!.hidden).toBe(false)
+    const button = document.querySelector<HTMLElement>('#setup .agents-update-btn')!
+    expect(document.activeElement).toBe(button)
+    expect((button.closest('.settings-row') ?? button).classList.contains('settings-flash')).toBe(true)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(document.querySelectorAll('.settings-flash')).toHaveLength(0)
+    expect(install).not.toHaveBeenCalled()
+  })
+
+  it('no Update agents while the agents block offers Set up agents', async () => {
+    await bootAgents('2.0.0')
+    expect(document.querySelector('#setup .agents-setup-btn')).not.toBeNull()
+    expect(document.querySelector('#setup .agents-update-btn')).toBeNull()
+    await searchFor('Update agents')
+    expect(optionIds()).not.toContain('action:act-81')
+  })
+
   it('appearance runs through its radio', async () => {
     localStorage.setItem('agent-inbox-theme', 'light')
     const { db } = seed()
@@ -559,6 +595,40 @@ describe('agents and Macs (C15)', () => {
     await settle()
     expect(page.connect.show).toHaveBeenCalledTimes(1)
     expect(page.connect.show).toHaveBeenCalledWith(HUB)
+  })
+
+  /** The strip's page, with main's answers about studio's update (settings-connect.test.ts READY): studio can update. */
+  async function bootStudioUpdate() {
+    const page = await bootStrip()
+    const connect = page.connect as unknown as Record<string, unknown>
+    const updateHub = vi.fn(async () => ({ ok: true }))
+    connect['hubUpdate'] = vi.fn(async () => ({ ok: true, phase: 'idle', version: '3.3.1', status: 'available', newer: '3.4.0', canStart: true, reason: null }))
+    connect['updateHub'] = updateHub
+    page.connect.setHub({})
+    await settle()
+    expect(document.getElementById('connect-update')?.hidden).toBe(false)
+    return updateHub
+  }
+
+  it('Update studio only opens Settings at its line', async () => {
+    const updateHub = await bootStudioUpdate()
+    expect(document.getElementById('setup')!.hidden).toBe(true)
+    await searchFor('Update studio')
+    expect(titleOf('action:act-84')).toBe('Update studio')
+    await choose('action:act-84')
+    expect(document.getElementById('setup')!.hidden).toBe(false)
+    expect(document.getElementById('connect-update')!.contains(document.activeElement)).toBe(true)
+    expect(updateHub).not.toHaveBeenCalled()
+  })
+
+  it('no Update studio while its block is switched off', async () => {
+    await bootStudioUpdate()
+    // the block's `off` (settings-index.js): the hint that says Connect is not offered here
+    const hint = document.getElementById('connect-hint')!
+    hint.textContent = 'Connect works between Macs.'
+    hint.hidden = false
+    await searchFor('Update studio')
+    expect(optionIds()).not.toContain('action:act-84')
   })
 
   it('no Show all Inboxes while the strip disables All', async () => {

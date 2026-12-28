@@ -3003,10 +3003,18 @@ function flashSetting(el) {
   el.classList.add('settings-flash')
   const flash = { el, timer: 0 }
   flash.timer = setTimeout(() => {
-    el.classList.remove('settings-flash')
+    flash.el.classList.remove('settings-flash')
     if (settingsFlash === flash) settingsFlash = null
   }, SETTINGS_FLASH_MS)
   settingsFlash = flash
+}
+
+// a block that redraws its controls hands the flash on to the one drawn in place of the flashed one
+function moveSettingsFlash(from, to) {
+  if (settingsFlash?.el !== from) return
+  from.classList.remove('settings-flash')
+  to.classList.add('settings-flash')
+  settingsFlash.el = to
 }
 
 const SETTING_FOCUSABLE = 'button, input, select, textarea, summary, a[href]'
@@ -14735,6 +14743,9 @@ function agentLine(host, label, mark) {
 function paintAgents(agents) {
   const block = agentsBlock
   if (!block) return
+  // Settings re-reads the agents as it opens, right after the launcher landed on this block's button: focus and
+  // the flash move to the button drawn in its place
+  const held = block.actions.contains(document.activeElement) ? document.activeElement : null
   block.actions.replaceChildren()
   const current = typeof agents.current === 'string' ? agents.current : null
   const setUp = setupHosts(agents)
@@ -14783,6 +14794,13 @@ function paintAgents(agents) {
   if (hooks) {
     agentsHint(hooks.text, hooks.guide)
     if (hooks.command) agentsCommand(hooks.command)
+  }
+  const again = held instanceof HTMLButtonElement
+    ? [...block.actions.querySelectorAll('button')].find((el) => el.classList.contains(held.classList[0])) ?? null
+    : null
+  if (again) {
+    moveSettingsFlash(held, again)
+    again.focus({ preventScroll: true })
   }
 }
 

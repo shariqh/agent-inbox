@@ -170,19 +170,37 @@ Find's row and chip sizes) is a named layout variable on a 4px multiple, listed 
   Drawn mark patterns are marks, not shading, and stay: the hatched quiet tail (`--app-hatch`),
   partly done marks (`--app-partly`, `--app-half`), a missing step's dot row
   (`--app-missing-dots`), the needs dot (`--app-needs-dot`) and the not-needed line
-  (`--app-na-line`). Three more drawn shapes are not shading either: the Settings switch draws its
-  knob as a hard-edged disc, the tab strip of a narrow window fades its last 28px with a mask
-  to show that it scrolls, and a search field draws its clear button's cross with a mask in ink3
+  (`--app-na-line`). Two more drawn shapes are not shading either: the Settings switch draws its
+  knob as a hard-edged disc, and a search field draws its clear button's cross with a mask in ink3
   (the system's own button under forced colours).
 
 ## Information Architecture
 
-The primary navigation order is:
+The frame is the same on every page and at every width: a 64 px rail down the left, a
+60 px top bar across the page, and a 48 px slot along the bottom. The window keeps its own
+scroll; the rail and the slot stay where they are, and the bar sticks to the top of the window.
 
-1. Home
-2. Plans
-3. Find
-4. Agent cards, only while the mesh is on (Agent cards step 1)
+The rail runs, from top to bottom:
+
+1. The logo.
+2. The places, as icons named on hover and focus: Home, Plans, Find, and Agent cards only while
+   the mesh is on (Agent cards step 1). Home carries its pink count of the asks that need you,
+   Find a grey count of unread notes, and Plans no count.
+3. The projects, as letters in one list that scrolls on its own when there are more than fit. A
+   project is a disc with the first letter of its name. When another project in the rail starts
+   with the same letter, each of them shows a second character, the next letter or digit of its
+   name (cellar and cottage read "ce" and "co"); archive one and the other goes back to one
+   letter. A project's count of waiting asks is grey. A tip beside the rail shows the name and the
+   count on hover and focus. Choosing a project filters the page; the chip in the top bar names
+   it, and its × shows every project again.
+4. Archived, one icon with the number of archived projects. It opens a popover of them, where a
+   project can be looked at or brought back.
+5. At the foot, Keys (the keyboard shortcuts, with Show keys in their sheet) and Settings.
+
+The top bar has three cells: the title group (the page's name, the project chip while a project
+is chosen, and the agent menu), the search field, and the notices on the right. In another Mac's
+view, the title names that Mac's Inbox in place of the page's name. The bottom slot holds Sessions
+on every page.
 
 Home is the cold-launch view and the one place for asks: the focused action queue
 (Needs you) comes first, the opened ask in front beside it, then the lanes that monitor
@@ -193,10 +211,6 @@ expands in place into the full card. Chats are Find's fifth chip, not a page of 
 The Agent cards holds "Yours", every A2A agent set up on this Mac, built in or added,
 in a grid of three, two or one columns by its own width; a card opens that agent's page in the
 same tab, under "← Agent cards". The tab never carries a count, and nothing in it is an ask.
-
-At wide widths the project library can collapse to a 72px icon rail. The collapse
-state is window-persistent, preserves the prior resizable width, and never changes
-the compact masthead used below 1280px.
 
 The ownership grammar is consistent everywhere:
 
@@ -365,27 +379,30 @@ with the message kept. Escape and Cancel close it and return focus to the row's 
 
 ## Responsive Contract
 
-- **1280px and wider:** fixed project library; the ask in front at the right, resizable
-  (640px by default), the list and the lanes beside it only while an ask is in front;
-  with the session panel closed, Working cards three a row
+- **Every width:** the same frame. The rail stays a 64 px column of icons and letters down the
+  left, and the slot stays 48 px along the bottom; only the top bar changes. There is no phone
+  layout: a narrow window keeps the side rail.
+- **1280px and wider:** the page keeps 32px sides; the ask in
+  front at the right, resizable (640px by default), the list and the lanes beside it only while
+  an ask is in front; with the session panel closed, Working cards three a row
   at 1440px and two at 1280px; an open session panel splits the lanes: lanes left,
   panel right, nothing covered, with one Working card a row beside it up to about
   1485px wide and two above, and each Quiet row on two lines. Plans in progress,
   Just landed and the Today ribbon span the page: a plan row on one line, Just
   landed four across.
-- **900–1279px:** compact masthead, inline queue detail, nothing opens by itself;
+- **1180px and narrower:** the top bar tightens: smaller sides and gaps, a 300px search field,
+  and notices of at most 240px.
+- **900 to 1279px:** the page keeps 16px sides; inline queue detail, nothing opens by itself;
   two Working cards a row, and the session panel inline under
   its card or Quiet row.
-- **620–899px:** stacked regions, one Working card a row, reflowed metadata, and each Quiet row on two lines with no header
+- **Below 900px:** the top bar takes two rows, 100px in all: the title group and the notices on
+  the first, the search field at full width on the second.
+- **620 to 899px:** stacked regions, one Working card a row, reflowed metadata, and each Quiet row on two lines with no header
   (keyed on the lanes' own width, so also beside an open session panel);
   a plan row on two lines, Just landed two across.
-- **Below 620px:** horizontally scrollable navigation preserves every tab and
-  count; Home is single-column; a plan row stacks, Just landed is one across.
-  The masthead uses three compact rows: identity/settings, tabs, then project
-  and agent selectors side by side.
+- **Below 620px:** Home is single-column; a plan row stacks, Just landed is one across.
 - **440px and below:** full-viewport action card. Verify at 320px, 375px, and
-  430px. Project and agent selectors remain side by side rather than adding a
-  fourth masthead row.
+  430px.
 - **Every width:** the Today ribbon is Home's last lane, as wide as the lanes are (the column
   beside an ask in front on a wide window, the full width otherwise).
 

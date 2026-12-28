@@ -10,8 +10,9 @@
 // The mode is read once at start and again on `onConnection`. Only an explicit `local` makes the
 // page local: any other answer, a refusal or a throw from a present bridge is hub mode, and hub mode
 // never turns back into local. In hub mode the page calls no route the hub's remote entry refuses
-// (app.js asks `local()` before it does), the bar names the other Mac's Inbox, Settings says
-// where its settings are changed, and a line says when the connection is being retried.
+// (app.js asks `local()` before it does), `#hubBrand` in the top bar names the other Mac's Inbox,
+// Settings says where its settings are changed, and a line says when the connection is being
+// retried.
 //
 // The label is the other Mac's own choice: display text only, always set with textContent, and
 // nothing here depends on it being true.

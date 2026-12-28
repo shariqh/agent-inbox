@@ -15,6 +15,14 @@ function keyOf(name: string): string | undefined {
   return Object.entries(look.tokens).find(([, token]) => token.vars.includes(bare))?.[0]
 }
 
+/** The text of `md` from the line `## <heading>` up to the next `## ` heading. */
+function section(md: string, heading: string): string {
+  const start = md.indexOf(`\n## ${heading}\n`)
+  if (start < 0) return ''
+  const end = md.indexOf('\n## ', start + 1)
+  return md.slice(start, end < 0 ? undefined : end)
+}
+
 /** The table rows between `### Color` and the next `### ` whose first cell holds a backticked `--app-` name, with every `#RRGGBB` or `rgba(...)` of the second and third cells, upper-cased. */
 function colourRows(md: string): { names: string[]; dark: string[]; light: string[] }[] {
   const start = md.indexOf('### Color')
@@ -76,6 +84,14 @@ describe('DESIGN.md rules of the new look', () => {
     expect(design).toMatch(/16px step mark/)
     expect(css).toMatch(/\.step-mark \{[^}]*width: 16px;/)
     for (const state of ['done', 'progress', 'needs', 'todo', 'na', 'missing']) expect(css).toContain(`[data-state="${state}"]`)
+  })
+  it('describes the release 2 frame', () => {
+    const ia = section(design, 'Information Architecture')
+    expect(ia).toMatch(/64 px rail/); expect(ia).toMatch(/60 px top bar/); expect(ia).toMatch(/48 px/)
+    expect(ia).toMatch(/second (letter|character)/) // R19
+    expect(ia).not.toMatch(/72px icon rail|collapse/i)
+    const rc = section(design, 'Responsive Contract')
+    expect(rc).toMatch(/900/); expect(rc).toMatch(/1180/); expect(rc).toMatch(/two rows/)
   })
 })
 

@@ -333,12 +333,13 @@ describe('operable targets only', () => {
   })
 })
 
-describe('a code at a control\'s end (data-key-hint-end, the rail\'s marks)', () => {
-  // A project mark is a 40 px disc button whose letter is its middle: a code at its top left lands on the
-  // letter. data-key-hint-end puts the code at the bottom right of what shows, starting 12 px inside the right
-  // edge, and gives none to a control less than half shown in its scroll box, whose code would leave the box
-  it('puts the code at the bottom right of a marked control and leaves other controls where they were', () => {
-    mount('<div id="rail" style="overflow-y:auto"><button id="mark" data-key-hint-end>g</button></div><button id="plain">Home</button>')
+describe('a code in the rail\'s gutter (data-key-hint-gutter, every rail item)', () => {
+  // A rail item is a 40 px button whose icon or letter is its middle, with a count at its bottom right, a
+  // selected mark's cross at its top right and its G tile (Y3) past its right edge. data-key-hint-gutter puts
+  // the code at the bottom left of what shows, its left edge 12 px left of the item's, out in the rail's
+  // gutter, and gives none to a control less than half shown in its scroll box, whose code would leave the box
+  it('puts the code at the bottom left of a marked control, in the gutter, and leaves other controls where they were', () => {
+    mount('<div id="rail" style="overflow-y:auto"><button id="mark" data-key-hint-gutter>g</button></div><button id="plain">Home</button>')
     paint(element('#rail'), 0, 0, 64, 400)
     paint(element('#mark'), 12, 100, 40, 40)
     paint(element('#plain'), 12, 500, 40, 40)
@@ -349,16 +350,23 @@ describe('a code at a control\'s end (data-key-hint-end, the rail\'s marks)', ()
       return [parseFloat(badge.style.left), parseFloat(badge.style.top)]
     }
     expect(badges()).toHaveLength(2)
-    // the 28 x 20 code: its left 12 px inside the mark's right edge (52), its bottom on the mark's (140)
-    expect(at('#mark')).toEqual([40, 120])
+    // the 20 px tall code: its left 12 px left of the mark's (12), so on the rail's edge; its bottom on the mark's (140)
+    expect(at('#mark')).toEqual([0, 120])
     // release 1's place: the first visible sample, less 2 px
     expect(at('#plain')).toEqual([12, 500])
   })
 
+  it('no longer reads the old end attribute: a control carrying it keeps release 1\'s place', () => {
+    mount('<button id="old" data-key-hint-end>g</button>')
+    paint(element('#old'), 12, 100, 40, 40)
+    start()
+    expect(badges().map((b) => [parseFloat(b.style.left), parseFloat(b.style.top)])).toEqual([[12, 100]])
+  })
+
   it('gives no code to a marked control less than half shown in its scroll box, and keeps a half-shown one\'s code inside', () => {
     mount(`<div id="rail" style="overflow-y:auto">
-      <button id="cut-top" data-key-hint-end>a</button><button id="whole" data-key-hint-end>b</button>
-      <button id="half-foot" data-key-hint-end>c</button><button id="sliver" data-key-hint-end>d</button>
+      <button id="cut-top" data-key-hint-gutter>a</button><button id="whole" data-key-hint-gutter>b</button>
+      <button id="half-foot" data-key-hint-gutter>c</button><button id="sliver" data-key-hint-gutter>d</button>
       <button id="plain-sliver">e</button>
     </div>`)
     paint(element('#rail'), 0, 100, 64, 200)
@@ -376,10 +384,10 @@ describe('a code at a control\'s end (data-key-hint-end, the rail\'s marks)', ()
     // the sliver (10 px of 40) has no code; the control without the attribute keeps release 1's rule
     expect(badges()).toHaveLength(4)
     // 25 of 40 shown at the box's top: the code sits on what shows, its bottom on the mark's (125)
-    expect(placed[codeOf('cut-top')!]).toEqual([40, 105])
-    expect(placed[codeOf('whole')!]).toEqual([40, 170])
+    expect(placed[codeOf('cut-top')!]).toEqual([0, 105])
+    expect(placed[codeOf('whole')!]).toEqual([0, 170])
     // 24 of 40 shown at the box's foot: the code's bottom on the box's (300), not the mark's (316)
-    expect(placed[codeOf('half-foot')!]).toEqual([40, 280])
+    expect(placed[codeOf('half-foot')!]).toEqual([0, 280])
   })
 })
 

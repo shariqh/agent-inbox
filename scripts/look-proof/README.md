@@ -633,8 +633,9 @@ cottage's `co` (R19), and measures the page at rest (`rail`). It presses the fir
 holds focus, scrolls the rail to its end with a real wheel, and holds the last mark and the Archived
 trigger still while an ask arrives in workshop and the page polls twice: the rebuild hands focus back
 to the first mark without scrolling the rail to it (R12). It then shows the keys with `F` over the
-scrolled rail (`keys`), where each mark's code sits at its bottom right, off its letter, and a mark
-cut to less than half at the rail's top has none (Y6), and leaves them with Escape. It presses the
+scrolled rail (`keys`), where each rail item's code sits at its bottom left, in the rail's gutter,
+off its icon or letter, and a mark cut to less than half at the rail's top has none (Y6), and leaves
+them with Escape. It presses the
 last mark and sees it chosen and focused (`last`, measured over the whole page), then presses the
 Archived trigger and sees attic in its popover (`archived`, measured alone). It lists the archive
 cross as an overlap exception, as look-rail-few does.

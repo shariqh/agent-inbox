@@ -566,15 +566,21 @@ describe.each([1000, 1440])('archived projects at %ipx', (width) => {
     expect(writes).toContain(120)
   })
 
-  it('asks for each mark\'s F code at its end, off its letter, and for no other rail control\'s (Y6)', async () => {
+  it('asks for every rail item\'s F code at its bottom left, in the rail\'s gutter, and for no other control\'s (Y6 for the rail)', async () => {
     const d = open()
     seedFifteen(d)
+    question(d, 'beta')
+    closeProject(d, 'beta')
     setViewport(width)
     await bootApp(d)
     const marks = [...document.querySelectorAll('#rail .rail-tab')]
     expect(marks).toHaveLength(15)
-    for (const mark of marks) expect(mark.hasAttribute('data-key-hint-end'), mark.getAttribute('data-project')!).toBe(true)
-    expect([...document.querySelectorAll('[data-key-hint-end]')].filter((el) => !el.matches('#rail .rail-tab'))).toEqual([])
+    // the places (Agent cards among them, hidden while the mesh is off), each mark, Archived, Keys and Settings
+    const items = [...document.querySelectorAll('#tabs .tab'), ...marks, archivedTrigger(), document.getElementById('keyboardHelp'), document.getElementById('gear')]
+    expect(items.filter((el) => !el)).toEqual([])
+    for (const item of items) expect(item!.hasAttribute('data-key-hint-gutter'), item!.getAttribute('data-project') ?? item!.id ?? item!.getAttribute('data-tab')).toBe(true)
+    expect([...document.querySelectorAll('[data-key-hint-gutter]')].filter((el) => !items.includes(el))).toEqual([])
+    expect(document.querySelector('[data-key-hint-end]')).toBeNull()
   })
 
   it('hands focus back to a focused mark across a changed poll without scrolling the rail to it (R12)', async () => {

@@ -7431,9 +7431,9 @@ function railRowEl(e) {
   b.dataset.project = e.key
   b.setAttribute('role', 'tab')
   b.setAttribute('aria-selected', String(projectFilter === e.key))
-  // Y6: F's code sits at the mark's bottom right, off its letter, and a mark less than half shown in the
-  // scrolled rail gets none (key-hints.js)
-  b.setAttribute('data-key-hint-end', '')
+  // Y6: F's code sits at the mark's bottom left, in the rail's gutter, off its letter, and a mark less than
+  // half shown in the scrolled rail gets none (key-hints.js)
+  b.setAttribute('data-key-hint-gutter', '')
   if (!e.total) b.classList.add('quiet')
   if (e.unknown) b.classList.add('unknown')
   // R8: the accessible name is the bare name, and what waits is said in its description.
@@ -7747,6 +7747,8 @@ function closedProjectsControl(count, suppressed, open, soleProject = null) {
   trigger.id = 'closedProjectsTrigger'
   trigger.type = 'button'
   trigger.className = 'closed-projects-trigger'
+  // Y6: F's code at its bottom left, in the rail's gutter, as on every rail item (key-hints.js)
+  trigger.setAttribute('data-key-hint-gutter', '')
   trigger.setAttribute('aria-expanded', String(open))
   trigger.setAttribute('aria-controls', 'closedProjectsPopover')
   if (soleProject) trigger.dataset.project = soleProject

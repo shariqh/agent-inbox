@@ -41,7 +41,8 @@ describe('the frame (F1, F3, F11)', () => {
   })
 
   it('keeps the window scroll', () => {
-    expectRule(flat, 'html', ['scroll-padding-top: calc(var(--top-h) + var(--hub-strip-h, 0px));', 'scroll-padding-bottom: var(--slot-h);'])
+    // a Tab stop's 2 px ring and its 2 px offset clear the bar and the slot too, as #rail's scroll-padding-block does
+    expectRule(flat, 'html', ['scroll-padding-top: calc(var(--top-h) + var(--hub-strip-h, 0px) + var(--sp-1));', 'scroll-padding-bottom: calc(var(--slot-h) + var(--sp-1));'])
     const bodies = allRules(css).filter((r) => r.selector === 'body' && /(?:^|;)\s*padding:/.test(r.body))
     expect(bodies.map((r) => /(?:^|;)\s*padding:\s*([^;]+);/.exec(r.body)![1])).toEqual([
       '0 0 calc(var(--slot-h) + var(--body-end))', '0 0 calc(var(--slot-h) + var(--body-end))',

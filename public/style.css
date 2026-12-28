@@ -287,7 +287,8 @@
 }
 * { box-sizing: border-box; }
 body { font: var(--fs-body)/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif; margin: 0; padding: 0 0 calc(var(--slot-h) + var(--body-end)); max-width: none; min-height: 100vh; background: var(--app-bg); color: var(--app-text); }
-html { scroll-padding-top: calc(var(--top-h) + var(--hub-strip-h, 0px)); scroll-padding-bottom: var(--slot-h); }
+/* F1: what focus or scrollIntoView brings into view stops clear of the bar and the slot, its focus ring too */
+html { scroll-padding-top: calc(var(--top-h) + var(--hub-strip-h, 0px) + var(--sp-1)); scroll-padding-bottom: calc(var(--slot-h) + var(--sp-1)); }
 .nrow-card, .closed-projects-popover, .lb-card, .relay-body, .mission-paths, .mission-detail-body, .setup-body pre { overscroll-behavior: contain; }
 header { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-4) 0; position: sticky; top: 0; background: var(--app-surface); z-index: 1; }
 #status { color: var(--app-danger); font-size: var(--fs-body); }

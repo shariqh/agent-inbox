@@ -536,7 +536,10 @@ layer and is measured alone (`#launcher`). It sees Reopen on cellar's row, then 
 looks at cellar: the launcher closes and the page shows cellar's archived banner. Handoffs and the
 launcher find nothing. A guest, given garden only, has no archived project: the case counts no
 Archived trigger, by the selector the owner's views see, and measures Home as `home`; then it opens
-the launcher with Command-K, types `cellar`, waits one poll and counts no Reopen.
+the launcher with Command-K, types `cellar`, waits one poll and counts no archived project and no
+Reopen. The guest is given garden only, so cellar never reaches its page: this shows the guest finds
+no archived project by name, and that a guest's archived rows carry no Reopen is the page's own
+tests' (`test/dom/launcher.test.ts`).
 
 - **Contrast, the Review queue**, in `review`, in every view: its `Back` button, disabled on the
   first ask, 2.49 to 1 dark and 1.86 to 1 light. A kept dim (disabled control), listed in
@@ -704,20 +707,25 @@ the guest's title (T11); fifteen marks for a guest (P4); and the All view and th
 ### look-launcher
 
 The launcher (release 4), in all three views, with garden, kitchen and orchard at work, seven asks
-in garden named `Pick pear 1` to `Pick pear 7`, a plan with a step of every status, a handoff, an
-answered ask and attic, archived after its session. On this Mac the case asks for the stand-in
-launch bridge (`bridges`), so New session opens its dialog there.
+named `Pick pear 1` to `Pick pear 7` (five in garden, two in kitchen), a plan with a step of every
+status, a done note, an answered ask and attic, archived after its session. On this Mac the case asks
+for the stand-in launch bridge (`bridges`), so New session opens its dialog there.
 
 1. Command-K opens the launcher in the top layer (`#launcher:modal`) with its field focused, four
-   tiles, three with pictures, and the first chosen (`launcher-empty`); ArrowRight chooses the
-   second (`launcher-tile-2`); Escape closes it. The top bar, Home's count and the first mark hold
-   still through three polls while Command-K opens it, a press lands on its field, `pear` is typed
-   and Escape closes it; the open tiles and the field hold still while an ask arrives.
+   tiles, three with pictures, and the first chosen (`launcher-empty`): the queue draws a disc per
+   waiting ask (eight at most), the lanes one per working project (three at most, one for a guest)
+   with a stretch in them, and the plan its chips with the step that needs the person. ArrowRight
+   chooses the second (`launcher-tile-2`); Escape closes it. The top bar, Home's count and the first
+   mark are where they were after Command-K, a press on its field, `pear` and Escape, and through
+   three polls after; the boxes are not sampled while the launcher is open. With the second tile
+   chosen, the open tiles and the field hold still while an ask arrives, the second stays chosen,
+   and the answer tile then counts the new ask.
 2. `/` opens it with the field focused, and `gar` lists garden first; a press on the group's label
    keeps the field focused, so a `d` typed after it goes on in the field and garden is chosen
-   (`launcher-results`). Enter filters the page to garden, and the chip's clear button takes it off.
-3. `pick pear` lists six asks and the row "All 7 results in Find"; a press on it closes the launcher
-   and Find lists the seven.
+   (`launcher-results`). Enter filters the page to garden.
+3. On the page still filtered to garden, `pick pear` lists six asks and the row "All 7 results in
+   Find", which counts kitchen's two as well; a press on it closes the launcher, clears the filter and
+   Find lists the seven. A guest, given garden only, sees five and "All 5 results in Find".
 4. Control-K over Settings, over General's guide sheet and over the keyboard sheet, a press on the
    field, then Escape: the launcher closes and what lay under it stays, and over Settings focus is
    back on the gear that opened it.
@@ -729,8 +737,9 @@ launch bridge (`bridges`), so New session opens its dialog there.
    launcher, and the dialog is still open with its field focused. Again with Leave: the dialog
    closes and Plans shows. Then New session again, Start, and the dialog says it is starting
    Copilot; `plans` and Enter say "New session is starting. Stop it in its dialog first." with no
-   Leave, and Escape closes the launcher with the dialog still open. The dialog's Stop starting ends
-   the start ("Stopped before it started.") and Cancel closes it.
+   Leave, and Escape closes the launcher with the dialog still open and Plans not shown, so nothing
+   ran. The dialog's Stop starting ends the start ("It was stopped before the session started.", the
+   app's own words) and Cancel closes it.
 
 Each picture is of the launcher, which lies over the page in the top layer, so each is measured
 alone (`#launcher`).
@@ -839,9 +848,10 @@ what to look at and why the tool cannot.
 12. **The launch dialog** (`.launch-dialog`): the New session dialog, in both themes, opened in the
     app. `look-launcher` reaches it on this Mac through a stand-in launch bridge (`launchBridge` in
     `views.mjs`), to prove the launcher over it, but measures only the launcher. Why not the tool:
-    the dialog is the operating system's native one in the app, and the stand-in bridge grants
-    launches with fixed answers and starts nothing, so a real start's words and states are never
-    drawn.
+    a real start's phases, main's native confirm while a start runs and the folder dialog are drawn
+    only in the app, and the stand-in bridge grants launches with fixed answers and starts nothing, so
+    a real start's words and states are never drawn. The dialog at rest is the page's own HTML dialog
+    and could be measured on this Mac; that is not yet a step of any case.
 13. **The page under Settings**: while Settings is open, the rail (the logo, the places, the project
     marks, the Archived trigger and Keys, never Settings itself) is dimmed to a
     third of its opacity (`body.settings-open`) and still take a press; the agent menu and

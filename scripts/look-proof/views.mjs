@@ -186,7 +186,7 @@ export function launchBridge() {
       stop: async () => {
         const done = started
         started = null
-        if (done) done({ ok: false, error: 'Stopped before it started.' })
+        if (done) done({ ok: false, error: 'It was stopped before the session started.' })
         return { ok: true, status: 'stopping' }
       },
       onStartProgress: (listener) => {

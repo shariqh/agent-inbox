@@ -54,6 +54,7 @@
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "press", "selector": "#closedProjectsTrigger" },
     { "do": "see", "selector": "#launcher .search-result-group[data-launcher-kind=\"Archived project\"] > .search-result-group-label", "text": "Archived projects (1)", "exact": true },
+    { "do": "see", "selector": "#launcher .search-result-group[data-launcher-kind=\"Archived project\"] .search-result-main", "text": "attic", "exact": true },
     { "do": "picture", "name": "archived" },
     { "do": "measure", "scope": "#launcher", "checks": ["overlap", "clip", "contrast", "colours"] }
   ]

@@ -209,7 +209,7 @@ describe('launchBridge (release 4, P1)', () => {
     expect(phases).toEqual([['copilot', 'look-proof-launch', 'tag-1']])
     expect(await launch.stop('look-proof-launch')).toEqual({ ok: true, status: 'stopping' })
     await started
-    expect(answer).toEqual({ ok: false, error: 'Stopped before it started.' })
+    expect(answer).toEqual({ ok: false, error: 'It was stopped before the session started.' })
     // a stop with nothing in flight answers the same and ends nothing
     expect(await launch.stop('look-proof-launch')).toEqual({ ok: true, status: 'stopping' })
     launch.onStartProgress(null)

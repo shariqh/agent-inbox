@@ -631,6 +631,7 @@ describe('chart ranges, clipping, shares and blocks (release 5)', () => {
   it('names the three ranges with their buckets (design 5 Chart range)', () => {
     expect(CHART_RANGES).toEqual({ '24h': { ms: 86_400_000, bucketMs: 3_600_000, n: 24 }, '7d': { ms: 604_800_000, bucketMs: 14_400_000, n: 42 }, '30d': { ms: 2_592_000_000, bucketMs: 86_400_000, n: 30 } })
     for (const r of Object.values(CHART_RANGES)) expect(r.ms / r.bucketMs).toBe(r.n)
+    expect([CHART_RANGES, ...Object.values(CHART_RANGES)].every((r) => Object.isFrozen(r))).toBe(true)
   })
   it('clips a span as agentTime does, a live one to the end', () => {
     const closed = { started_at: '2026-03-04T13:30:00Z', ended_at: '2026-03-04T14:30:00Z', effective_ended_at: null }
@@ -652,6 +653,7 @@ describe('chart ranges, clipping, shares and blocks (release 5)', () => {
     expect(eight.map((b) => ('others' in b ? `others ${b.others}` : b.project))).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'others 2'])
     expect(eight.at(-1)!.ms).toBe(3 * H)
     expect(eight.reduce((sum, b) => sum + b.share, 0)).toBe(100)
+    expect(eight.map((b) => b.share)).toEqual([22, 20, 17, 14, 11, 8, 8])
     expect(projectBlocks(new Map([['b', { tools: tools([['copilot', H]]), chats: 1 }], ['a', { tools: tools([['copilot', H]]), chats: 1 }], ['z', { tools: new Map(), chats: 1 }]]))
       .map((b) => ('project' in b ? b.project : ''))).toEqual(['a', 'b'])
   })
@@ -663,6 +665,18 @@ describe('chart ranges, clipping, shares and blocks (release 5)', () => {
     expect(tokenSeries({ mode: 'ready', timeline, byProject, include, chartBucketMs: 4 * H })).toEqual([50, 66])
     expect(tokenSeries({ mode: 'ready', timeline, byProject, include, chartBucketMs: 1.5 * H })).toBeNull()
     expect(tokenSeries({ mode: 'counting', timeline, byProject, include, chartBucketMs: H })).toBeNull()
+    expect(tokenSeries({ mode: 'ready', timeline, byProject, include, chartBucketMs: 0 })).toBeNull()
+  })
+  it("adds the parts the card's lens keeps, the same sum as totalFigure (L3)", () => {
+    const timeline = readTimelineBody({ timeline: { startMs: at('00:00'), bucketMs: H, counting: false, chats: 1, uncounted: 0, projects: { garden: { in: [1, 2], out: [10, 10], uncounted: 0 }, orchard: { in: [100, 0], out: [0, 0], uncounted: 0 } } } })
+    const byProject = new Map([['garden', { tools: tools([['claude-code', H]]), chats: 1 }]])
+    const sum = (series: number[] | null) => series!.reduce((total, n) => total + n, 0)
+    for (const [include, series] of [[() => true, [111, 12]], [(project: string) => project !== 'orchard', [11, 12]]] as const) {
+      const got = tokenSeries({ mode: 'ready', timeline, byProject, include, chartBucketMs: H })
+      expect(got).toEqual(series)
+      const figure = totalFigure({ mode: 'ready', timeline, byProject, include }).figure as { in: number; out: number }
+      expect(sum(got)).toBe(figure.in + figure.out)
+    }
   })
   it('adds only the parts totalFigure counts: none missing, none still counting', () => {
     const include = () => true

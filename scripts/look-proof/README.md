@@ -742,6 +742,9 @@ for the stand-in launch bridge (`bridges`), so New session opens its dialog ther
    Leave, and Escape closes the launcher with the dialog still open and Plans not shown, so nothing
    ran. The dialog's Stop starting ends the start ("It was stopped before the session started.", the
    app's own words) and Cancel closes it.
+7. Then it finds Later section (`launcher-setting`) and a General setting by name and lands on
+   each, counts an Updates setting only on this Mac, and offers Dismiss on an ask only to the owner,
+   while a guest gets Note on the same ask (`launcher-action`).
 
 Each picture is of the launcher, which lies over the page in the top layer, so each is measured
 alone (`#launcher`). Its one exception, with its reason in the case file, is a `colours` one: the
@@ -805,7 +808,8 @@ what to look at and why the tool cannot.
 
 1. **The strip above another Mac's page, the other Mac's view and All**, in both themes and both
    sizes: eight pictures, the recipe in "The three views", with the other Mac updated first. Look at
-   the offline Mac's red ring and its words, and at the reconnect line while the strip waits. The
+   the offline Mac's red ring and its words, and at the reconnect line while the strip waits. Look
+   also at the launcher's Mac rows (Show studio, Show all Inboxes) in both themes. The
    tool's hub pages start at the top of the window; in the app the other Mac's page starts 36 px
    lower, under the strip, so look that the rail, the top bar and the bottom slot all sit under the
    strip, none of them behind it. Why not the tool: the strip is drawn by the viewing Mac's own
@@ -861,7 +865,8 @@ what to look at and why the tool cannot.
     marks, the Archived trigger and Keys, never Settings itself) is dimmed to a
     third of its opacity (`body.settings-open`) and still take a press; the agent menu and
     Sessions are not dimmed. The sticky index is part of Settings and is not dimmed. Look at them in
-    both themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
+    both themes and both sizes: dimmed, but still there to find and press. Look also at the grey
+    flash on a setting the launcher opened at, for 2 seconds. Why not the tool: the dim is
     kept on purpose, so its low contrast is a judgement of the picture, not a finding, and
     `look-sheets` measures Settings without the dimmed page.
 14. **A handle or a drawn line that leaves its box**: Plan flow's connector lines, in both themes,

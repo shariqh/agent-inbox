@@ -1480,9 +1480,9 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
         if (s.do === 'picture') expect(list[i + 1], `${view}: ${s.name}`).toEqual(expect.objectContaining({ do: 'measure', scope: '#launcher', checks: ['overlap', 'clip', 'contrast', 'colours'] }))
       })
     }
-    expect(steps('this-mac').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-archived', 'launcher-leave'])
-    expect(steps('other-mac').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-archived'])
-    expect(steps('guest').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results'])
+    expect(steps('this-mac').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-archived', 'launcher-leave', 'launcher-setting', 'launcher-action'])
+    expect(steps('other-mac').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-archived', 'launcher-setting', 'launcher-action'])
+    expect(steps('guest').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-setting', 'launcher-action'])
     expect(loadCase(file).marks).toBeUndefined()
   })
 
@@ -1604,8 +1604,8 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
   it('(5) over New session with typed text: the leave question, Stay keeps the dialog open, its field focused, a second Escape closes it, Leave goes; a start in flight runs nothing', () => {
     const list = steps('this-mac')
     const from = list.findIndex((s) => s.do === 'press' && s.selector === '.ah-new')
-    const flow = list.slice(from).map(label)
-    expect(flow).toEqual([
+    // (5) ends where the settings and actions part starts (its first Escape), checked in that part's own test
+    const FLOW = [
       'press .ah-new', 'see dialog.launch-dialog[open] .launch-prompt:focus', 'type Water the beds', 'wait',
       'key meta k', 'see #launcher:modal', 'press #launcherInput', 'type plans', 'wait', 'key Enter',
       'see #launcherFoot .launcher-leave', 'see #launcherFoot button[data-leave="stay"]:focus', 'picture launcher-leave', 'measure #launcher',
@@ -1623,14 +1623,66 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
       'gone #boards:not([hidden])',
       'press dialog.launch-dialog .launch-dialog-actions button:not(.primary)', 'see dialog.launch-dialog .launch-dialog-message',
       'press dialog.launch-dialog .launch-dialog-actions button:not(.primary)', 'count dialog.launch-dialog',
-    ])
-    const seen = (selector: string) => list.slice(from).filter((s) => s.do === 'see' && s.selector === selector).map((s) => s.text)
+    ]
+    expect(list.slice(from, from + FLOW.length).map(label)).toEqual(FLOW)
+    const seen = (selector: string) => list.slice(from, from + FLOW.length).filter((s) => s.do === 'see' && s.selector === selector).map((s) => s.text)
     expect(seen('#launcherFoot .launcher-leave')).toEqual(['Leave New session? What you typed is kept for next time.'])
     expect(seen('#launcherLeaveText')).toEqual(['New session is starting. Stop it in its dialog first.'])
     expect(list.slice(from - 2, from).map(label)).toEqual(['key g', 'key l'])
     const escapes = list.map((s, i) => (i > from && s.do === 'key' && s.key === 'Escape' ? i : -1)).filter((i) => i >= 0)
     expect(list[escapes[0]! + 1]).toEqual({ do: 'count', selector: '#launcher', equals: 0, views: ['this-mac'] })
     expect(list[escapes[1]! + 1]).toEqual({ do: 'count', selector: 'dialog.launch-dialog', equals: 0, views: ['this-mac'] })
+  })
+
+  it('(6) then, from Home with nothing open, it finds two settings by name and lands on each, an Updates setting only on this Mac, Dismiss on an ask only for the owner and Note for all (P3)', () => {
+    const LATER = '#searchResults [data-entry="setting:inbox.later"]'
+    const UPDATES = '#searchResults [data-entry="setting:updates.automatic"]'
+    const DISMISS = '#searchResults [data-entry="action:act-02"]'
+    const NOTE = '#searchResults [data-entry="action:act-03"]'
+    const ROW = '.settings-row:has(:focus)'
+    const part = (view: 'this-mac' | 'other-mac' | 'guest') => [
+      // the reset: each view ends (5) or (4) elsewhere (this Mac on Home, the others on Find), with nothing open
+      'key Escape', 'key Escape', 'press #tabs [data-tab="dashboard"]', 'see #needsYouList .nrow-item',
+      'key meta k', 'type Later section', 'wait', `see ${LATER}`, 'picture launcher-setting', 'measure #launcher',
+      'key Enter', 'see #setup:not([hidden])', `see ${ROW}`,
+      'key meta k', 'type Copy text when I select it', 'wait', 'key Enter', `see ${ROW}`, 'key Escape',
+      'key meta k', 'type Check for updates automatically', 'wait',
+      ...(view === 'this-mac' ? [`see ${UPDATES}`] : view === 'other-mac' ? [`count ${UPDATES}`] : []),
+      'key Escape', 'press #needsYouList .nrow-item .nrow-title',
+      'key meta k', 'type Dismiss', 'wait', view === 'guest' ? `count ${DISMISS}` : `see ${DISMISS}`, 'key Escape',
+      'key meta k', 'type Note', 'wait', `see ${NOTE}`, 'picture launcher-action', 'measure #launcher', 'key Escape',
+    ]
+    for (const view of VIEWS3) {
+      const list = steps(view)
+      const want = part(view)
+      // the part is the case's end in every view, and on this Mac it follows (5) at once
+      const at = list.length - want.length
+      expect(list.slice(at).map(label), view).toEqual(want)
+      if (view === 'this-mac') expect(list[at - 1], view).toEqual({ do: 'count', selector: 'dialog.launch-dialog', equals: 0, views: ['this-mac'] })
+      const tail = list.slice(at)
+      // the Home press comes before the part's first Command-K
+      const home = tail.findIndex((s) => s.do === 'press' && s.selector === '#tabs [data-tab="dashboard"]')
+      expect(home, view).toBe(2)
+      expect(tail.findIndex((s) => s.do === 'key' && s.key === 'k' && s.meta), view).toBeGreaterThan(home)
+      // no chip clear: #projectChip is hidden in every view when (5) or (4) ends, and a press on a hidden chip fails
+      expect(tail.some((s) => (s.selector ?? '').includes('project-chip-clear')), view).toBe(false)
+      expect(tail.filter((s) => s.do === 'see' && s.selector === ROW).map((s) => [s.text, s.exact]), view).toEqual([
+        ['Later section for pinned and snoozed asks', undefined], ['Copy text when I select it', undefined],
+      ])
+      // the press aims at an ask's title, never a plan row's or anything inside an opened card
+      expect(tail.filter((s) => s.do === 'press').map((s) => s.selector), view).toEqual(['#tabs [data-tab="dashboard"]', '#needsYouList .nrow-item .nrow-title'])
+      // the pictures sit right after the rows they show
+      expect(tail[tail.findIndex((s) => s.do === 'see' && s.selector === LATER) + 1], view).toEqual({ do: 'picture', name: 'launcher-setting' })
+      expect(tail[tail.findIndex((s) => s.do === 'see' && s.selector === NOTE) + 1], view).toEqual({ do: 'picture', name: 'launcher-action' })
+    }
+    // what a view must not list is counted 0 there, beside a see in the views that list it
+    const raw = loadCase(file).steps as Loose[]
+    const by = (selector: string) => raw.filter((s) => s.selector === selector).map((s) => [s.do, s.equals ?? null, s.views ?? null])
+    expect(by(UPDATES)).toEqual([['see', null, ['this-mac']], ['count', 0, ['other-mac']]])
+    expect(by(DISMISS)).toEqual([['see', null, ['this-mac', 'other-mac']], ['count', 0, ['guest']]])
+    // Note is listed on the same ask in every view, so a guest's 0 for Dismiss is the guest filter, not a missing target
+    expect(by(NOTE)).toEqual([['see', null, null]])
+    expect(by(LATER)).toEqual([['see', null, null]])
   })
 
   it('uses only real input: a key, a type or a press opens, chooses and closes, never a script', () => {

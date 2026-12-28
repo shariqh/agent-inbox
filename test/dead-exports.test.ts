@@ -64,6 +64,8 @@ const ALLOWED = new Map<string, string>([
   ['dash-tokens.js:CHART_RANGES', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
   ['dash-tokens.js:projectBlocks', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
   ['dash-tokens.js:tokenSeries', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
+  ['agent-figures.js:dotFigure', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
+  ['agent-figures.js:toolShape', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is
@@ -91,6 +93,7 @@ const ENTRY_POINTS = new Map<string, string>([
 // a destructuring require, `const { … } = require('…')`, so the wiring must use that form, or the
 // stale-entry check never fires.
 const NOT_YET_WIRED = new Map<string, string>([
+  ['public/agent-figures.js', 'release 5 PR 2: public/app.js imports it (task C2)'],
 ])
 
 // electron/*.cjs is read as a CONSUMER only, never scanned for exports: it

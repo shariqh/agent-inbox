@@ -59,6 +59,11 @@
   /* The frame (release 2): the rail's width, the top bar's height and the bottom slot's height. */
   --rail-w: 64px;
   --top-h: 60px;
+  /* The bar's second row as the window's scroll padding reads it: 40 px while the window is under 900 px
+     wide, 0 from 900 up. The 899 band sets --top-h on the workspace, which the root cannot read, and the
+     sheet keeps one width @media, so the width is read as arithmetic. With a classic scrollbar the window
+     and the shell differ by its width, so in that narrow band the padding is 40 px short. */
+  --top-second-row: clamp(0px, (900px - 100vw) * 1000, 40px);
   --slot-h: 48px;
   /* Neutral greys: page, card and inset steps, lines and edges, inks. */
   --app-bg: #efefef;
@@ -288,7 +293,7 @@
 * { box-sizing: border-box; }
 body { font: var(--fs-body)/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif; margin: 0; padding: 0 0 calc(var(--slot-h) + var(--body-end)); max-width: none; min-height: 100vh; background: var(--app-bg); color: var(--app-text); }
 /* F1: what focus or scrollIntoView brings into view stops clear of the bar and the slot, its focus ring too */
-html { scroll-padding-top: calc(var(--top-h) + var(--hub-strip-h, 0px) + var(--sp-1)); scroll-padding-bottom: calc(var(--slot-h) + var(--sp-1)); }
+html { scroll-padding-top: calc(var(--top-h) + var(--top-second-row) + var(--hub-strip-h, 0px) + var(--sp-1)); scroll-padding-bottom: calc(var(--slot-h) + var(--sp-1)); }
 .nrow-card, .closed-projects-popover, .lb-card, .relay-body, .mission-paths, .mission-detail-body, .setup-body pre { overscroll-behavior: contain; }
 header { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-4) 0; position: sticky; top: 0; background: var(--app-surface); z-index: 1; }
 #status { color: var(--app-danger); font-size: var(--fs-body); }

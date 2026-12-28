@@ -31,6 +31,12 @@ describe('the frame (F1, F3, F11)', () => {
     expect(css).not.toMatch(/--sidebar-width\b/)
   })
 
+  it("names the bar's second row on the root by the window's width, for the window's scroll padding (C41)", () => {
+    // 40 px while the window is under 900 px wide, 0 from 900 up: the root cannot read the 899 band's --top-h,
+    // which is set on the workspace inside a container query, and a second width @media is not allowed
+    expect(rule(css, ':root')).toMatch(/--top-h: 60px;\s*--top-second-row: clamp\(0px, \(900px - 100vw\) \* 1000, 40px\);/)
+  })
+
   it('fixes the rail under the strip, 64 wide, at z 31', () => {
     expectRule(flat, '.sidebar-shell', [
       'position: fixed;', 'top: var(--hub-strip-h, 0px);', 'left: 0;', 'bottom: 0;', 'width: var(--rail-w);',
@@ -42,7 +48,7 @@ describe('the frame (F1, F3, F11)', () => {
 
   it('keeps the window scroll', () => {
     // a Tab stop's 2 px ring and its 2 px offset clear the bar and the slot too, as #rail's scroll-padding-block does
-    expectRule(flat, 'html', ['scroll-padding-top: calc(var(--top-h) + var(--hub-strip-h, 0px) + var(--sp-1));', 'scroll-padding-bottom: calc(var(--slot-h) + var(--sp-1));'])
+    expectRule(flat, 'html', ['scroll-padding-top: calc(var(--top-h) + var(--top-second-row) + var(--hub-strip-h, 0px) + var(--sp-1));', 'scroll-padding-bottom: calc(var(--slot-h) + var(--sp-1));'])
     const bodies = allRules(css).filter((r) => r.selector === 'body' && /(?:^|;)\s*padding:/.test(r.body))
     expect(bodies.map((r) => /(?:^|;)\s*padding:\s*([^;]+);/.exec(r.body)![1])).toEqual([
       '0 0 calc(var(--slot-h) + var(--body-end))', '0 0 calc(var(--slot-h) + var(--body-end))',

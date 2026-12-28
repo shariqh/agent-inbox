@@ -319,9 +319,27 @@ describe('the strip’s place on the page (style.css, which jsdom does not lay o
     expect(rule('.hub-strip')).not.toMatch(/height:/)
   })
 
+  it('gives the root the strip height too, so the window’s scroll padding clears strip and bar (F1)', () => {
+    // a custom property inherits down, never up: html's scroll-padding-top reads --hub-strip-h only
+    // when a rule sets it on the root itself
+    const style = document.createElement('style')
+    style.textContent = css
+    document.head.append(style)
+    const onRoot = () => getComputedStyle(document.documentElement).getPropertyValue('--hub-strip-h').trim()
+    try {
+      expect(onRoot()).toBe('')
+      document.body.classList.add('hub-strip-bar')
+      expect(onRoot()).toBe('36px')
+    } finally {
+      document.body.classList.remove('hub-strip-bar')
+      style.remove()
+    }
+  })
+
   it('moves every fixed or sticky offset down by the strip bar, in All and on This Mac', () => {
     expect(rule('body.hub-strip-bar')).toMatch(/--hub-strip-h: 36px;/)
-    for (const selector of ['#topbar', '.sidebar-shell', '#rail', '.inspector-resizer', '.nrow-card', '.dash-focus', '.guide-sheet']) {
+    // release 2: the rail of marks scrolls inside the fixed rail and is no longer placed from the top (F17)
+    for (const selector of ['#topbar', '.sidebar-shell', '.inspector-resizer', '.nrow-card', '.dash-focus', '.guide-sheet']) {
       // every rule for it, at the top level, that places it from the top of the window
       const placing: string[] = []
       for (let at = css.indexOf(`\n${selector} {`); at >= 0; at = css.indexOf(`\n${selector} {`, at + 1)) {
@@ -334,7 +352,7 @@ describe('the strip’s place on the page (style.css, which jsdom does not lay o
   })
 
   it('moves a nested full-window rule of those selectors down too (inside @media and @container)', () => {
-    const listed = /(?:^|\s)(?:#topbar|\.sidebar-shell|#rail|\.inspector-resizer|\.nrow-card|\.dash-focus|\.guide-sheet)$/
+    const listed = /(?:^|\s)(?:#topbar|\.sidebar-shell|\.inspector-resizer|\.nrow-card|\.dash-focus|\.guide-sheet)$/
     const fromTheTop: string[] = []
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const name = selector!.replace(/\s+/g, ' ').trim()

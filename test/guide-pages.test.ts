@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { SETTINGS_GROUPS } from '../public/settings-groups.js'
+import { SETTINGS_INDEX } from '../public/settings-index.js'
 import { GUIDE_ORDER, buildGuideModule, checkGuidePage, guideLabels, labelDrawn } from '../scripts/guide-pages.mjs'
 
 const root = resolve(process.cwd())
@@ -31,6 +33,13 @@ const GOOD = [
 ].join('\n')
 
 const swap = (from: string, to: string) => GOOD.replace(from, to)
+
+// G5: every setting in the index is named on its group's guide page
+const named = (label: string, page: string) => new RegExp(`(?<![\\p{L}\\p{N}])${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(read(page).replace(/\*\*/g, ''))
+const pageOf = (group: string) => SETTINGS_GROUPS.find((g) => g.id === group)!.guide
+it('names every setting in the index on its group\'s guide page (G5)', () => {
+  expect(SETTINGS_INDEX.filter((e) => !named(e.label, pageOf(e.group))).map((e) => e.id)).toEqual([])
+})
 
 function literalTexts(name: string, source: string): string[] {
   const texts: string[] = []

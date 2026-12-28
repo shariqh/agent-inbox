@@ -1,4 +1,4 @@
-// The guide sheet: one page of the guide (public/guide-pages.js) beside Settings, opened from a ? or a
+// The guide sheet: one page of the guide (public/guide-pages.js) beside Settings, opened from a Guide
 // link and closed by its × or by Escape. It is not modal: nothing else becomes inert, and Escape with
 // the keyboard in the sheet closes only the sheet, giving the keyboard back to what opened it. It lives
 // outside Settings, so neither the poll nor a group redrawing its rows touches it.
@@ -8,23 +8,13 @@ import { NARROW_MAX } from './layout.js'
 const CONTENTS_TITLE = 'Agent Inbox Guide'
 const CONTENTS_LEAD = 'Short pages for what Settings can do. Choose one.'
 
-/** The ? that opens a page; `groupLabel` names the heading it sits beside. */
-export function guideButton(documentRef, pageId, groupLabel) {
-  const button = documentRef.createElement('button')
-  button.type = 'button'
-  button.className = 'guide-button'
-  button.dataset.guide = pageId
-  button.setAttribute('aria-label', `Guide: ${groupLabel}`)
-  button.textContent = '?'
-  return button
-}
-
-/** A link-style button that opens a page. */
-export function guideLink(documentRef, pageId, text = 'Guide') {
+/** A link-style button that opens a page; beside a Settings group's heading, `groupLabel` names it as "Guide: <groupLabel>". */
+export function guideLink(documentRef, pageId, text = 'Guide', groupLabel) {
   const button = documentRef.createElement('button')
   button.type = 'button'
   button.className = 'guide-link'
   button.dataset.guide = pageId
+  if (groupLabel !== undefined) button.setAttribute('aria-label', `Guide: ${groupLabel}`)
   button.textContent = text
   return button
 }

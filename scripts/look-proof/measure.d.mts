@@ -74,7 +74,10 @@ export type PairException = { a: string; b: string; reason: string; themes?: The
 export type CvdFailure = { a: string; b: string; vision: 'normal' | 'protan' | 'deutan'; distance: number; target: number }
 export function pairsTooClose(rows: Array<Pair & { colourA: RGBA; colourB: RGBA }>, exceptions?: PairException[], theme?: Theme): CvdFailure[]
 
-/** `covered`: the parts of the box (viewport pixels) a sticky or fixed bar draws over; `collectControls` always gives it */
+/**
+ * `box`: the part of the control (viewport pixels) its clipping ancestors show, so a control they cut away entirely is
+ * not sampled. `covered`: the parts of that box a sticky or fixed bar draws over; `collectControls` always gives it
+ */
 export type ControlSample = { path: string; box: Box; within: number[]; excepted: boolean; covered?: Box[] }
 export function overlappingPairs(controls: ControlSample[], tol?: number): Array<{ a: string; b: string; width: number; height: number }>
 

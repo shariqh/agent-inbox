@@ -21,8 +21,8 @@ it('closes with Settings on Escape from inside Settings', async () => {
   await bootApp(db)
   click(document.getElementById('gear'))
   await settle()
-  click(document.querySelector('#setup .settings-head button'))
-  const heading = document.querySelector<HTMLElement>('#setup .settings-heading')!
+  click(document.querySelector('#settings-section-general .settings-head .guide-link'))
+  const heading = document.querySelector<HTMLElement>('#settings-heading-general')!
   heading.tabIndex = -1
   heading.focus()
   heading.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))

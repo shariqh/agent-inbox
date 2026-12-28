@@ -50,13 +50,20 @@
   --body-end: 48px;
   --page-end: 64px;
   --scroll-room: 64px;
-  --settings-scroll-room: 132px;
   --close-room: 40px;
-  --rail-close-room: 36px;
   --guide-width: 400px;
   --ask-lift: -44px;
   --usage-label: 12em;
   --shortcut-room: 2.5em;
+  /* The frame (release 2): the rail's width, the top bar's height and the bottom slot's height. */
+  --rail-w: 64px;
+  --top-h: 60px;
+  /* The bar's second row as the window's scroll padding reads it: 40 px while the window is under 900 px
+     wide, 0 from 900 up. The 899 band sets --top-h on the workspace, which the root cannot read, and the
+     sheet keeps one width @media, so the width is read as arithmetic. With a classic scrollbar the window
+     and the shell differ by its width, so in that narrow band the padding is 40 px short. */
+  --top-second-row: clamp(0px, (900px - 100vw) * 1000, 40px);
+  --slot-h: 48px;
   /* Neutral greys: page, card and inset steps, lines and edges, inks. */
   --app-bg: #efefef;
   --app-surface: #ffffff;
@@ -173,7 +180,6 @@
   --app-half: linear-gradient(90deg, var(--app-success) 50%, transparent 50%);
   --app-missing-dots: radial-gradient(circle, var(--app-danger) 1.1px, transparent 1.2px) 0 50% / 4px 4px repeat-x;
   --app-na-line: linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat;
-  --sidebar-width: 220px;
   --inspector-width: 640px;
   /* Motion tokens (#302, proposal §10). Every transition takes its duration
      and easing from here; Dashboard animations use them for one-shots. */
@@ -284,7 +290,9 @@
   --app-hatch: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--app-text-soft) 40%, transparent) 0 1.5px, transparent 1.5px 5px);
 }
 * { box-sizing: border-box; }
-body { font: var(--fs-body)/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif; margin: 0; padding: 0 0 var(--body-end); max-width: none; min-height: 100vh; background: var(--app-bg); color: var(--app-text); }
+body { font: var(--fs-body)/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif; margin: 0; padding: 0 0 calc(var(--slot-h) + var(--body-end)); max-width: none; min-height: 100vh; background: var(--app-bg); color: var(--app-text); }
+/* F1: what focus or scrollIntoView brings into view stops clear of the bar and the slot, its focus ring too */
+html { scroll-padding-top: calc(var(--top-h) + var(--top-second-row) + var(--hub-strip-h, 0px) + var(--sp-1)); scroll-padding-bottom: calc(var(--slot-h) + var(--sp-1)); }
 .nrow-card, .closed-projects-popover, .lb-card, .relay-body, .mission-paths, .mission-detail-body, .setup-body pre { overscroll-behavior: contain; }
 header { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-4) 0; position: sticky; top: 0; background: var(--app-surface); z-index: 1; }
 #status { color: var(--app-danger); font-size: var(--fs-body); }
@@ -579,7 +587,6 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .runtimes-result.success { border: 1px solid var(--app-border); border-radius: var(--radius-tile); background: var(--app-inset); }
 .runtimes-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-tile); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 .agents-restart ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-size: var(--fs-body); }
-#setup { padding: var(--sp-4); border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating-search { opacity: .32; }
 .meta { font-size: var(--fs-meta); color: var(--app-text-soft); }
 .title { font-weight: 600; margin: var(--sp-1) 0; }
@@ -667,21 +674,19 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .tab { font: inherit; font-size: var(--fs-body); padding: var(--sp-2) var(--sp-3); border: none; border-bottom: 2px solid transparent; background: transparent; color: inherit; opacity: .55; cursor: pointer; white-space: nowrap; }
 .tab:hover { opacity: .85; }
 .tab[aria-selected="true"] { opacity: 1; font-weight: 600; border-bottom-color: var(--app-link); }
-.tab-count { margin-left: var(--sp-1); font-size: var(--fs-small); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 12%, transparent); }
+.tab-count { margin-left: var(--sp-1); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 12%, transparent); }
 .tab-count[hidden] { display: none; }
 .panel[hidden] { display: none; }
 .rows { display: flex; flex-direction: column; gap: var(--sp-1); }
 [data-card-id] { scroll-margin-top: var(--scroll-room); }
 .item { border: 1px solid color-mix(in srgb, var(--app-text) 15%, transparent); border-radius: var(--radius-panel); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--gap); }
 
-.rail-filter { width: 100%; margin-bottom: var(--sp-1); padding: var(--sp-1) var(--sp-2); border: 1px solid color-mix(in srgb, var(--app-text) 14%, transparent); border-radius: var(--radius-field); background: transparent; color: inherit; font: inherit; font-size: var(--fs-meta); }
 .rail-tab { display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-1) var(--sp-2); border: none; border-radius: var(--radius-control); background: transparent; color: inherit; font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
 .rail-tab:hover { background: color-mix(in srgb, var(--app-text) 6%, transparent); }
 .rail-tab.quiet { color: var(--app-text-soft); }
 .rail-tab[aria-selected="true"] { opacity: 1; font-weight: 600; }
 .rail-dot:not(.project-disc) { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: color-mix(in srgb, var(--app-text) 35%, transparent); }
-.rail-dot.all { background: var(--app-edge); }
-.rail-tab.unknown .rail-dot { background: color-mix(in srgb, var(--app-text) 28%, transparent); }
+.rail-tab.unknown .rail-dot { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--app-edge); color: var(--app-muted); font-size: var(--fs-meta); font-weight: 600; line-height: 1; }
 .rail-tab.unknown .rail-name { font-style: italic; color: var(--app-muted); }
 /* A project's mark: a 14 px disc with its letter, coloured by the slot the element (or an ancestor) carries. The 9 px letter is drawn, outside the 11 px type floor (test/look-shape.test.ts). */
 .project-disc { display: inline-grid; place-items: center; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--slot, var(--app-p-stone)); color: var(--slot-letter, var(--app-p-stone-letter)); font-size: 9px; font-weight: 700; font-style: normal; line-height: 1; letter-spacing: normal; text-transform: none; vertical-align: middle; }
@@ -693,35 +698,21 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 [data-slot="6"] { --slot: var(--app-p6); --slot-letter: var(--app-p6-letter); --slot-band: var(--app-p6-band); }
 [data-slot="stone"] { --slot: var(--app-p-stone); --slot-letter: var(--app-p-stone-letter); --slot-band: var(--app-p-stone-band); }
 .rail-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rail-badge { font-size: var(--fs-small); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 12%, transparent); }
-.rail-badge.escalated { background: color-mix(in srgb, var(--app-danger) 18%, transparent); color: color-mix(in srgb, var(--app-danger) 80%, var(--app-text)); font-weight: 600; }
+.rail-badge { font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 12%, transparent); }
 /* issue #32: the tab and its ×/↩ are SIBLINGS in this wrapper, never nested —
    .rail-tab is a <button role="tab"> and a button may not contain interactive
    content. Everything that selects `.rail-tab` as a descendant of #rail keeps
    working through the wrapper. */
-.rail-row { position: relative; display: flex; align-items: center; gap: var(--sp-1); }
-.rail-row > .rail-tab { flex: 1 1 auto; width: auto; min-width: 0; }
-.rail-row:has(> .rail-close) > .rail-tab { padding-right: var(--sp-5); }
-.rail-close, .rail-reopen { flex: 0 0 auto; border: none; background: transparent; color: inherit; font: inherit; font-size: var(--fs-meta); line-height: 1; padding: 0 var(--sp-1); border-radius: var(--radius-control); cursor: pointer; opacity: 0; pointer-events: none; }
-.rail-row > .rail-close { position: absolute; right: 4px; top: 50%; z-index: 1; transform: translateY(-50%); }
-/* always visible inside the fold — it IS the affordance there. Declared BEFORE
-   the :hover rules below: both are (0,2,0)/(0,1,1)-class selectors, so a later
-   dimming rule would silently beat the hover feedback (the .answer-btn species
-   of bug this repo already hit once). */
-.closed-fold .rail-reopen { opacity: 1; color: var(--app-text-soft); pointer-events: auto; }
-.rail-row:hover .rail-close, .rail-row:focus-within .rail-close, .rail-close:focus-visible { opacity: .65; pointer-events: auto; }
-.rail-close:hover, .rail-reopen:hover { opacity: 1; color: var(--app-text); background: var(--app-inset); }
+.rail-row { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; }
+/* A mark's letter disc, 26 px; a mark that shares its first letter shows two characters a step smaller (R19). */
+.rail-tab .project-disc { width: 26px; height: 26px; font-size: var(--fs-meta); font-weight: 600; }
+.rail-tab .project-disc[data-chars="2"] { font-size: var(--fs-count); }
+/* The archive cross sits at the mark's top right and shows only on the selected mark, under the
+   pointer or with focus inside (R15); a touch screen always shows it (the block before the width query). */
+.rail-close { position: absolute; top: 0; right: 0; z-index: 1; display: grid; width: 16px; height: 16px; place-items: center; padding: 0; border: none; border-radius: 50%; background: var(--app-surface); color: var(--app-muted); font: inherit; font-size: var(--fs-meta); line-height: 1; cursor: pointer; opacity: 0; pointer-events: none; }
+.rail-row:has(.rail-tab[aria-selected="true"]):is(:hover, :focus-within) .rail-close { opacity: 1; pointer-events: auto; }
+.rail-close:hover { opacity: 1; color: var(--app-text); background: var(--app-inset); }
 .rail-action-label { display: none; }
-.closed-fold { margin-top: var(--sp-1); }
-.closed-fold > summary { cursor: pointer; font-size: var(--fs-meta); opacity: .5; padding: var(--sp-1) var(--sp-2); }
-.closed-fold > summary:hover { opacity: .85; }
-/* dims the TAB only, not its sibling ↩ — nested opacity multiplies */
-.closed-fold .rail-tab { color: var(--app-text-soft); }
-/* #rail's own `gap` does not reach inside the <details> */
-.closed-fold .rail-row + .rail-row { margin-top: var(--sp-1); }
-/* never var(--app-danger): a project the badge is deliberately ignoring must not alarm */
-.closed-fold .rail-badge { background: var(--app-count); color: inherit; font-weight: 400; }
-.closed-muted { margin-left: var(--sp-1); font-size: var(--fs-meta); color: var(--app-muted); font-variant-numeric: tabular-nums; }
 .closed-banner { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--app-muted); padding: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); border: 0; border-radius: var(--radius-control); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .closed-reopen { font: inherit; font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-pill); border: 1px solid transparent; background: var(--app-quiet); color: var(--app-text); cursor: pointer; }
 #pauseHint { font-size: var(--fs-meta); opacity: .5; font-style: italic; white-space: nowrap; }
@@ -1020,12 +1011,16 @@ header { position: static; background: transparent; }
 .app-shell { min-height: 100vh; }
 .sidebar-shell {
   position: fixed;
-  inset: var(--hub-strip-h, 0px) auto 0 0;
-  z-index: 30;
+  top: var(--hub-strip-h, 0px);
+  left: 0;
+  bottom: 0;
+  z-index: 31;
   display: flex;
-  width: var(--sidebar-width);
+  width: var(--rail-w);
   flex-direction: column;
-  padding: var(--sp-5) var(--sp-4) var(--sp-4);
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-14px) 0 var(--sp-3);
   border-right: 1px solid var(--app-border);
   background: var(--app-bg);
 }
@@ -1057,17 +1052,16 @@ body.resizing-pane .pane-resizer::after {
   background: var(--app-text);
 }
 .pane-resizer:focus { outline: none; }
-.sidebar-resizer { position: absolute; inset: 0 -6px 0 auto; }
 .inspector-resizer {
   top: calc(116px + var(--hub-strip-h, 0px));
   right: calc(var(--inspector-width) + 22px);
   bottom: 104px;
 }
 body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-select: none !important; }
-.brand { display: flex; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-2) var(--sp-5); font-size: var(--fs-lead); font-weight: 600; }
 .brand-mark {
-  width: 22px;
-  height: 22px;
+  width: 32px;
+  height: 32px;
+  margin-bottom: var(--sp-10px);
   display: grid;
   place-items: center;
   flex: 0 0 auto;
@@ -1075,89 +1069,24 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   background: var(--app-logo-shine), var(--app-accent-mark);
   box-shadow: var(--app-logo-shadow);
 }
-.brand-glyph { display: block; width: 14px; height: 14px; }
-.brand-copy { display: flex; min-width: 0; flex-direction: column; line-height: 1.25; }
-.brand-copy strong { font-size: var(--fs-lead); letter-spacing: -.01em; }
-.brand-copy small { margin-top: var(--sp-1); color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 400; }
-.sidebar-collapse {
+.brand-glyph { display: block; width: 18px; height: 18px; }
+.tabstrip { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--sp-1); margin: 0; overflow: visible; border: 0; }
+.tab {
+  position: relative;
   display: grid;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  margin-left: auto;
+  width: 40px;
+  height: 40px;
+  flex: none;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--app-muted);
-}
-.sidebar-collapse:hover { background: var(--app-rail-hover); color: var(--app-text); }
-.sidebar-collapse svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.25; }
-.sidebar-section-label {
-  display: flex;
-  margin: var(--sp-5) var(--sp-2) var(--sp-2);
-  color: var(--app-text-soft);
-  font-size: var(--fs-meta);
-  font-weight: 600;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-.project-disclosure { display: contents; }
-.project-disclosure-toggle {
-  display: none;
-  align-items: center;
-  gap: var(--sp-2);
-  width: 100%;
-  min-width: 0;
-  min-height: 36px;
-  padding: var(--sp-2) var(--sp-2);
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-control);
-  background: var(--app-surface);
-  color: var(--app-text);
-  font: inherit;
-  text-align: left;
-  box-shadow: none;
-  cursor: pointer;
-}
-.project-disclosure-toggle:hover { background: var(--app-inset); color: var(--app-text); }
-.project-disclosure-toggle:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
-.project-disclosure-kicker { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
-.project-disclosure-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); font-weight: 600; }
-.project-disclosure-count {
-  flex: 0 0 auto;
-  min-width: 20px;
-  padding: 0 var(--sp-1);
-  border-radius: var(--radius-pill);
-  background: var(--app-count);
-  color: var(--app-muted);
-  font-size: var(--fs-small);
-  line-height: 18px;
-  text-align: center;
-}
-.project-disclosure-count[hidden] { display: none; }
-.project-disclosure-toggle .project-disclosure-count { background: var(--app-bg); }
-.project-disclosure-caret { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; transition: transform var(--motion-base) var(--motion-ease); }
-.project-disclosure[data-open="true"] .project-disclosure-toggle { border-color: var(--app-edge); }
-.project-disclosure[data-open="true"] .project-disclosure-caret { transform: rotate(180deg); }
-.tabstrip { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; overflow: visible; border: 0; }
-.tab {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-2);
   border: 0;
   border-radius: var(--radius-control);
   color: var(--app-muted);
-  font-size: var(--fs-body);
-  text-align: left;
   opacity: 1;
 }
-.tab-icon { width: 15px; height: 15px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
-.tab-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.tab-icon { width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
+/* A place's name is said, not drawn: the tip shows it on hover and focus (R4). */
+.tab-name { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tab:hover { background: var(--app-rail-hover); color: var(--app-text); opacity: 1; }
 .tab[aria-selected="true"] {
   border: 0;
@@ -1166,17 +1095,22 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   color: var(--app-text);
   font-weight: 600;
 }
+/* Home's badge and Find's grey count sit on the place's top right corner; Plans shows no count (R5). */
 .tab-count {
-  min-width: 22px;
-  margin-left: var(--sp-2);
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 16px;
   padding: 0 var(--sp-1);
   border-radius: var(--radius-pill);
   background: var(--app-count);
   color: var(--app-muted);
-  font-size: var(--fs-small);
-  line-height: 19px;
+  font-size: var(--fs-count);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
   text-align: center;
 }
+.tab[data-tab="boards"] .tab-count { display: none; }
 .tab:is(:hover, [aria-selected="true"]) .tab-count { background: var(--app-bg); }
 .tab[data-tab="dashboard"] .tab-count { background: var(--app-accent-mark); background-image: var(--app-badge-shine); color: var(--app-on-mark); box-shadow: var(--app-badge-shadow); font-weight: 600; }
 #rail {
@@ -1188,137 +1122,132 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
+  align-items: center;
   gap: var(--sp-1);
   overflow-y: auto;
-  padding: 0;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-block: var(--sp-1);
+  scroll-padding-block: var(--sp-1);
 }
-.agent-pick {
-  display: grid;
-  width: 100%;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-  gap: var(--sp-2);
-  margin: var(--sp-3) 0 0;
-  padding: var(--sp-3) var(--sp-2) 0;
-  border-top: 1px solid var(--app-border);
-}
-.rail-filter {
-  margin: 0 0 var(--sp-2);
-  padding: var(--sp-2) var(--sp-2);
-  min-height: 40px;
-  border-color: var(--app-field-edge);
-  border-radius: var(--radius-field);
-  background: var(--app-field);
-}
-.rail-tab { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); color: var(--app-muted); font-size: var(--fs-meta); }
+.rail-sep { position: relative; width: 24px; height: 1px; flex: none; margin: var(--sp-10px) 0; background: var(--app-border); }
+.agent-pick { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: var(--sp-1); margin: 0; padding: 0; border: 0; }
+.rail-tab { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border-radius: var(--radius-control); color: var(--app-muted); font-size: var(--fs-meta); }
 .rail-tab:hover { background: var(--app-rail-hover); color: var(--app-text); }
 .rail-tab[aria-selected="true"] { background: var(--app-rail-current); color: var(--app-text); box-shadow: var(--app-rail-current-shadow); }
 .rail-dot:not(.project-disc) { width: 6px; height: 6px; margin-inline: var(--sp-1); }
-.rail-badge { background: var(--app-count); color: var(--app-muted); font-size: var(--fs-small); }
-.rail-badge.escalated { background: var(--app-accent-mark); color: var(--app-on-mark); font-weight: 600; }
-/* A project count is a grey pill at rest on the sidebar's page fill; on the hovered or current tile,
-   whose fill is the count's own, it takes the page fill instead. */
-#rail .rail-tab:is(:hover, [aria-selected="true"]) .rail-badge:not(.escalated) { background: var(--app-bg); }
-.closed-fold > summary { border-top: 1px solid var(--app-border); color: var(--app-muted); opacity: 1; }
+/* A mark's count is grey words at its bottom right, never a pill and never pink: escalation is said in words (R7). */
+.rail-badge { position: absolute; right: 0; bottom: 1px; min-width: 0; padding: 0; border-radius: 0; background: none; color: var(--app-muted); font-size: var(--fs-count); font-variant-numeric: tabular-nums; font-weight: 400; line-height: 1; }
+/* A mark's name is said, not drawn: the tip shows it (R8). */
+.rail-name { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .gear {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-top: var(--sp-3);
-  padding: var(--sp-2) var(--sp-2);
+  position: relative;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
   border-radius: var(--radius-control);
   color: var(--app-muted);
-  font-size: var(--fs-meta);
   opacity: 1;
 }
 .gear:hover, .gear.active { border-color: transparent; background: var(--app-rail-hover); color: var(--app-text); }
 .gear.active { background: var(--app-rail-current); box-shadow: var(--app-rail-current-shadow); color: var(--app-text); }
-.gear svg { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.25; }
-.workspace-shell { min-height: 100vh; margin-left: var(--sidebar-width); }
-
-body.sidebar-collapsed .sidebar-shell { padding: var(--sp-4) var(--sp-2) var(--sp-3); }
-body.sidebar-collapsed .brand { flex-direction: column; gap: var(--sp-2); margin: 0 0 var(--sp-4); }
-body.sidebar-collapsed .brand-mark { width: 28px; height: 28px; }
-body.sidebar-collapsed .brand-copy,
-body.sidebar-collapsed .sidebar-section-label,
-body.sidebar-collapsed #rail .rail-filter,
-body.sidebar-collapsed #rail .rail-close,
-body.sidebar-collapsed #rail .rail-reopen,
-body.sidebar-collapsed #rail .closed-fold { display: none; }
-body.sidebar-collapsed .tab-name,
-body.sidebar-collapsed #rail .rail-name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-body.sidebar-collapsed .sidebar-collapse { margin-left: 0; }
-body.sidebar-collapsed .sidebar-collapse svg { transform: scaleX(-1); }
-body.sidebar-collapsed #tabs { gap: var(--sp-1); }
-body.sidebar-collapsed #tabs .tab {
-  position: relative;
-  min-height: 38px;
-  justify-content: center;
+.gear svg { width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.25; }
+/* Keys, the rail's other foot button: the keyboard sheet (Y2) */
+#keyboardHelp { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); cursor: pointer; }
+#keyboardHelp:hover { background: var(--app-rail-hover); color: var(--app-text); }
+#keyboardHelp svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.25; }
+.rail-foot { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--sp-1); margin-top: auto; }
+/* R14: Archived, a trigger after the marks; its popover opens to the rail's right, at every width */
+.rail-archived { display: flex; flex: none; flex-direction: column; align-items: center; }
+.rail-archived:empty { display: none; }
+.closed-projects-trigger { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; cursor: pointer; }
+.closed-projects-trigger:hover { background: var(--app-rail-hover); color: var(--app-text); }
+.closed-projects-trigger[aria-expanded="true"] { background: var(--app-rail-current); box-shadow: var(--app-rail-current-shadow); color: var(--app-text); }
+.closed-projects-trigger svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
+.closed-projects-popover {
+  position: fixed;
+  left: calc(var(--rail-w) + var(--sp-2));
+  z-index: 40;
+  width: min(360px, calc(100vw - var(--rail-w) - var(--sp-5)));
+  max-height: min(420px, calc(100vh - 180px));
+  overflow-y: auto;
   padding: var(--sp-2);
-}
-body.sidebar-collapsed #tabs .tab-count,
-body.sidebar-collapsed #rail .rail-badge {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  min-width: 15px;
-  margin: 0;
-  padding: 0 var(--sp-1);
-  font-size: var(--fs-count);
-  line-height: 14px;
-}
-body.sidebar-collapsed #rail .rail-row { justify-content: center; }
-body.sidebar-collapsed #rail .rail-tab { position: relative; min-height: 34px; justify-content: center; padding: var(--sp-2); }
-body.sidebar-collapsed #rail .rail-dot:not(.project-disc) { width: 9px; height: 9px; }
-body.sidebar-collapsed .agent-pick {
-  position: relative;
-  display: grid;
-  width: 100%;
-  grid-template-columns: minmax(0, 1fr);
-  margin: var(--sp-2) 0 0;
-  padding: 0;
   border: 0;
+  border-radius: var(--radius-menu);
+  background: var(--app-surface);
+  box-shadow: var(--app-float-sm), var(--app-rim);
 }
-body.sidebar-collapsed .agent-pick::before {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
+.closed-projects-heading {
+  padding: var(--sp-1) var(--sp-2) var(--sp-2);
   color: var(--app-muted);
   font-size: var(--fs-meta);
   font-weight: 700;
-  content: "A";
-  pointer-events: none;
+  letter-spacing: .05em;
+  text-transform: uppercase;
 }
-body.sidebar-collapsed .agent-pick .tab-label { display: none; }
-body.sidebar-collapsed #agentSelect {
-  width: 100%;
-  min-height: 40px;
-  padding: 0;
-  border-radius: var(--radius-field);
-  color: transparent;
-  font-size: 0;
+.closed-project-entry { display: flex; align-items: center; gap: var(--sp-1); }
+.closed-project-entry + .closed-project-entry { margin-top: var(--sp-1); }
+.closed-project-peek {
+  display: flex;
+  min-width: 0;
+  min-height: 36px;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-body.sidebar-collapsed #agentSelect option {
-  color: var(--app-text);
-  font-size: var(--fs-meta);
-}
-body.sidebar-collapsed #agentSelect:not(:has(option[value=""]:checked)) {
-  border-color: var(--app-edge);
+.closed-project-peek:hover, .closed-project-peek:focus-visible {
+  border-color: var(--app-border);
   background: var(--app-inset);
 }
+/* A row's count follows its name: the mark's corner placement (.rail-badge) has no mark here, and
+   would put every row's count at the popover's own corner */
+.closed-project-peek .rail-badge { position: static; flex: none; }
+.closed-project-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-meta);
+}
+.closed-project-reopen {
+  min-height: 32px;
+  flex: 0 0 auto;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--app-quiet);
+  color: var(--app-text);
+  font: inherit;
+  font-size: var(--fs-meta);
+  cursor: pointer;
+}
+.closed-project-reopen:hover, .closed-project-reopen:focus-visible {
+  border-color: transparent;
+  background: var(--app-quiet-hover);
+  color: var(--app-text);
+}
+/* R9: the one name tip of the rail, beside the button under the pointer or focus (rail-tip.js) */
+.rail-tip { position: fixed; top: 0; left: 0; z-index: 40; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--radius-small); background: var(--app-surface); color: var(--app-text); box-shadow: var(--app-float-sm), var(--app-rim); font-size: var(--fs-meta); line-height: 1.4; white-space: nowrap; pointer-events: none; }
+.rail-tip[hidden] { display: none; }
+.rail-tip kbd { color: var(--app-muted); font: inherit; }
+.workspace-shell { min-height: 100vh; margin-left: var(--rail-w); }
+
 /* #454: the Sessions indicator, where the Live strip's label was: presence
-   only, in the sidebar on every tab; collapsed, the dot alone (its title says
-   the rest). */
+   only, on every tab, in the bottom slot (F11). */
 .sessions-indicator { display: grid; width: 100%; grid-template-columns: 10px minmax(0, 1fr); align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer; }
 .sessions-indicator:hover { background: var(--app-inset); }
 .si-dot { align-self: start; width: 8px; height: 8px; margin-top: var(--sp-1); border-radius: 50%; background: color-mix(in srgb, var(--app-text) 30%, transparent); }
@@ -1331,29 +1260,37 @@ body.sidebar-collapsed #agentSelect:not(:has(option[value=""]:checked)) {
 .si-s { color: var(--app-text-soft); font-size: var(--fs-meta); }
 .si-s:empty, .si-older[hidden] { display: none; }
 .si-older { color: var(--app-muted); font-size: var(--fs-meta); }
-body.sidebar-collapsed .sessions-indicator { height: 38px; grid-template-columns: 10px; justify-content: center; padding: var(--sp-2); }
-body.sidebar-collapsed .si-text { display: none; }
-body.sidebar-collapsed .gear { height: 38px; justify-content: center; padding: var(--sp-2); }
-body.sidebar-collapsed .gear > span { display: none; }
-body.sidebar-collapsed .sidebar-resizer { display: none; }
+/* The bottom slot (F11): fixed past the rail on the rail ground, on every page; Sessions on one line. */
+.agent-slot { position: fixed; left: var(--rail-w); right: 0; bottom: 0; z-index: 30; display: flex; height: var(--slot-h); align-items: center; padding: 0 var(--sp-5); border-top: 1px solid var(--app-border); background: var(--app-bg); }
+.agent-slot .sessions-indicator { display: flex; width: auto; min-width: 0; max-width: 100%; height: 32px; align-items: center; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-3); white-space: nowrap; }
+.agent-slot .si-dot { flex: none; align-self: center; margin-top: 0; }
+.agent-slot .si-text { display: flex; min-width: 0; align-items: baseline; gap: var(--sp-2); }
+.agent-slot .si-v { min-width: 0; }
 #topbar {
   position: sticky;
   top: var(--hub-strip-h, 0px);
   z-index: 20;
-  display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(220px, 400px) auto;
+  display: flex;
+  height: var(--top-h);
+  flex-wrap: nowrap;
   align-items: center;
-  gap: var(--sp-2) var(--sp-4);
-  padding: var(--sp-5) var(--sp-6) var(--sp-4);
+  gap: var(--sp-5);
+  padding: 0 var(--sp-6);
   border: 0;
   background: var(--app-bg);
 }
 /* Lift the dropdown's parent above the inspector, but below modal owners. */
 #topbar:has(#searchResults:not([hidden])) { z-index: 45; }
-.page-heading { min-width: 0; }
+/* The bar's three cells (T2): the title group, the field and the notices. Long names are cut on one line. */
+.top-title { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: var(--sp-3); }
+/* The title gives way last: it never shrinks with the chip and the menu, and a long one (an agent's name)
+   is cut only where the menu (its arrow and two or three letters, 72 px) and, when it shows, the chip
+   (its disc and cross, 64 px) would have no room left (T2). */
+.page-heading { display: flex; flex: 0 0 auto; max-width: calc(100% - var(--sp-3) - 72px); min-width: 0; align-items: baseline; gap: var(--sp-2); }
+.top-title:has(> #projectChip:not([hidden])) > .page-heading { max-width: calc(100% - 2 * var(--sp-3) - 64px - 72px); }
 .page-kicker {
   display: block;
-  margin-bottom: var(--sp-1);
+  flex: none;
   color: var(--app-muted);
   font-size: var(--fs-meta);
   font-weight: 700;
@@ -1362,39 +1299,59 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
 }
 /* Home has no kicker: an empty one draws nothing (its display: block beats the UA's [hidden]) */
 .page-kicker[hidden] { display: none; }
-.page-heading h1 { margin: 0; font-size: var(--fs-page); font-weight: 600; letter-spacing: -.035em; line-height: 1.18; }
-.topbar-notices { grid-column: 1 / -1; min-height: 17px; margin-top: calc(-1 * var(--sp-1)); }
+#pageTitle { min-width: 0; margin: 0; overflow: hidden; font-size: var(--fs-title); font-weight: 600; letter-spacing: -.01em; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+/* T11: another Mac's view names that Mac's Inbox in the title's place; the page name is then said, not drawn */
+.hub-brand { min-width: 0; overflow: hidden; font-size: var(--fs-title); font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.page-heading:has(#hubBrand:not([hidden])) :is(#pageKicker, #pageTitle) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* T6: the chosen project, a pill beside the title whose cross shows every project again */
+.project-chip { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: var(--sp-2); padding: calc(var(--sp-1) - 1px) var(--sp-1) calc(var(--sp-1) - 1px) var(--sp-10px); border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-text); font-size: var(--fs-meta); white-space: nowrap; }
+.project-chip[hidden] { display: none; }
+.project-chip .project-disc { width: 14px; height: 14px; }
+.project-chip-name { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-chip-clear { display: grid; width: 20px; height: 20px; flex: none; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--app-muted); cursor: pointer; }
+.project-chip-clear:hover { background: var(--app-surface); color: var(--app-text); }
+.project-chip-clear svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.5; }
+/* T10: up to two one-line notices, right-aligned */
+.topbar-notices { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: flex-end; justify-content: center; gap: 0; }
+.topbar-notices > :is(#hubReconnecting, #status, #pauseHint) { max-width: 100%; overflow: hidden; font-size: var(--fs-meta); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-notices > :not(:empty, [hidden]) ~ :not(:empty, [hidden]) ~ :not(:empty, [hidden]) { display: none; }
 #status { color: var(--app-danger); }
 #pauseHint { color: var(--app-text-soft); opacity: 1; }
 .tab-label { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 600; letter-spacing: .04em; opacity: 1; text-transform: uppercase; }
-#agentSelect, .search-box {
+.search-box {
   border: 1px solid var(--app-field-edge);
   border-radius: var(--radius-field);
   background: var(--app-field);
   color: var(--app-text);
   box-shadow: none;
 }
-#agentSelect { width: 100%; min-width: 0; min-height: 40px; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); font-size: var(--fs-meta); }
+/* T7: the agent menu is quiet words beside the title until it filters */
+#agentSelect { width: auto; min-width: 0; max-width: 160px; height: 32px; padding: 0 var(--sp-6) 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); text-overflow: ellipsis; box-shadow: none; }
+#agentSelect:hover { background: var(--app-raise); }
+#agentSelect:not(:has(option[value=""]:checked)) { background: var(--app-raise); color: var(--app-text); }
 .search-box { width: 100%; min-width: 0; padding: var(--sp-2) var(--sp-1); font: inherit; font-size: var(--fs-body); }
 .search-box::placeholder { color: var(--app-text-soft); }
 /* every field's placeholder reads at 4.5 to 1 on the field fill, in both themes */
 :is(input, textarea)::placeholder { color: var(--app-text-soft); }
 .search-box:focus { outline: none; }
 #agentSelect:focus { outline: 2px solid var(--app-focus); outline-offset: 1px; }
+/* T8: the field, a 36 px pill on the card fill with no ring; its key cap always shows */
 .floating-search {
   position: relative;
   display: grid;
-  width: 100%;
-  min-height: 38px;
+  flex: 0 1 380px;
+  min-width: 0;
+  height: 36px;
   grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3);
+  padding: 0 var(--sp-1) 0 var(--sp-3);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--app-surface);
-  box-shadow: var(--app-card-ring);
+  box-shadow: none;
 }
+.floating-search:hover { background: var(--app-raise); }
 .floating-search:focus-within {
   outline: 2px solid var(--app-focus);
   outline-offset: 1px;
@@ -1404,7 +1361,9 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
   top: calc(100% + 8px);
   right: 0;
   bottom: auto;
-  left: 0;
+  left: auto;
+  width: 100%;
+  min-width: min(380px, calc(100vw - var(--rail-w) - 2 * var(--sp-4)));
   display: flex;
   max-height: min(420px, calc(100vh - 180px));
   flex-direction: column;
@@ -1518,7 +1477,7 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
 .ok-tick { display: inline-block; flex: none; width: 1em; height: 1em; color: var(--app-success); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; }
 .pickup.picked::before, .outcome-label::before, .structured-code-status[data-state="success"]::before, .mission-result.outcome > span:first-child::before { content: ""; display: inline-block; width: 0; height: 0; margin-right: var(--sp-1); border: 3px solid var(--app-success); border-radius: 50%; vertical-align: middle; }
 .floating-search-icon { width: 16px; height: 16px; fill: none; stroke: var(--app-text-soft); stroke-linecap: round; stroke-width: 1.5; }
-.floating-search .search-box { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.floating-search .search-box { padding-block: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .floating-search-key {
   min-width: 34px;
   padding: var(--sp-1) var(--sp-1);
@@ -1667,7 +1626,7 @@ body.ask-front .inspector-resizer { display: block; }
    scrolling on its own. The head (title, project, close) stays pinned and capped; the scrollbar lies in the
    card's own padding. The one responsive block below has to come after this: it lays the card out again
    for tablet and phone. */
-.nrow-card { --card-max: calc(100dvh - 144px - var(--hub-strip-h, 0px)); bottom: auto; max-height: var(--card-max); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--sp-5) var(--sp-5); border: 0; background: var(--app-surface); box-shadow: var(--app-card-ring); }
+.nrow-card { --card-max: calc(100dvh - 144px - var(--hub-strip-h, 0px) - var(--slot-h)); bottom: auto; max-height: var(--card-max); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--sp-5) var(--sp-5); border: 0; background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .nrow-card-head { position: sticky; top: 0; z-index: 3; max-height: calc(var(--card-max) * .3); overflow-y: auto; overscroll-behavior: contain; padding-top: var(--sp-5); background: var(--app-surface); }
 .nrow-card-compose { margin-top: var(--sp-4); padding-top: var(--sp-4); }
 /* More and an item's own actions share one quiet line while More is closed and ends the answer area */
@@ -1773,7 +1732,7 @@ a.link-file-action { text-decoration: none; }
 .reply-input:focus { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .calm-panel { border-color: var(--app-border); border-radius: var(--radius-panel); background: var(--app-surface); }
 .notes-chip { border-color: var(--app-border); border-radius: var(--radius-pill); }
-.item, .board, #setup {
+.item, .board, .settings-list {
   border: 0;
   border-radius: var(--radius-panel);
   background: var(--app-surface);
@@ -1791,9 +1750,12 @@ a.link-file-action { text-decoration: none; }
 .annotation-dot { color: var(--app-muted); font-size: var(--fs-meta); font-weight: 600; }
 .archived-fold > summary { color: var(--app-text-soft); opacity: 1; }
 .show-more { border-color: transparent; border-radius: var(--radius-control); color: var(--app-muted); opacity: 1; }
-#setup { padding: var(--sp-5); }
-/* Turn on in Settings (#693) scrolls this row into view: clear the 116px sticky top bar and keep a gap under it */
-.count-tokens-settings { scroll-margin-top: var(--settings-scroll-room); scroll-margin-bottom: var(--sp-5); }
+/* A chosen group or row lands a step under the bar: the window's scroll padding holds the bar, this margin the gap.
+   The gap between groups (32) is more than this margin (24), so the group above a landed one ends above the band
+   the Settings index reads. Turn on in Settings (#693) scrolls the token row into view the same way, and keeps a
+   step clear of the bottom slot. */
+.settings-group, .settings-row { scroll-margin-top: var(--sp-5); }
+.count-tokens-settings { scroll-margin-bottom: var(--sp-5); }
 .setup-body pre { background: var(--app-inset); }
 .link-rules { display: grid; }
 /* an added type sits under Other file types, a step in */
@@ -1852,28 +1814,57 @@ a.link-file-action { text-decoration: none; }
 .shared-settings .shared-problem { color: var(--app-danger); }
 /* Settings slice 2: a Mac that shows another Mac's Inbox draws two blocks, the hub's and its own, one under the other */
 .shared-settings + .shared-settings { margin-top: var(--sp-6); }
-/* Settings in groups (public/settings-groups.js, public/settings-rows.js): the list of groups on the
-   left, one group's rows on the right. A row is a label and a control; a switch is the app's
+/* Settings as one page (public/settings-groups.js, public/settings-rows.js): every group in the window's
+   scroll, a centred column beside a sticky index of groups under the bar. Each group is a heading with a
+   Guide link, a card of rows and a closed fold. A row is a label and a control; a switch is the app's
    checkbox on the right; a choice of a few is a segmented radio group in the app's selected look.
    Hover and focus change colours and outlines only, never a size or a place. */
-.settings-layout { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: var(--sp-6); align-items: stretch; min-height: 440px; }
-.settings-side { display: flex; flex-direction: column; gap: var(--sp-4); padding-right: var(--sp-4); border-right: 1px solid var(--app-border); }
+/* the top padding is the index's sticky step under the bar, so at open the groups and the index start level */
+.settings-layout { display: grid; grid-template-columns: 200px minmax(0, 720px); justify-content: center; gap: var(--sp-6); align-items: start; padding-top: var(--sp-5); }
+/* align-self: a stretched column would not stick; the top clears the bar by the groups' scroll margin */
+.settings-side { position: sticky; top: calc(var(--top-h) + var(--hub-strip-h, 0px) + var(--sp-5)); align-self: start; display: flex; flex-direction: column; gap: var(--sp-4); }
 .settings-nav { display: grid; align-content: start; gap: var(--sp-1); }
-.settings-tab { display: block; width: 100%; padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-text-soft); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
-.settings-tab:hover { background: var(--app-inset); color: var(--app-text); }
-.settings-tab[aria-selected="true"] { background: var(--app-inset); color: var(--app-text); font-weight: 600; }
+.settings-index-title { margin: 0 0 var(--sp-3); padding-left: var(--sp-3); color: var(--app-text); font-size: var(--fs-page); font-weight: 600; line-height: 1.2; }
+.settings-tab { display: block; width: 100%; height: 34px; padding: 0 var(--sp-3); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.settings-tab:hover { background: var(--app-surface); color: var(--app-text); }
+/* the group in view: the rail's current lift, so the two indexes mark their place alike */
+.settings-tab[aria-current="true"] { background: var(--app-rail-current); box-shadow: var(--app-rail-current-shadow); color: var(--app-text); font-weight: 500; }
 .settings-tab:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .settings-side .hub-settings-note { margin: 0; }
 .settings-panes { min-width: 0; }
+/* room after the last group, so most groups can scroll up to the bar */
+.settings-panes::after { content: ""; display: block; height: 50vh; }
 .settings-group { display: grid; align-content: start; min-width: 0; }
-.settings-group[hidden] { display: none; }
-.settings-group > p.setup-hint { margin: var(--sp-3) 0 0; }
+.settings-group + .settings-group { margin-top: var(--sp-6); }
+.settings-list { padding: 0 var(--sp-18px); }
+.settings-list > p.setup-hint { margin: var(--sp-3) 0; }
+/* A card has no vertical padding, so a first or last block that is not a row (a line, a hint, a heading, a list, a
+   button block) takes a row's room at the card's top or foot. A block that starts or ends with a row already has the
+   row's padding, and so does a connected Drive whose account row starts the section under its hidden intro (the
+   other Mac's Drive starts with its heading). */
+.settings-list > :first-child:not(.settings-row, :has(> .settings-row:first-child), :has(> .shared-intro[hidden]:first-child + .shared-body > .settings-row:first-child), :has(> .agents-status:first-child)) { margin-top: var(--sp-14px); }
+/* Agents' host list: its 40 px items centre their words, so a step above it gives a row's room */
+.settings-list > :first-child:has(> .agents-status:first-child) { margin-top: var(--sp-1); }
+.settings-list > :last-child:not(.settings-row, :has(> .settings-row:last-child)) { margin-bottom: var(--sp-14px); }
 .settings-group h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-title); }
 .settings-group h4 { margin: 0; font-size: var(--fs-body); }
-.settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 48px; padding: var(--sp-2) 0; border-bottom: 1px solid var(--app-border); }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 48px; padding: var(--sp-14px) 0; border-bottom: 1px solid var(--app-border); }
+/* a hairline between rows and none at a card's foot */
+.settings-list > .settings-row:last-child, .settings-list > :last-child > .settings-row:last-child { border-bottom: 0; }
 .settings-row-text { display: grid; gap: var(--sp-1); min-width: 0; }
-.settings-row-label { margin: 0; color: var(--app-text); font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
-.settings-row-hint { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 400; line-height: 1.4; }
+.settings-row-label { margin: 0; color: var(--app-text); font-size: var(--fs-body); font-weight: 400; overflow-wrap: anywhere; }
+.settings-row-hint { color: var(--app-muted); max-width: 52ch; font-size: var(--fs-meta); font-weight: 400; line-height: 1.4; }
+/* The fold under a group: the controls it draws only in other states, named as text (F5). Its chevron turns a
+   quarter when it opens, instantly under Calm (here) and reduced motion (the motion block). */
+.settings-fold { margin-top: var(--sp-2); padding: 0 var(--sp-18px); }
+.settings-fold[hidden] { display: none; }
+.settings-fold > summary { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; color: var(--app-muted); font-size: var(--fs-meta); list-style: none; cursor: pointer; }
+.settings-fold > summary::-webkit-details-marker { display: none; }
+.settings-fold-mark { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--motion-fast) var(--motion-ease); }
+.settings-fold[open] > summary .settings-fold-mark { transform: rotate(45deg); }
+:root[data-motion="calm"] .settings-fold-mark { transition-property: none; }
+.settings-fold-row { display: grid; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: 1px solid var(--app-border); color: var(--app-text); font-size: var(--fs-body); }
+.settings-fold-when { color: var(--app-muted); font-size: var(--fs-meta); }
 .settings-switch-row { cursor: pointer; }
 .settings-switch-row > input[type="checkbox"] { flex: none; width: 40px; height: 24px; margin: 0; appearance: none; border-radius: var(--radius-control); background: radial-gradient(circle at 12px 12px, var(--app-edge) 8px, transparent 8.5px); box-shadow: inset 0 0 0 1.5px var(--app-edge); cursor: pointer; }
 .settings-switch-row > input[type="checkbox"]:checked { background: radial-gradient(circle at 28px 12px, var(--app-on-primary) 8px, transparent 8.5px), var(--app-primary); box-shadow: none; }
@@ -1890,10 +1881,10 @@ a.link-file-action { text-decoration: none; }
 @media (forced-colors: active) {
   .settings-switch-row > input[type="checkbox"] { appearance: auto; width: 18px; height: 18px; }
   /* Forced colours: each surface that lost its border gets a 1 px edge; nothing moves (issue 830). */
-  :where(#setup, .item, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc, .stalled-fold, .card-context,
+  :where(.settings-list, .item, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc, .stalled-fold, .card-context,
     .connect-confirm, .ma-json-text, .mac-approval, .rs-confirm, .rs-made, .sp-appr, .sp-ask, .sp-transcript-box, .structured-code, .launch-dialog,
     .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel, .search-results, .dash-ribbon-tip, .keyboard-status, .selection-copy-status,
-    .link-open-status, .guide-sheet):not(:focus-visible) {
+    .link-open-status, .guide-sheet, .closed-projects-popover, .rail-tip):not(:focus-visible) {
     outline: 1px solid CanvasText !important; outline-offset: -1px !important;
   }
   /* The open ask rings on any :focus, a mouse press too, and its pinned head would paint over an inner edge. */
@@ -1904,11 +1895,6 @@ a.link-file-action { text-decoration: none; }
   }
   :where(:focus-visible, .floating-search:focus-within, .find-field:focus-within) { outline-color: Highlight !important; }
   .step-mark, .brand-mark { forced-color-adjust: none; }
-  @container compact-masthead (min-width: 0px) {
-    :where(.closed-projects-popover, #projectDisclosure #rail):not(:focus-visible) {
-      outline: 1px solid CanvasText !important; outline-offset: -1px !important;
-    }
-  }
 }
 .settings-row select { flex: none; min-width: 180px; max-width: 100%; min-height: 40px; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); border: 1px solid var(--app-field-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
@@ -2063,7 +2049,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .relay-dot.outcome { background: var(--app-success); }
 .mission-root-column::after, .mission-path::before { background: var(--app-edge); }
 .mission-arrow { color: var(--app-text-soft); }
-body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
+body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #keyboardTools) { opacity: .32; }
 
 /* ── Live Operations Desk ─────────────────────────────────────────────────── */
 #dashboard { padding: 0 var(--sp-6) var(--page-end); }
@@ -2223,7 +2209,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   position: sticky;
   top: calc(116px + var(--hub-strip-h, 0px));
   display: flex;
-  max-height: calc(100vh - 116px - var(--hub-strip-h, 0px) - var(--sp-4));
+  max-height: calc(100vh - 116px - var(--hub-strip-h, 0px) - var(--sp-4) - var(--slot-h));
   flex-direction: column;
   overflow: hidden;
   border: 0;
@@ -2912,11 +2898,11 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   vertical-align: middle;
 }
 [data-shortcut]::after { content: attr(data-shortcut); flex: 0 0 auto; margin-inline-start: var(--sp-1); white-space: nowrap; }
-.tab[data-shortcut]::after, .gear[data-shortcut]::after { margin-inline-start: auto; }
-.sidebar-section-label[data-shortcut] { align-items: center; justify-content: space-between; }
-.agent-pick .tab-label[data-shortcut] { display: flex; align-items: center; justify-content: space-between; white-space: nowrap; }
-body.sidebar-collapsed .tab[data-shortcut]::after,
-body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
+/* Y3: a rail item's key tile sits just past its 40 px button, level with its icon */
+:is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger)[data-shortcut]::after { position: absolute; top: 9px; left: 44px; z-index: 1; margin: 0; }
+/* G O's tile on the line above the marks: Y3's column (the 24 px line is centred like the 40 px items, so 36 px
+   from its edge is 44 from theirs), its middle on the line, so it never lies on the first mark */
+.rail-sep[data-shortcut]::after { position: absolute; top: 50%; left: 36px; z-index: 1; margin: 0; transform: translateY(-50%); }
 .opt-pill[data-shortcut] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); align-items: start; }
 /* The keyboard numbers an ask's answers only while that ask has the keyboard, and focus moves it, so a
    press can number them between pointerdown and pointerup. The session panel's chips keep the cap's
@@ -2936,7 +2922,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
 .reply-row[data-shortcut] { position: relative; padding-inline-start: var(--sp-5); }
 .reply-row[data-shortcut]::after { position: absolute; top: 10px; left: 0; margin: 0; }
 .nrow-dismiss[data-shortcut] { opacity: 1; }
-.keyboard-tools { display: flex; align-items: center; gap: var(--sp-1); }
+.keyboard-tools { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); }
 .keyboard-tools button,
 .keyboard-panel button {
   min-height: 36px;
@@ -2955,7 +2941,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
 .keyboard-tools button[aria-pressed="true"], .keyboard-tools[data-go-prefix] button { border-color: var(--app-text); color: var(--app-text); }
 .keyboard-status, .selection-copy-status, .link-open-status {
   position: fixed;
-  bottom: 44px;
+  bottom: calc(var(--slot-h) + 12px);
   left: 50%;
   z-index: 2020;
   width: max-content;
@@ -2972,7 +2958,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
 }
 .keyboard-status:empty, .selection-copy-status:empty, .link-open-status:empty { display: none; }
 /* Clear of the keyboard status, which can stay up while key hints are shown. */
-.selection-copy-status, .link-open-status { bottom: 88px; }
+.selection-copy-status, .link-open-status { bottom: calc(var(--slot-h) + 56px); }
 .selection-copy-status[data-state="error"], .link-open-status[data-state="error"] { color: var(--app-danger); }
 .keyboard-box { position: fixed; inset: 0; z-index: 1900; display: grid; place-items: center; padding: var(--sp-4); }
 .keyboard-box[hidden] { display: none; }
@@ -3129,15 +3115,9 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 /* ── responsive (spec §14) ───────────────────────────────────────────────────
    The only width @media block in the file — deliberately last so it wins over the
    shell (Task 6), boards chrome (Task 13) and focus rules (Task 17) above it.
-   Under 1280px the fixed sidebar becomes a compact masthead. The project and agent
-   selectors share a row below the library at 900px; at 620px the full library gets
-   its own row and both selectors move below it. The project selector opens the
-   existing project rail as a contained vertical menu.
-   Search remains fixed, centered on the viewport, and the expanded
-   .nrow-card goes full-width.
-
-   .rail-filter stays inside the menu whenever >12 projects means it is
-   rendered (RAIL_FILTER_THRESHOLD, rail.js). */
+   Release 2: the rail, the top bar and the bottom slot are the same frame at every
+   width. Under 1280px the top bar tightens at 1180px and puts the search field on its
+   own row at 899px, and the expanded .nrow-card goes full-width. */
 /* Settings → Macs → Remote access through a relay (public/relay-settings.js). Each element that sets its
    own display has its [hidden] guard in the first rule. */
 .relay-settings [hidden] { display: none; }
@@ -3170,15 +3150,20 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .rs-connection-keys { color: var(--app-text-soft); font-size: var(--fs-meta); }
 .rs-confirm, .rs-made { margin-top: var(--sp-2); padding: var(--sp-3); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); }
 
-/* The guide (public/guide-sheet.js): a ? beside each Settings heading opens a page in a sheet beside Settings, which
-   makes room for it. Under 1280px the sheet covers the page instead (the one media block below). */
-.settings-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--sp-2); }
-.settings-heading { margin: 0; font-size: var(--fs-title); }
+/* The guide (public/guide-sheet.js): a Guide link beside each Settings group's heading opens a page in a sheet beside
+   Settings, which makes room for it. Under 1280px the sheet covers the page instead (the one media block below). */
+.settings-head { display: flex; align-items: baseline; gap: var(--sp-3); margin: 0 0 var(--sp-3) var(--sp-1); }
+.settings-heading { margin: 0; font-size: var(--fs-title); font-weight: 500; }
+/* a press on the index focuses the heading so Tab goes on into the group; it draws no ring, as the guide's title */
+.settings-heading:focus { outline: none; }
+.settings-head .guide-link { color: var(--app-muted); font-size: var(--fs-meta); font-weight: 400; text-decoration: underline; text-decoration-color: var(--app-edge); text-underline-offset: 3px; }
 .guide-button { width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 600; line-height: 1; cursor: pointer; }
 .guide-button:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
-.page-title-row { display: flex; align-items: center; gap: var(--sp-2); }
+.page-title-row { display: flex; min-width: 0; align-items: center; gap: var(--sp-2); }
 .guide-button:focus-visible, .guide-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
-.guide-sheet { position: fixed; top: calc(100px + var(--hub-strip-h, 0px)); right: var(--sp-5); bottom: var(--sp-5); z-index: 30; display: flex; flex-direction: column; width: var(--guide-width); overflow: hidden; border: 0; border-radius: 0; background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-sheet-shadow); }
+/* the heading's Guide link has no padding: its ring stands clear of the word and its underline */
+.settings-head .guide-link:focus-visible { outline-offset: 4px; border-radius: var(--radius-control); }
+.guide-sheet { position: fixed; top: calc(100px + var(--hub-strip-h, 0px)); right: var(--sp-5); bottom: calc(var(--slot-h) + var(--sp-5)); z-index: 30; display: flex; flex-direction: column; width: var(--guide-width); overflow: hidden; border: 0; border-radius: 0; background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-sheet-shadow); }
 .guide-sheet[hidden] { display: none; }
 .guide-sheet-head { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-5) var(--sp-5) var(--sp-3); border-bottom: 1px solid var(--app-border); }
 .guide-all { flex: none; }
@@ -3236,12 +3221,14 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
 .relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show { background: var(--app-surface); }
 .relay-card .relay-open:hover, .mission-node .mission-node-open:hover, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle):hover, .sp-ask-actions button:hover, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec):hover, .sp-actions .launch-action:not(.danger):hover, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary, .connect-danger):hover, .ms-review .ms-card :is(.ms-btn, .ms-primary):hover, .sp-ask .disposition-btn:not(.decline):hover { background: var(--app-quiet-hover); }
 
+/* R15: a touch screen has no hover to reveal the selected mark's archive cross, so it always shows there. */
+@media (hover: none), (pointer: coarse), (any-pointer: coarse) {
+  .rail-row:has(.rail-tab[aria-selected="true"]) .rail-close { opacity: 1; pointer-events: auto; }
+}
+
 @media (max-width: 1279px) {
-  /* Settings: the list of groups becomes a row of buttons above the group */
-  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); min-height: 0; }
-  .settings-side { padding-right: 0; border-right: 0; }
-  .settings-nav { display: flex; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
-  .settings-tab { flex: 0 0 auto; width: auto; padding: var(--sp-2) var(--sp-3); }
+  /* Settings: a narrower index column; under 900 the index is a row above the groups (the 899 band) */
+  .settings-layout { grid-template-columns: 170px minmax(0, 1fr); gap: var(--sp-5); }
   .settings-row { flex-wrap: wrap; }
   body:has(#guideSheet:not([hidden])) main { padding-right: var(--sp-4); }
   .guide-sheet { inset: 0; top: var(--hub-strip-h, 0px); z-index: 90; width: auto; border: 0; border-radius: 0; }
@@ -3259,136 +3246,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   .ah-cards > .dash-focus { margin-top: 0; }
   .qt-rows > .dash-focus { margin: var(--sp-2) 0; }
   .sp-body { overflow: visible; }
-  body { padding: 0 var(--sp-2) var(--body-end); }
   .layout { gap: var(--sp-2); }
-
-  /* Project management is visible only after opening the project selector.
-     Actions remain siblings of their tabs and reveal on the owning row. */
-  #projectDisclosure #rail .rail-close,
-  #projectDisclosure #rail .rail-reopen {
-    display: inline-grid;
-    width: 24px;
-    height: 24px;
-    place-items: center;
-    padding: 0;
-    border: 1px solid transparent;
-  }
-  @media (hover: none), (pointer: coarse), (any-pointer: coarse) {
-    #projectDisclosure #rail .rail-close,
-    #projectDisclosure #rail .rail-reopen {
-      opacity: .65;
-      pointer-events: auto;
-    }
-    /* the closed fold's ↩ is already ink3 at full strength: a .65 on top would dim it twice */
-    #projectDisclosure #rail .closed-fold .rail-reopen { opacity: 1; }
-  }
-  .closed-projects-trigger {
-    width: 100%;
-    position: static;
-    z-index: 2;
-    display: inline-flex;
-    min-height: 30px;
-    flex: 0 0 auto;
-    align-items: center;
-    padding: var(--sp-1) var(--sp-2);
-    border: 1px solid var(--app-border);
-    border-radius: var(--radius-control);
-    background: var(--app-surface);
-    color: var(--app-text);
-    font: inherit;
-    font-size: var(--fs-meta);
-    font-weight: 600;
-    justify-content: space-between;
-    margin-top: var(--sp-1);
-    box-shadow: none;
-    cursor: pointer;
-  }
-  .closed-projects-trigger:hover, .closed-projects-trigger:focus-visible {
-    border-color: var(--app-edge);
-    background: var(--app-inset);
-  }
-  .closed-projects-popover {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    z-index: 40;
-    width: min(360px, calc(100vw - 24px));
-    max-height: min(420px, calc(100vh - 180px));
-    overflow-y: auto;
-    padding: var(--sp-2);
-    border: 0;
-    border-radius: var(--radius-menu);
-    background: var(--app-surface);
-    box-shadow: var(--app-float-sm), var(--app-rim);
-  }
-  .closed-projects-heading {
-    padding: var(--sp-1) var(--sp-2) var(--sp-2);
-    color: var(--app-muted);
-    font-size: var(--fs-meta);
-    font-weight: 700;
-    letter-spacing: .05em;
-    text-transform: uppercase;
-  }
-  .closed-project-entry { display: flex; align-items: center; gap: var(--sp-1); }
-  .closed-project-entry + .closed-project-entry { margin-top: var(--sp-1); }
-  .closed-project-peek {
-    display: flex;
-    min-width: 0;
-    min-height: 36px;
-    flex: 1 1 auto;
-    align-items: center;
-    gap: var(--sp-2);
-    padding: var(--sp-1) var(--sp-2);
-    border: 1px solid transparent;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .closed-project-peek:hover, .closed-project-peek:focus-visible {
-    border-color: var(--app-border);
-    background: var(--app-inset);
-  }
-  .closed-project-name {
-    min-width: 0;
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--fs-meta);
-  }
-  .closed-project-reopen {
-    min-height: 32px;
-    flex: 0 0 auto;
-    padding: var(--sp-1) var(--sp-2);
-    border: 1px solid transparent;
-    border-radius: var(--radius-pill);
-    background: var(--app-quiet);
-    color: var(--app-text);
-    font: inherit;
-    font-size: var(--fs-meta);
-    cursor: pointer;
-  }
-  .closed-project-reopen:hover, .closed-project-reopen:focus-visible {
-    border-color: transparent;
-    background: var(--app-quiet-hover);
-    color: var(--app-text);
-  }
-
-  /* Broad compact layouts keep the library on one line; the 620px container
-     layer below replaces this with four equal, fully visible tab columns. */
-  #tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    -webkit-mask-image: linear-gradient(to right, var(--app-text) calc(100% - 28px), transparent);
-    mask-image: linear-gradient(to right, var(--app-text) calc(100% - 28px), transparent);
-  }
-  #tabs::-webkit-scrollbar { display: none; }
-  #tabs .tab { flex: 0 0 auto; white-space: nowrap; }
 
   /* expanded needs-you card goes full width instead of tracking the wide-rail gutter */
   #needsYouList .nrow-card { width: 100%; max-width: none; padding-inline: var(--sp-2); }
@@ -3428,190 +3286,12 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
      the base (0,2,0) rule on specificity, not on source order. */
   #needsYouList .nrow-src .src-word { display: none; }
 
-  /* Editorial shell: the fixed library becomes a compact masthead.
-     The detail card returns to its original inline position, preserving the
-     one-card DOM and all draft/poll semantics at narrow widths. */
-  body { padding: 0 0 var(--body-end); }
+  /* Editorial shell: the frame stays (the rail and the slot at every width; the bar's two bands
+     below). The detail card returns to its original inline position, preserving the one-card DOM and
+     all draft/poll semantics at narrow widths. */
+  body { padding: 0 0 calc(var(--slot-h) + var(--body-end)); }
   .app-shell { container: compact-masthead / inline-size; }
-  .floating-search {
-    width: min(520px, 100%);
-    flex: 1 1 300px;
-  }
   .pane-resizer { display: none; }
-  .sidebar-collapse { display: none; }
-  .sidebar-shell {
-    position: sticky;
-    inset: var(--hub-strip-h, 0px) auto auto 0;
-    display: grid;
-    width: 100%;
-    grid-template-columns: auto minmax(0, 1fr) minmax(130px, 180px) auto auto;
-    grid-template-rows: auto auto;
-    align-items: center;
-    gap: var(--sp-1) var(--sp-2);
-    padding: var(--sp-2) var(--sp-3) var(--sp-2);
-    border-right: 0;
-    border-bottom: 1px solid var(--app-border);
-  }
-  .brand {
-    grid-column: 1;
-    grid-row: 1;
-    margin: 0;
-    gap: var(--sp-2);
-    padding-right: var(--sp-2);
-    border-right: 1px solid var(--app-border);
-    white-space: nowrap;
-  }
-  .brand-mark { width: 24px; height: 24px; }
-  .brand-copy strong { font-size: var(--fs-body); }
-  .brand-copy small { display: none; }
-  .sidebar-section-label {
-    display: none;
-  }
-  /* #454: the sidebar's Sessions line becomes a chip beside Settings, on the
-     selectors' row, so it never lands over the tabs, which keep the first row */
-  .sessions-indicator {
-    grid-column: 4;
-    grid-row: 2;
-    width: auto;
-    height: 32px;
-    grid-template-columns: 8px auto;
-    margin: 0;
-    padding: 0 var(--sp-2);
-    border-radius: var(--radius-pill);
-    white-space: nowrap;
-  }
-  .sessions-indicator .si-dot { align-self: center; margin-top: 0; }
-  .sessions-indicator .si-text { display: flex; align-items: center; }
-  .sessions-indicator .si-s, .sessions-indicator .si-older, .sessions-indicator .si-k:not([data-shortcut]) { display: none; }
-  /* the word goes; its G L tile stays, after the count */
-  .sessions-indicator .si-k[data-shortcut] { order: 1; font-size: 0; }
-  .gear[data-shortcut] { width: auto; gap: var(--sp-1); padding: 0 var(--sp-1); }
-  .gear {
-    grid-column: 5;
-    grid-row: 2;
-    width: 32px;
-    height: 32px;
-    justify-content: center;
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--app-border);
-    background: var(--app-surface);
-  }
-  .gear > span { display: none; }
-  .gear svg { width: 15px; height: 15px; }
-  #tabs {
-    grid-column: 2 / -1;
-    grid-row: 1;
-    width: max-content;
-    max-width: 100%;
-    min-width: 0;
-    /* tabs that do not fit scroll in their own cell, never over the chip or Settings */
-    overflow-x: auto;
-    scrollbar-width: none;
-    justify-self: start;
-    flex-direction: row;
-    gap: var(--sp-1);
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-  }
-  #tabs .tab { flex: 0 0 auto; width: auto; padding: var(--sp-1) var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); }
-  #tabs .tab[aria-selected="true"] { border-color: transparent; background: var(--app-rail-current); box-shadow: var(--app-rail-current-shadow); color: var(--app-text); }
-  #tabs .tab-count { line-height: 17px; }
-  .sidebar-shell .project-disclosure {
-    position: relative;
-    z-index: 5;
-    display: block;
-    min-width: 0;
-    grid-column: 1 / 3;
-    grid-row: 2;
-  }
-  .sidebar-shell .agent-pick {
-    display: grid;
-    width: 100%;
-    min-width: 0;
-    grid-column: 3;
-    grid-row: 2;
-    grid-template-columns: minmax(0, 1fr);
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-  .sidebar-shell .agent-pick .tab-label { display: none; }
-  .sidebar-shell .project-disclosure-toggle {
-    display: flex;
-    min-height: 32px;
-    padding: var(--sp-1) var(--sp-2);
-    box-shadow: none;
-  }
-  .sidebar-shell #agentSelect { min-height: 32px; padding-block: var(--sp-1); }
-  .sidebar-shell .project-disclosure-kicker { display: none; }
-  #projectDisclosure #rail {
-    position: absolute;
-    inset: calc(100% + 6px) 0 auto auto;
-    z-index: 35;
-    display: none;
-    width: min(360px, calc(100vw - 24px));
-    min-width: 0;
-    max-height: min(440px, calc(100vh - 120px));
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    gap: var(--sp-1);
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    padding: var(--sp-1);
-    border: 0;
-    border-radius: var(--radius-menu);
-    background: var(--app-surface);
-    box-shadow: var(--app-float-sm), var(--app-rim);
-  }
-  #projectDisclosure[data-open="true"] #rail { display: flex; }
-  #projectDisclosure #rail .rail-row { width: 100%; flex: 0 0 auto; }
-  #projectDisclosure #rail .rail-tab {
-    width: 100%;
-    max-width: none;
-    padding: var(--sp-2) var(--sp-2);
-    border: 1px solid transparent;
-    border-radius: var(--radius-control);
-  }
-  #projectDisclosure #rail .rail-row:has(> .rail-close) > .rail-tab { padding-right: var(--rail-close-room); }
-  #projectDisclosure #rail .rail-tab[aria-selected="true"] { border-color: var(--app-border); box-shadow: var(--app-rail-current-shadow); }
-  #projectDisclosure #rail .rail-name {
-    min-width: 0;
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--fs-meta);
-    font-weight: 500;
-    letter-spacing: 0;
-  }
-  #projectDisclosure #rail .rail-badge { position: static; flex: 0 0 auto; margin-left: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-small); line-height: 17px; }
-  /* the narrow project menu sits on the card fill, which is the count's own in light */
-  #projectDisclosure #rail .rail-badge:not(.escalated) { background: var(--app-bg); }
-  #projectDisclosure #rail .rail-filter { width: 100%; flex: 0 0 auto; margin: 0 0 var(--sp-1); }
-  #projectDisclosure #rail .closed-fold { width: 100%; flex: 0 0 auto; margin: 0; }
-  .workspace-shell { margin-left: 0; }
-  #topbar {
-    position: static;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--sp-2) var(--sp-4);
-    padding: var(--sp-3) var(--sp-3) var(--sp-2);
-    background: var(--app-bg);
-    backdrop-filter: none;
-  }
-  .page-heading { min-width: 150px; flex: 0 1 auto; }
-  .keyboard-tools { order: 1; margin-left: auto; }
-  .sidebar-shell .agent-pick .tab-label[data-shortcut] { display: none; }
-  #topbar .floating-search { order: 2; }
-  #topbar .topbar-notices { order: 3; }
-  .page-heading h1 { font-size: var(--fs-page); }
-  .topbar-notices { min-height: 0; flex: 1 0 100%; margin-top: calc(-1 * var(--sp-1)); }
   main { padding: 0 var(--sp-4) var(--page-end); }
   #dashboard { padding: 0 0 var(--page-end); }
   #needsYouList .nrow-card {
@@ -3647,74 +3327,29 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   /* the desktop card's one-line footer (More beside the actions) is not for the inline card or the phone sheet */
   #needsYouList .nrow-card-compose > .actions { margin-top: var(--sp-2); justify-content: flex-start; pointer-events: auto; }
 
-  @container compact-masthead (max-width: 620px) {
-    .sidebar-shell {
-      grid-template-columns: minmax(0, 1fr) auto auto;
-      grid-template-rows: auto auto auto;
-      gap: var(--sp-1);
-    }
-    .brand { grid-column: 1; grid-row: 1; }
-    .sessions-indicator { grid-column: 2; grid-row: 1; }
-    .gear { grid-column: 3; grid-row: 1; justify-self: end; }
-    .brand { border-right: 0; }
-    #tabs {
-      display: flex;
-      grid-column: 1 / -1;
-      grid-row: 2;
-      width: 100%;
-      overflow-x: auto;
-      scroll-snap-type: x proximity;
-      scrollbar-width: none;
-    }
-    #tabs .tab { min-width: max-content; flex: 0 0 auto; justify-content: center; padding-inline: var(--sp-2); scroll-snap-align: start; }
-    #tabs .tab-count { display: inline-block; }
-    .sidebar-shell .sidebar-section-label { display: none; }
-    .sidebar-shell .project-disclosure {
-      grid-column: 1;
-      grid-row: 3;
-    }
-    .sidebar-shell .agent-pick {
-      grid-column: 2 / -1;
-      grid-row: 3;
-    }
-    #projectDisclosure #rail {
-      width: 100%;
-      max-height: min(340px, calc(100vh - 150px));
-    }
+  /* The bar's two bands (F7, F9), on the shell's width: from 1180 it tightens; under 900 it takes two
+     rows, the title group and the notices (52 px), then the field at full width. The rail and the slot
+     never change. --top-h is set on the workspace, the bar's ancestor inside the container. */
+  @container compact-masthead (max-width: 1180px) {
+    #topbar { padding: 0 var(--sp-5); gap: var(--sp-3); }
+    .floating-search { flex-basis: 300px; }
+    .topbar-notices { flex: 0 1 auto; max-width: 240px; }
   }
-
-  /* four tabs do not fit a phone-width row with their names: the Agent cards tab keeps its icon,
-     and its name stays in its title (a container query on the masthead, not a second width query) */
-  @container compact-masthead (max-width: 520px) {
-    .tabstrip .tab[data-tab="cards"] .tab-name { display: none; }
+  @container compact-masthead (max-width: 899px) {
+    .workspace-shell { --top-h: 100px; }
+    #topbar { flex-wrap: wrap; align-content: center; padding: 0 var(--sp-4); row-gap: 0; }
+    .top-title, .topbar-notices { height: 52px; }
+    .floating-search { order: 1; flex: 1 0 100%; height: 36px; }
+    /* Settings: the index is a static row above the groups, its title on its own line and its entries
+       wrapping onto more lines, all in reach (no sideways scroll); it ends a group gap above General, so a
+       chosen General leaves none of the row showing under the bar */
+    .settings-layout { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-6); }
+    .settings-side { position: static; }
+    .settings-nav { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+    .settings-index-title { flex: 0 0 100%; }
+    .settings-tab { width: auto; }
   }
   @container compact-masthead (max-width: 440px) {
-    .sidebar-shell {
-      grid-template-columns: minmax(0, 1fr) auto auto;
-      grid-template-rows: auto auto auto;
-    }
-    .brand { grid-column: 1; grid-row: 1; }
-    /* four tabs fit the row here without scrolling */
-    #tabs .tab { padding-inline: var(--sp-2); }
-    /* the chip keeps its dot; its words stay in its title and label */
-    .sessions-indicator { grid-column: 2; grid-row: 1; padding: 0 var(--sp-3); }
-    .sessions-indicator .si-text { display: none; }
-    .gear { grid-column: 3; grid-row: 1; justify-self: end; }
-    .sidebar-shell .project-disclosure {
-      grid-column: 1;
-      grid-row: 3;
-    }
-    .sidebar-shell .agent-pick {
-      grid-column: 2 / -1;
-      grid-row: 3;
-    }
-    .project-disclosure-name { font-size: var(--fs-meta); }
-    #agentSelect { font-size: var(--fs-meta); }
-    #topbar { padding: var(--sp-2); }
-    .page-heading { min-width: 0; flex: 1 1 110px; }
-    .page-kicker { display: none; }
-    .page-heading h1 { font-size: var(--fs-page); }
-    #setup { padding: var(--sp-4); }
     .updates-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
     .updates-actions button { width: 100%; }
   }
@@ -3884,6 +3519,8 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
    height (public/hub-strip.js HUB_STRIP_HEIGHT), and keeps it under the hub's view; every fixed or
    sticky offset below adds it */
 body.hub-strip-bar { --hub-strip-h: 36px; padding-top: var(--hub-strip-h); }
+/* the root reads it too: a custom property inherits down, never up, and html's scroll padding (F1) adds it */
+:root:has(> body.hub-strip-bar) { --hub-strip-h: 36px; }
 /* the rule names span because body carries the same class while the line shows */
 span.hub-reconnecting { color: var(--app-text); font-size: var(--fs-body); font-weight: 600; }
 span.hub-reconnecting::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--sp-1); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--app-danger); vertical-align: middle; }
@@ -3964,7 +3601,6 @@ body.hub-reconnecting #status { display: none; }
    every shortcut works either way, and the Keyboard help panel's own keys are unchanged. */
 :root:not(.keys-shown) [data-shortcut]:not(.opt-pill)::after { display: none; }
 :root:not(.keys-shown) .reply-row[data-shortcut] { padding-inline-start: 0; }
-:root:not(.keys-shown) .floating-search-key { display: none; }
 
 /* Each answer and its detail read as a pair, with more room between pairs than inside one. */
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .option + .option { margin-top: var(--sp-1); }
@@ -4132,7 +3768,6 @@ body.hub-reconnecting #status { display: none; }
    picture's sizes. Rows that open show the card under the button. Nothing enters or leaves the layout
    on hover or focus; the narrow row follows the column's own width (a container query, never a second width query). */
 #topbar .floating-search[hidden] { display: none; }
-#topbar .floating-search[hidden] + .keyboard-tools { grid-column: 3; justify-self: end; margin-left: auto; }
 .find {
   --find-slot: 152px;
   --find-slot-h: 32px;

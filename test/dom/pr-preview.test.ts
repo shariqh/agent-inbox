@@ -135,7 +135,8 @@ describe('preview links in actual approval cards', () => {
     await showInbox()
     expect(listSourceLinks(db)[0]?.preview_url).toBe(PREVIEW)
     expect(row(kept)?.querySelector(`a[href="${PREVIEW}"]`)).not.toBeNull()
-    click(document.querySelector('.closed-fold .rail-tab[data-project="retired"]'))
+    click(document.getElementById('closedProjectsTrigger'))
+    click(document.querySelector('#closedProjectsPopover [data-project="retired"] .closed-project-peek'))
     await settle()
     const retired = document.querySelector<HTMLElement>(`.nrow[data-key-hint-owner="${owner}"]`)!
     expect(retired).not.toBeNull()

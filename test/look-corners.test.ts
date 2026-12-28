@@ -42,8 +42,8 @@ describe('cards, panels and lists at 26 (K20, K21)', () => {
     expect(cornersOf('.no-such-rule')).toEqual([])
   })
   it.each([
-    ['.relay-lane', [PANEL]], ['.mission-graph', [PANEL]], ['#setup', [PANEL]], ['.board', [PANEL]], ['.item', [PANEL]],
-    ['.calm-panel', [PANEL, PANEL]], ['.nrow-card', [PANEL]], ['.item, .board, #setup', [PANEL]], ['.dashboard-card', [PANEL]],
+    ['.relay-lane', [PANEL]], ['.mission-graph', [PANEL]], ['.board', [PANEL]], ['.item', [PANEL]],
+    ['.calm-panel', [PANEL, PANEL]], ['.nrow-card', [PANEL]], ['.item, .board, .settings-list', [PANEL]], ['.dashboard-card', [PANEL]],
     ['.dash-focus', [PANEL]], ['.ma-card', [PANEL]], ['.ms-rows', [PANEL]], ['.ms-review', [PANEL]], ['.chats-usage-block', [PANEL]],
     ['.sc', [PANEL]], ['#boards .board[data-form="full"]', [PANEL]], ['.stalled-fold', [PANEL]],
   ] as const)('%s takes the panel corner', (selector, want) => {
@@ -84,15 +84,15 @@ describe('insets and answer tiles at 18 (K20, K21, S26)', () => {
 
 describe('menus, tips and the two search fields (K20, K21, S23)', () => {
   it.each([
-    ['.search-results', [MENU]], ['#projectDisclosure #rail', [MENU]], ['.closed-projects-popover', [MENU]],
+    ['.search-results', [MENU]], ['.closed-projects-popover', [MENU]], ['.rail-tip', [SMALL]], ['.project-chip', [PILL]],
     ['.floating-search', [PILL]], ['.find-field', [PILL]], ['.floating-search .search-box', ['0']],
     ['.nrow-asked::after', [SMALL]], ['.dash-ribbon-tip', [SMALL]], ['.keyboard-status, .selection-copy-status, .link-open-status', [SMALL]],
   ] as const)('%s takes its menu, tip or pill corner', (selector, want) => {
     expect(cornersOf(selector)).toEqual(want)
   })
-  it('keeps the menus in the narrow block', () => {
-    expect(rule(narrow, '#projectDisclosure #rail')).toMatch(/border-radius: var\(--radius-menu\);/)
-    expect(rule(narrow, '.closed-projects-popover')).toMatch(/border-radius: var\(--radius-menu\);/)
+  it('keeps the archived menu at the top level, the same at every width (R14)', () => {
+    expect(rule(flat, '.closed-projects-popover')).toMatch(/border-radius: var\(--radius-menu\);/)
+    expect(rule(narrow, '.closed-projects-popover')).toBe('')
   })
   it.each(['.launch-dialog', '.lb-panel, .relay-panel, .mission-panel, .mission-detail-panel', '.keyboard-panel'])('%s stays a 26 px dialog', (selector) => {
     expect(cornersOf(selector)).toEqual([PANEL])
@@ -101,11 +101,15 @@ describe('menus, tips and the two search fields (K20, K21, S23)', () => {
 
 describe('rows and controls at 12, hint keys at 7 (K20, K21, S27)', () => {
   it.each([
-    ['.closed-banner', [CONTROL]], ['.nrow', [CONTROL, CONTROL]], ['.sessions-indicator', [CONTROL, PILL]],
+    ['.closed-banner', [CONTROL]], ['.nrow', [CONTROL, CONTROL]], ['.sessions-indicator', [CONTROL]],
     ['.find-row', [CONTROL]], ['.find-row-main', [CONTROL]],
   ] as const)('%s stays on the row corner', (selector, want) => {
     expect(cornersOf(selector)).toEqual(want)
   })
+  it.each(['.tab', '.rail-tab', '.gear', '#keyboardHelp', '.closed-projects-trigger', '#agentSelect'])('%s, a rail button or the agent menu, takes the control corner (release 2)', (selector) => {
+    expect(rule(flat, selector)).toContain(`border-radius: ${CONTROL};`)
+  })
+  it('keeps the logo on the logo corner (R3)', () => expect(rule(flat, '.brand-mark')).toContain(`border-radius: ${SMALL};`))
   it.each(['.lb-shortcuts kbd', '.floating-search-key', '[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.hub-strip-switch button'])('%s takes the hint corner', (selector) => {
     expect(cornersOf(selector)).toEqual([HINT])
   })

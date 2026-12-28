@@ -1,6 +1,7 @@
-// Pure rail helpers: which projects get a vertical tab, in what order, what
-// badge each carries, and how the typed filter narrows them. No DOM, and only
-// pure imports, so this is unit-testable in Node.
+// Pure rail helpers: which projects get a mark, in what order, what count and
+// what letters each carries. No DOM, and only pure imports, so this is
+// unit-testable in Node.
+import { projectColor } from './colors.js'
 import { displayProject } from './project-label.js'
 
 // Every project the user can filter by. `activity` matters: a project whose only
@@ -16,42 +17,30 @@ export function railProjects({ items = [], boards = [], archived = [], activity 
   return names.has('unknown') ? [...rest, 'unknown'] : rest
 }
 
-// Rail rows: an All pseudo-project pinned top carrying the GLOBAL totals, then
-// each project in railProjects order. `counts` is the Map from countsByProject().
+// Rail rows, one mark per project in railProjects order. `counts` is the Map
+// from countsByProject().
 //
-// issue #32: feed this the OPEN projects only. Because countsByProject is
-// deliberately unsuppressed, All then sums to exactly the SUPPRESSED global
-// badge with no subtraction anywhere — do not re-add closed projects to its
-// input, or the rail's All row and the title badge start disagreeing.
+// issue #32: feed this the OPEN projects only; the Archived popover draws the
+// closed ones from closedRailEntries.
 export function railEntries(projects, counts) {
-  const rows = projects.map((p) => {
+  return projects.map((p) => {
     const c = counts.get(p) ?? { total: 0, escalated: 0 }
-    return { key: p, label: displayProject(p), total: c.total, escalated: c.escalated, unknown: p === 'unknown' }
+    return { key: p, label: displayProject(p), total: c.total, escalated: c.escalated, unknown: p === 'unknown', mark: markText(p, projects) }
   })
-  return [{
-    key: '__all__',
-    label: 'All',
-    total: rows.reduce((n, r) => n + r.total, 0),
-    escalated: rows.reduce((n, r) => n + r.escalated, 0),
-    unknown: false,
-  }, ...rows]
 }
 
-// A rail longer than a dozen projects stops being scannable; past that we offer
-// a type-to-narrow box. Twelve fits a laptop viewport without scrolling.
-export const RAIL_FILTER_THRESHOLD = 12
-
-export function shouldShowRailFilter(projects) {
-  return (projects?.length ?? 0) > RAIL_FILTER_THRESHOLD
-}
-
-// Narrow the rail by typed query. 'All' is never filtered out — losing the
-// escape hatch back to the unfiltered view would strand the user.
-export function filterRailEntries(entries, query) {
-  const q = String(query ?? '').trim().toLowerCase()
-  if (!q) return entries
-  // the key too: `@relay` reads "Duet", and either finds it
-  return entries.filter((e) => e.key === '__all__' || String(e.label).toLowerCase().includes(q) || String(e.key).toLowerCase().includes(q))
+// R19 ("Second letter only when shared"): a mark shows release 1's disc letter;
+// when another of `keys` has the same letter, it shows that letter and the next
+// letter or digit of its displayed name, in lower case as letterOf in colors.js
+// draws letters. The unknown project draws "?" and shares nothing.
+export function markText(key, keys) {
+  if (key === 'unknown') return '?'
+  const letter = projectColor(displayProject(key)).letter
+  const shared = (keys ?? []).some((other) => other !== key && other !== 'unknown'
+    && projectColor(displayProject(other)).letter === letter)
+  if (!shared) return letter
+  const second = [...String(displayProject(key)).matchAll(/[\p{L}\p{N}]/gu)][1]
+  return second ? letter + second[0].toLocaleLowerCase('en') : letter
 }
 
 // ── issue #32: closed projects ──────────────────────────────────────────────
@@ -70,7 +59,8 @@ export function splitClosed(projects, closed = []) {
   return { open: list.filter((p) => !set.has(p)), closed: list.filter((p) => set.has(p)) }
 }
 
-// Fold rows: the same shape as railEntries' project rows, but NEVER escalated —
+// Archived rows: the same shape as railEntries' project rows less the mark (the
+// popover keeps one letter), and NEVER escalated:
 // red is an alarm, and a project the badge is deliberately ignoring must not
 // alarm. `total` is kept on purpose: the number is RELOCATED here, never
 // destroyed, which is what makes the badge suppression honest instead of silent.
@@ -83,19 +73,4 @@ export function closedRailEntries(closed, counts) {
 
 export function suppressedTotal(entries) {
   return (entries ?? []).reduce((n, e) => n + e.total, 0)
-}
-
-// The closed fold's summary. Returns null when nothing is closed (no fold at
-// all). Feed `count` and `suppressed` from the SAME unfiltered list: a rail
-// query that narrows one but not the other would print two numbers drawn from
-// different populations, which is the exact dishonesty the fold exists to avoid.
-export function closedFoldLabel(count, suppressed = 0, mode = 'wide') {
-  if (!count) return null
-  const projects = `${count} closed project${count === 1 ? '' : 's'}`
-  const items = `${suppressed} item${suppressed === 1 ? '' : 's'} muted`
-  return {
-    text: mode === 'narrow' ? String(count) : `Closed (${count})`,
-    muted: suppressed ? `${suppressed} muted` : '',
-    hint: suppressed ? `${projects} · ${items} — not counted in the badge` : projects,
-  }
 }

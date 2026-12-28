@@ -37,7 +37,7 @@ import {
   boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
   offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
-import { hoverStep, pressStep, type Report } from '../scripts/look-proof/proof.mjs'
+import { hoverStep, pressStep, scrollStep, STEPS, type Report } from '../scripts/look-proof/proof.mjs'
 import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -57,6 +57,7 @@ const MIN_IDLE_MS = 2000
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
   'home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline',
+  'look-rail-few', 'look-rail-many', 'look-keys',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
@@ -146,19 +147,19 @@ const QUIET_HOME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x7
 const CARDS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-sheets: Settings (settings), measured over its own panel, the page heading and the gear, finds nothing; so do
-// its guide button with the pointer on it (guide-hover), its guide sheet (guide), the keyboard sheet (keys), again with
-// the pointer on its Show keys button (keys-hover), each measured alone, and, since step 11 took the pink highlight
-// off a result, the search field and its results (search). The same in every view
+// Settings at each group a press lands on and with Agents' fold open (fold), General's Guide link with the pointer on
+// it (guide-hover), its guide sheet (guide), the keyboard sheet (keys), again with the pointer on its Show keys button
+// (keys-hover), each measured alone, and, since step 11 took the pink highlight off a result, the search field and its
+// results (search). The same in every view
 const SHEETS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
-// owner's views, the archived projects (archived): the rail's fold open at 1440x900, measured over the whole page, and
-// the project menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing, and a guest's deck
-// finds what the owner's does. A guest has no archived project and measures Home (home), where the queue's filter
-// buttons, left open since the Review queue, fail contrast in the light theme at both sizes (the disabled Updates
-// filter, under the kept dim of a disabled button). Since step 13 the fold's closed row, its note and its Reopen
-// glyph, and the ask in front's star, are solid grey steps and pass, and since step 22 the deck's reply field and the
-// ask in front's, open by itself at 1440x900, count their border and are not clipped
+// owner's views, the archived projects (archived): the rail's Archived popover, measured alone at both sizes since
+// release 2 (P3). Handoffs and the popover find nothing, and a guest's deck finds what the owner's does. A guest has
+// no archived project and measures Home (home), where the queue's filter buttons, left open since the Review queue,
+// fail contrast in the light theme at both sizes (the disabled Updates filter, under the kept dim of a disabled
+// button). Since step 13 the ask in front's star is a solid grey step and passes, and since step 22 the deck's reply
+// field counts its border and is not clipped
 const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
 const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
 // the Review queue, the same in every view: its Back button, disabled on the first ask, under a disabled button's kept
@@ -167,14 +168,14 @@ const REVIEW: Record<'dark' | 'light', string[]> = {
   dark: [`review: contrast 2.49 at ${DECK_PREV}`],
   light: [`review: contrast 1.86 at ${DECK_PREV}`],
 }
-// the owner's views find the Review queue's Back button, and in the light theme at 1440x900 the queue's filter
-// buttons, left open since the Review queue, in the archived projects; a guest's light theme finds the filter buttons
-// at both sizes; all under the kept dim of a disabled button (KEPT_DIMS), so no view leaves a line in TODAY
+// the owner's views find the Review queue's Back button; a guest's light theme finds the queue's filter buttons, left
+// open since the Review queue, at both sizes; all under the kept dim of a disabled button (KEPT_DIMS), so no view
+// leaves a line in TODAY
 const DIALOGS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 const DIALOGS: Record<string, string[]> = {
   'dark-1440x900': REVIEW.dark,
   'dark-1000x700': REVIEW.dark,
-  'light-1440x900': [...REVIEW.light, `archived: contrast 3.21 at ${FILTERS}`],
+  'light-1440x900': REVIEW.light,
   'light-1000x700': REVIEW.light,
 }
 const GUEST_DIALOGS: Record<string, string[]> = {
@@ -190,6 +191,12 @@ const GUEST_DIALOGS: Record<string, string[]> = {
 const EMPTY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // look-offline: the offline page (offline) finds nothing
 const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// release 2's frame: look-rail-few (three marks: the tip, the chip, every project again), look-rail-many (fifteen marks,
+// the rail scrolled, the last mark chosen and the Archived popover) and look-keys (each G key, F and ?) find nothing.
+// A finding the frame causes is fixed in the frame, never listed here
+const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+const KEYS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', () => HOME),
@@ -202,6 +209,9 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('look-calm', () => QUIET_HOME),
   ...listsOf('look-empty', () => EMPTY),
   ...listsOf('look-offline', () => OFFLINE),
+  ...listsOf('look-rail-few', () => RAIL_FEW),
+  ...listsOf('look-rail-many', () => RAIL_MANY),
+  ...listsOf('look-keys', () => KEYS),
 }
 
 /** Each combination's list in TODAY; a combination with none fails here, before its run starts. */
@@ -278,10 +288,12 @@ const KITCHEN = { selector: '#dashboard [data-session-card][aria-label*=" in kit
 // what each view must see that the others do not (the see steps the case limits by view)
 const OWN_SEES: Record<View, Array<{ selector: string; text?: string }>> = {
   'this-mac': [KITCHEN],
-  'other-mac': [KITCHEN, { selector: '.brand-copy small', text: 'studio\u2019s Inbox' }],
+  'other-mac': [KITCHEN, { selector: '#hubBrand', text: 'studio\u2019s Inbox' }],
   guest: [{ selector: 'html[data-guest]' }],
 }
 type ComboReport = Report['combos'][number]
+// look-sheets: every Settings press lands by real input; the count is per view and size, so a dropped views filter shows
+const SHEETS_PRESSES: Record<View, number> = { 'this-mac': 16, 'other-mac': 7, guest: 6 }
 // each case's own checks of a combination's results, beyond what proveCase checks for every case
 const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> = {
   'home-today': (combo, view) => {
@@ -315,6 +327,14 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     // each measure of the whole card found its text; More and the reply row, measured alone, hold fewer words, and the
     // tool fails a contrast check that found none
     for (const measure of combo.steps.filter((s) => s.do === 'measure' && s.scope === HOME_CARD)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
+  },
+  'look-sheets': (combo, view) => {
+    const steps = combo.steps.slice(0, combo.steps.findIndex((s) => s.do === 'press' && s.selector === '#keyboardHelp'))
+    const presses = steps.filter((s) => s.do === 'press')
+    expect(presses.length, combo.id).toBe(SHEETS_PRESSES[view] + (view === 'this-mac' && combo.id.includes('1440x900') ? 2 : 0))
+    expect(presses.every((p) => p.landed && p.trusted), combo.id).toBe(true)
+    const during = steps.filter((s) => s.do === 'still').flatMap((s) => (s.during ?? []).filter((d) => d.do === 'press'))
+    expect(during.map((p) => [p.landed, p.trusted]), combo.id).toEqual(Array(view === 'this-mac' ? 2 : 1).fill([true, true]))
   },
 }
 
@@ -435,9 +455,9 @@ async function proveCase(name: string, view: View): Promise<void> {
   expect(report.pids.length).toBeGreaterThanOrEqual(isPage ? 1 : 4)
   await waitUntil(() => report.pids.every(gone), `the pids ${report.pids.join(', ')} to be gone`)
 
-  expect(report.combos.map((x) => x.id).sort()).toEqual(Object.keys(expected).sort())
-  expect(report.combos.flatMap((x) => [...(x.error ? [`${x.id}: ${x.error}`] : []), ...otherProblems(x.steps, `${x.id}: `)])).toEqual([])
-  expect(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(x.steps, statesOf(stepsOf[x.id]!), heldOf(stepsOf[x.id]!))])))
+  expect.soft(report.combos.map((x) => x.id).sort()).toEqual(Object.keys(expected).sort())
+  expect.soft(report.combos.flatMap((x) => [...(x.error ? [`${x.id}: ${x.error}`] : []), ...otherProblems(x.steps, `${x.id}: `)])).toEqual([])
+  expect.soft(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(x.steps, statesOf(stepsOf[x.id]!), heldOf(stepsOf[x.id]!))])))
     .toEqual(Object.fromEntries(Object.entries(expected).map(([id, list]) => [id, [...new Set(list)].sort()])))
   // the tool fails the run while any finding stands, a kept dim's included
   const failing = Object.values(expected).some((list) => list.length > 0)
@@ -662,6 +682,21 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(r.problems[0]).toBe('#h is covered at its centre')
   }, 60_000)
 
+  it('scrolls a scroll box by a real wheel, and fails when the wheel cannot move it', async () => {
+    const marks = Array.from({ length: 15 }, (_, i) => `<button id="m${i + 1}" style="display:block;width:160px;height:40px">Mark ${i + 1}</button>`).join('')
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:2000px">
+<div id="list" style="position:absolute;left:0;top:0;width:200px;height:120px;overflow-y:auto">${marks}</div>
+<script>window.wheels = []; addEventListener('wheel', (e) => window.wheels.push(e.isTrusted), { capture: true, passive: true })</script></body>`)
+    const down = await scrollStep(page, '#list', 480)
+    expect(down).toMatchObject({ ok: true, problems: [], hit: true, scroller: 'div#list', before: 0 })
+    expect(down.after).toBeGreaterThan(0)
+    expect(await page.evaluate('window.wheels')).toEqual([true])
+    expect(await page.evaluate('window.scrollY')).toBe(0)
+    let last = down
+    for (let i = 0; i < 4 && last.ok; i++) last = await scrollStep(page, '#list', 480)
+    expect(last.problems).toEqual(['the wheel did not scroll div#list: scrollTop stayed 480'])
+  }, 60_000)
+
   it('counts a press on a label as one landed, trusted press, though Chrome also clicks its control', async () => {
     const page = await chromeWith(`<!doctype html><body style="margin:0">
 <label id="l" for="c" style="position:absolute;left:40px;top:40px;width:120px;height:40px;display:block">Loam</label>
@@ -828,6 +863,57 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(named(overlappingPairs(controls))).toEqual(['button#under and button#add'])
   }, 60_000)
 
+  it('skips a control its scroll box clips out, and still reports two controls drawn over each other inside it', async () => {
+    const marks = Array.from({ length: 15 }, (_, i) => `<button id="m${i + 1}" style="display:block;width:160px;height:40px">Mark ${i + 1}</button>`).join('')
+    const page = await chromeWith(`<!doctype html><body style="margin:0">
+<div id="box" style="position:absolute;left:0;top:0;width:200px;height:120px;overflow-y:auto">${marks}</div>
+<button id="foot" style="position:absolute;left:0;top:120px;width:200px;height:40px">Foot</button>
+<div id="pair" style="position:absolute;left:300px;top:0;width:200px;height:120px;overflow:hidden">
+<button id="p1" style="position:absolute;left:10px;top:10px;width:80px;height:30px">Beds</button>
+<button id="p2" style="position:absolute;left:40px;top:10px;width:80px;height:30px">Rows</button></div>
+<div id="wrap" style="position:absolute;left:600px;top:0"><div id="cut" style="width:100px;height:50px;overflow:hidden">
+<button id="esc" style="position:absolute;left:0;top:60px">Escape</button></div></div>
+<div style="position:absolute;left:900px;top:0;width:20px;height:20px;overflow:hidden">
+<button id="float" style="position:fixed;left:800px;top:300px">Float</button></div></body>`)
+    // headless Chrome's own window is 800 px wide, which would put #float at its edge, outside
+    await page.size(1000, 700)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    const at = await page.evaluate(collectControls, 'body', [])
+    expect(at.map((c) => c.path.split(' > ').pop())).toEqual(expect.arrayContaining(['button#m1', 'button#m3', 'button#foot', 'button#esc', 'button#float']))
+    expect(at.map((c) => c.path)).not.toContainEqual(expect.stringContaining('button#m4'))
+    expect(named(overlappingPairs(at))).toEqual(['button#p1 and button#p2'])
+    await page.evaluate('document.getElementById("box").scrollTop = 20')
+    const again = await page.evaluate(collectControls, 'body', [])
+    expect(again.find((c) => c.path.endsWith('button#m4'))?.box).toEqual({ x: 0, y: 100, width: 160, height: 20 })
+    expect(named(overlappingPairs(again))).toEqual(['button#p1 and button#p2'])
+  }, 60_000)
+
+  it('skips a control under a fixed foot while the page can still scroll it clear, and still reports one stuck under it or inside a fixed panel', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:2000px">
+<button id="late" style="position:absolute;left:10px;top:660px;width:100px;height:30px">Late</button>
+<button id="end" style="position:absolute;left:10px;top:1960px;width:100px;height:30px">End</button>
+<aside id="card" style="position:fixed;right:0;top:100px;width:300px;height:600px">
+<button id="send" style="position:absolute;left:0;top:560px;width:120px;height:30px">Send</button></aside>
+<footer id="slot" style="position:fixed;left:0;right:0;bottom:0;height:48px;background:#fff;z-index:30">
+<button id="sessions" style="display:block;width:100%;height:40px">Sessions</button></footer></body>`)
+    await page.size(1000, 700)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    expect(named(overlappingPairs(await page.evaluate(collectControls, 'body', [])))).toEqual(['button#send and button#sessions'])
+    await page.evaluate((win) => win.scrollTo(0, 2000))
+    expect(named(overlappingPairs(await page.evaluate(collectControls, 'body', []))))
+      .toEqual(['button#end and button#sessions', 'button#send and button#sessions'])
+  }, 60_000)
+
+  it('sees a field a key focused as :focus', async () => {
+    const page = await chromeWith(`<!doctype html><body><input id="field" aria-label="Find">
+<script>addEventListener('keydown', (e) => { if (e.key === '/') { e.preventDefault(); document.getElementById('field').focus() } })</script></body>`, '#field')
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    const see = async () => (await STEPS.see!({ do: 'see', selector: '#field:focus' }, { page, refs: {}, hovering: null } as never)).problems
+    expect(await see()).toEqual(['nothing matches #field:focus'])
+    await page.key('/')
+    expect(await see()).toEqual([])
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
@@ -980,6 +1066,15 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
 })
 
 describe('TODAY', () => {
+  it('proveCase checks combinations, problems and findings softly, so one run shows them all', () => {
+    const src = readFileSync(join(REPO, 'test', 'look-proof-live.test.ts'), 'utf8')
+    const from = src.indexOf('async function proveCase(')
+    const body = src.slice(from, src.indexOf('\n}\n', from))
+    expect(body.match(/expect\.soft\(/g) ?? []).toHaveLength(3)
+    expect(body).toContain('expect.soft(report.combos.map((x) => x.id).sort())')
+    expect(body).toContain('expect.soft(Object.fromEntries(report.combos.map((x) => [x.id, findingsOf(')
+  })
+
   it('CASES names every case file in scripts/look-proof/cases/, and nothing else', () => {
     const files = readdirSync(join(REPO, 'scripts', 'look-proof', 'cases')).filter((entry) => entry.endsWith('.json')).map((entry) => entry.slice(0, -'.json'.length))
     expect([...CASES].sort()).toEqual(files.sort())
@@ -1012,13 +1107,13 @@ describe('KEPT_DIMS', () => {
   const count = (kind: KeptDimKind): number => Object.values(KEPT_DIMS[kind].lines).reduce((n, list) => n + list.length, 0)
   const LINE = /^[\w-]+: contrast [\d.]+ at (.+)$/
 
-  it('holds every dim kept on purpose, by kind, 92 lines today', () => {
+  it('holds every dim kept on purpose, by kind, 90 lines today', () => {
     expect(Object.keys(KEPT_DIMS)).toEqual([...KEPT_DIM_KINDS])
     expect(Object.fromEntries(KEPT_DIM_KINDS.map((kind) => [kind, count(kind)]))).toEqual({
-      'answered row': 72, 'disabled control': 20, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
+      'answered row': 72, 'disabled control': 18, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
     })
     const byCase = Object.fromEntries(CASES.map((name) => [name, expandCase(LOADED[name]!).reduce((n, x) => n + keptOf(x.id).length, 0)]))
-    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 76, 'look-dialogs': 16 } as Record<string, number>)[name] ?? 0])))
+    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 76, 'look-dialogs': 14 } as Record<string, number>)[name] ?? 0])))
   })
 
   it('keeps only contrast lines, each at a path its kind names, and every path still found', () => {
@@ -1145,6 +1240,8 @@ describe('README', () => {
       'skips a control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each other',
       'counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line',
       'reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself',
+      'skips a control its scroll box clips out, and still reports two controls drawn over each other inside it',
+      'skips a control under a fixed foot while the page can still scroll it clear, and still reports one stuck under it or inside a fixed panel',
     ]) expect(part).toContain(name)
     expect(part).toContain('spillByX')
     expect(part).toContain('an absolutely positioned descendant with no text')

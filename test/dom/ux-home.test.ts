@@ -146,7 +146,8 @@ describe('the ask and the session panel (moved from the Needs you lane tests)', 
     await settle()
     expect(openIds()).toEqual([mine])
     expect(row(elsewhere), 'the other project’s ask is still listed').not.toBeNull()
-    expect(document.querySelector('#rail [aria-selected="true"]')?.textContent).toContain('All')
+    expect(document.querySelector('#rail [aria-selected="true"]')).toBeNull()
+    expect(document.getElementById('projectChip')!.hidden).toBe(true)
   })
 
   it('a launch card’s chip never runs a launch action', () => {

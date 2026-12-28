@@ -2,9 +2,9 @@ import { paginate, paginateGroups } from '/search.js'
 import { buildSearchResults } from '/search-index.js'
 import { paletteResults } from '/palette.js'
 import {
-  closedFoldLabel, closedRailEntries, filterRailEntries, railEntries, railProjects,
-  shouldShowRailFilter, splitClosed, suppressedTotal,
+  closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
 } from '/rail.js'
+import { installRailTip } from '/rail-tip.js'
 import {
   attentionCount, attentionEntries, awaitingAgentRows, classifyLiveness, countsByProject,
   countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
@@ -29,10 +29,11 @@ import { FIND_CHIPS, FIND_PAGE, buildFindRows, findAge, findRow } from '/find.js
 import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
 import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '/agents.js'
 import { RELEASED_ONLY, runtimesAction, runtimesNote } from '/runtimes.js'
-import { renderSettingsGroups } from '/settings-groups.js'
+import { groupsForView, renderSettingsGroups } from '/settings-groups.js'
+import { folded } from '/settings-index.js'
 import { GUIDE_PAGES } from '/guide-pages.js'
 import { guideLink, installGuideSheet, logsView, toldView } from '/guide-sheet.js'
-import { segmentedRow, switchRow } from '/settings-rows.js'
+import { paintFold, segmentedRow, switchRow } from '/settings-rows.js'
 import { esc } from '/esc.js'
 import { initStructuredTextCopy, writeClipboard } from '/structured-copy.js'
 import {
@@ -84,7 +85,7 @@ import {
   boardRowsView, boardRowLine, progressLabel, hiddenDoneCount, lingeringBoards, omittedOutcomes, planForm, planSections,
 } from '/boards.js'
 import { titleWithBadge, focusHashFor, parseFocusHash } from '/badge.js'
-import { layoutMode, railLabel, NARROW_MAX, PROJECT_DISCLOSURE_MAX } from '/layout.js'
+import { layoutMode, railLabel, NARROW_MAX } from '/layout.js'
 import {
   indexLinks, issueRelationsHtml, linkStripHtml, missionDepsHtml, missionOutsideHtml, planGroupHeadHtml, planWaitsChipHtml, PREVIEW_TTL_MS,
   previewRef, rowIssueChipsHtml, rowParentHeadHtml, rowWaitsChipHtml, rowWaitsHtml, sourceChipsHtml, sourceBlockHtml, textLinkHtml, textRepo, plainFiles,
@@ -337,6 +338,11 @@ const HIDE_DONE_KEY = 'agent-inbox-hide-completed'
 // for this window and explicit deep links still scope themselves below.
 localStorage.removeItem('agent-inbox-agent-filter')
 localStorage.removeItem('agent-inbox-project-filter')
+// Release 2: the rail neither resizes nor collapses, so its two old preferences are retired too
+localStorage.removeItem('agent-inbox-sidebar-width')
+localStorage.removeItem('agent-inbox-sidebar-collapsed')
+// Release 3: Settings opens at the top and keeps no group
+localStorage.removeItem('agent-inbox-settings-group')
 let agentFilter = null
 let projectFilter = null
 let hideCompleted = localStorage.getItem(HIDE_DONE_KEY) !== 'false' // default ON
@@ -7078,6 +7084,8 @@ function selectTab(id, { paint = true, open = true } = {}) {
   archivedLookup = null
   agentCardsLink = null
   if (from === 'find' && id !== 'find') leaveFind()
+  // R9: a place's name tip does not outlive the choice
+  railTip?.hide()
   activeTab = id
   if (id === 'find' && from !== 'find') enterFind()
   // the Review queue's hold line is in Home's list header: leaving Home ends it
@@ -7148,11 +7156,11 @@ function filterData({ g, boards, archived }) {
 const PAGE_META = {
   dashboard: { kicker: '', title: 'Home' },
   boards: { kicker: '', title: 'Plans' },
-  // the heading stays for structure and is visually hidden: Find's field is what shows first
+  // the bar shows this title as it shows every page's, and Find's own field sits below it in the page
   find: { kicker: '', title: 'Find' },
   // with an agent's page open, the kicker is the tab and the title the agent's name
   cards: { kicker: '', title: 'Agent cards' },
-  setup: { kicker: 'Agent Inbox', title: 'Settings' },
+  setup: { kicker: '', title: 'Settings' },
 }
 
 const liveSessionIds = () => new Set((lastData.activity ?? []).map((a) => a.session))
@@ -7204,19 +7212,22 @@ function paintDisc(el, className, project, { read = false } = {}) {
   setText(el, letter)
 }
 
-// typed rail filter; only rendered when the rail is long enough to need it
-let railQuery = ''
-
 // ── closed projects (issue #32) ─────────────────────────────────────────────
-// The fold's open state lives out here for the same reason staleFoldOpen does:
-// the 3s poll rebuilds the rail, and a DOM-only <details open> would silently
-// re-collapse under the human mid-read.
+// The Archived popover's open state lives out here for the same reason
+// staleFoldOpen does: the 3s poll rebuilds the rail, and a popover drawn only in
+// the DOM would silently shut under the human mid-read.
 let closedFoldOpen = false
-let tabletClosedSnapshot = null
-let tabletForcedOpenKey = ''
-let tabletDismissedOpenKey = null
+// the archived entries renderRail last drew, which the popover lists when it opens
+let archivedDrawn = null
+// the project the rail was last drawn for (R12: a changed choice scrolls its mark into view)
+let railDrawnFilter
+// #rail's scroll as the person left it, or as renderRail wrote it back
+let railKeptScrollTop = 0
 let restoringRailFocus = false
-let projectFocusBookmark = null
+// the one name tip of the rail (R9), installed at init
+let railTip = null
+// R14: the Archived trigger's 20 px icon, a box with a lid
+const ARCHIVE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v3H2zM3 6.5v6.5h10V6.5M6.5 9h3"></path></svg>'
 let projectMutationGeneration = 0
 const projectMutationIntents = new Map()
 const confirmedProjectMutationIntents = new Map()
@@ -7233,14 +7244,9 @@ let visibleData = null
 let layout = layoutMode(window.innerWidth)
 
 const PANE_KEYS = {
-  sidebar: 'agent-inbox-sidebar-width',
   inspector: 'agent-inbox-inspector-width',
 }
-const SIDEBAR_COLLAPSED_KEY = 'agent-inbox-sidebar-collapsed'
-const SIDEBAR_COLLAPSED_WIDTH = 72
-let sidebarCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true'
 const panePreferences = {
-  sidebar: savedPaneWidth('sidebar'),
   inspector: savedPaneWidth('inspector'),
 }
 
@@ -7260,17 +7266,8 @@ function updatePaneHandle(kind, pane) {
 
 function applyPaneLayout() {
   const panes = resolvePaneLayout(window.innerWidth, panePreferences)
-  const root = document.documentElement.style
-  const collapsed = layout === 'wide' && sidebarCollapsed
-  root.setProperty('--sidebar-width', `${collapsed ? SIDEBAR_COLLAPSED_WIDTH : panes.sidebar.value}px`)
-  root.setProperty('--inspector-width', `${panes.inspector.value}px`)
-  updatePaneHandle('sidebar', panes.sidebar)
+  document.documentElement.style.setProperty('--inspector-width', `${panes.inspector.value}px`)
   updatePaneHandle('inspector', panes.inspector)
-  const sidebarHandle = document.getElementById('sidebarResize')
-  if (sidebarHandle) {
-    sidebarHandle.tabIndex = collapsed ? -1 : 0
-    sidebarHandle.setAttribute('aria-hidden', String(collapsed))
-  }
   return panes
 }
 
@@ -7286,34 +7283,6 @@ function resetPanePreference(kind) {
   panePreferences[kind] = PANE_DEFAULTS[kind]
   localStorage.removeItem(PANE_KEYS[kind])
   applyPaneLayout()
-}
-
-function applySidebarCollapse({ focus = false } = {}) {
-  const active = layout === 'wide' && sidebarCollapsed
-  if (active && railQuery) {
-    railQuery = ''
-    if (lastData) renderRail()
-  }
-  document.body.classList.toggle('sidebar-collapsed', active)
-  const button = document.getElementById('sidebarCollapse')
-  if (button) {
-    button.setAttribute('aria-expanded', String(!active))
-    button.setAttribute('aria-label', active ? 'Expand sidebar' : 'Collapse sidebar')
-    button.title = active ? 'Expand sidebar' : 'Collapse sidebar'
-    if (focus) button.focus({ preventScroll: true })
-  }
-  applyPaneLayout()
-}
-
-function initSidebarCollapse() {
-  const button = document.getElementById('sidebarCollapse')
-  if (!button) return
-  button.addEventListener('click', () => {
-    sidebarCollapsed = !sidebarCollapsed
-    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed))
-    applySidebarCollapse({ focus: true })
-  })
-  applySidebarCollapse()
 }
 
 function initPaneResizers() {
@@ -7332,7 +7301,7 @@ function initPaneResizers() {
   window.addEventListener('pointercancel', finish)
   window.addEventListener('resize', applyPaneLayout)
 
-  for (const kind of ['sidebar', 'inspector']) {
+  for (const kind of ['inspector']) {
     const handle = document.getElementById(`${kind}Resize`)
     if (!handle) continue
     handle.addEventListener('pointerdown', (event) => {
@@ -7368,31 +7337,11 @@ function initResponsive() {
       && !needsYouRowEl(frontAutoId)?.contains(activeFocusElement())) setOpenRow(null, { resume: false })
     layout = next
     syncAskFront()
-    applySidebarCollapse()
-    if (lastData) forceRender() // the rail's visible labels change, so rebuild it
+    applyPaneLayout()
+    if (lastData) forceRender() // the ask in front moves inline or back, so the frame repaints
   }
   mq.addEventListener('change', apply)
   apply()
-}
-
-function compactMastheadWidth() {
-  const shell = document.querySelector('.sidebar-shell')
-  if (!(shell instanceof HTMLElement)) return window.innerWidth
-  const style = getComputedStyle(shell)
-  const padding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight)
-  const inlineSize = shell.clientWidth || window.innerWidth
-  // jsdom has no layout box; the real narrow masthead has 16px inline padding.
-  const inlinePadding = padding || (shell.clientWidth ? 0 : 32)
-  return inlineSize - inlinePadding
-}
-
-function tabletProjectsMode() {
-  return layout === 'narrow' && compactMastheadWidth() > PROJECT_DISCLOSURE_MAX
-}
-
-function projectNavigationMode() {
-  if (layout !== 'narrow') return 'desktop'
-  return tabletProjectsMode() ? 'tablet' : 'phone'
 }
 
 function higherPriorityEscapeSurfaceOpen() {
@@ -7407,237 +7356,136 @@ function higherPriorityEscapeSurfaceOpen() {
   )
 }
 
-function setProjectDisclosure(open, { restoreFocus = false } = {}) {
-  const disclosure = document.getElementById('projectDisclosure')
-  const toggle = document.getElementById('projectDisclosureToggle')
-  if (!disclosure || !toggle) return
-  disclosure.dataset.open = String(!!open)
-  toggle.setAttribute('aria-expanded', String(!!open))
-  if (!open && restoreFocus) toggle.focus()
-}
-
-function updateProjectDisclosure(entry) {
-  const toggle = document.getElementById('projectDisclosureToggle')
-  const dot = document.getElementById('projectDisclosureDot')
-  const name = document.getElementById('projectDisclosureName')
-  const count = document.getElementById('projectDisclosureCount')
-  if (!toggle || !dot || !name || !count || !entry) return
-
-  const label = entry.key === '__all__' ? 'All projects' : railLabel(entry.label, 'narrow')
-  name.textContent = label
-  count.textContent = entry.total ? String(entry.total) : ''
-  count.hidden = !entry.total
-  paintDisc(dot, entry.key === '__all__' ? 'rail-dot all' : 'rail-dot', entry.key === '__all__' || entry.unknown ? null : entry.key)
-  toggle.setAttribute('aria-label', `Choose project, current ${label}`)
-  toggle.dataset.project = entry.key
-}
-
-function initProjectDisclosure() {
-  const disclosure = document.getElementById('projectDisclosure')
-  const toggle = document.getElementById('projectDisclosureToggle')
-  if (!disclosure || !toggle) return
-
-  toggle.addEventListener('click', () => {
-    setProjectDisclosure(disclosure.dataset.open !== 'true')
-  })
+// R14, Y7: the Archived popover opens by its trigger alone and shuts on a press or focus outside
+// the trigger and the popover, on Escape (focus goes back to the trigger) and when #rail scrolls.
+// The rail is the same at every width, so none of this asks how wide the window is.
+function initArchivedPopover() {
+  const insideArchived = (target) => target instanceof Node && !!document.getElementById('railArchived')?.contains(target)
   for (const type of ['pointerdown', 'focusin']) document.addEventListener(type, (event) => {
-    if (!disclosure.isConnected || document.getElementById('projectDisclosure') !== disclosure) return
-    const target = event.target
-    const focusState = projectFocusState(target)
-    projectFocusBookmark = focusState
-    const trigger = document.getElementById('closedProjectsTrigger')
-    const popover = document.getElementById('closedProjectsPopover')
-    const insideArchived = target instanceof Node
-      && (trigger?.contains(target) || popover?.contains(target))
-    if (!restoringRailFocus && tabletProjectsMode() && closedFoldOpen && !insideArchived) {
-      setClosedProjectsOpen(false)
-    }
-    if (disclosure.dataset.open !== 'true' || disclosure.contains(event.target)) return
-    setProjectDisclosure(false)
+    if (restoringRailFocus || !closedFoldOpen || insideArchived(event.target)) return
+    setClosedProjectsOpen(false)
   })
+  // in the capture phase: the open popover sits over the page, so its Escape comes before the
+  // page's own (the ask in front on a wide window takes Escape too); a dialog or Settings keeps theirs
   document.addEventListener('keydown', (event) => {
-    if (!disclosure.isConnected || document.getElementById('projectDisclosure') !== disclosure) return
     if (event.defaultPrevented || nativeKeyOwner(event)) return
-    if (
-      event.key === 'Escape'
-      && tabletProjectsMode()
-      && closedFoldOpen
-      && document.getElementById('closedProjectsTrigger')?.getAttribute('aria-expanded') === 'true'
-      && document.getElementById('closedProjectsPopover')
-      && !higherPriorityEscapeSurfaceOpen()
-    ) {
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      setClosedProjectsOpen(false, { restoreFocus: true })
-      return
-    }
-    if (event.key !== 'Escape' || disclosure.dataset.open !== 'true') return
+    if (event.key !== 'Escape' || !closedFoldOpen || !document.getElementById('closedProjectsPopover')) return
+    if (higherPriorityEscapeSurfaceOpen()) return
     event.preventDefault()
     event.stopImmediatePropagation()
-    setProjectDisclosure(false, { restoreFocus: true })
+    setClosedProjectsOpen(false, { restoreFocus: true })
+  }, true)
+  const rail = document.getElementById('rail')
+  rail?.addEventListener('scroll', () => {
+    // renderRail writing the scroll back across a rebuild is not the person scrolling
+    if (rail.scrollTop === railKeptScrollTop) return
+    railKeptScrollTop = rail.scrollTop
+    if (closedFoldOpen) setClosedProjectsOpen(false)
   })
-  let projectMode = projectNavigationMode()
-  const syncMode = () => {
-    if (!disclosure.isConnected || document.getElementById('projectDisclosure') !== disclosure) return
-    const next = projectNavigationMode()
-    if (next === projectMode) return
-    const active = activeFocusElement()
-    const activeFocusState = projectFocusState(active)
-    const focusState = activeFocusState
-      ?? (active === document.body ? projectFocusBookmark : null)
-    projectMode = next
-    setProjectDisclosure(false)
-    setClosedProjectsOpen(false)
-    const dismissedOpenKey = next === 'tablet' ? tabletDismissedOpenKey : null
-    tabletForcedOpenKey = ''
-    tabletDismissedOpenKey = dismissedOpenKey
-    if (lastData) {
-      forceRender()
-      restoreProjectFocus(focusState)
-    }
-  }
-  const shell = disclosure.closest('.sidebar-shell')
-  if ('ResizeObserver' in window && shell) {
-    new ResizeObserver(syncMode).observe(shell)
-  } else {
-    window.addEventListener('resize', syncMode)
-  }
-  window.matchMedia(`(max-width: ${NARROW_MAX}px)`).addEventListener('change', syncMode)
-  setProjectDisclosure(false)
 }
 
-// The × / ↩ affordance on a rail row (issue #32).
+// T6, R11: the bar's chip is the one way back to every project
+function initProjectChip() {
+  document.querySelector('#projectChip .project-chip-clear')?.addEventListener('click', clearProjectFilter)
+}
+
+// The × on a mark (issue #32), shown only on the selected mark (R15).
 //
 // tabIndex = -1 is deliberate: §13 promises "exactly one project tab is
 // tabbable", and N focusable close buttons in a rail of N projects would bury
 // the tablist under tab stops. The keyboard path is Delete/Backspace on the
-// focused tab instead — the convention every browser tab strip uses — wired in
-// railRowEl below. Pointer and focus-within styling reveals the same × beside the
-// owning project in every layout without adding a second tab stop per project.
-function railActionEl(e, closed) {
+// focused mark instead, the convention every browser tab strip uses, wired in
+// railRowEl below.
+function railActionEl(e) {
   const a = document.createElement('button')
   a.type = 'button'
   a.tabIndex = -1
-  a.className = closed ? 'rail-reopen' : 'rail-close'
+  a.className = 'rail-close'
   const glyph = document.createElement('span')
   glyph.className = 'rail-action-glyph'
   glyph.setAttribute('aria-hidden', 'true')
-  glyph.textContent = closed ? '↩' : '×'
+  glyph.textContent = '×'
   const label = document.createElement('span')
   label.className = 'rail-action-label'
-  label.textContent = closed ? 'Reopen' : 'Archive'
+  label.textContent = 'Archive'
   a.append(glyph, label)
   // setAttribute escapes; a project name is agent-authored and must NEVER be
   // interpolated into innerHTML
-  a.setAttribute('aria-label', `${closed ? 'Reopen' : 'Archive'} project ${e.label}`)
-  a.title = closed
-    ? 'Reopen — bring this project back into the rail and the badge'
-    : `Archive ${e.label} — it comes back the moment an agent flags into it`
-  a.addEventListener('click', () => {
-    closed
-      ? reopenProjectAction(e.key)
-      : closeProjectAction(e.key, { focusArchived: tabletProjectsMode() })
-  })
+  a.setAttribute('aria-label', `Archive project ${e.label}`)
+  a.title = `Archive ${e.label}: it comes back the moment an agent flags into it`
+  // R18: archiving leaves the Archived popover as it was, and focus goes to its trigger
+  a.addEventListener('click', () => closeProjectAction(e.key, { focusArchived: true }))
   return a
 }
 
-// ONE row builder for both the open rail and the closed fold, so the two can
-// never drift apart.
+// One mark: a lettered disc, its count and, beside it, its ×.
 //
-// The tab and its action button are SIBLINGS inside a wrapper div, never nested:
+// The mark and its × are SIBLINGS inside a wrapper div, never nested:
 // `.rail-tab` is itself a `<button role="tab">`, and a button may not contain
 // interactive content (invalid HTML, and the roving-tabindex loop at the foot of
 // renderRail only governs `.rail-tab`). The codebase's own precedent is
 // `.nrow-dismiss` inside `div.nrow`.
-function railRowEl(e, { withFilter, closed = false }) {
+function railRowEl(e) {
   const wrap = document.createElement('div')
   wrap.className = 'rail-row'
   const b = document.createElement('button')
   b.type = 'button'
   b.className = 'rail-tab'
-  b.dataset.project = e.key // '__all__' for the unfiltered view
+  b.dataset.project = e.key
   b.setAttribute('role', 'tab')
-  const selected = e.key === '__all__' ? !projectFilter : projectFilter === e.key
-  b.setAttribute('aria-selected', String(selected))
+  b.setAttribute('aria-selected', String(projectFilter === e.key))
+  // Y6: F's code sits at the mark's bottom left, in the rail's gutter, off its letter, and a mark less than
+  // half shown in the scrolled rail gets none (key-hints.js)
+  b.setAttribute('data-key-hint-gutter', '')
   if (!e.total) b.classList.add('quiet')
   if (e.unknown) b.classList.add('unknown')
-  // The untouched name always stays reachable on title/aria-label. Compact mode
-  // only turns slug separators into spaces, while the unknown hint wins here.
-  b.title = e.unknown ? 'Project inference failed for these agents — a register() call fixes their scope.' : e.label
+  // R8: the accessible name is the bare name, and what waits is said in its description.
+  // R9: the one tip shows data-tip; a mark has no title, which would show a second tip (ruling 15).
   b.setAttribute('aria-label', e.label)
+  if (e.total) b.setAttribute('aria-description', `${e.total} waiting on you${e.escalated ? `, ${e.escalated} for over an hour` : ''}`)
+  b.dataset.tip = e.unknown
+    ? 'Project inference failed for these agents: a register() call fixes their scope.'
+    : e.total ? `${e.label} · ${e.total} waiting` : e.label
   const dot = document.createElement('span')
-  // the collapsed sidebar hides the name; the button's title and label still carry it
-  // an archived row reads its slot: only current work hands one out (issue 844)
-  paintDisc(dot, e.key === '__all__' ? 'rail-dot all' : 'rail-dot', e.key === '__all__' || e.unknown ? null : e.key, { read: closed })
+  // a mark shows current work, so it hands a slot out (issue 844)
+  paintDisc(dot, 'rail-dot', e.unknown ? null : e.key)
+  // R19: release 1's letter, or two characters while another mark shares that letter; a letter
+  // that lower-cases to two code points is still one, so the test is the plain letter, not a length
+  setText(dot, e.mark)
+  if (e.mark !== markText(e.key, [])) dot.dataset.chars = '2'
   const name = document.createElement('span')
   name.className = 'rail-name'
-  // The long-rail filter keeps canonical names so search results stay exact;
-  // the compact project menu uses the readable label from layout.js.
-  // textContent, never innerHTML — agent-authored project names.
-  name.textContent = railLabel(e.label, withFilter ? 'wide' : layout)
+  // textContent, never innerHTML: agent-authored project names
+  name.textContent = e.label
   const badge = document.createElement('span')
-  // a closed row is never escalated (closedRailEntries pins escalated: 0) —
-  // red is an alarm, and a project the badge is ignoring must not alarm
-  badge.className = e.escalated ? 'rail-badge escalated' : 'rail-badge'
+  // R7: a grey count, never escalated; escalation is in the description's words
+  badge.className = 'rail-badge'
   badge.textContent = e.total ? String(e.total) : ''
   badge.hidden = !e.total
-  badge.title = e.escalated ? `${e.escalated} escalated` : `${e.total} waiting on you`
   b.append(dot, name, badge)
   b.addEventListener('click', () => {
+    // R11: pressing the selected mark keeps it; the bar's chip shows every project again. Every
+    // mark leaves Settings, the lit one too
     closeSettings()
-    projectFilter = e.key === '__all__' ? null : e.key
-    setProjectDisclosure(false, { restoreFocus: layout === 'narrow' })
+    if (projectFilter === e.key) return
+    projectFilter = e.key
     resetPaging()
     forceRender()
     requestHistoryPaint()
   })
-  // the keyboard half of close/reopen, since the button itself is out of the tab
-  // order. `ev` is the keyboard event; `e` is the rail entry — do not merge them.
+  // the keyboard half of archiving, since the × is out of the tab order.
+  // `ev` is the keyboard event; `e` is the rail entry: do not merge them.
   // #412: a reserved project (`@sessions`, `@mesh`) holds driven sessions'
   // approvals and can never be archived, so it gets no control and no key
-  const archivable = e.key !== '__all__' && (closed || !isReservedProject(e.key))
+  const archivable = !isReservedProject(e.key)
   if (archivable) b.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Delete' && ev.key !== 'Backspace') return
     ev.preventDefault()
-    closed
-      ? reopenProjectAction(e.key)
-      : closeProjectAction(e.key, { focusArchived: tabletProjectsMode() })
+    closeProjectAction(e.key, { focusArchived: true })
   })
   wrap.appendChild(b)
-  // 'All' is not a project and cannot be retired
-  if (archivable) wrap.appendChild(railActionEl(e, closed))
+  if (archivable) wrap.appendChild(railActionEl(e))
   return wrap
-}
-
-// The closed fold: retired projects, still one click from coming back.
-//
-// `count` and `suppressed` are BOTH computed from the unfiltered closed list —
-// feeding one a rail-query-narrowed list and the other not would print two
-// numbers drawn from different populations, and that muted number is the entire
-// honesty valve the badge-suppression decision rests on.
-function closedFoldEl(entries, count, suppressed, open, withFilter) {
-  const fold = document.createElement('details')
-  fold.className = 'closed-fold'
-  fold.setAttribute('role', 'group')
-  fold.setAttribute('aria-label', 'Closed projects')
-  fold.open = open
-  fold.addEventListener('toggle', () => {
-    if (!fold.isConnected || tabletProjectsMode()) return
-    closedFoldOpen = fold.open
-  })
-  const summary = document.createElement('summary')
-  const label = closedFoldLabel(count, suppressed, withFilter ? 'wide' : layout)
-  summary.textContent = label.text // textContent, never innerHTML
-  summary.title = label.hint
-  if (label.muted) {
-    const m = document.createElement('span')
-    m.className = 'closed-muted'
-    m.textContent = label.muted
-    summary.appendChild(m)
-  }
-  fold.appendChild(summary)
-  for (const e of entries) fold.appendChild(railRowEl(e, { withFilter, closed: true }))
-  return fold
 }
 
 function focusProjectControl(id, generation = null) {
@@ -7648,13 +7496,7 @@ function focusProjectControl(id, generation = null) {
 }
 
 function projectTabIsOperable(target) {
-  if (!(target instanceof HTMLElement) || target.closest('details:not([open])')) return false
-  const disclosure = target.closest('#projectDisclosure')
-  return !(
-    disclosure instanceof HTMLElement
-    && layout === 'narrow'
-    && disclosure.dataset.open !== 'true'
-  )
+  return target instanceof HTMLElement && target.isConnected && !target.hidden
 }
 
 function visibleProjectTabs() {
@@ -7664,19 +7506,27 @@ function visibleProjectTabs() {
 function projectControlIsOperable(target) {
   if (!(target instanceof HTMLElement) || !target.isConnected) return false
   if (target.classList.contains('rail-tab')) return projectTabIsOperable(target)
-  if (target.classList.contains('rail-close') || target.classList.contains('rail-reopen')) {
+  if (target.classList.contains('rail-close')) {
     return projectTabIsOperable(target.closest('.rail-row')?.querySelector('.rail-tab'))
   }
   return true
 }
 
-function promoteProjectTab(selector) {
+// scroll: false is for a rebuild handing focus back to the mark that had it, which keeps the
+// rail where the person scrolled it (R12); a landing (G O, the chip, archive, reopen) scrolls
+function promoteProjectTab(selector, { scroll = true } = {}) {
   const target = document.querySelector(selector)
   if (!projectTabIsOperable(target)) return false
   if (!target) return false
   for (const tab of document.querySelectorAll('#rail .rail-tab')) tab.tabIndex = -1
   target.tabIndex = 0
+  if (!scroll) {
+    target.focus({ preventScroll: true })
+    return true
+  }
   target.focus()
+  // focus() does not scroll when the mark already has focus, so the rail is brought back to it
+  target.scrollIntoView?.({ block: 'nearest' })
   return true
 }
 
@@ -7687,13 +7537,15 @@ function focusProjectTab(selector, generation = null) {
   })
 }
 
-function focusProjectFallback(project, { preferFold = false } = {}) {
+// Y5 and the focus restores: the project's mark, else, for an archived project, the Archived
+// trigger, else the rail's one tabbable mark
+function focusProjectFallback(project, { preferArchived = false } = {}) {
   if (project && promoteProjectTab(`#rail .rail-tab[data-project="${CSS.escape(project)}"]`)) {
     return true
   }
-  const disclosure = document.getElementById('projectDisclosure')
-  if (layout === 'narrow' && disclosure?.dataset.open !== 'true') {
-    document.getElementById('projectDisclosureToggle')?.focus()
+  const trigger = document.getElementById('closedProjectsTrigger')
+  if (preferArchived && trigger) {
+    trigger.focus()
     return true
   }
   const visibleTabs = visibleProjectTabs()
@@ -7701,13 +7553,6 @@ function focusProjectFallback(project, { preferFold = false } = {}) {
   if (fallbackTab) {
     for (const tab of document.querySelectorAll('#rail .rail-tab')) tab.tabIndex = -1
     fallbackTab.tabIndex = 0
-  }
-  const summary = preferFold
-    ? document.querySelector('#rail .closed-fold > summary')
-    : null
-  if (summary instanceof HTMLElement) {
-    summary.focus()
-    return true
   }
   fallbackTab?.focus()
   return !!fallbackTab
@@ -7739,7 +7584,7 @@ function projectMutationOwnsFocus(selector, generation) {
 function projectFocusControl(target) {
   if (!(target instanceof Element)) return null
   return target.closest(
-    '#projectDisclosureToggle, #closedProjectsTrigger, '
+    '#closedProjectsTrigger, '
     + '.closed-project-reopen, .closed-project-peek, .rail-close, .rail-tab',
   )
 }
@@ -7747,9 +7592,6 @@ function projectFocusControl(target) {
 function projectFocusState(target) {
   const control = projectFocusControl(target)
   if (!(control instanceof HTMLElement)) return null
-  if (control.id === 'projectDisclosureToggle') {
-    return { kind: 'disclosure', project: control.dataset.project ?? null }
-  }
   if (control.id === 'closedProjectsTrigger') {
     return { kind: 'trigger', project: control.dataset.project ?? null }
   }
@@ -7766,15 +7608,6 @@ function projectFocusState(target) {
 
 function restoreProjectFocus(state) {
   if (!state) return
-  if (state.kind === 'disclosure') {
-    const disclosure = document.getElementById('projectDisclosure')
-    if (layout === 'narrow' && disclosure?.dataset.open !== 'true') {
-      document.getElementById('projectDisclosureToggle')?.focus()
-      return
-    }
-    focusProjectFallback(state.project === '__all__' ? null : state.project)
-    return
-  }
   if (state.kind === 'trigger') {
     const trigger = document.getElementById('closedProjectsTrigger')
     if (trigger) {
@@ -7782,7 +7615,7 @@ function restoreProjectFocus(state) {
       return
     }
     focusProjectFallback(state.project, {
-      preferFold: !!state.project && closedSet().has(state.project),
+      preferArchived: !!state.project && closedSet().has(state.project),
     })
     return
   }
@@ -7795,16 +7628,13 @@ function restoreProjectFocus(state) {
   }[state.kind]
   let target = document.querySelector(selector)
   if (target && !projectControlIsOperable(target)) target = null
-  if (state.kind === 'reopen' && !target) {
+  if ((state.kind === 'reopen' || state.kind === 'peek') && !target) {
     target = document.querySelector(`#rail .rail-tab[data-project="${project}"]`)
   }
-  if (state.kind === 'peek' && !target) {
-    target = document.querySelector(`#rail .rail-tab[data-project="${project}"]`)
-  }
+  // a mark whose project was archived: its row in the open popover, else the Archived trigger
   if (
     (state.kind === 'tab' || state.kind === 'archive' || state.kind === 'reopen' || state.kind === 'peek')
     && !target
-    && tabletProjectsMode()
     && closedSet().has(state.project)
   ) {
     if (state.kind === 'archive') {
@@ -7819,33 +7649,42 @@ function restoreProjectFocus(state) {
   }
   if ((state.kind === 'tab' || state.kind === 'reopen' || state.kind === 'peek')
     && target?.classList.contains('rail-tab')) {
-    if (!promoteProjectTab(`#rail .rail-tab[data-project="${project}"]`)) {
-      focusProjectFallback(state.project, { preferFold: closedSet().has(state.project) })
+    // the mark that had focus gets it back where it is; a reopen or a peek lands on its mark
+    if (!promoteProjectTab(`#rail .rail-tab[data-project="${project}"]`, { scroll: state.kind !== 'tab' })) {
+      focusProjectFallback(state.project, { preferArchived: closedSet().has(state.project) })
     }
     return
   }
-  if ((state.kind === 'reopen' || state.kind === 'peek') && !target) {
-    focusProjectFallback(state.project, { preferFold: closedSet().has(state.project) })
+  if (!target) {
+    focusProjectFallback(state.project, { preferArchived: closedSet().has(state.project) })
     return
   }
-  if ((state.kind === 'tab' || state.kind === 'archive') && !target) {
-    focusProjectFallback(state.project, { preferFold: closedSet().has(state.project) })
-    return
-  }
-  target?.focus()
+  // the selected mark's cross that had focus keeps the rail where it was scrolled too (R12)
+  target.focus(state.kind === 'archive' ? { preventScroll: true } : undefined)
 }
 
+// The popover is drawn from the entries renderRail last drew, right after its trigger, and
+// placed beside it: its top at the trigger's, its bottom kept above the 48 px slot (F11).
 function setClosedProjectsOpen(open, { restoreFocus = false } = {}) {
   closedFoldOpen = !!open
-  tabletDismissedOpenKey = open ? null : (tabletForcedOpenKey || null)
+  // R9: the trigger's tip goes as the popover opens or shuts; it would cover the popover's top,
+  // and the popover's capture Escape stops the key before the tip's own Escape sees it
+  railTip?.hide()
   const trigger = document.getElementById('closedProjectsTrigger')
   trigger?.setAttribute('aria-expanded', String(closedFoldOpen))
   document.getElementById('closedProjectsPopover')?.remove()
-  if (closedFoldOpen && tabletClosedSnapshot) {
-    document.getElementById('projectDisclosure')
-      ?.appendChild(closedProjectsPopoverEl(tabletClosedSnapshot.entries, tabletClosedSnapshot.count))
+  if (closedFoldOpen && trigger && archivedDrawn) {
+    const popover = closedProjectsPopoverEl(archivedDrawn.entries, archivedDrawn.count)
+    trigger.after(popover)
+    placeArchivedPopover(popover, trigger)
   }
   if (restoreFocus) trigger?.focus()
+}
+
+function placeArchivedPopover(popover, trigger) {
+  const top = trigger.getBoundingClientRect().top
+  const lowest = window.innerHeight - 48 - popover.offsetHeight
+  popover.style.top = `${Math.max(0, Math.min(top, lowest))}px`
 }
 
 function closedProjectEntryEl(entry) {
@@ -7873,9 +7712,8 @@ function closedProjectEntryEl(entry) {
   peek.append(dot, name, badge)
   peek.addEventListener('click', () => {
     closeSettings()
+    // R18: a peek leaves the popover as it was
     projectFilter = entry.key
-    closedFoldOpen = true
-    tabletDismissedOpenKey = null
     resetPaging()
     forceRender()
     requestHistoryPaint()
@@ -7905,20 +7743,28 @@ function closedProjectsPopoverEl(entries, count) {
   return popover
 }
 
+// R14: the Archived trigger, an icon with a grey count of archived projects; its words are said
+// and shown in the tip, never drawn
 function closedProjectsControl(count, suppressed, open, soleProject = null) {
   const trigger = document.createElement('button')
   trigger.id = 'closedProjectsTrigger'
   trigger.type = 'button'
   trigger.className = 'closed-projects-trigger'
+  // Y6: F's code at its bottom left, in the rail's gutter, as on every rail item (key-hints.js)
+  trigger.setAttribute('data-key-hint-gutter', '')
   trigger.setAttribute('aria-expanded', String(open))
   trigger.setAttribute('aria-controls', 'closedProjectsPopover')
   if (soleProject) trigger.dataset.project = soleProject
-  const label = document.createElement('span')
-  label.textContent = `Archived (${count})`
-  trigger.appendChild(label)
-  trigger.title = suppressed
-    ? `${count} archived project${count === 1 ? '' : 's'} · ${suppressed} item${suppressed === 1 ? '' : 's'} muted`
-    : `${count} archived project${count === 1 ? '' : 's'}`
+  const words = suppressed
+    ? `Archived (${count}), ${suppressed} item${suppressed === 1 ? '' : 's'} muted`
+    : `Archived (${count})`
+  trigger.setAttribute('aria-label', words)
+  trigger.dataset.tip = words
+  trigger.innerHTML = ARCHIVE_ICON
+  const badge = document.createElement('span')
+  badge.className = 'rail-badge'
+  badge.textContent = String(count)
+  trigger.appendChild(badge)
   trigger.addEventListener('click', () => setClosedProjectsOpen(!closedFoldOpen))
   return trigger
 }
@@ -7955,16 +7801,20 @@ function renderClosedBanner() {
   content.insertBefore(bar, content.querySelector('main'))
 }
 
-// Projects as vertical tabs: color dot · name · per-project attention badge.
-// The badges are per-project by
-// design; the dock badge and the Needs-you tab count stay global (spec §7
-// filter-blindness).
+// Projects as vertical tabs: one lettered mark each, with a grey count. The
+// counts are per-project by design; the dock badge and the Needs-you tab count
+// stay global (spec §7 filter-blindness).
 function renderRail() {
   const host = document.getElementById('rail')
   if (!host) return
-  const disclosure = document.getElementById('projectDisclosure')
-  const tablet = tabletProjectsMode()
-  disclosure?.classList.toggle('tablet-projects', tablet)
+  const archivedHost = document.getElementById('railArchived')
+  // R13: no marks until the version read has said whose page this is
+  if (!versionSettled) {
+    host.replaceChildren()
+    archivedHost?.replaceChildren()
+    delete host.dataset.sig
+    return
+  }
   const projects = railProjects({
     items: allItems(lastData.g),
     boards: lastData.boards,
@@ -7973,15 +7823,15 @@ function renderRail() {
     older: lastData.older?.older ?? [],
   })
   // Reconciled against the FULL list, open AND closed: selecting a closed
-  // project IS legal — that is the peek — so this must never read `open`, or the
+  // project IS legal (that is the peek), so this must never read `open`, or the
   // very first render after a peek click would evict it again.
   if (projectFilter && !projects.includes(projectFilter)) {
     projectFilter = null
   }
-  // unsuppressed on purpose (see countsByProject in attention.js): the fold
+  // unsuppressed on purpose (see countsByProject in attention.js): the popover
   // relocates a closed project's number, it never destroys it. #787: each record
-  // counts by its own Mac's closed set, open rows and All taking the open ones and
-  // the fold the closed ones, so in All a name can have both an open row and a fold row
+  // counts by its own Mac's closed set, marks taking the open ones and the
+  // popover the closed ones, so in All a name can have both a mark and an archived row
   const closedNames = closedSet()
   const items = countedItems()
   const boards = countedBoards()
@@ -7992,97 +7842,46 @@ function renderRail() {
   const holds = (map, name) => (map.get(name)?.total ?? 0) > 0
   const open = projects.filter((name) => named.open.includes(name) || holds(counts, name))
   const closed = projects.filter((name) => named.closed.includes(name) || holds(mutedCounts, name))
-  // shouldShowRailFilter reads the OPEN list, so closing projects can drop the
-  // count back under RAIL_FILTER_THRESHOLD and remove the input from the DOM.
-  // Clearing railQuery with it is what stops the rail from permanently hiding
-  // every project that fails a query the human can no longer see or edit — a
-  // dead end otherwise reachable by this feature's own primary action.
-  const withFilter = shouldShowRailFilter(open)
-  if (!withFilter) railQuery = ''
-  const openEntries = railEntries(open, counts)
-  const entries = filterRailEntries(openEntries, railQuery)
-  const closedRows = closedRailEntries(closed, mutedCounts)
-  const closedEntries = filterRailEntries(closedRows, railQuery)
-  const closedSuppressed = suppressedTotal(closedRows)
-  const selectedEntry = projectFilter
-    ? [...openEntries, ...closedRows].find((entry) => entry.key === projectFilter)
-    : openEntries[0]
-  updateProjectDisclosure(selectedEntry)
-  // The fold opens on demand or while a closed project is being peeked.
-  const forcedOpenParts = []
-  if (closed.includes(projectFilter)) forcedOpenParts.push(`project:${projectFilter}`)
-  const forcedOpenKey = forcedOpenParts.join('\n')
-  if (tablet) tabletForcedOpenKey = forcedOpenKey
-  if (!closed.length) {
-    closedFoldOpen = false
-    tabletDismissedOpenKey = null
-  }
-  const foldOpen = !!closed.length && (
-    closedFoldOpen
-    || (!!forcedOpenKey && (!tablet || tabletDismissedOpenKey !== forcedOpenKey))
-  )
+  const entries = railEntries(open, counts)
+  const closedEntries = closedRailEntries(closed, mutedCounts)
+  const closedSuppressed = suppressedTotal(closedEntries)
+  // R18: only the trigger and the popover's own closes change whether it is open
+  if (!closed.length) closedFoldOpen = false
+  const foldOpen = !!closed.length && closedFoldOpen
   // the theme stays in the signature, so a theme switch an idle page held back still rebuilds it (#298)
   const th = themeName()
   // each drawn row's slot, so a slot another window changed or a repair moved repaints the rail
-  const slotOf = (e, read) => e.key === '__all__' || e.unknown ? '' : pcolor(e.key, { read }).slot
-  const sig = JSON.stringify([closedEntries, tablet ? null : foldOpen,
+  const slotOf = (e, read) => e.unknown ? '' : pcolor(e.key, { read }).slot
+  const sig = JSON.stringify([closedEntries, foldOpen,
     entries,
     entries.map((e) => slotOf(e, false)),
     closedEntries.map((e) => slotOf(e, true)),
     projectFilter,
     th,
-    withFilter,
-    railQuery,
-    layout,
-    tablet,
-    tablet ? forcedOpenKey : null,
     closed.length,
     closedSuppressed,
   ])
+  // after the slots above are handed out: the chip only reads one (issue 844)
+  paintProjectChip()
   if (host.dataset.sig === sig) return
-  if (tablet) closedFoldOpen = foldOpen
-  // rebuilding blows away focus; remember the caret so typing in the filter survives
-  const active = activeFocusElement()
-  const focusState = projectFocusState(active)
-  const caret = active && active.classList.contains('rail-filter') ? active.selectionStart : null
+  // rebuilding blows away focus; remember which project control held it
+  const focusState = projectFocusState(activeFocusElement())
   host.dataset.sig = sig
-  document.getElementById('closedProjectsPopover')?.remove()
+  // R12: a poll's rebuild keeps the rail where the person scrolled it
+  const scrollTop = host.scrollTop
   host.innerHTML = ''
-  let railFilter = null
-  if (withFilter) {
-    const f = document.createElement('input')
-    f.type = 'search'
-    f.className = 'rail-filter'
-    f.placeholder = 'Filter projects'
-    f.setAttribute('aria-label', 'Filter projects')
-    f.value = railQuery
-    f.addEventListener('input', () => { railQuery = f.value; renderRail() })
-    host.appendChild(f)
-    railFilter = f
-  }
-  for (const e of entries) host.appendChild(railRowEl(e, { withFilter }))
-  if (closed.length) {
-    if (tablet) {
-      tabletClosedSnapshot = { entries: closedEntries, count: closed.length }
-      host.appendChild(      closedProjectsControl(
-        closed.length,
-        closedSuppressed,
-        foldOpen,
-        closed.length === 1 ? closed[0] : null,
-      ))
-      if (foldOpen) disclosure?.appendChild(closedProjectsPopoverEl(closedEntries, closed.length))
-    } else {
-      tabletClosedSnapshot = null
-      host.appendChild(closedFoldEl(
-        closedEntries,
-        closed.length,
-        closedSuppressed,
-        foldOpen,
-        withFilter,
-      ))
+  for (const e of entries) host.appendChild(railRowEl(e))
+  host.scrollTop = scrollTop
+  archivedDrawn = closed.length ? { entries: closedEntries, count: closed.length } : null
+  archivedHost?.replaceChildren()
+  if (closed.length && archivedHost) {
+    const trigger = closedProjectsControl(closed.length, closedSuppressed, foldOpen, closed.length === 1 ? closed[0] : null)
+    archivedHost.appendChild(trigger)
+    if (foldOpen) {
+      const popover = closedProjectsPopoverEl(closedEntries, closed.length)
+      trigger.after(popover)
+      placeArchivedPopover(popover, trigger)
     }
-  } else {
-    tabletClosedSnapshot = null
   }
   // roving tablist (spec §13): exactly one project tab is tabbable
   const tabs = [...host.querySelectorAll('.rail-tab')]
@@ -8093,17 +7892,49 @@ function renderRail() {
     tabs[0].tabIndex = 0
   }
   wireTablist(host, 'vertical')
-  if (caret !== null && railFilter) {
-    restoringRailFocus = true
-    try {
-      railFilter.focus()
-      railFilter.setSelectionRange(caret, caret)
-    } finally {
-      restoringRailFocus = false
-    }
-  } else {
+  // R12: the chosen mark comes into view when the choice changed, never on a poll
+  if (projectFilter !== railDrawnFilter) host.querySelector('.rail-tab[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  railDrawnFilter = projectFilter
+  railKeptScrollTop = host.scrollTop
+  restoringRailFocus = true
+  try {
     restoreProjectFocus(focusState)
+  } finally {
+    restoringRailFocus = false
   }
+}
+
+// T6: the bar's chip names the chosen project while one is chosen. Its disc keeps one letter
+// (R19) and only reads a slot (issue 844): it can name an archived project being peeked, and
+// renderRail hands a live project its slot before it paints the chip.
+function paintProjectChip() {
+  const chip = document.getElementById('projectChip')
+  if (!chip) return
+  setHidden(chip, !projectFilter)
+  if (!projectFilter) return
+  const label = displayProject(projectFilter)
+  const name = chip.querySelector('.project-chip-name')
+  setText(name, label)
+  setAttr(name, 'title', label)
+  setAttr(chip.querySelector('.project-chip-clear'), 'aria-label', `Show every project, not only ${label}`)
+  const disc = chip.querySelector('.project-disc, .chip-dot')
+  const unknown = projectFilter === 'unknown'
+  paintDisc(disc, unknown ? 'chip-dot project-disc' : 'chip-dot', unknown ? null : projectFilter, { read: true })
+  if (unknown) setText(disc, '?')
+}
+
+// R11, T6: the chip's × shows every project again and gives focus to the mark that was chosen,
+// or to the Archived trigger when that project is archived. Nothing is saved: the page keeps no
+// filter across launches (F13).
+function clearProjectFilter() {
+  const was = projectFilter
+  if (!was) return
+  closeSettings()
+  projectFilter = null
+  resetPaging()
+  forceRender()
+  requestHistoryPaint()
+  focusProjectFallback(was, { preferArchived: closedSet().has(was) })
 }
 
 // the top bar's agent filter — a demoted dropdown scoped to the selected project.
@@ -8111,6 +7942,8 @@ function renderRail() {
 function renderAgentSelect(agents) {
   const sel = document.getElementById('agentSelect')
   document.body.classList.toggle('agent-filtered', Boolean(agentFilter))
+  // T2: the picker is cut at 160 px, so its title holds the whole choice
+  setAttr(sel, 'title', agentFilter ?? 'All agents')
   const sig = JSON.stringify([agents, agentFilter])
   if (sel.dataset.sig === sig) return
   sel.dataset.sig = sig
@@ -8163,6 +7996,9 @@ function showPanel(id, { here = false } = {}) {
     settingsFocusWhenUncovered = null
   }
   const openingSettings = id === 'setup' && document.getElementById('setup').hidden
+  const closingSettings = id !== 'setup' && !document.getElementById('setup').hidden
+  // read before the panels change: hiding the page under Settings can clamp it
+  if (openingSettings) settingsCovered = { tab: activeTab, y: window.scrollY }
   const panel = id
   // Home is two panels, the list of asks and then the lanes, shown and hidden together
   const shows = (p) => p.id === panel || (panel === 'dashboard' && p.id === 'needsYou')
@@ -8171,11 +8007,20 @@ function showPanel(id, { here = false } = {}) {
   document.body.classList.toggle('settings-open', id === 'setup')
   if (id !== 'setup') guideSheet?.settingsClosed()
   paintPageHeading(id)
-  // UX pass, slice 4: on Find its own field stands in for the top bar's search and its heading
-  document.getElementById('pageTitle').classList.toggle('visually-hidden', id === 'find')
+  // UX pass, slice 4: on Find its own field stands in for the top bar's search; the bar still
+  // names the page (T4)
   const topSearch = document.querySelector('#topbar .floating-search')
   if (topSearch) topSearch.hidden = id === 'find'
   syncAskFront()
+  if (closingSettings) {
+    // Settings is a long page that opened at the top: the page it covered gets its own scroll back,
+    // and any other place starts at its top, as a go-to destination does
+    const covered = settingsCovered
+    settingsCovered = null
+    if (covered?.tab === id) {
+      if (window.scrollY !== covered.y) window.scrollTo(0, covered.y)
+    } else scrollPageToTop()
+  }
   const gear = document.getElementById('gear')
   gear.classList.toggle('active', id === 'setup')
   gear.setAttribute('aria-pressed', String(id === 'setup'))
@@ -8184,6 +8029,9 @@ function showPanel(id, { here = false } = {}) {
   // whether this window may run one-click Setup, after a reload, and (#300)
   // whether it may open local files
   if (openingSettings) {
+    // Release 3 (O2): Settings opens at the top of the page, on its first group, every fold closed
+    scrollPageToTop()
+    settingsGroups?.reset()
     refreshAgents()
     refreshSetupAvailability()
     refreshLinkPermission()
@@ -8193,12 +8041,17 @@ function showPanel(id, { here = false } = {}) {
     refreshConnectSettings()
     refreshRelaySettings()
     refreshSharedSettings()
+    // F8: the folds name what each group draws only in other states, read now that #setup is shown
+    paintSettingsFolds()
   }
 }
 
 function settingsOpen() {
   return !document.getElementById('setup').hidden
 }
+
+// the tab Settings opened over and that page's scroll, given back when Settings closes to it (showPanel)
+let settingsCovered = null
 
 // the projects of the open items and active plans the page holds, for Settings → Shared location
 function pageProjects() {
@@ -8266,7 +8119,6 @@ function openUpdates(fromHub) {
     if (fromHub === true) focusForSettings(document.getElementById('setup'))
     return
   }
-  section.scrollIntoView({ block: 'center' })
   section.focus()
   // under the strip that focus() did nothing: again once the page is uncovered
   if (fromHub === true) settingsFocusWhenUncovered = section
@@ -8349,6 +8201,8 @@ function refreshLiveVersion() {
     // the Agent cards tab follows the read at once; a deep link that waited on it lands now
     .then(() => {
       versionSettled = true
+      // R13: the rail draws its marks once the read has said whose page this is
+      if (lastData) renderRail()
       paintAgentCards()
       applyAgentCardsLink()
     })
@@ -13947,7 +13801,7 @@ function runIntent(intent) {
       forceRender()
       const trigger = document.getElementById('closedProjectsTrigger')
       if (trigger) trigger.focus()
-      else focusProjectFallback(null, { preferFold: true })
+      else focusProjectFallback(null)
       return
     }
     case 'clearSelection':
@@ -14050,7 +13904,6 @@ function navigateKeyboard(destination) {
   } else if (destination === 'agents') {
     document.getElementById('agentSelect').focus()
   } else if (destination === 'projects') {
-    if (layout === 'narrow') setProjectDisclosure(true)
     focusProjectFallback(projectFilter)
   } else if (destination === 'sessions') {
     showAgentsHome()
@@ -14166,6 +14019,8 @@ function initKeys() {
     if (!intent) return
     // only Home has rows to move through and an ask to close: elsewhere the arrows scroll the page
     // and Escape is left alone
+    // P18: with Settings open, the arrows, J and K scroll the page, never Home's hidden list
+    if (intent.type === 'move' && settingsOpen()) return
     if ((intent.type === 'move' || intent.type === 'collapse') && activeTab !== 'dashboard') return
     // UX pass, slice 4: printable shortcuts that act elsewhere (Home's, the Review queue's) do
     // nothing on Find, and Escape inside Find leaves the peek and the selection alone
@@ -14364,8 +14219,6 @@ async function refreshAuthoritativeProjectState(afterGeneration) {
 
 async function closeProjectAction(name, { focusArchived = false } = {}) {
   const generation = beginProjectMutation(name, true)
-  closedFoldOpen = true // show the human where the tab went
-  tabletDismissedOpenKey = null
   if (projectFilter === name) projectFilter = null
   resetPaging()
   forceRender()
@@ -14974,33 +14827,28 @@ function renderThemeSettings(host) {
   host.appendChild(row)
 }
 
+// P16: the saved order is three choices, one press each, as Appearance and Motion are
 function renderSortSettings(host) {
-  const row = document.createElement('div')
-  row.className = 'settings-row sort-settings'
-  const label = document.createElement('span')
-  label.className = 'settings-row-text'
-  const name = document.createElement('span')
-  name.className = 'settings-row-label'
-  name.textContent = 'Order'
-  label.append(name)
-  const select = document.createElement('select')
-  select.setAttribute('aria-label', 'Order')
-  appendSortOptions(select)
-  select.value = savedAskSort()
-  select.addEventListener('change', () => {
-    try {
-      chooseDefaultSort(select.value)
-    } catch (err) {
-      select.value = savedAskSort()
-      console.error('Default sort order could not be saved', err)
-      document.getElementById('status').textContent = 'default sort order not saved'
-      return
-    }
-    // The human's own choice: renderIfIdle() would hold it behind any open draft.
-    forceRender()
-    viewPreferences?.report()
+  const { row, set } = segmentedRow(document, {
+    label: 'Order',
+    name: 'default-sort',
+    choices: ASK_SORT_OPTIONS.map((option) => [option.value, option.label]),
+    value: savedAskSort(),
+    onChoose(value) {
+      try {
+        chooseDefaultSort(value)
+      } catch (err) {
+        set(savedAskSort())
+        console.error('Default sort order could not be saved', err)
+        document.getElementById('status').textContent = 'default sort order not saved'
+        return
+      }
+      // The human's own choice: renderIfIdle() would hold it behind any open draft.
+      forceRender()
+      viewPreferences?.report()
+    },
   })
-  row.append(label, select)
+  row.classList.add('sort-settings')
   host.appendChild(row)
 }
 
@@ -15467,25 +15315,55 @@ function renderBuildLine(host, s) {
   }
 }
 
-// Settings in groups: the list on the left and one group's rows on the right
-// (public/settings-groups.js). /api/setup is fetched once, not on the poll.
-const SETTINGS_GROUPS = [
-  { id: 'general', label: 'General', guide: 'general' },
-  { id: 'inbox', label: 'Inbox', guide: 'inbox' },
-  { id: 'drive', label: 'Google Drive', guide: 'google-drive' },
-  { id: 'files', label: 'Opening files', guide: 'opening-files' },
-  { id: 'macs', label: 'Macs', guide: 'macs' },
-  { id: 'agents', label: 'Agents', guide: 'agents' },
-  { id: 'updates', label: 'Updates', guide: 'updates' },
-]
-// What the other Mac's page sets, until slice 2: its look and its Google Drive
-const HUB_SETTINGS_GROUPS = new Set(['general', 'inbox', 'drive'])
+// Settings as one page: the index on the left and every group the view has below one another
+// (public/settings-groups.js, which also says which groups each view has). /api/setup is fetched
+// once, not on the poll.
 let settingsGroups = null
+// the ids of the groups the view has, in order
+let settingsGroupIds = []
 
 /** Shows a group of Settings, opening Settings first; false for a group this page does not have. */
 function openSettingsGroup(id) {
   if (!settingsOpen()) showPanel('setup')
   return settingsGroups?.select(id) ?? false
+}
+
+// F6, F8: each group's fold names, as text, what the group draws only in other states
+// (public/settings-index.js). Read with #setup shown, since a setting under [hidden] is not drawn.
+function paintSettingsFolds() {
+  if (!settingsGroups || !settingsOpen()) return
+  const setup = document.getElementById('setup')
+  for (const id of settingsGroupIds) {
+    const fold = settingsGroups.fold(id)
+    if (fold) paintFold(fold, folded(setup, id), document)
+  }
+}
+
+// F8: while Settings is open, a change in any group's card (a module's repaint, a poll's answer)
+// repaints the folds, once per frame however many cards changed. A fold rebuilds only when its
+// list changes and keeps `open`, so a poll that changes nothing moves nothing. Ruling 20: renderSetup
+// can run again with new cards, so the earlier observers go first.
+let settingsFoldObservers = []
+let settingsFoldFrame = false
+function watchSettingsFolds() {
+  for (const observer of settingsFoldObservers) observer.disconnect()
+  settingsFoldObservers = []
+  if (!settingsGroups) return
+  const changed = () => {
+    if (settingsFoldFrame || !settingsOpen()) return
+    settingsFoldFrame = true
+    requestAnimationFrame(() => {
+      settingsFoldFrame = false
+      paintSettingsFolds()
+    })
+  }
+  for (const id of settingsGroupIds) {
+    const card = settingsGroups.pane(id)
+    if (!card) continue
+    const observer = new MutationObserver(changed)
+    observer.observe(card, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-state'] })
+    settingsFoldObservers.push(observer)
+  }
 }
 
 // Settings slice 2 (decisions 6 and 7): This Mac's Google Drive group. With another Mac's Inbox in use it is two blocks: that
@@ -15537,6 +15415,15 @@ function followDriveGroup(host) {
   })
 }
 
+// A card's one line where its controls are drawn only in the app (V4)
+function browserLine(id, text) {
+  const line = document.createElement('p')
+  line.className = 'setup-hint'
+  line.id = id
+  line.textContent = text
+  return line
+}
+
 async function renderSetup() {
   const host = document.querySelector('#setup .setup-body')
   host.replaceChildren()
@@ -15544,9 +15431,12 @@ async function renderSetup() {
   const local = hubMode.local()
   // #701: the shared location is the hub's; a guest's page, known from its version, has no Google Drive group
   if (!local && !versionSettled) await refreshLiveVersion()
-  const hubGroups = (g) => HUB_SETTINGS_GROUPS.has(g.id) && !(g.id === 'drive' && guestHub())
-  settingsGroups = renderSettingsGroups(host, { groups: local ? SETTINGS_GROUPS : SETTINGS_GROUPS.filter(hubGroups) })
+  const groups = groupsForView({ local, guest: guestHub() })
+  settingsGroups = renderSettingsGroups(host, { groups })
+  settingsGroupIds = groups.map((group) => group.id)
   const pane = (id) => settingsGroups.pane(id)
+  // F8: the cards exist, so every row drawn into them from here on repaints the folds
+  watchSettingsFolds()
   renderThemeSettings(pane('general'))
   renderMotionSettings(pane('general'))
   renderCopySettings(pane('general'))
@@ -15580,6 +15470,10 @@ async function renderSetup() {
   // Task 4.2: a guest's hub offers this Mac's own projects to join its shared ones
   renderConnectSettings(pane('macs'), { projects: ownProjects, allStatus: () => allView.offer() })
   renderRelaySettings(pane('macs'))
+  // V4: in a browser no sharing, pairing or relay bridge draws here, so the card says where they live
+  if (!window.agentInboxRemoteEntry && !window.agentInboxConnect && !window.agentInboxRelay) {
+    pane('macs').appendChild(browserLine('settings-macs-hint', 'Set up sharing and other Macs in the Agent Inbox app.'))
+  }
   // Agents: the status and its one button, the sessions switch, then old runtimes
   const agentsHost = document.createElement('div')
   const runtimesHost = document.createElement('div')
@@ -15587,6 +15481,11 @@ async function renderSetup() {
   renderLaunchSettings(pane('agents'), { onChange: (state) => launchUi?.setState(state) })
   pane('agents').append(runtimesHost)
   renderUpdateSettings(pane('updates'))
+  // V4, ruling 8: a browser has neither bridge; a checkout build of the app has the setup bridge
+  // but no updates one, and checks for updates nowhere, so it gets the build line alone
+  if (!window.agentInboxUpdates && !window.agentInboxSetup) {
+    pane('updates').appendChild(browserLine('settings-updates-hint', 'Check for updates in the Agent Inbox app.'))
+  }
   try {
     const s = await (await fetch('/api/setup')).json()
     // Which build is this (issue #40): the Updates group's one line where this build has no
@@ -15626,7 +15525,7 @@ hubStrip = installHubStrip({
 // Canonical order for the finished app; later tasks add their one line at the
 // slot named here and never rewrite this block:
 //   initTabs → initTriage → initRelay → initMission → initSearch →
-//   initResponsive → initSidebarCollapse → initPaneResizers → initProjectDisclosure →
+//   initResponsive → initPaneResizers → initArchivedPopover → initProjectChip → installRailTip →
 //   initKeys (Task 17) → initFocusHash (Task 17) → initStagedFlush →
 //   initDraftPersistence (#279) → initPressGuard (#38) → initScrollGuard → initIdleFrame (#298) → initAgentSelect →
 //   initStructuredTextCopy → initLinkOpening → initCopyOnSelect → initViewPreferences → initGear → initSessionsIndicator →
@@ -15639,9 +15538,10 @@ initMission()
 initSearch()
 initFind()
 initResponsive()
-initSidebarCollapse()
 initPaneResizers()
-initProjectDisclosure()
+initArchivedPopover()
+initProjectChip()
+railTip = installRailTip({ rail: document.querySelector('.sidebar-shell'), tip: document.getElementById('railTip') })
 initKeys()
 initFocusHash()
 initStagedFlush()

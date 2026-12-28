@@ -4,7 +4,7 @@ Inbox settings control how your asks and plans are ordered, grouped and aged.
 
 ## Choose how asks are ordered
 
-1. Press **Settings** at the bottom of the left sidebar, then choose **Inbox**.
+1. Press **Settings**, the sliders icon at the bottom of the left rail, then choose **Inbox**.
 2. Next to **Order**, choose Priority, Newest or Oldest. Home opens in this order.
 3. To view a different order temporarily, use **Sort** on the list of asks on Home. This changes only the list in front of you. Your saved Order stays the same.
 
@@ -20,7 +20,7 @@ Inbox settings control how your asks and plans are ordered, grouped and aged.
 
 ## Know when things change
 
-1. The count beside a project turns pink and bold when an agent has been waiting on you for more than an hour.
+1. The count beside a project shows how many asks wait on you there. It stays grey; a screen reader also says how many have waited for more than an hour.
 2. An ask that no running session is waiting on moves to a fold after three days.
 3. A note moves to Done after seven days. These times are fixed.
 4. Pull-request status next to a plan requires the GitHub command-line tool, signed in, on the Mac that holds the Inbox. Without it, everything else still works. The [developer guide](https://github.com/shariqh/agent-inbox/blob/main/docs/dev/README.md) explains how to set it up.

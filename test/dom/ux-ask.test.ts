@@ -421,7 +421,8 @@ describe('the Inbox list row (UX ask, point 4)', () => {
 
 describe('the open card in a wide window (UX ask, from the real app)', () => {
   it('hugs its content up to a height it names, and caps the pinned head by that height, not by the card’s', () => {
-    expect(rule('.nrow-card', wide)).toMatch(/--card-max:\s*calc\(100dvh - 144px - var\(--hub-strip-h, 0px\)\);[^}]*bottom:\s*auto;[^}]*max-height:\s*var\(--card-max\)/)
+    // release 2 (F14): and clear of the bottom slot
+    expect(rule('.nrow-card', wide)).toMatch(/--card-max:\s*calc\(100dvh - 144px - var\(--hub-strip-h, 0px\) - var\(--slot-h\)\);[^}]*bottom:\s*auto;[^}]*max-height:\s*var\(--card-max\)/)
     // a share of an auto-height card is no cap at all
     expect(rule('.nrow-card-head', wide)).toMatch(/max-height:\s*calc\(var\(--card-max\) \* \.3\)/)
     expect(rule('.nrow-card-head', wide)).not.toMatch(/%/)
@@ -535,18 +536,60 @@ describe('shortcut tiles (UX ask, point 7)', () => {
     click(row(id))
     await settle()
     expect(rule(':root:not(.keys-shown) [data-shortcut]:not(.opt-pill)::after')).toMatch(/display:\s*none/)
-    expect(rule(':root:not(.keys-shown) .floating-search-key')).toMatch(/display:\s*none/)
+    // release 2 (T8): the field's key cap always shows
+    expect(rule(':root:not(.keys-shown) .floating-search-key')).toBe('')
     expect(keysShown()).toBe(false)
     const pills = [...row(id)!.querySelectorAll('.opt-pill')]
     expect(pills.map((pill) => pill.getAttribute('data-shortcut'))).toEqual(['1', '2'])
     expect(document.getElementById('needsYouTitle')?.getAttribute('data-shortcut')).toBe('G I')
     expect(buttonLabelled('Send', row(id)!)?.getAttribute('data-shortcut')).toBeTruthy()
-    const hints = document.getElementById('keyboardHints')!
-    click(hints)
+    // release 2 (Y2): no Show keys button; F shows the keys, and Escape leaves them
+    expect(document.getElementById('keyboardHints')).toBeNull()
+    const typed = (k: string) => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+    typed('f')
     expect(keysShown()).toBe(true)
-    expect(hints.getAttribute('aria-pressed')).toBe('true')
-    click(hints)
+    typed('Escape')
     expect(keysShown()).toBe(false)
+  })
+})
+
+describe('the bar\'s agent picker (T7)', () => {
+  it('names the chosen agent in its title, then All agents', async () => {
+    db = freshDb()
+    question(db)
+    insertItem(db, { ...AGENT, agent: 'claude', kind: 'question', title: 'Another ask' })
+    await bootApp(db)
+    const select = document.getElementById('agentSelect') as HTMLSelectElement
+    expect(select.title).toBe('All agents')
+    select.value = 'claude'
+    select.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await settle()
+    expect((document.getElementById('agentSelect') as HTMLSelectElement).title).toBe('claude')
+    const again = document.getElementById('agentSelect') as HTMLSelectElement
+    again.value = ''
+    again.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await settle()
+    expect((document.getElementById('agentSelect') as HTMLSelectElement).title).toBe('All agents')
+  })
+
+  it('writes the title only when it changes', async () => {
+    db = freshDb()
+    question(db)
+    insertItem(db, { ...AGENT, agent: 'claude', kind: 'question', title: 'Another ask' })
+    await bootApp(db)
+    const select = document.getElementById('agentSelect') as HTMLSelectElement
+    const writes: MutationRecord[] = []
+    const watch = new MutationObserver((records) => writes.push(...records))
+    watch.observe(select, { attributes: true, attributeFilter: ['title'] })
+    // a new ask from an agent already listed repaints the frame and leaves the choice as it was
+    insertItem(db, { ...AGENT, agent: 'claude', kind: 'question', title: 'A third ask' })
+    await pollTick()
+    await settle()
+    expect(document.querySelectorAll('#needsYouList .nrow[data-card-id]')).toHaveLength(3)
+    writes.push(...watch.takeRecords())
+    watch.disconnect()
+    expect(select.title).toBe('All agents')
+    expect(writes, 'a repaint with the same choice writes no title').toHaveLength(0)
   })
 })
 

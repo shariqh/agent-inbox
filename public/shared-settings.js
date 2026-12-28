@@ -483,6 +483,8 @@ export function renderSharedSettings(host, {
     body.replaceChildren()
     const s = status
     const state = s === null ? 'unavailable' : s.state
+    // F7: the state on the section, so the settings index can tell an unavailable Drive from another state
+    section.dataset.state = state
     // This Mac's own Drive beside the hub's: in use (connected, to connect again, or signing in) it is drawn in full, else one line
     if (compact !== null && !(state === 'connected' || state === 'needs_reconnect' || (state === 'waiting' && signingIn(s)))) {
       intro.hidden = true

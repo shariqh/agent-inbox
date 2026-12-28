@@ -18,7 +18,7 @@
 // See docs/architecture/testing.md, "DOM harness — what it can and cannot see".
 import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
-import { upsertBoard } from '../../src/store.js'
+import { closeProject, insertItem, upsertBoard } from '../../src/store.js'
 import { attachStylesheet, bootApp, click, freshDb, settle, useDomTest } from './harness.js'
 
 useDomTest()
@@ -123,5 +123,71 @@ describe('workspace search layering', () => {
 
     results.hidden = true
     expect(getComputedStyle(topbar).zIndex).toBe('20')
+  })
+
+  it('stacks the frame: the tip over the rail and the slot, those over the ask card and the bar, all under dialogs (F16)', async () => {
+    await boardWithBlockedRow()
+    const layer = (selector: string) => Number(getComputedStyle(document.querySelector(selector)!).zIndex)
+    expect(layer('#railTip')).toBe(40)
+    expect(layer('.sidebar-shell')).toBe(31)
+    expect(layer('#agentSlot')).toBe(30)
+    expect(layer('#topbar')).toBe(20)
+    expect(layer('#railTip')).toBeLessThan(layer('#relaybox'))
+    expect(layer('#railTip')).toBeLessThan(layer('#lightbox'))
+  })
+
+  it('lets the tip’s 40 count against the slot’s 30: no ancestor of either makes its own stacking layer', async () => {
+    await boardWithBlockedRow()
+    // a positioned element with a z-index makes a stacking context; a z-index inside one only orders
+    // its own children, so the layer that meets the slot is the outermost such ancestor's
+    const outerLayer = (selector: string): number => {
+      let found = Number.NaN
+      for (let el: Element | null = document.querySelector(selector); el; el = el.parentElement) {
+        const style = getComputedStyle(el)
+        if (style.position !== 'static' && style.position !== '' && style.zIndex !== 'auto' && style.zIndex !== '') found = Number(style.zIndex)
+      }
+      return found
+    }
+    expect(outerLayer('#railTip')).toBe(40)
+    expect(outerLayer('#agentSlot')).toBe(30)
+    expect(outerLayer('#railTip')).toBeGreaterThan(outerLayer('#agentSlot'))
+  })
+
+  it('puts the rail’s layer over the slot’s, so what leaves the rail to the right paints over the slot (F16)', async () => {
+    await boardWithBlockedRow()
+    // the rail makes its own stacking layer, so a child's own number (a key tile, the Archived
+    // popover) never counts against the slot: only the rail's does
+    const outerLayer = (selector: string): number => {
+      let found = Number.NaN
+      for (let el: Element | null = document.querySelector(selector); el; el = el.parentElement) {
+        const style = getComputedStyle(el)
+        if (style.position !== 'static' && style.position !== '' && style.zIndex !== 'auto' && style.zIndex !== '') found = Number(style.zIndex)
+      }
+      return found
+    }
+    expect(outerLayer('#gear')).toBe(31)
+    expect(outerLayer('#railArchived')).toBe(31)
+    expect(outerLayer('#gear')).toBeGreaterThan(outerLayer('#agentSlot'))
+  })
+})
+
+describe('Settings dims the rail (F15)', () => {
+  it('dims the Archived trigger, never the box its popover opens in', async () => {
+    db = freshDb()
+    insertItem(db, { ...AGENT, project: 'garden', kind: 'question', title: 'garden question' })
+    insertItem(db, { ...AGENT, project: 'cellar', kind: 'question', title: 'cellar question' })
+    closeProject(db, 'cellar')
+    attachStylesheet()
+    await bootApp(db)
+    click(document.getElementById('gear'))
+    click(document.getElementById('closedProjectsTrigger'))
+    await settle()
+    expect(document.body.classList.contains('settings-open')).toBe(true)
+    const popover = document.getElementById('closedProjectsPopover')
+    expect(popover).not.toBeNull()
+    // opacity multiplies down: a dimmed host would draw the popover at 32% too
+    expect(getComputedStyle(document.getElementById('closedProjectsTrigger')!).opacity).toBe('0.32')
+    expect(getComputedStyle(document.getElementById('railArchived')!).opacity).toBe('1')
+    expect(getComputedStyle(popover!).opacity).toBe('1')
   })
 })

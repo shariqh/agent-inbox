@@ -45,7 +45,7 @@ function opens(link: HTMLButtonElement | null, page: string): void {
 async function openSettings(group: string): Promise<void> {
   click(document.getElementById('gear'))
   await settle()
-  click([...document.querySelectorAll<HTMLButtonElement>('#setup .settings-nav [role="tab"]')].find((tab) => tab.textContent === group))
+  click([...document.querySelectorAll<HTMLButtonElement>('#setup .settings-nav .settings-tab')].find((tab) => tab.textContent === group))
 }
 
 describe('no message names a repo file or a variable', () => {
@@ -233,7 +233,7 @@ describe('an empty Home', () => {
     click(setUp())
     await settle()
     expect(document.getElementById('setup')!.hidden).toBe(false)
-    expect(document.querySelector('#setup .settings-heading')!.textContent).toBe('Agents')
+    expect(document.querySelector('#setup .settings-tab[aria-current="true"]')!.textContent).toBe('Agents')
   })
 
   it('offers neither once a session shows', async () => {

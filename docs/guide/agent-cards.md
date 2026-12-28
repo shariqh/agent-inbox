@@ -4,7 +4,7 @@ Agent cards show the helper agents your chats can call and let you turn them on,
 
 ## Look at your agents
 
-1. Press **Agent cards** in the left sidebar. The tab appears only when this Mac has agents or can set one up.
+1. Press **Agent cards**, the icon below Find in the left rail (point at it to see its name). It appears only when this Mac has agents or can set one up.
 2. Under **Yours**, each card shows an agent’s name, whether it is running or reachable, where it runs, and its last run. Press **Refresh** to check every card now.
 3. Press a card to open that agent’s page. **Run history** lists the agent’s recent runs. **Details** shows its card, what it can do and how it signs in. Press **Refresh** there to check just that agent.
 4. Press the back arrow or Escape to return to the cards.
@@ -47,5 +47,5 @@ Each card has a dot and a word: Running or Reachable when it works, otherwise a 
 - A card says Not running. Built-in agents start on their first call, so this is normal until something calls them.
 - A card says Unreachable. Check that the other Mac or service is on, then press **Refresh**.
 - A card says it does not match this build, or shows a Fix line. Follow the Fix line. Some name a step that still needs a terminal; the [developer guide](https://github.com/shariqh/agent-inbox/blob/main/docs/dev/README.md) covers those steps.
-- The tab is missing. This Mac has no agents and cannot set one up from here. Look in [Agents](guide:agents).
+- The Agent cards icon is missing from the rail. This Mac has no agents and cannot set one up from here. Look in [Agents](guide:agents).
 - A page says to set these up in the app on the Mac that runs your agents. Open Agent Inbox on that Mac.

@@ -11,26 +11,25 @@ const css = stripComments(readRepo('public/style.css'))
 const offline = stripComments(readRepo('electron/remote-offline.css'))
 const FORCED = '@media (forced-colors: active)'
 const forced = blockBody(css, FORCED)
-const narrow = blockBody(forced, '@container compact-masthead (min-width: 0px)')
 
 /** Every selector that lost its edge, by family, each in the order its forced rule lists it. */
-const LOST: Record<'surface' | 'card' | 'held' | 'menu' | 'switch' | 'offline', string[]> = {
+const LOST: Record<'surface' | 'card' | 'held' | 'switch' | 'offline', string[]> = {
   // cards, insets and floating things
   surface: [
-    '#setup', '.item', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc',
+    '.settings-list', '.item', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc',
     '.stalled-fold',
     '.card-context', '.connect-confirm', '.ma-json-text', '.mac-approval', '.rs-confirm', '.rs-made', '.sp-appr', '.sp-ask',
     '.sp-transcript-box', '.structured-code',
     '.launch-dialog', '.lb-panel', '.relay-panel', '.mission-panel', '.mission-detail-panel', '.search-results', '.dash-ribbon-tip',
     '.keyboard-status', '.selection-copy-status', '.link-open-status', '.guide-sheet',
+    // release 2: the archived popover and the rail's name tip, one fixed float each at every width (R9, R14)
+    '.closed-projects-popover', '.rail-tip',
   ],
   // the open ask: its ring shows on any `:focus`, a mouse press too, so its edge steps aside on any focus, and
   // sits outside the box, where the pinned head (sticky, opaque) cannot paint over its top line
   card: ['.nrow-card'],
   // its `:focus { outline: none; }` shows no ring, so its edge stays on while it holds focus
   held: ['.keyboard-panel'],
-  // the project menus of the narrow layout only
-  menu: ['.closed-projects-popover', '#projectDisclosure #rail'],
   // the hub strip's switch, shown only in the desktop app's hub view, so checked by eye
   switch: ['.hub-strip-switch', '.hub-strip-switch button'],
   // the offline page's one button, Retry
@@ -87,7 +86,6 @@ describe('what lost its edge', () => {
     expect(one(forced, LOST.surface, OUTLINE('CanvasText'))).toHaveLength(1)
     expect(one(forced, LOST.card, OUTLINE('CanvasText', '0'), ':not(:focus)')).toHaveLength(1)
     expect(one(forced, LOST.switch, OUTLINE('ButtonBorder'))).toHaveLength(1)
-    expect(one(narrow, LOST.menu, OUTLINE('CanvasText'))).toHaveLength(1)
     expect(rule(forced, LOST.held[0]!)).toBe(OUTLINE('CanvasText'))
     expect(rule(blockBody(offline, FORCED), 'button:not(:focus-visible)')).toBe('outline: 1px solid ButtonBorder; outline-offset: -1px;')
   })
@@ -97,16 +95,16 @@ describe('what lost its edge', () => {
     expect(offline.match(/@media \(forced-colors: active\)/g)).toHaveLength(1)
   })
   it('keeps every pseudo-element out of :where()', () => {
-    for (const h of [...heads(forced), ...heads(narrow)]) expect(whereList(h).filter((s) => s.includes('::')), h).toEqual([])
+    for (const h of heads(forced)) expect(whereList(h).filter((s) => s.includes('::')), h).toEqual([])
   })
 })
 
 describe('the forced block', () => {
   it('colours focus Highlight', () => expect(rule(forced, ':where(:focus-visible, .floating-search:focus-within, .find-field:focus-within)')).toBe('outline-color: Highlight !important;'))
-  it('draws the menu edges only where the narrow layout names its container', () => {
+  it('names the narrow layout\'s container only inside the width query, and nests no block in the forced one', () => {
     expect(rule(topLevel(css), '.app-shell')).not.toMatch(/container:/)
     expect(rule(blockBody(css, '@media (max-width: 1279px)'), '.app-shell')).toMatch(/container: compact-masthead \/ inline-size;/)
-    for (const s of LOST.menu) expect(heads(forced).some((h) => !h.startsWith('@') && h.includes(s)), s).toBe(false)
+    expect(heads(forced).filter((h) => h.startsWith('@'))).toEqual([])
   })
   it('leaves every focus ring to the focus rule', () => {
     for (const r of allRules(forced).filter((r) => /(?:^|[;\s])outline:/.test(r.body) && r.selector !== '.keyboard-panel'))

@@ -107,7 +107,8 @@ then imports `public/app.js` **unmodified** — top-level side effects and all.
 - **Four globals must be stubbed or `render()` throws and `load()`'s catch swallows it** —
   which presents as "nothing rendered", not as an error: `window.uFuzzy` (vendored IIFE,
   constructed at app.js module top level, so it must exist BEFORE the import),
-  `window.matchMedia` (3 call sites: `themeName`, `initResponsive`, `initProjectDisclosure`),
+  `window.matchMedia` (called at app.js's top level by the theme and motion controllers and
+  `narrowPanel`, and by `initResponsive`),
   `CSS.escape` (used throughout navigation and rendering), `Element.prototype.scrollIntoView`.
   The harness's **console.error guard is load-bearing**, not cosmetic — it is the only
   thing that turns a swallowed render throw back into a visible failure.

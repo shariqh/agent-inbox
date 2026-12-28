@@ -111,8 +111,10 @@ describe('A1 · one tab, find', () => {
     await openFindTab()
     expect(document.getElementById('find')!.hidden).toBe(false)
     const heading = document.getElementById('pageTitle')!
+    // T4: the bar names the page on Find too; only the top field steps aside for Find's own
     expect(heading.textContent).toBe('Find')
-    expect(heading.classList.contains('visually-hidden')).toBe(true)
+    expect(heading.classList.contains('visually-hidden')).toBe(false)
+    expect(document.querySelector<HTMLElement>('.floating-search')!.hidden).toBe(true)
   })
 
   it('G F opens Find on the field; G N and G H open it with a chip, the query cleared, the list focused', async () => {
@@ -139,15 +141,18 @@ describe('A1 · one tab, find', () => {
   it('puts the key tile on the Find tab only, and says the corrected key list', async () => {
     db = freshDb()
     await bootApp(db)
-    click(document.getElementById('keyboardHints'))
+    // release 2 (Y2): F shows the keys, and Escape leaves them
+    key(document.body, 'f')
     await settle()
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(true)
     expect(document.querySelector('.tab[data-tab="find"]')?.getAttribute('data-shortcut')).toBe('G F')
     expect(document.querySelector('[data-shortcut="G N"]')).toBeNull()
     expect(document.querySelector('[data-shortcut="G H"]')).toBeNull()
     // step B: G C is Find: Chats, with no tile of its own either
     expect(document.querySelector('[data-shortcut="G C"]')).toBeNull()
-    click(document.getElementById('keyboardHints'))
+    key(document.body, 'Escape')
     await settle()
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(false)
     key(document.body, 'g')
     const spoken = [...document.querySelectorAll('[aria-live]')].map((el) => el.textContent).join(' ')
     expect(spoken).toContain('F Find, N Find: Notes, H Find: All, C Find: Chats')
@@ -343,7 +348,7 @@ describe('A3, A4 · the chips and what the list holds', () => {
     const planKey = findKeys().find((k) => k!.startsWith('board:'))!
     await pressRow(planKey)
     expect(document.getElementById('boards')!.hidden).toBe(false)
-    expect(document.getElementById('projectDisclosureName')?.textContent).toBe('All projects')
+    expect(document.getElementById('projectChip')!.hidden).toBe(true)
   })
 })
 
@@ -502,9 +507,9 @@ describe('A7, A8 · a row, and a row opened in place', () => {
     const ids = seed(db)
     closeProject(db, 'atlas')
     await bootApp(db)
-    click(document.getElementById('closedProjectsTrigger') ?? document.querySelector('#rail details summary'))
+    click(document.getElementById('closedProjectsTrigger'))
     await settle()
-    click(document.querySelector('#rail [data-project="atlas"]'))
+    click(document.querySelector('#closedProjectsPopover [data-project="atlas"] .closed-project-peek'))
     await settle()
     await openFindTab()
     const k = `item:${ids.note}`
@@ -517,7 +522,8 @@ describe('A7, A8 · a row, and a row opened in place', () => {
     expect(document.activeElement).toBe(mainOf(k))
     key(mainOf(k)!, 'Escape')
     await settle()
-    expect(document.getElementById('projectDisclosureName')?.textContent).toBe('atlas')
+    expect(document.getElementById('projectChip')!.hidden).toBe(false)
+    expect(document.querySelector('#projectChip .project-chip-name')?.textContent).toBe('atlas')
   })
 })
 
@@ -772,7 +778,8 @@ describe('A10 · a landing finds its row', () => {
     const k = `item:${note}`
     expect(findRowEl(k)?.querySelector('.find-row-body .card')).not.toBeNull()
     expect(document.activeElement).toBe(mainOf(k))
-    expect(document.getElementById('projectDisclosureName')?.textContent).toBe('atlas')
+    expect(document.getElementById('projectChip')!.hidden).toBe(false)
+    expect(document.querySelector('#projectChip .project-chip-name')?.textContent).toBe('atlas')
   })
 
   it('keeps a target the list already holds at its sorted place', async () => {

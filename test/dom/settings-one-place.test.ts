@@ -189,9 +189,7 @@ describe('decision 3: the local page reports this Mac’s six view preferences',
     expect(last(set)?.theme).toBe('light')
     click(document.querySelector('#setup [role="radiogroup"][aria-label="Motion"] input[value="calm"]'))
     expect(last(set)?.motion).toBe('calm')
-    const sort = document.querySelector<HTMLSelectElement>('#setup .sort-settings select')!
-    sort.value = 'newest'
-    sort.dispatchEvent(new Event('change', { bubbles: true }))
+    click(document.querySelector('#setup .sort-settings input[value="newest"]'))
     expect(last(set)?.sort).toBe('newest')
     click(document.querySelector('#setup .later-section-toggle'))
     expect(last(set)?.later).toBe(false)

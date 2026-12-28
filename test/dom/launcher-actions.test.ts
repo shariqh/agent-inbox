@@ -168,6 +168,13 @@ async function escape() {
   if (launcher()) key(field(), { key: 'Escape' })
   await settle()
 }
+/** Focuses Settings' gear, so the launcher opens from it (its way back, launcherWayBack). */
+function fromGear(): HTMLElement {
+  const gear = document.getElementById('gear')!
+  gear.focus()
+  expect(document.activeElement).toBe(gear)
+  return gear
+}
 /** Opens `id`'s ask on Home, as a click on its Needs-you row does. */
 async function openAsk(id: string) {
   click(row(id))
@@ -308,6 +315,22 @@ describe('an action and its target (C11)', () => {
     await vi.advanceTimersByTimeAsync(200)
     expect(launcher()).not.toBeNull()
     expect(option('action:act-11')).toBeNull()
+  })
+
+  it('a plan\'s Archive presses its two-step button and leaves focus on it, armed', async () => {
+    const { db } = seed()
+    const bridge = await bootApp(db)
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    click(document.querySelector('#boards details.board[data-card-id] > summary'))
+    await settle()
+    document.querySelector<HTMLElement>('#boards details.board[data-card-id] > summary')!.focus()
+    await searchFor('Archive')
+    await choose('action:act-28')
+    const archive = document.querySelector<HTMLElement>('#boards [id^="plan-archive-"]')!
+    expect(archive.textContent).toBe('Really archive?')
+    expect(document.activeElement).toBe(archive)
+    expect(posts(bridge).filter((url) => url.startsWith('/api/'))).toEqual([])
   })
 
   it('a plan\'s actions only with the plan open', async () => {
@@ -498,10 +521,13 @@ describe('Settings and the app (C13, C14)', () => {
     localStorage.setItem('agent-inbox-theme', 'light')
     const { db } = seed()
     await bootApp(db)
+    const gear = fromGear()
     await searchFor('Switch to dark')
     await choose('action:act-72')
     expect(document.querySelector<HTMLInputElement>('#setup .theme-picker input[value="dark"]')!.checked).toBe(true)
     expect(document.documentElement.dataset.theme).toBe('dark')
+    // the radio is in closed Settings: focus goes back where the launcher opened, never to the page
+    expect(document.activeElement).toBe(gear)
     await searchFor('Switch')
     expect(optionIds('Action')).toContain('action:act-73')
     expect(optionIds('Action')).not.toContain('action:act-72')
@@ -530,13 +556,29 @@ describe('Settings and the app (C13, C14)', () => {
     const { db } = seed()
     await bootApp(db)
     expect(document.documentElement.classList.contains('keys-shown')).toBe(false)
+    const gear = fromGear()
     await searchFor('Show keys')
     await choose('action:act-66')
     expect(document.documentElement.classList.contains('keys-shown')).toBe(true)
+    expect(document.activeElement).toBe(gear)
     // again: still shown, never toggled off
     await searchFor('Show keys')
     await choose('action:act-66')
     expect(document.documentElement.classList.contains('keys-shown')).toBe(true)
+  })
+
+  it('the Guide gives focus back where the launcher opened', async () => {
+    const { db } = seed()
+    await bootApp(db)
+    const gear = fromGear()
+    await searchFor('Agent Inbox Guide')
+    await choose('action:act-69')
+    const sheet = document.activeElement
+    expect(sheet).not.toBe(gear)
+    expect(sheet).not.toBe(document.body)
+    key(sheet, { key: 'Escape' })
+    await settle()
+    expect(document.activeElement).toBe(gear)
   })
 
   it('Archive garden archives through the rail\'s path', async () => {
@@ -556,11 +598,13 @@ describe('agents and Macs (C15)', () => {
   it('agent rows filter through the select', async () => {
     const { db } = seed()
     await bootApp(db)
+    const gear = fromGear()
     await searchFor('Filter by agent')
     expect(optionIds('Action').filter((id) => id.startsWith('action:act-60:')).sort()).toEqual(['action:act-60:claude-code', 'action:act-60:copilot'])
     await chooseTitled('Filter by agent: copilot')
     await settle()
     expect((document.getElementById('agentSelect') as HTMLSelectElement).value).toBe('copilot')
+    expect(document.activeElement).toBe(gear)
     const titles = [...document.querySelectorAll('#needsYouList .nrow-item .nrow-title')].map((el) => el.textContent)
     expect(titles).toEqual([WATER])
     await searchFor('agent')
@@ -586,6 +630,7 @@ describe('agents and Macs (C15)', () => {
 
   it('Mac rows as the strip offers them, run through its button\'s path', async () => {
     const page = await bootStrip()
+    const gear = fromGear()
     await searchFor('Show')
     expect(titleOf('action:act-64')).toBe('Show studio')
     expect(option('action:act-65')).not.toBeNull()
@@ -595,6 +640,7 @@ describe('agents and Macs (C15)', () => {
     await settle()
     expect(page.connect.show).toHaveBeenCalledTimes(1)
     expect(page.connect.show).toHaveBeenCalledWith(HUB)
+    expect(document.activeElement).toBe(gear)
   })
 
   /** The strip's page, with main's answers about studio's update (settings-connect.test.ts READY): studio can update. */

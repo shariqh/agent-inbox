@@ -11,7 +11,20 @@ export const VIEWS: readonly View[]
 export type RowStatus = 'done' | 'partial' | 'missing' | 'tracked' | 'na' | 'blocked'
 
 export type SeedOp =
-  | { op: 'status'; session: string; project: string; doing: string; agent?: 'claude-code' | 'copilot' | 'opencode' }
+  /**
+   * A claim, as the MCP status tool takes it: `doing` is needed unless `done` is true; `detail` is one sentence and
+   * `children` 1 to 32 helpers. With `done` the seeder sends `{ done: true }` only, and the claim reads 'open' after it.
+   */
+  | {
+      op: 'status'
+      session: string
+      project: string
+      doing?: string
+      detail?: string
+      children?: { name: string; doing: string; state?: string }[]
+      done?: boolean
+      agent?: 'claude-code' | 'copilot' | 'opencode'
+    }
   /**
    * `kind` defaults to question, which needs `ref` and 2 to 4 `options`; its `next_step`, which the page shows as the
    * row's headline, defaults to "Choose one option." A done or note flag takes no options, its `ref` is optional, and
@@ -33,7 +46,8 @@ export type SeedOp =
   /** Archives a board the same project's earlier rows made. */
   | { op: 'archive'; session: string; board: string }
   | { op: 'reply'; ref: string; text: string }
-  | { op: 'age'; session: string; minutes: number }
+  /** Moves a claim's start and last call back `minutes`; `silent` also moves its open span's last activity, so it reads as quiet since then. */
+  | { op: 'age'; session: string; minutes: number; silent?: boolean }
   /** Closes a project an earlier session worked in, through the viewer's route; no flag or row may follow in it. */
   | { op: 'close'; project: string }
   /** Turns the mesh on once: writes mesh.json with one agent into the Mac's mesh folder and waits for the viewer to read it. */
@@ -61,6 +75,8 @@ export type Step = Limited &
     | { do: 'see'; selector: string; text?: string; exact?: boolean }
     | { do: 'gone'; selector: string }
     | { do: 'count'; selector: string; equals: number }
+    /** Reads the strip in the page against its own routes (readback.mjs); `selector` defaults to `#agentSlot`. */
+    | { do: 'readback'; mode: 'strip'; selector?: string }
     | ({ do: 'seed' } & SeedOp)
   )
 

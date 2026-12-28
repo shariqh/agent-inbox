@@ -6,7 +6,8 @@
 // `close` (through the viewer's own routes, as the owner's page sends them), `mesh` (writes the Mac's
 // mesh.json, the one file the mesh switch reads, and waits for the viewer to read it) and `age`. The
 // one direct SQL write is `age`, because the server clock cannot be set: it moves a claim's start
-// back so the page shows it as running for a while.
+// back so the page shows it as running for a while. `status` takes a detail, helpers and done;
+// `age` with `silent` also moves the span's last activity, so the claim reads as quiet since then.
 //
 // The caller's guard runs before each server starts, before `age` opens the database and before
 // `mesh` makes its folder, so nothing starts or writes where the guard refuses; `mesh` also writes
@@ -182,7 +183,7 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
     if (Number.isInteger(version)) versions.set(key, version)
   }
 
-  function age(name, minutes) {
+  function age(name, minutes, silent) {
     assertSafe(guard())
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_AGE_MINUTES) {
       throw new Error(`age minutes must be 1 to ${MAX_AGE_MINUTES}, not ${String(minutes)}`)
@@ -199,6 +200,7 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
       db.transaction(() => {
         db.prepare(`UPDATE activity SET started_at = ?, last_call_at = ? WHERE session = ? AND ended_at IS NULL`).run(then, then, open[0])
         db.prepare(`UPDATE activity_spans SET started_at = ? WHERE session = ? AND ended_at IS NULL`).run(then, open[0])
+        if (silent) db.prepare(`UPDATE activity_spans SET last_active_at = ? WHERE session = ? AND ended_at IS NULL`).run(then, open[0])
       }).immediate()
     } finally {
       db.close()
@@ -213,8 +215,12 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
         case 'status': {
           const session = sessions.get(op.session) ?? (await open(op.session, op.project, op.agent ?? 'claude-code'))
           if (session.project !== op.project) throw new Error(`session ${op.session} belongs to ${session.project}, not ${op.project}`)
-          await call(op.session, session, 'status', { doing: op.doing })
-          session.doing = op.doing
+          // as the MCP tool takes them: done sends nothing else, and the claim reads 'open' after it
+          const args = op.done
+            ? { done: true }
+            : { doing: op.doing, ...(op.detail !== undefined && { detail: op.detail }), ...(op.children !== undefined && { children: op.children }) }
+          await call(op.session, session, 'status', args)
+          session.doing = op.done ? 'open' : op.doing
           return
         }
         case 'flag': {
@@ -279,7 +285,7 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
         case 'mesh':
           return mesh()
         case 'age':
-          return age(op.session, op.minutes)
+          return age(op.session, op.minutes, op.silent === true)
         default:
           throw new Error(`unknown seed op ${String(op?.op)}`)
       }

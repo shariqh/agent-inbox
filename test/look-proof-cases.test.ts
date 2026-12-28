@@ -609,6 +609,39 @@ describe('validateCase', () => {
     c.stpes = []
     expect(validateCase(c)).toEqual(['unknown key "stpes"'])
   })
+
+  // release 5: each bad status goes on a third seed, since a status with a problem registers no session and the flag
+  // on g1 would then fail too
+  it('checks status detail, children and done, and wants doing unless done (release 5, P1)', () => {
+    let c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', detail: 3 })
+    expect(validateCase(c)).toEqual(['seed 3: status detail must be text'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: [{ name: '', doing: 'x' }] })
+    expect(validateCase(c)).toEqual(['seed 3: status children must be 1 to 32 of { name, doing, state }'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', done: 'yes' })
+    expect(validateCase(c)).toEqual(['seed 3: status done must be true or false'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen' })
+    expect(validateCase(c)).toEqual(['seed 3: status needs doing unless done is true'])
+    c = base(); c.seed.push({ op: 'status', session: 'g1', project: 'garden', done: true })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('checks age silent (release 5, P1)', () => {
+    const c = base()
+    c.seed.push({ op: 'age', session: 'g1', minutes: 5, silent: 1 })
+    expect(validateCase(c)).toEqual(['seed 3: age silent must be true or false'])
+    c.seed[2].silent = true
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('checks a readback step (release 5, P2)', () => {
+    const c = base()
+    c.steps[1] = { do: 'readback', mode: 'pills' }
+    expect(validateCase(c)).toEqual(['step 2: readback mode must be strip'])
+    c.steps[1] = { do: 'readback', mode: 'strip', selector: '' }
+    expect(validateCase(c)).toEqual(['step 2: readback selector must be text'])
+    c.steps[1] = { do: 'readback', mode: 'strip' }
+    expect(validateCase(c)).toEqual([])
+  })
 })
 
 describe('the bridges member (release 4, P1)', () => {
@@ -1246,7 +1279,7 @@ describe('look-cards.json', () => {
     ])
     expect(stepsFor(c, 'other-mac')).toEqual(stepsFor(c, 'this-mac'))
     // the set-up pages open only through the desktop app's mesh bridge, so the case does not reach them
-    expect(c.steps.filter((s) => 'selector' in s && /ms-add-agent|agentSetup/.test(s.selector))).toEqual([])
+    expect(c.steps.filter((s) => 'selector' in s && /ms-add-agent|agentSetup/.test(s.selector ?? ''))).toEqual([])
     // a guest's viewer has no mesh: no cards tab, by the selector the owner's views prove matches it
     expect(stepsFor(c, 'guest')).toEqual([
       { do: 'see', selector: 'html[data-guest]', views: ['guest'] },

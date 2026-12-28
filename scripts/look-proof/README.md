@@ -1073,10 +1073,14 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   owner's page does; no `flag` or `row` may follow in that project, as one would reopen it) and
   `mesh` (turns the mesh on, once per case: it writes `mesh.json` naming one agent with no
   address, which the viewer marks invalid and never contacts, and waits up to 10 seconds for the
-  viewer to read it).
+  viewer to read it). `status` takes `detail`, `children` and `done` as the MCP tool does; `age`
+  takes `silent`, which also moves the open span's last activity.
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
+  `readback` (mode `strip`): reads the strip's items, count and "+N working" against the page's own
+  `/api/activity` and `/api/launches` and reports any item that is not a listed session, shows
+  twice, lies outside the strip or wears the wrong mark.
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
   outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes,
   and the `accent-color` of a checkbox, radio, range or progress bar whose accent is not `auto`,

@@ -392,4 +392,35 @@ describe('createSeeder', () => {
     await seeder.close()
     for (const pid of pids) await waitUntil(() => !running(pid), `pid ${pid} to end`)
   }, SLOW)
+
+  it('seeds a claim with a detail and helpers, then ends it with done (release 5, P1)', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Weeding the beds', detail: 'Two beds left.', children: [{ name: 'helper', doing: 'Raking', state: 'working' }] })
+    let db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const row = db.prepare(`SELECT doing, detail, children FROM activity WHERE project = 'garden'`).get() as Record<string, unknown>
+      expect(row).toMatchObject({ doing: 'Weeding the beds', detail: 'Two beds left.' })
+      expect(JSON.parse(String(row.children))).toEqual([{ name: 'helper', doing: 'Raking', state: 'working' }])
+    } finally { db.close() }
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', done: true })
+    db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      expect(db.prepare(`SELECT doing, idle FROM activity WHERE project = 'garden'`).get()).toEqual({ doing: 'open', idle: 1 })
+    } finally { db.close() }
+  }, SLOW)
+
+  it('ages a claim silently: its span reads as quiet since then too (release 5, P1)', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Weeding the beds' })
+    await seeder.apply({ op: 'age', session: 'a', minutes: 20, silent: true })
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const call = db.prepare(`SELECT last_call_at FROM activity WHERE project = 'garden'`).pluck().get() as string
+      const active = db.prepare(`SELECT last_active_at FROM activity_spans WHERE project = 'garden' AND ended_at IS NULL`).pluck().get() as string
+      expect(Math.round((Date.now() - Date.parse(call)) / 60_000)).toBe(20)
+      expect(active).toBe(call)
+    } finally { db.close() }
+  }, SLOW)
 })

@@ -363,27 +363,24 @@ describe('paged closed history (issue #184)', () => {
     expect(card()).not.toBeNull()
   })
 
-  it('stops reading older history once a search is left, and resumes when it is reopened', async () => {
+  it('stops reading older history once the launcher closes, and resumes when a search opens it again', async () => {
     db = freshDb()
     const { archive } = seedHub(db)
     const { reads, interceptFetch } = recorder()
     await bootApp(db, { interceptFetch })
-    const input = document.getElementById('search') as HTMLInputElement
     const option = () => document.querySelector(`#searchResults [role="option"][data-search-target="${archive[1]}"]`)
-    input.focus()
     await searchFor('quokka')
     expect(historyReads(reads)).toHaveLength(1)
     expect(option()).not.toBeNull()
 
-    // Leaving the dock closes the results but keeps the query.
-    document.querySelector('#tabs')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
-    expect(document.getElementById('searchResults')?.hidden).toBe(true)
-    expect(input.value).toBe('quokka')
+    // release 4: Escape closes the launcher, and the search with it
+    document.getElementById('launcherInput')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(document.getElementById('launcher')).toBeNull()
     await pollTick()
     await pollTick()
     expect(historyReads(reads)).toHaveLength(1)
 
-    input.focus()
+    await searchFor('quokka')
     await settle()
     expect(historyReads(reads).map((read) => read.status)).toEqual([200, 304])
     expect(option()).not.toBeNull()
@@ -399,17 +396,17 @@ describe('paged closed history (issue #184)', () => {
     const question = insertItem(db, { ...ALPHA, kind: 'question', title: 'Settled while the window is away' })
     const { reads, interceptFetch } = recorder()
     await bootApp(db, { interceptFetch })
-    const input = document.getElementById('search') as HTMLInputElement
     const option = () => document.querySelector(`#searchResults [role="option"][data-search-target="${archive[1]}"]`)
-    input.focus()
     await searchFor('quokka')
+    const input = document.getElementById('launcherInput') as HTMLInputElement
     expect(historyReads(reads)).toHaveLength(1)
     expect(option()).not.toBeNull()
 
     const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
     input.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }))
     input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }))
-    expect(document.getElementById('searchResults')?.hidden).toBe(true)
+    // release 4: the launcher stays open in the background window, and its search waits
+    expect(document.getElementById('launcher')).not.toBeNull()
     expect(document.activeElement).toBe(input)
     expect(input.value).toBe('quokka')
 
@@ -549,9 +546,7 @@ describe('paged closed history (issue #184)', () => {
     seedHub(db)
     const { control, interceptFetch } = historyControl()
     await bootApp(db, { interceptFetch })
-    const input = document.getElementById('search') as HTMLInputElement
     const searchStatus = () => document.getElementById('searchStatus')?.textContent
-    input.focus()
     await searchFor('quokka')
     expect(searchStatus()).toBe('1 search result')
     control.fail = true
@@ -561,7 +556,7 @@ describe('paged closed history (issue #184)', () => {
     control.fail = false
     await pollTick()
     expect(searchStatus()).toBe('1 search result')
-    expect(document.querySelectorAll('#searchResults [role="option"]')).toHaveLength(1)
+    expect(document.querySelectorAll('#searchResults [role="option"][data-search-target]')).toHaveLength(1)
   })
 
   // #38: the frame a human click asks for paints the history it needed, even
@@ -638,15 +633,12 @@ describe('paged closed history (issue #184)', () => {
       },
     })
     hold = new Promise<void>((resolve) => { release = resolve })
-    const input = document.getElementById('search') as HTMLInputElement
-    input.focus()
-    type(input, 'archived decision')
-    await vi.advanceTimersByTimeAsync(200)
+    await searchFor('archived decision')
     await pollTick()
-    expect(document.getElementById('searchResults')?.querySelectorAll('[role="option"]')).toHaveLength(0)
+    expect(document.getElementById('searchResults')?.querySelectorAll('[role="option"][data-search-target]')).toHaveLength(0)
     hold = null
     release()
     await settle()
-    expect(document.getElementById('searchResults')?.querySelectorAll('[role="option"]').length).toBeGreaterThan(0)
+    expect(document.getElementById('searchResults')?.querySelectorAll('[role="option"][data-search-target]').length).toBeGreaterThan(0)
   })
 })

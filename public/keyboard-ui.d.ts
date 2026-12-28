@@ -9,6 +9,10 @@ export function createKeyboardUI(options: KeyboardUIOptions): {
   destroy(): void
   /** Opens the shortcuts panel, as the Keyboard button does. */
   open(): void
+  /** Closes the shortcuts panel without giving focus back (release 4: a launcher row lands it). */
+  close(): void
+  /** Hides the key caps and clears a pending G (release 4: the launcher opens). */
+  closeHints(): void
 }
 /** Scroll `target` into view through the scrolling ancestors inside `scope` only. */
 export function revealControl(target: Element, scope: Element): void

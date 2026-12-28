@@ -70,7 +70,8 @@ describe('keyboard-first workspace', () => {
   it('does not steal hint, help, or navigation letters from editable controls', async () => {
     const { db: d } = open()
     await bootApp(d)
-    const search = document.getElementById('search') as HTMLInputElement
+    // release 4: the top bar's search is a button; a field the test adds there stands in for it
+    const search = document.getElementById('topbar')!.appendChild(Object.assign(document.createElement('input'), { type: 'text', id: 'p4TopField' }))
     search.focus()
     for (const key of ['f', '?', 'g', 'i']) expect(press(key).defaultPrevented).toBe(false)
     expect(document.getElementById('dashboard')?.hidden).toBe(false)

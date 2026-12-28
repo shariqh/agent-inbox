@@ -42,7 +42,8 @@ describe('the editorial desk shell', () => {
     expect(foot.indexOf('id="keyboardTools"')).toBeLessThan(foot.indexOf('id="gear"'))
     expect(topbar).not.toContain('id="keyboardTools"')
     expect(topbar).toContain('id="search"')
-    expect(html).toMatch(/class="floating-search"[^>]*role="search"[\s\S]*id="search"[^>]*aria-keyshortcuts="Meta\+K Control\+K"/)
+    // release 4: the top bar's search is a button that opens the launcher
+    expect(html).toMatch(/<div class="floating-search">\s*<button id="search"[^>]*aria-haspopup="dialog"[^>]*aria-keyshortcuts="Meta\+K Control\+K"/)
     expect(css).toMatch(/\.floating-search\s*\{[^}]*position:\s*relative[^}]*flex:\s*0 1 380px/s)
     expect(css).toMatch(/\.search-results\s*\{[^}]*top:\s*calc\(100% \+ 8px\)[^}]*bottom:\s*auto/s)
     expect(css).toMatch(/\.nrow-card\s*\{[^}]*bottom:\s*104px/s)

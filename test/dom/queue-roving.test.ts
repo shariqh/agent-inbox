@@ -4,7 +4,7 @@ import type Database from 'better-sqlite3'
 import {
   getBoard, insertItem, snoozeBoardRow, snoozeItem, upsertBoard,
 } from '../../src/store.js'
-import { bootApp, click, freshDb, pollTick, row, settle, showInbox, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, pollTick, row, searchFor, settle, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -66,18 +66,18 @@ describe('Needs-you roving tab stop', () => {
     await showInbox()
     expect(tabbableQueueRows()).toEqual([row(id)])
 
-    const search = document.getElementById('search') as HTMLInputElement
-    search.value = 'no matching queue row'
-    search.dispatchEvent(new Event('input', { bubbles: true }))
-    await vi.advanceTimersByTimeAsync(150)
+    // release 4: the search is the launcher's field
+    await searchFor('no matching queue row')
     await settle()
     expect(document.querySelectorAll('#needsYouList .nrow')).toHaveLength(1)
     expect(tabbableQueueRows()).toEqual([row(id)])
-    expect(document.querySelector('#searchResults .search-results-empty')).toBeTruthy()
+    expect(document.querySelector('#searchResults .launcher-empty')).toBeTruthy()
 
+    const search = document.getElementById('launcherInput') as HTMLInputElement
     search.value = ''
     search.dispatchEvent(new Event('input', { bubbles: true }))
     await vi.advanceTimersByTimeAsync(150)
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await settle()
 
     expect(row(id)).toBeTruthy()

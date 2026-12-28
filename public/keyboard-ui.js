@@ -427,5 +427,16 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
   }
 
   refresh()
-  return { refresh, destroy, open: openHelp }
+  return {
+    refresh,
+    destroy,
+    open: openHelp,
+    // release 4: the launcher closes the sheet under a chosen row (no focus restore: the row lands it) and the
+    // key caps and a pending G as it opens
+    close: () => closeHelp({ restore: false }),
+    closeHints: () => {
+      hints.close()
+      clearGo()
+    },
+  }
 }

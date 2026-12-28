@@ -151,18 +151,6 @@ describe('connector questions read as Duet, with their project label', () => {
     expect(found?.querySelector('.find-project')?.getAttribute('title')).toBe('kitchen · Duet')
   })
 
-  it('says "garden · Duet · Claude" for the ask in the palette\'s "answer" command, as Details does', async () => {
-    db = freshDb()
-    seed(db)
-    await bootApp(db)
-    click(document.querySelector('.tab[data-tab="find"]'))
-    await settle()
-    await findFor('answer water')
-    const action = [...document.querySelectorAll<HTMLElement>('#findList > .find-row[data-find-type="action"]')]
-      .find((el) => el.querySelector('.find-title')?.textContent === 'Water the beds?')
-    expect(action?.querySelector('.find-extra')?.textContent).toBe('garden · Duet · Claude')
-  })
-
   it('draws the chip as the Mac chip is drawn, visible in the one-line row, and cut short with an ellipsis', () => {
     const css = readFileSync(resolve(import.meta.dirname, '..', '..', 'public', 'style.css'), 'utf8')
     // the Mac chip's own rule covers the label chip

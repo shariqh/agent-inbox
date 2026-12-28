@@ -270,7 +270,7 @@ describe('the markup (R1, Y1, Y2)', () => {
     expect(page.querySelector('#topbar > .top-title > .page-heading > #hubBrand[hidden]')).not.toBeNull()
     expect(page.querySelector('#topbar > .top-title > #projectChip[hidden] > .project-chip-clear')!.getAttribute('aria-label')).toBe('Show every project')
     expect(page.querySelector('#topbar > .top-title > label.agent-pick > select#agentSelect')!.getAttribute('aria-label')).toBe('Filter by agent')
-    expect(page.querySelector('#topbar > .floating-search[role="search"]')).not.toBeNull()
+    expect(page.querySelector('#topbar > .floating-search > button#search')).not.toBeNull()
     expect(page.querySelector('#topbar > .topbar-notices > #status')).not.toBeNull()
     const slot = page.querySelector('.workspace-shell > footer#agentSlot')!
     expect(slot.parentElement!.lastElementChild).toBe(slot)

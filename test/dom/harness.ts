@@ -591,14 +591,16 @@ export async function writeItemNote(locate: () => ParentNode | null | undefined,
 }
 
 /**
- * Type into the top bar's #search and advance past initSearch()'s 120ms debounce. Refuses
- * while the top-bar search is not drawn (on Find, whose own field takes its place): use
- * findFor() there.
+ * Open the launcher (release 4) with ⌘K when it is not open, type `query` into its field and advance past
+ * its 120 ms debounce. Throws when the launcher does not open.
  */
 export async function searchFor(query: string): Promise<void> {
-  const input = document.getElementById('search') as HTMLInputElement | null
-  const why = input ? unreachableReason(input) : null
-  if (why) throw new Error(`searchFor(): the top-bar search is not drawn here (${why}); on Find, use findFor()`)
+  if (!document.getElementById('launcher')) {
+    const target = document.activeElement ?? document.body
+    target.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }))
+  }
+  const input = document.getElementById('launcherInput') as HTMLInputElement | null
+  if (!input) throw new Error('searchFor(): the launcher did not open')
   type(input, query)
   await vi.advanceTimersByTimeAsync(200)
 }

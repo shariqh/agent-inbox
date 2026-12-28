@@ -454,8 +454,12 @@ separate Inbox page.
   something and ● where an outcome landed.
 - After at least 30 minutes away, one line says what happened since you last looked.
 
-In search (`Cmd/Ctrl K`), type `answer `, `open plan ` or `jump to session ` to list
-those targets first.
+`Cmd/Ctrl K` or `/` opens the launcher on every page, over Settings, sheets and dialogs
+too. Empty, it shows four tiles (answer the next ask, see what agents do, open a plan,
+find something old) and your recent places. Typed, it lists projects, places, asks,
+plans, sessions, chats, agent cards, guide pages and archived projects; Enter goes there,
+and on an archived project `Cmd/Ctrl Enter` reopens it. The rail's Archived icon opens
+the same list of archived projects.
 
 **Find** (`G F`) is one list of your answers, notes, plans and finished work, newest
 first, with a large field and five chips: All, Answers, Notes, Plans and Chats. A row shows
@@ -683,7 +687,7 @@ Letters do not run shortcuts while you are typing or using a select.
 | `G C` | Find with Chats, the query cleared and the field focused |
 | `G M` | Agent cards, while the tab shows |
 | `G S` / `G O` / `G A` / `G L` | Settings / project picker / agent filter / Sessions (the Agents view) |
-| `Cmd/Ctrl K` or `/` | Focus search (on Find, Find’s own field) |
+| `Cmd/Ctrl K` or `/` | Open or close the launcher (`/` outside a text field) |
 | `J` / `K`, then `Enter` | Move through the queue and expand an item |
 | `R` / `1`-`4` | Focus the current reply / choose an answer |
 | `Cmd/Ctrl Enter` | Send a multiline response; plain Enter adds a line |

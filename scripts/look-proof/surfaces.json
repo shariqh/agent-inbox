@@ -51,13 +51,13 @@
   {
     "surface": "Search and Find",
     "releases": ["4", "8"],
-    "selectors": ["#search", "#searchResults", "#find", "#findQuery", "data-tab=\"find\"", ".find-row", "data-find-chip"],
+    "selectors": ["#search", "#searchResults", "#launcher", ".launcher-tile", ".search-result", ".launcher-leave", "#find", "#findQuery", "data-tab=\"find\"", ".find-row", "data-find-chip"],
     "helpers": ["searchFor", "findFor", "findRowFor", "openOnFind", "openFindChats"]
   },
   {
     "surface": "Dialogs",
     "releases": ["4", "6b"],
-    "selectors": [".launch-dialog", "#lightbox", "#relaybox", ".triage-btn", ".relay-btn", "#closedProjectsTrigger", "#closedProjectsPopover"],
+    "selectors": [".launch-dialog", "#lightbox", "#relaybox", ".triage-btn", ".relay-btn", "#closedProjectsTrigger"],
     "helpers": []
   },
   {

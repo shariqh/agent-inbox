@@ -31,11 +31,11 @@ describe('the frame (F1, F3, F11)', () => {
     expect(css).not.toMatch(/--sidebar-width\b/)
   })
 
-  it('fixes the rail under the strip, 64 wide, at z 30', () => {
+  it('fixes the rail under the strip, 64 wide, at z 31', () => {
     expectRule(flat, '.sidebar-shell', [
       'position: fixed;', 'top: var(--hub-strip-h, 0px);', 'left: 0;', 'bottom: 0;', 'width: var(--rail-w);',
       'display: flex;', 'flex-direction: column;', 'align-items: center;', 'padding: var(--sp-14px) 0 var(--sp-3);',
-      'gap: var(--sp-1);', 'border-right: 1px solid var(--app-border);', 'background: var(--app-bg);', 'z-index: 30;',
+      'gap: var(--sp-1);', 'border-right: 1px solid var(--app-border);', 'background: var(--app-bg);', 'z-index: 31;',
     ])
     expectRule(flat, '.workspace-shell', ['margin-left: var(--rail-w);'])
   })
@@ -190,10 +190,10 @@ describe('surfaces over the frame (F15, F16, R9, R14)', () => {
     }
   })
 
-  it('stacks tip 40 over rail and slot 30 over the ask card 25', () => {
+  it('stacks tip 40 over rail 31 over slot 30 over the ask card 25', () => {
     expect(zOf('.rail-tip')).toBe('40')
     expect(zOf('.closed-projects-popover')).toBe('40')
-    expect(zOf('.sidebar-shell')).toBe('30')
+    expect(zOf('.sidebar-shell')).toBe('31')
     expect(zOf('.agent-slot')).toBe('30')
     expect(zOf('.nrow-card')).toBe('25')
     expect(zOf('#topbar')).toBe('20')
@@ -208,8 +208,8 @@ describe('the markup (R1, Y1, Y2)', () => {
     const aside = page.querySelector('aside.sidebar-shell')!
     expect(aside.getAttribute('role')).toBe('navigation')
     expect(aside.getAttribute('aria-label')).toBe('Main')
-    // the tip sits outside the rail, whose fixed z 30 would make its own stacking layer and keep the
-    // tip's 40 under the slot's 30 at the rail's foot (F16)
+    // the tip sits outside the rail, whose fixed z 31 makes its own stacking layer, so a tip inside
+    // it would rank as the rail's 31, not its own 40 (F16)
     expect(aside.lastElementChild?.classList.contains('rail-foot')).toBe(true)
     expect(aside.querySelector('#railTip')).toBeNull()
     expect(page.querySelector('.app-shell')!.lastElementChild?.id).toBe('railTip')

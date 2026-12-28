@@ -1012,7 +1012,7 @@ header { position: static; background: transparent; }
   top: var(--hub-strip-h, 0px);
   left: 0;
   bottom: 0;
-  z-index: 30;
+  z-index: 31;
   display: flex;
   width: var(--rail-w);
   flex-direction: column;

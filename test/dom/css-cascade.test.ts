@@ -129,7 +129,7 @@ describe('workspace search layering', () => {
     await boardWithBlockedRow()
     const layer = (selector: string) => Number(getComputedStyle(document.querySelector(selector)!).zIndex)
     expect(layer('#railTip')).toBe(40)
-    expect(layer('.sidebar-shell')).toBe(30)
+    expect(layer('.sidebar-shell')).toBe(31)
     expect(layer('#agentSlot')).toBe(30)
     expect(layer('#topbar')).toBe(20)
     expect(layer('#railTip')).toBeLessThan(layer('#relaybox'))
@@ -151,5 +151,22 @@ describe('workspace search layering', () => {
     expect(outerLayer('#railTip')).toBe(40)
     expect(outerLayer('#agentSlot')).toBe(30)
     expect(outerLayer('#railTip')).toBeGreaterThan(outerLayer('#agentSlot'))
+  })
+
+  it('puts the rail’s layer over the slot’s, so what leaves the rail to the right paints over the slot (F16)', async () => {
+    await boardWithBlockedRow()
+    // the rail makes its own stacking layer, so a child's own number (a key tile, the Archived
+    // popover) never counts against the slot: only the rail's does
+    const outerLayer = (selector: string): number => {
+      let found = Number.NaN
+      for (let el: Element | null = document.querySelector(selector); el; el = el.parentElement) {
+        const style = getComputedStyle(el)
+        if (style.position !== 'static' && style.position !== '' && style.zIndex !== 'auto' && style.zIndex !== '') found = Number(style.zIndex)
+      }
+      return found
+    }
+    expect(outerLayer('#gear')).toBe(31)
+    expect(outerLayer('#railArchived')).toBe(31)
+    expect(outerLayer('#gear')).toBeGreaterThan(outerLayer('#agentSlot'))
   })
 })

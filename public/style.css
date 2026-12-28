@@ -1144,6 +1144,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   place-items: center;
   margin: 0;
   padding: 0;
+  border: 0;
   border-radius: var(--radius-control);
   color: var(--app-muted);
   opacity: 1;

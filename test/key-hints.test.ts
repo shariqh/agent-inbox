@@ -994,6 +994,8 @@ describe('createKeyboardUI without the Show keys button', () => {
         <details><summary id="p62More" data-shortcut-id="more">More</summary></details>
       </section>
       <button id="p62Outside" type="button" data-shortcut-id="more">More</button>
+      <button id="p62DetailsOutside" type="button" data-shortcut-id="details">Details</button>
+      <button id="p62ResolveOutside" type="button" data-shortcut-id="resolve">Resolve</button>
       <button id="p62Review" type="button" data-shortcut-id="review">Review queue</button>`)
     createKeyboardUI({ getScope: () => document.body, getActionScope: () => document.getElementById('p62Scope'), navigate: () => {} })
     await frame()
@@ -1002,6 +1004,8 @@ describe('createKeyboardUI without the Show keys button', () => {
     expect(element('#p62Details').getAttribute('aria-keyshortcuts')).toBe('Space')
     expect(element('#p62More').getAttribute('data-shortcut')).toBe('M')
     expect(element('#p62Outside').hasAttribute('data-shortcut')).toBe(false)
+    expect(element('#p62DetailsOutside').hasAttribute('data-shortcut')).toBe(false)
+    expect(element('#p62ResolveOutside').hasAttribute('data-shortcut')).toBe(false)
     expect(element('#p62Review').hasAttribute('data-shortcut')).toBe(false)
   })
 

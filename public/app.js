@@ -7153,7 +7153,7 @@ function filterData({ g, boards, archived }) {
 const PAGE_META = {
   dashboard: { kicker: '', title: 'Home' },
   boards: { kicker: '', title: 'Plans' },
-  // the heading stays for structure and is visually hidden: Find's field is what shows first
+  // the bar shows this title as it shows every page's, and Find's own field sits below it in the page
   find: { kicker: '', title: 'Find' },
   // with an agent's page open, the kicker is the tab and the title the agent's name
   cards: { kicker: '', title: 'Agent cards' },

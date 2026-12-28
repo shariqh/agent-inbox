@@ -78,7 +78,6 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
           </svg>
         </button>
       </div>
-      <div id="railTip" class="rail-tip" aria-hidden="true" hidden></div>
     </aside>
     <div class="workspace-shell content">
       <header id="topbar">
@@ -176,6 +175,9 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
         </button>
       </footer>
     </div>
+    <!-- the rail's one name tip (R9), outside the rail: the rail's fixed z 30 makes its own stacking layer,
+         which would keep the tip's 40 under the slot's 30 at the rail's foot (F16) -->
+    <div id="railTip" class="rail-tip" aria-hidden="true" hidden></div>
   </div>
   <aside id="guideSheet" class="guide-sheet" aria-labelledby="guideSheetTitle" hidden>
     <div class="guide-sheet-head">

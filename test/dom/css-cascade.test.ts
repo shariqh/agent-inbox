@@ -135,4 +135,21 @@ describe('workspace search layering', () => {
     expect(layer('#railTip')).toBeLessThan(layer('#relaybox'))
     expect(layer('#railTip')).toBeLessThan(layer('#lightbox'))
   })
+
+  it('lets the tip’s 40 count against the slot’s 30: no ancestor of either makes its own stacking layer', async () => {
+    await boardWithBlockedRow()
+    // a positioned element with a z-index makes a stacking context; a z-index inside one only orders
+    // its own children, so the layer that meets the slot is the outermost such ancestor's
+    const outerLayer = (selector: string): number => {
+      let found = Number.NaN
+      for (let el: Element | null = document.querySelector(selector); el; el = el.parentElement) {
+        const style = getComputedStyle(el)
+        if (style.position !== 'static' && style.position !== '' && style.zIndex !== 'auto' && style.zIndex !== '') found = Number(style.zIndex)
+      }
+      return found
+    }
+    expect(outerLayer('#railTip')).toBe(40)
+    expect(outerLayer('#agentSlot')).toBe(30)
+    expect(outerLayer('#railTip')).toBeGreaterThan(outerLayer('#agentSlot'))
+  })
 })

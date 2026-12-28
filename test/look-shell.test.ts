@@ -199,7 +199,11 @@ describe('the markup (R1, Y1, Y2)', () => {
     const aside = page.querySelector('aside.sidebar-shell')!
     expect(aside.getAttribute('role')).toBe('navigation')
     expect(aside.getAttribute('aria-label')).toBe('Main')
-    expect(aside.lastElementChild?.id).toBe('railTip')
+    // the tip sits outside the rail, whose fixed z 30 would make its own stacking layer and keep the
+    // tip's 40 under the slot's 30 at the rail's foot (F16)
+    expect(aside.lastElementChild?.classList.contains('rail-foot')).toBe(true)
+    expect(aside.querySelector('#railTip')).toBeNull()
+    expect(page.querySelector('.app-shell')!.lastElementChild?.id).toBe('railTip')
     expect(page.querySelector('#tabs')!.getAttribute('aria-orientation')).toBe('vertical')
     expect(page.querySelector('.rail-foot > #keyboardTools > #keyboardHelp')).not.toBeNull()
     expect(page.querySelector('.rail-foot > #gear')).not.toBeNull()

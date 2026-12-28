@@ -20,10 +20,10 @@ const LOST: Record<'surface' | 'card' | 'held' | 'switch' | 'offline', string[]>
     '.stalled-fold',
     '.card-context', '.connect-confirm', '.ma-json-text', '.mac-approval', '.rs-confirm', '.rs-made', '.sp-appr', '.sp-ask',
     '.sp-transcript-box', '.structured-code',
-    '.launch-dialog', '.lb-panel', '.relay-panel', '.mission-panel', '.mission-detail-panel', '.search-results', '.dash-ribbon-tip',
+    '.launch-dialog', '.lb-panel', '.relay-panel', '.mission-panel', '.mission-detail-panel', '.launcher', '.dash-ribbon-tip',
     '.keyboard-status', '.selection-copy-status', '.link-open-status', '.guide-sheet',
-    // release 2: the archived popover and the rail's name tip, one fixed float each at every width (R9, R14)
-    '.closed-projects-popover', '.rail-tip',
+    // release 2: the rail's name tip, a fixed float at every width (R9); release 4: the launcher above (K4)
+    '.rail-tip',
   ],
   // the open ask: its ring shows on any `:focus`, a mouse press too, so its edge steps aside on any focus, and
   // sits outside the box, where the pinned head (sticky, opaque) cannot paint over its top line
@@ -100,6 +100,12 @@ describe('what lost its edge', () => {
 })
 
 describe('the forced block', () => {
+  // release 4 (K4): the chosen row and tile are a fill, which forced colours paint as Canvas, so each takes a
+  // Highlight edge; the leave question's buttons take the system's button edge
+  it('edges the launcher\'s chosen row and tile in Highlight, and its leave buttons as buttons', () => {
+    expect(rule(forced, ':where(.launcher [role="option"][aria-selected="true"]):not(:focus-visible)')).toBe('outline: 2px solid Highlight !important; outline-offset: -2px !important;')
+    expect(rule(forced, ':where(.launcher-leave button):not(:focus-visible)')).toBe(OUTLINE('ButtonBorder'))
+  })
   it('colours focus Highlight', () => expect(rule(forced, ':where(:focus-visible, .floating-search:focus-within, .find-field:focus-within)')).toBe('outline-color: Highlight !important;'))
   it('names the narrow layout\'s container only inside the width query, and nests no block in the forced one', () => {
     expect(rule(topLevel(css), '.app-shell')).not.toMatch(/container:/)

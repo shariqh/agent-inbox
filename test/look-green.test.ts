@@ -138,6 +138,8 @@ const GREEN_MARKS = [
   '.step-mark[data-state="done"]', '.step-mark[data-state="progress"]',
   '.structured-code-status[data-state="success"]::before',
   ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="done"]', ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="progress"]',
+  // release 4 (T3): the launcher's plan tile draws a plan's steps in the plan bar's colours
+  '.tile-pic-steps > i[data-state="done"]', '.tile-pic-steps > i[data-state="progress"]',
 ]
 
 describe('green only in marks, and every move listed (S20, P15)', () => {

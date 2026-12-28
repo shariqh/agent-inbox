@@ -60,7 +60,8 @@ describe('the Find stylesheet block', () => {
     }
   })
 
-  it('hides the top bar’s search where Find stands in for it', () => {
-    expect(block).toMatch(/#topbar \.floating-search\[hidden\]\s*\{\s*display:\s*none/)
+  // release 4 (L3): Command-K opens the launcher on Find too, so the top bar's control shows there
+  it('the top bar’s control shows on Find', () => {
+    expect(block).not.toMatch(/#topbar \.floating-search\[hidden\]/)
   })
 })

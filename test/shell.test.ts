@@ -42,7 +42,8 @@ describe('shell markup', () => {
   it('dims the app chrome behind Settings without motion', () => {
     expect(js).toContain("document.body.classList.toggle('settings-open', id === 'setup')")
     expect(css).toContain('body.settings-open #rail')
-    expect(css).toContain('body.settings-open .floating-search')
+    // release 4 (L7): the top bar's button leaves the dim, since Command-K opens the launcher over Settings
+    expect(css).not.toContain('body.settings-open .floating-search')
     expect(css).not.toMatch(/settings-open[^}]*transition/)
   })
 
@@ -439,17 +440,15 @@ describe('closed projects (issue #32)', () => {
 
 describe('closed-project css (issue #32)', () => {
   it('ships the fold, the row actions and the peek banner', () => {
-    // release 2: the fold and its reopen arrow go; Archived is a trigger and a popover (R14)
-    for (const rule of ['.rail-close', '.closed-banner', '.rail-row', '.closed-projects-popover']) {
+    // release 2: the fold and its reopen arrow go; Archived is a trigger (R14), and release 4 opens the
+    // archived projects in the launcher (C10), so the popover's rules go
+    for (const rule of ['.rail-close', '.closed-banner', '.rail-row']) {
       expect(css, rule).toContain(rule)
     }
+    expect(css).not.toContain('.closed-projects-popover')
   })
 
-  it('the archived popover\'s rules live BEFORE the single @media block, the same at every width (R14)', () => {
-    const media = css.indexOf('@media (max-width: 1279px)')
-    expect(css.indexOf('.closed-projects-popover {')).toBeGreaterThan(-1)
-    expect(css.indexOf('.closed-projects-popover {')).toBeLessThan(media)
-    expect(css.indexOf('.closed-projects-popover', media)).toBe(-1)
+  it('keeps no sidebar project disclosure (R14)', () => {
     expect(css).not.toContain('.sidebar-shell .project-disclosure')
   })
 })

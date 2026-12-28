@@ -351,6 +351,18 @@ describe('Enter opens Settings where the setting is', () => {
   })
 })
 
+describe('Guide rows found through a section', () => {
+  it('a Guide row found through a section past its first three lists that section first', async () => {
+    await boot('this')
+    await searchFor('Macs')
+    expect(subOf('guide:macs')).toBe('Guide · Let your other Macs use this Inbox, Use another Mac’s Inbox, Remove or test a paired Mac')
+    await escape()
+    // the row's sub-line cuts at its end: the section that matched comes first, where it is never cut
+    await searchFor('Update')
+    expect(subOf('guide:macs')).toBe('Guide · Update the other Mac, Let your other Macs use this Inbox, Use another Mac’s Inbox')
+  })
+})
+
 describe('the other views', () => {
   it('the other Mac\'s view: three groups, opened here, and the Settings row says This Mac’s Settings', async () => {
     const askMain = vi.fn(async () => ({ ok: true }))

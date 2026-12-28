@@ -2568,6 +2568,16 @@ function launcherRecent(entries) {
 const LAUNCHER_IDLE = { groups: [], findCount: 0, busy: false, status: '', tiles: [], recent: [] }
 
 // What the launcher draws for `query` (launcher-panel.js `model`)
+// A Guide row's sub-line names three of its sections and is cut at its end: the sections the query names come first,
+// so the reason a row is listed is never the part cut off
+function guideSubFor(entry, q) {
+  if (entry.kind !== 'Guide' || entry.keywords.length === 0) return entry
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  const named = (heading) => words.every((word) => heading.toLowerCase().includes(word))
+  const order = [...entry.keywords.filter(named), ...entry.keywords.filter((heading) => !named(heading))]
+  return { ...entry, sub: `Guide · ${order.slice(0, 3).join(', ')}` }
+}
+
 function launcherModel(query, group) {
   // before the first payload: nothing to read yet, the list waits
   if (!lastData) return { ...LAUNCHER_IDLE, busy: true }
@@ -2593,7 +2603,10 @@ function launcherModel(query, group) {
   // page keeps only its guest rows, as launcherEntries does
   const actions = actionEntries(actionContext())
   const more = [...settingsEntries(), ...actions]
-  const listed = launcherGroups(q, { entries: [...entries, ...(viewKind() === 'guest' ? more.filter((entry) => entry.guest) : more)], records, findCount: 0 })
+  const listed = launcherGroups(q, {
+    entries: [...entries.map((entry) => guideSubFor(entry, q)), ...(viewKind() === 'guest' ? more.filter((entry) => entry.guest) : more)],
+    records, findCount: 0,
+  })
   const chatMatched = listed.groups.some((g) => g.kind === 'Chat')
   const findCount = records.length || chatMatched ? findCountFor(q) : 0
   const shown = listed.groups.flatMap((g) => g.items)

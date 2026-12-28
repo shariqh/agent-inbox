@@ -470,6 +470,8 @@ export function createLauncherPanel({ documentRef, model, choose, requestHistory
     if (!restoreFocus) return
     const target = way && way.isConnected && !way.closest('[inert]') ? way : doc.getElementById('search')
     target?.focus({ preventScroll: true })
+    // a way back that is connected but not drawn (a [hidden] section, display none) refuses focus: #search takes it
+    if (target === way && doc.activeElement !== way) doc.getElementById('search')?.focus({ preventScroll: true })
   }
 
   /** The foot's own content again, and the question's promise settled. */

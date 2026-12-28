@@ -155,6 +155,21 @@ describe('the launcher panel', () => {
     expect(document.activeElement).not.toBe(inner)
   })
 
+  it('a way back that cannot take focus falls back to #search', () => {
+    const { panel } = make()
+    const section = document.createElement('section')
+    const inner = document.createElement('button')
+    section.append(inner)
+    document.body.prepend(section)
+    inner.focus()
+    panel.open()
+    // a browser refuses focus to an element that is not drawn (a [hidden] section, display none); jsdom draws nothing
+    section.hidden = true
+    inner.focus = () => {}
+    panel.close()
+    expect(document.activeElement!.id).toBe('search')
+  })
+
   it('a backdrop press closes it; a press inside does not', () => {
     const { panel } = make()
     const open = () => {

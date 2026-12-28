@@ -645,6 +645,78 @@ describe('an action and its target (C11)', () => {
   })
 })
 
+// C65: an Action row listed only because the typed words match its target's title (its sub-line) is listed at most
+// twice a target, the first two of the table this viewer may run; one its own name matches is always listed
+describe('a target\'s title lists two of its actions (C65)', () => {
+  const askTitles = () => [...document.querySelectorAll<HTMLElement>('#searchResults [data-launcher-kind="Ask"] [role="option"]')]
+    .map((o) => o.querySelector('.search-result-main')?.textContent ?? '')
+
+  it('an ask\'s title lists the ask and the first two of its actions', async () => {
+    const { db, soil } = seed()
+    await bootApp(db)
+    await openAsk(soil)
+    await searchFor('Which soil')
+    expect(askTitles()).toEqual([SOIL])
+    expect(optionIds('Action')).toEqual(['action:act-01', 'action:act-02'])
+    for (const id of optionIds('Action')) expect(subOf(id), id).toBe(`Action · ${SOIL}`)
+  })
+
+  it('an action\'s own name still lists it on the ask', async () => {
+    const { db, soil } = seed()
+    await bootApp(db)
+    await openAsk(soil)
+    await searchFor('tomorrow')
+    expect(optionIds('Action')).toEqual(['action:act-06'])
+    expect(subOf('action:act-06')).toBe(`Action · ${SOIL}`)
+  })
+
+  it('a word in both an action\'s name and the ask\'s title keeps the name\'s match', async () => {
+    const d = freshDb()
+    dbs.push(d)
+    const ask = insertItem(d, { project: 'garden', stream: 'main', agent: 'copilot', kind: 'question', title: 'Tomorrow or next week for the beans?' })
+    await bootApp(d)
+    await openAsk(ask)
+    await searchFor('tomorrow')
+    // Tomorrow by its own name, then the first two through the title; Next week, matched only through it, is not listed
+    expect(optionIds('Action')).toEqual(['action:act-06', 'action:act-01', 'action:act-02'])
+  })
+
+  it('a guest gets the first two a guest may run', async () => {
+    const { db, soil } = seed()
+    await bootGuest(db)
+    await openAsk(soil)
+    await searchFor('Which soil')
+    expect(askTitles()).toEqual([SOIL])
+    const listed = optionIds('Action')
+    expect(listed).toEqual(['action:act-03', 'action:act-14'])
+    for (const id of listed) expect(ACTIONS.find((r) => r.id === id.split(':')[1])!.guest, id).toBe(true)
+  })
+
+  it('the other Mac\'s view gets the first two it may run', async () => {
+    otherMac()
+    const { db, soil } = seed()
+    await bootApp(db)
+    await openAsk(soil)
+    await searchFor('Which soil')
+    expect(askTitles()).toEqual([SOIL])
+    expect(optionIds('Action')).toEqual(['action:act-01', 'action:act-02'])
+  })
+
+  it('a plan\'s title lists the first two of its actions', async () => {
+    const { db } = seed()
+    await bootApp(db)
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    click(document.querySelector('#boards details.board[data-card-id] > summary'))
+    await settle()
+    document.querySelector<HTMLElement>('#boards details.board[data-card-id] > summary')!.focus()
+    await searchFor('Spring planting')
+    expect(optionIds('Action')).toEqual(['action:act-25', 'action:act-27'])
+    for (const id of optionIds('Action')) expect(subOf(id), id).toBe('Action · Spring planting')
+  })
+
+})
+
 describe('Settings and the app (C13, C14)', () => {
   it('connect and add actions only open Settings', async () => {
     updatesBridge('current')

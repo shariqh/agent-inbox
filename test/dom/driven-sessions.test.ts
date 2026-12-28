@@ -1720,3 +1720,61 @@ describe('session cards for launches (#454, #412)', () => {
     expect(document.querySelector('#dashboard .ah-note')?.textContent).toBe('Starting and approving sessions works only in Agent Inbox’s own window.')
   })
 })
+
+// Release 4 (L9): the launcher asks before leaving a launch dialog. It closes the dialog through
+// closeDialog(), which keeps the typed task for next time, and runs nothing while starting() holds.
+describe('the launcher\'s seams', () => {
+  async function seams() {
+    const api = launchBridge()
+    const { createLaunchUi } = await import('../../public/launch-ui.js')
+    const ui = createLaunchUi({
+      allOn: vi.fn(() => false),
+      fetchJson: vi.fn(async () => []),
+      postJSON: vi.fn(async () => ({})),
+      activity: vi.fn(() => []),
+      launches: vi.fn(() => null),
+      rel: vi.fn(() => ''),
+      sendTo: vi.fn(),
+      changed: vi.fn(),
+      settled: vi.fn(async () => {}),
+      forgotten: vi.fn(),
+      started: vi.fn(),
+      showLaunch: vi.fn(),
+      openChats: vi.fn(),
+      pending: vi.fn(async (action: () => Promise<unknown>) => action()),
+    })
+    await ui.refresh()
+    return { api, ui }
+  }
+  const launchDialog = () => document.querySelector<HTMLDialogElement>('dialog.launch-dialog')
+  const task = () => launchDialog()!.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')!
+
+  it('closeDialog keeps the typed draft', async () => {
+    const { ui } = await seams()
+    await ui.openNewSession()
+    type(task(), 'plant the beans')
+    expect(ui.drafts()).toEqual([['new', 'plant the beans']])
+    ui.closeDialog()
+    expect(launchDialog()).toBeNull()
+    expect(ui.drafts()).toEqual([])
+    await ui.openNewSession()
+    expect(task().value).toBe('plant the beans')
+  })
+
+  it('starting is true only while a start runs', async () => {
+    const { api, ui } = await seams()
+    let finish: (value: { ok: boolean; launch: string }) => void = () => {}
+    api.start.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    api.chooseFolder.mockResolvedValueOnce({ ok: true, folder: '/work/garden', project: 'garden', repository: true })
+    expect(ui.starting()).toBe(false)
+    await ui.openNewSession()
+    type(task(), 'plant the beans')
+    launchDialog()!.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+    expect(api.start).toHaveBeenCalledWith(expect.objectContaining({ root: '/work/garden', prompt: 'plant the beans' }))
+    expect(ui.starting()).toBe(true)
+    finish({ ok: true, launch: LAUNCH })
+    await settle()
+    expect(ui.starting()).toBe(false)
+  })
+})

@@ -53,6 +53,8 @@ export interface ChatsViewDeps {
 export interface ChatsView {
   opened(): void
   list(): Chat[] | null
+  /** Release 4 (C4): one passive, quiet, uncounted read when nothing is listed and none is in flight; undefined otherwise. */
+  readOnce(): Promise<void> | undefined
   tool(): 'all' | 'claude' | 'copilot'
   failed(): boolean
   loading(): boolean

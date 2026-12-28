@@ -598,7 +598,7 @@ describe('Settings and the app (C13, C14)', () => {
   /** The agents block of a desktop app whose Setup can install, with Claude Code and Copilot on `version`'s runtime. */
   async function bootAgents(version: string) {
     const release = releaseRuntime('2.0.0')
-    for (const host of ['claude', 'copilot']) release.register(host, version === '2.0.0' ? release.install() : release.installVersion(version))
+    for (const host of ['claude', 'copilot'] as const) release.register(host, version === '2.0.0' ? release.install() : release.installVersion(version))
     const install = vi.fn(async (target: unknown) => ({ ok: true, exitCode: 0, target: String(target), timedOut: false, output: '' }))
     Object.defineProperty(window, 'agentInboxSetup', { configurable: true, value: { available: async () => true, install } })
     const { db } = seed()

@@ -38,8 +38,12 @@ function seed() {
   return db
 }
 
-/** The other Mac's page: the hub view's bridge, as electron/remote-preload.cjs exposes it. */
-function otherMac() {
+/**
+ * The other Mac's page: the hub view's bridge, as electron/remote-preload.cjs exposes it. `openSettings`, when
+ * given, is main's answer to "bring This Mac's Settings forward" (public/this-mac-settings.js): one that says yes
+ * leaves this page's Settings closed, so a row that should open this page's own Settings must never ask it.
+ */
+function otherMac(openSettings?: () => Promise<unknown>) {
   Object.defineProperty(window, 'agentInboxDesk', {
     configurable: true,
     value: {
@@ -47,6 +51,7 @@ function otherMac() {
       connection: vi.fn(async () => ({ mode: 'hub', label: 'studio', state: 'online', version: '3.3.1' })),
       onConnection: vi.fn(() => () => {}),
       retry: vi.fn(async () => ({ ok: false })),
+      ...(openSettings ? { openSettings } : {}),
     },
   })
 }
@@ -59,7 +64,7 @@ const GROUPS: Record<View, string[]> = {
 }
 const viewEntries = (view: View) => SETTINGS_INDEX.filter((entry) => GROUPS[view].includes(entry.group))
 
-async function boot(view: View): Promise<void> {
+async function boot(view: View, openSettings?: () => Promise<unknown>): Promise<void> {
   if (view === 'this') {
     updatesBridge('current')
     deskBridge()
@@ -69,7 +74,7 @@ async function boot(view: View): Promise<void> {
     return
   }
   if (view === 'other') {
-    otherMac()
+    otherMac(openSettings)
     await bootApp(seed())
     return
   }
@@ -79,7 +84,7 @@ async function boot(view: View): Promise<void> {
     scope: ['garden'],
     guestOf: () => ({ login: 'owner@example.com', name: null, projects: ['garden'], agents: [] }),
   })
-  otherMac()
+  otherMac(openSettings)
   await bootApp(d, { interceptFetch: async (input, init) => await viewer.request(String(input), init) })
 }
 
@@ -293,7 +298,8 @@ describe('Enter opens Settings where the setting is', () => {
 
 describe('the other views', () => {
   it('the other Mac\'s view: three groups, opened here, and the Settings row says This Mac’s Settings', async () => {
-    await boot('other')
+    const askMain = vi.fn(async () => ({ ok: true }))
+    await boot('other', askMain)
     for (const label of ['Check now', 'Terminal for sessions']) {
       await searchFor(label)
       expect(optionIds('Setting'), label).toEqual([])
@@ -304,12 +310,27 @@ describe('the other views', () => {
     expect(setup().hidden).toBe(false)
     const radios = [...document.querySelectorAll<HTMLInputElement>('#setup .sort-settings input[type="radio"]')]
     expect(document.activeElement).toBe(radios.find((radio) => radio.checked))
+    // this page's own Settings: This Mac's main was never asked for its own
+    expect(askMain).not.toHaveBeenCalled()
     await searchFor('Settings')
     expect(subOf('go:setup')).toBe('This Mac’s Settings')
   })
 
+  it('the other Mac\'s view: a Settings group row opens this page\'s Settings at its heading', async () => {
+    const askMain = vi.fn(async () => ({ ok: true }))
+    await boot('other', askMain)
+    expect(setup().hidden).toBe(true)
+    await searchFor('Inbox')
+    chooseNow('group:inbox')
+    await settle()
+    expect(setup().hidden).toBe(false)
+    expect(document.activeElement?.id).toBe('settings-heading-inbox')
+    expect(askMain).not.toHaveBeenCalled()
+  })
+
   it('a guest: General and Inbox, no Google Drive', async () => {
-    await boot('guest')
+    const askMain = vi.fn(async () => ({ ok: true }))
+    await boot('guest', askMain)
     expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
     await searchFor('Google Drive')
     expect(optionIds('Settings group')).not.toContain('group:drive')
@@ -319,6 +340,7 @@ describe('the other views', () => {
     chooseNow('setting:inbox.later')
     await settle()
     expect(setup().hidden).toBe(false)
+    expect(askMain).not.toHaveBeenCalled()
     await searchFor('Settings')
     expect(subOf('go:setup')).toBe('This Mac’s Settings')
   })

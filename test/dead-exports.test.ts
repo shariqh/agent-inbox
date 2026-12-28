@@ -57,8 +57,6 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:adoptChatRequests', 'session-start and prompt-submit move a resumed chat’s requests to its new session (PR 3, spec §3.8)'],
   ['store.ts:listRequests', 'GET /api/requests serves it (PR 4, spec §3.7)'],
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
-  ['palette.js:paletteResults', 'release 4: rewritten in pull request 2 as the action table'],
-  ['palette.js:actionEntries', 'release 4 pull request 2: public/app.js calls it (task E1)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is
@@ -86,7 +84,6 @@ const ENTRY_POINTS = new Map<string, string>([
 // a destructuring require, `const { … } = require('…')`, so the wiring must use that form, or the
 // stale-entry check never fires.
 const NOT_YET_WIRED = new Map<string, string>([
-  ['public/palette.js', 'release 4 pull request 2 rewrites it as the action table and public/app.js imports it again'],
 ])
 
 // electron/*.cjs is read as a CONSUMER only, never scanned for exports: it

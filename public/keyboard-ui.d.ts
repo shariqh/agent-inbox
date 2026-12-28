@@ -13,6 +13,8 @@ export function createKeyboardUI(options: KeyboardUIOptions): {
   close(): void
   /** Hides the key caps and clears a pending G (release 4: the launcher opens). */
   closeHints(): void
+  /** Shows the key caps as F does when they are not showing; nothing when they are (release 4: Show keys). */
+  showHints(): void
 }
 /** Scroll `target` into view through the scrolling ancestors inside `scope` only. */
 export function revealControl(target: Element, scope: Element): void

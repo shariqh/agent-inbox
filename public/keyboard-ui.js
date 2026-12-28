@@ -439,5 +439,9 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
       hints.close()
       clearGo()
     },
+    // release 4: the launcher's Show keys row shows the key caps as F does, and never hides them
+    showHints: () => {
+      if (!hints.isActive()) toggleHints()
+    },
   }
 }

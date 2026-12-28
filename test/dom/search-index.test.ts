@@ -412,8 +412,9 @@ describe('workspace search index', () => {
 
     await searchFor('covered')
 
+    // the ask in front lends its title to its actions' sub-line ("Action · Covered open item"), so they are found too
     expect([...results().querySelectorAll<HTMLElement>('[role="group"]')].map((group) => group.dataset['launcherKind']).sort())
-      .toEqual(['Archived plan', 'Ask', 'Finished', 'Note', 'Plan'])
+      .toEqual(['Action', 'Archived plan', 'Ask', 'Finished', 'Note', 'Plan'])
   })
 
   it('closes on a press outside the launcher, and ⌘K opens it again empty (release 4)', async () => {

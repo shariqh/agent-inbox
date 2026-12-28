@@ -35,6 +35,7 @@ import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLin
 import { RELEASED_ONLY, runtimesAction, runtimesNote } from '/runtimes.js'
 import { groupsForView, renderSettingsGroups } from '/settings-groups.js'
 import { SETTINGS_INDEX, folded, resolve as resolveSetting } from '/settings-index.js'
+import { ACTIONS, actionEntries } from '/palette.js'
 import { GUIDE_PAGES } from '/guide-pages.js'
 import { guideLink, installGuideSheet, logsView, toldView } from '/guide-sheet.js'
 import { paintFold, segmentedRow, switchRow } from '/settings-rows.js'
@@ -2350,6 +2351,9 @@ function viewKind() {
 
 function openLauncher({ group } = {}) {
   if (!launcherPanel || launcherPanel.isOpen()) return
+  // C11: what the actions act on is read now, before focus moves into the launcher; kept after it closes, since a
+  // chosen row runs after the close
+  launcherTargets = captureActionTargets()
   keyboardUI?.closeHints()
   railTip?.hide()
   // C4: chats are read only on entering Find; with none read yet, one quiet read that counts nothing, never from
@@ -2585,9 +2589,11 @@ function launcherModel(query, group) {
     const here = launcherRecordHere(result.targetId)
     return here ? [launcherRecordEntry(here.entity, { archived: result.section === 'archived' || here.archived, result })] : []
   })
-  // pull request 2's rows: the Settings groups and settings of this view's Settings, listed only for a typed query
-  const more = settingsEntries()
-  const listed = launcherGroups(q, { entries: [...entries, ...more], records, findCount: 0 })
+  // pull request 2's rows (Settings groups, settings, actions, Mac rows), listed only for a typed query; a guest's
+  // page keeps only its guest rows, as launcherEntries does
+  const actions = actionEntries(actionContext())
+  const more = [...settingsEntries(), ...actions]
+  const listed = launcherGroups(q, { entries: [...entries, ...(viewKind() === 'guest' ? more.filter((entry) => entry.guest) : more)], records, findCount: 0 })
   const chatMatched = listed.groups.some((g) => g.kind === 'Chat')
   const findCount = records.length || chatMatched ? findCountFor(q) : 0
   const shown = listed.groups.flatMap((g) => g.items)
@@ -2617,6 +2623,10 @@ function launcherTargetHere(choice) {
       return railDrawn.open.some((e) => e.key === action.name)
     case 'peek':
       return railDrawn.closed.some((e) => e.key === action.name)
+    case 'action':
+    case 'agent':
+    case 'mac':
+      return actionStillThere(action)
     default:
       return true
   }
@@ -2695,6 +2705,271 @@ function openFindChat(key) {
 function landOnProject(name, { archived = false } = {}) {
   focusProjectFallback(name, { preferArchived: archived })
   railTip?.hide()
+}
+
+// ── actions (release 4, pull request 2): public/palette.js is the table; the page finds each action's target and
+// control here. C11: the targets are read when the launcher opens (`launcherTargets`), ids and titles only, never
+// elements, since a poll rebuilds every row; an action is listed only while its target and its control are on the
+// page, and it presses that control or calls what today's key calls, so it makes no write of its own.
+let launcherTargets = null
+
+// an open item of the page's data by its id
+const openItemOf = (id) => (lastData && id ? allItems(lastData.g).find((item) => item.id === id && item.status === 'open') ?? null : null)
+
+// ruling 8: the ask keyTargetItem names, else the Needs-you row it would pick (a plan's row there), else the ask
+// focused in the session panel; ruling 9: an unsent response, the visible page; then the plan, the session, the
+// chat and the agent card in front
+function captureActionTargets() {
+  const active = document.activeElement
+  const askOf = (item) => ({
+    id: item.id, title: item.title ?? null, item: true, launch: isLaunchAskItem(item),
+    options: othersApproval(people(), item) ? [] : optionOrder(item.options).slice(0, 4).map((o) => o.label),
+  })
+  let ask = null
+  const target = keyTargetItem()
+  const rowEl = target?.kind === 'item' ? null : keyTargetRowEl()
+  const panelAsk = active instanceof Element ? active.closest('#dashFocus [data-panel-ask]') : null
+  if (target?.kind === 'item') ask = askOf(target.item)
+  else if (rowEl) ask = { id: rowEl.dataset.cardId, title: rowEl.querySelector('.nrow-title')?.textContent ?? null, item: false, launch: false, options: [] }
+  else if (panelAsk) {
+    const item = lastData ? allItems(lastData.g).find((candidate) => candidate.id === panelAsk.dataset.panelAsk) : null
+    if (item) ask = askOf(item)
+  }
+  const t = { ask, unsent: null, plan: null, page: { title: null }, session: null, chat: null, card: null }
+  const recovery = (active instanceof Element ? active.closest('[data-recovery-line]') : null)
+    ?? (ask ? actionScopes('ask', t).map((scope) => scope.querySelector('[data-recovery-line]')).find(Boolean) : null)
+  if (recovery) t.unsent = { id: recovery.dataset.recoveryLine, title: 'unsent response' }
+  const planId = (active instanceof Element ? active.closest('#boards details.board[data-card-id]')?.dataset.cardId : null) ?? missionBoardId
+  const plan = planId ? (lastData?.boards ?? []).find((board) => board.id === planId) : null
+  if (plan) t.plan = { id: plan.id, title: plan.title ?? null }
+  if (focusSession) {
+    const doing = (lastData?.activity ?? []).find((row) => row.session === focusSession)?.doing
+    const title = typeof doing === 'string' && doing.trim() && doing.trim() !== 'open' ? doing.trim() : null
+    t.session = { id: focusSession, title }
+  }
+  const chatRow = (active instanceof Element ? active.closest('#findList > [data-find-key^="chat:"]') : null)
+    ?? [...document.querySelectorAll('#findList > [data-find-key^="chat:"]')].find((el) => findOpen.has(el.dataset.findKey))
+  if (chatRow) {
+    const id = chatRow.dataset.findKey.slice('chat:'.length)
+    const chat = (chatsView.list() ?? []).find((candidate) => `${candidate.tool}:${candidate.id}` === id)
+    t.chat = { id, title: chat ? titleView(chat).text : null }
+  }
+  const card = meshAgentPage?.current() ?? null
+  if (card) t.card = { id: card.key, title: card.name }
+  return t
+}
+
+// where a target's controls are, each only while it is drawn and not under a [hidden] element
+function actionScopes(target, t) {
+  const id = t[target]?.id
+  const one = (selector) => document.querySelector(selector)
+  let scopes = []
+  switch (target) {
+    case 'ask':
+      scopes = [needsYouRowEl(id), one(`#dashFocus [data-panel-ask="${CSS.escape(id)}"]`)]
+      break
+    case 'unsent':
+      scopes = [one(`[data-recovery-line="${CSS.escape(id)}"]`)]
+      break
+    case 'plan':
+      scopes = [one(`#boards details.board[data-card-id="${CSS.escape(id)}"]`)]
+      break
+    case 'page':
+      scopes = [...document.querySelectorAll('main > .panel:not([hidden])')]
+      break
+    case 'session': {
+      // the panel's key is a session id or launch:<id>; its card is the card agents-home drew for it
+      const cardId = agentsHome.cardFor(id)?.id ?? null
+      scopes = [focusSession === id ? document.getElementById('dashFocus') : null, cardId ? one(`[data-session-card="${CSS.escape(cardId)}"]`) : null]
+      break
+    }
+    case 'chat':
+      scopes = [one(`#findList > [data-find-key="${CSS.escape(`chat:${id}`)}"]`)]
+      break
+    case 'card':
+      scopes = [meshAgentPage?.current()?.key === id ? document.getElementById('cards') : null]
+      break
+  }
+  if (target !== 'page' && !id) return []
+  return scopes.filter((el) => el instanceof HTMLElement && !el.closest('[hidden]'))
+}
+
+// a press or focus row's control: the first match in its target's scopes, with its text, enabled and not hidden
+function findActionControl(row, t) {
+  const { selector, text } = row.run
+  for (const scope of actionScopes(row.target, t)) {
+    for (const el of scope.querySelectorAll(selector)) {
+      if (el.disabled || el.closest('[hidden]')) continue
+      if (text !== undefined && (el.textContent ?? '').trim() !== text) continue
+      return el
+    }
+  }
+  return null
+}
+
+// What Settings would show for `entry` without opening it (Settings is drawn while closed): `control` drawn under
+// its `within`, with its text, hidden by nothing but #setup itself, and its block not switched off
+function settingDrawn(entry, control = entry.selector) {
+  const within = document.querySelector(entry.within)
+  if (!within) return false
+  if (entry.off !== undefined && (within.matches(entry.off) || within.querySelector(entry.off))) return false
+  return [...within.querySelectorAll(control)].some((el) =>
+    (entry.text === undefined || (el.textContent ?? '').trim() === entry.text) && el.closest('[hidden]:not(#setup)') === null)
+}
+
+const viewGroups = () => groupsForView({ local: hubMode.local(), guest: guestHub() }).map((group) => group.id)
+const canStartSession = () => {
+  const control = launchUi?.newSession()
+  return Boolean(control && !control.disabled)
+}
+
+// whether a probed row's control is drawn now (palette.js PROBED)
+function actionDrawn(row, t, groups) {
+  const run = row.run
+  switch (run.type) {
+    case 'press':
+    case 'focus':
+      return findActionControl(row, t) !== null
+    case 'pref':
+      return document.querySelector(`${run.within} input`) !== null
+    case 'setting': {
+      const entry = SETTINGS_INDEX.find((candidate) => candidate.id === run.id)
+      return Boolean(entry && groups.includes(entry.group) && settingDrawn(entry, run.control))
+    }
+    case 'updates':
+      return groups.includes('updates') && document.getElementById('updates-settings') !== null
+    default:
+      return false
+  }
+}
+
+const checkedValue = (selector) => {
+  const radios = [...document.querySelectorAll(`${selector} input[type="radio"]`)]
+  return radios.length ? radios.find((radio) => radio.checked)?.value ?? null : null
+}
+
+// What actionEntries reads (palette.d.ts ActionContext): the targets still on the page, the projects, agents and
+// Macs on offer, the look choices made, whether sessions can start, and the probed rows whose control is drawn
+function actionContext() {
+  const groups = viewGroups()
+  const t = launcherTargets ?? captureActionTargets()
+  const here = (name) => (t[name] && actionScopes(name, t).length ? t[name] : null)
+  // E, X and the digits need no element: an ask still open in the data is still a target; one answered since is not
+  const askOpen = !t.ask?.item || openItemOf(t.ask.id) !== null
+  const ask = askOpen ? here('ask') ?? (t.ask?.item ? t.ask : null) : null
+  const planBox = document.querySelector('#settings-group-inbox .plan-settings input[type="checkbox"]')
+  const ctx = {
+    view: viewKind(),
+    ask,
+    unsent: here('unsent'),
+    plan: here('plan'),
+    page: here('page'),
+    session: here('session'),
+    chat: here('chat'),
+    card: here('card'),
+    projects: railDrawn.open.map((e) => e.key).filter((name) => name !== 'unknown'),
+    agents: [...(document.getElementById('agentSelect')?.options ?? [])]
+      .map((o) => ({ value: o.value, label: (o.textContent ?? '').trim(), current: o.selected })),
+    macChoices: hubStrip?.choices() ?? [],
+    prefs: {
+      theme: checkedValue('#settings-group-general .theme-picker'),
+      motion: checkedValue('#settings-group-general .motion-settings'),
+      groupPlans: planBox ? planBox.checked : null,
+    },
+    canStart: canStartSession(),
+    drawn: [],
+  }
+  ctx.drawn = ACTIONS.filter((row) => actionDrawn(row, t, groups)).map((row) => row.id)
+  return ctx
+}
+
+// ruling 25 for this pull request's rows: the target, the control, the agent or the Mac is still there
+function actionStillThere(action) {
+  if (action.type === 'agent') {
+    return [...(document.getElementById('agentSelect')?.options ?? [])].some((o) => o.value === action.value && !o.selected)
+  }
+  if (action.type === 'mac') return (hubStrip?.choices() ?? []).some((c) => c.to === action.to && !c.disabled && !c.current)
+  const row = ACTIONS.find((candidate) => candidate.id === action.id)
+  const t = launcherTargets
+  if (!row || !t) return false
+  if (row.run.type === 'intent') return Boolean(t.ask?.item && openItemOf(t.ask.id))
+  if (row.target === 'ask' && t.ask?.item && !openItemOf(t.ask.id)) return false
+  if (row.id === 'act-61') return railDrawn.open.some((e) => e.key === action.name)
+  if (row.target !== null && t[row.target] !== undefined && !(t[row.target] && actionScopes(row.target, t).length)) return false
+  if (['press', 'focus', 'pref', 'setting', 'updates'].includes(row.run.type)) return actionDrawn(row, t, viewGroups())
+  if (row.id === 'act-34') return canStartSession()
+  return true
+}
+
+// A row that moves no focus gives it back where the launcher opened, so a landing never leaves it on body
+function landBack(from) {
+  const active = document.activeElement
+  if (active && active !== document.body) return
+  if (from instanceof HTMLElement && from.isConnected && !from.closest('[inert]')) from.focus({ preventScroll: true })
+}
+
+// Runs an Action row on the targets read when the launcher opened. A control or an ask gone since the check (a
+// close under the launcher, a poll) runs nothing.
+function runAction(action, { from = null } = {}) {
+  const row = ACTIONS.find((candidate) => candidate.id === action.id)
+  const t = launcherTargets
+  if (!row || !t) return
+  const run = row.run
+  switch (run.type) {
+    case 'intent': {
+      // today's runIntent lines, on the captured ask
+      const it = t.ask?.item ? openItemOf(t.ask.id) : null
+      if (!it) return
+      if (run.intent === 'resolve') {
+        if (!isLaunchAskItem(it)) press(it.id, 'resolve', () => act(it.id, 'resolve'))
+      } else if (run.intent === 'dismiss') stageDismiss(it.id)
+      else {
+        const o = optionOrder(it.options)[action.index]
+        if (o && !othersApproval(people(), it)) press(itemPressScope(it), `option:${o.label}`, () => sendOption(it, o.label))
+      }
+      break
+    }
+    case 'press': {
+      const el = findActionControl(row, t)
+      if (!el) return
+      el.click()
+      // a two-step control (Archive) stays armed for the person's second press
+      const active = document.activeElement
+      if ((!active || active === document.body) && el.isConnected) el.focus({ preventScroll: true })
+      break
+    }
+    case 'focus':
+      findActionControl(row, t)?.focus()
+      break
+    case 'pref': {
+      const input = document.querySelector(run.value === true
+        ? `${run.within} input[type="checkbox"]`
+        : `${run.within} input[value="${CSS.escape(String(run.value))}"]`)
+      if (input instanceof HTMLInputElement && !input.checked) input.click()
+      break
+    }
+    case 'setting':
+      // C14: Settings opened at the control, never a press on it
+      void openSettingsAt(run.id)
+      return
+    case 'updates':
+      openUpdates()
+      return
+    case 'new-session':
+      launchUi?.openNewSession()
+      return
+    case 'hints':
+      keyboardUI?.showHints()
+      break
+    case 'help':
+      guideSheet?.contents(from)
+      return
+    case 'archive-project':
+      // as the rail's archive press does
+      void closeProjectAction(action.name, { focusArchived: true })
+      return
+  }
+  landBack(from)
 }
 
 // C12: a Settings group and each setting of the groups this view's Settings draws, every state's (ruling 29)
@@ -2856,6 +3131,23 @@ function runPaletteAction(action, { from = null } = {}) {
     case 'group':
       if (!settingsOpen()) showPanel('setup', { here: !hubMode.local() })
       settingsGroups?.select(action.id, { focus: true })
+      return
+    case 'action':
+      runAction(action, { from })
+      return
+    case 'mac':
+      void hubStrip?.show(action.to)
+      landBack(from)
+      return
+    case 'agent': {
+      // the select's own change path (initAgentSelect), as a person's choice there runs it
+      const select = document.getElementById('agentSelect')
+      if (select) {
+        select.value = action.value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+      landBack(from)
+    }
   }
 }
 
@@ -13830,20 +14122,25 @@ function keyTargetItem() {
     if (data?.r) return { kind: 'row', board: data.b, row: data.r, options: data.r.options }
     return null
   }
+  const id = keyTargetRowEl()?.dataset.cardId
+  if (!id || !lastData) return null
+  const item = allItems(lastData.g).find((candidate) => candidate.id === id)
+  return item ? { kind: 'item', item, options: item.options } : null
+}
+
+// keyTargetItem's queue row outside the deck: actual focus first, then the roving selection, then the open row; null in
+// the deck and while the lanes hold focus. Release 4's launcher reads it for an ask's row that holds no item (ruling 22).
+function keyTargetRowEl() {
+  if (triageDeck) return null
   // Home shows the list and the lanes together (UX pass, slice 2): while focus is in the
   // lanes or the session panel, a key never reaches across to the list's selected ask.
   if (lanesHoldFocus()) return null
   const operable = rowEls()
   const focused = document.activeElement?.closest?.('#needsYouList .nrow[data-card-id]')
-  const focusedId = focused && operable.includes(focused) ? focused.dataset.cardId : null
-  const selectedIsOperable = operable.some((row) => row.dataset.cardId === selectedId)
-  const openIsOperable = operable.some((row) => row.dataset.cardId === openRowId)
-  const id = focusedId
-    ?? (selectedIsOperable ? selectedId : null)
-    ?? (openIsOperable ? openRowId : null)
-  if (!id || !lastData) return null
-  const item = allItems(lastData.g).find((candidate) => candidate.id === id)
-  return item ? { kind: 'item', item, options: item.options } : null
+  if (focused && operable.includes(focused)) return focused
+  return operable.find((row) => row.dataset.cardId === selectedId)
+    ?? operable.find((row) => row.dataset.cardId === openRowId)
+    ?? null
 }
 
 function runIntent(intent) {

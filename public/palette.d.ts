@@ -1,34 +1,4 @@
-export interface PaletteTarget {
-  key: string
-  title: string
-  context: string
-  haystack: string
-  action: { type: 'answer' | 'plan' | 'session'; id: string }
-}
-
-export type PaletteAction = PaletteTarget['action'] | { type: 'command'; fill: string }
-
-export interface PaletteResult {
-  key: string
-  targetId: ''
-  section: 'actions'
-  sectionLabel: 'Actions'
-  kind: string
-  title: string
-  titleRanges: number[]
-  match: null
-  source: null
-  context: string
-  action: PaletteAction
-}
-
-export function paletteResults(
-  query: string,
-  targets: { asks: PaletteTarget[]; plans: PaletteTarget[]; sessions: PaletteTarget[] },
-  searchFn: (haystack: string[], needle: string) => Array<{ index: number; ranges: number[] }> | null,
-): PaletteResult[]
-
-// ── Release 4: the action table ─────────────────────────────────────────────
+import type { Entry } from './launcher.js'
 
 /** What an action acts on; null for an action that needs nothing. */
 export type ActionTarget = null | 'ask' | 'unsent' | 'plan' | 'page' | 'session' | 'chat' | 'card' | 'project' | 'agent' | 'mac'
@@ -104,21 +74,7 @@ export interface ActionContext {
   drawn: string[]
 }
 
-/** A launcher entry from the action table (the members of the launcher's Entry; task E1 swaps it for that type). */
-export interface ActionEntry {
-  id: string
-  kind: 'Action' | 'Mac'
-  title: string
-  sub: string
-  keywords: string[]
-  project: null
-  weak: false
-  keys: string
-  guest: boolean
-  action:
-    | { type: 'action'; id: string; index?: number; name?: string }
-    | { type: 'agent'; value: string }
-    | { type: 'mac'; to: string | null }
-}
+/** A launcher entry from the action table: the launcher's own Entry (kind 'Action' or 'Mac'). */
+export type ActionEntry = Entry
 
 export function actionEntries(ctx: ActionContext): ActionEntry[]

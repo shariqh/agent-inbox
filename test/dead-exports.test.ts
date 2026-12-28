@@ -62,6 +62,7 @@ const ALLOWED = new Map<string, string>([
   ['launcher.js:emptyState', 'release 4: public/app.js calls it (task B1)'],
   ['launcher.js:rememberRecent', 'release 4: public/app.js calls it (task B1)'],
   ['launcher.js:tilePictures', 'release 4: public/app.js calls it (task B1)'],
+  ['launcher-panel.js:createLauncherPanel', 'release 4: public/app.js calls it (task B1)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is
@@ -90,6 +91,7 @@ const ENTRY_POINTS = new Map<string, string>([
 // stale-entry check never fires.
 const NOT_YET_WIRED = new Map<string, string>([
   ['public/launcher.js', 'release 4: public/app.js imports it (task B1)'],
+  ['public/launcher-panel.js', 'release 4: public/app.js imports it (task B1)'],
 ])
 
 // electron/*.cjs is read as a CONSUMER only, never scanned for exports: it

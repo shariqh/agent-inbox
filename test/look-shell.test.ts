@@ -328,6 +328,8 @@ describe('the launcher (release 4: K4, T3)', () => {
     // a row of one line (the Find row) centres its words on the icon: the icon spans the three rows, so a title
     // left in the first would sit at the top
     expectRule(flat, '.search-result:not(:has(.search-result-context, .search-result-match)) .search-result-main', ['grid-row: 1 / -1;'])
+    // Reopen's quiet pill is the chosen row's own grey in dark, so on the chosen row it takes the key caps' raised fill
+    expectRule(flat, '.search-result[aria-selected="true"] .search-result-reopen', ['background: var(--app-hint);', 'box-shadow: var(--app-hint-shadow);'])
     expectRule(flat, '.search-result-main mark, .search-result-match mark', ['background: transparent;', 'color: var(--app-text);', 'font-weight: 700;'])
     expectRule(flat, '.search-result-context, .search-result-match', ['font-size: var(--fs-meta);', 'color: var(--app-text-soft);'])
     expectRule(flat, '.search-result[aria-selected="true"]', ['background: var(--app-launcher-row);', 'box-shadow: var(--app-launcher-row-shadow);'])

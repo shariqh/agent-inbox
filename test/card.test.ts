@@ -290,6 +290,8 @@ describe('firstSentence (L13)', () => {
   })
   it('stops at a line break', () => {
     expect(firstSentence('Line one\nline two. More.')).toBe('Line one')
+    expect(firstSentence('\nSecond line. More.')).toBe('Second line.')
+    expect(firstSentence('Line one\r\nline two')).toBe('Line one')
   })
   it('keeps a mark no space follows, and a text with no sentence end whole', () => {
     expect(firstSentence('v1.2 is out')).toBe('v1.2 is out')

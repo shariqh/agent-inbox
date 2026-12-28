@@ -221,6 +221,37 @@ describe('the launcher panel', () => {
     expect(dialog()).toBeNull()
   })
 
+  it('closing for a landing removes the dialog without close(), whose focus return would come first', () => {
+    const { panel } = make()
+    const close = vi.fn(function (this: HTMLDialogElement) { this.removeAttribute('open') })
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', { value: close, configurable: true, writable: true })
+    try {
+      panel.open()
+      panel.close({ restoreFocus: false })
+      expect(close).not.toHaveBeenCalled()
+      expect(dialog()).toBeNull()
+      panel.open()
+      panel.close()
+      expect(close).toHaveBeenCalledTimes(1)
+      expect(dialog()).toBeNull()
+    } finally {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+    }
+  })
+
+  it('a dialog closed by the browser closes the panel', () => {
+    const { panel } = make()
+    const button = document.createElement('button')
+    document.body.prepend(button)
+    button.focus()
+    panel.open()
+    dialog()!.removeAttribute('open')
+    dialog()!.dispatchEvent(new Event('close'))
+    expect(dialog()).toBeNull()
+    expect(panel.isOpen()).toBe(false)
+    expect(document.activeElement).toBe(button)
+  })
+
   it('typing asks for history at once', () => {
     const { panel, requestHistory } = make()
     panel.open()

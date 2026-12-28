@@ -415,6 +415,12 @@ export function createLauncherPanel({ documentRef, model, choose, requestHistory
       event.preventDefault()
       close()
     })
+    // L1: a close by the browser that skipped cancel (a close watcher) leaves no closed aria-modal node in body; the
+    // panel's own close() queues this event after the node is gone, so it runs nothing then
+    const node = dialog
+    node.addEventListener('close', () => {
+      if (dialog === node) close()
+    })
     dialog.addEventListener('pointerdown', (event) => {
       downOnDialog = event.target === dialog
       // L2: a press on no control (a group label, the status, the field row's icon, the foot's words, the padding)
@@ -459,7 +465,9 @@ export function createLauncherPanel({ documentRef, model, choose, requestHistory
     timer = null
     if (leave) endLeave('stay')
     const node = dialog
-    if (typeof node.close === 'function' && node.open) node.close()
+    // removal alone takes the dialog out of the top layer; close() would first move focus back to where it was
+    // at showModal, before the landing moves it
+    if (restoreFocus && typeof node.close === 'function' && node.open) node.close()
     node.remove()
     dialog = input = results = status = foot = null
     choices = []

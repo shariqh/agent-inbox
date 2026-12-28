@@ -403,6 +403,15 @@ describe('the layout rules', () => {
     expect(css).toMatch(/\.settings-panes::after\s*\{[^}]*height:\s*50vh/)
   })
 
+  it("starts the groups and the index level, a step under the bar: the page's top padding is the index's sticky step", () => {
+    // the first rule is the wide one; the 1279 block and the 899 band set no padding of their own, so the
+    // same step sits above the index row under 900
+    const layouts = [...css.matchAll(/\.settings-layout\s*\{([^}]*)\}/g)].map((m) => m[1]!)
+    expect(layouts[0]).toMatch(/padding-top:\s*var\(--sp-5\);?/)
+    expect(layouts.slice(1).filter((body) => /padding/.test(body))).toEqual([])
+    expect(css).toMatch(/\.settings-side\s*\{[^}]*top:\s*calc\(var\(--top-h\) \+ var\(--hub-strip-h, 0px\) \+ var\(--sp-5\)\)/)
+  })
+
   it("lands a chosen group below the bar with the previous group's foot above the band", () => {
     expect(css).toMatch(/\.settings-group, \.settings-row\s*\{\s*scroll-margin-top:\s*var\(--sp-5\);?\s*\}/)
     expect(css).toMatch(/\.settings-group \+ \.settings-group\s*\{\s*margin-top:\s*var\(--sp-6\);?\s*\}/) // 32 > 24

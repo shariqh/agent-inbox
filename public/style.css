@@ -1819,7 +1819,8 @@ a.link-file-action { text-decoration: none; }
    Guide link, a card of rows and a closed fold. A row is a label and a control; a switch is the app's
    checkbox on the right; a choice of a few is a segmented radio group in the app's selected look.
    Hover and focus change colours and outlines only, never a size or a place. */
-.settings-layout { display: grid; grid-template-columns: 200px minmax(0, 720px); justify-content: center; gap: var(--sp-6); align-items: start; }
+/* the top padding is the index's sticky step under the bar, so at open the groups and the index start level */
+.settings-layout { display: grid; grid-template-columns: 200px minmax(0, 720px); justify-content: center; gap: var(--sp-6); align-items: start; padding-top: var(--sp-5); }
 /* align-self: a stretched column would not stick; the top clears the bar by the groups' scroll margin */
 .settings-side { position: sticky; top: calc(var(--top-h) + var(--hub-strip-h, 0px) + var(--sp-5)); align-self: start; display: flex; flex-direction: column; gap: var(--sp-4); }
 .settings-nav { display: grid; align-content: start; gap: var(--sp-1); }

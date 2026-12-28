@@ -3470,6 +3470,8 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
    height (public/hub-strip.js HUB_STRIP_HEIGHT), and keeps it under the hub's view; every fixed or
    sticky offset below adds it */
 body.hub-strip-bar { --hub-strip-h: 36px; padding-top: var(--hub-strip-h); }
+/* the root reads it too: a custom property inherits down, never up, and html's scroll padding (F1) adds it */
+:root:has(> body.hub-strip-bar) { --hub-strip-h: 36px; }
 /* the rule names span because body carries the same class while the line shows */
 span.hub-reconnecting { color: var(--app-text); font-size: var(--fs-body); font-weight: 600; }
 span.hub-reconnecting::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--sp-1); border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--app-danger); vertical-align: middle; }

@@ -319,6 +319,23 @@ describe('the strip’s place on the page (style.css, which jsdom does not lay o
     expect(rule('.hub-strip')).not.toMatch(/height:/)
   })
 
+  it('gives the root the strip height too, so the window’s scroll padding clears strip and bar (F1)', () => {
+    // a custom property inherits down, never up: html's scroll-padding-top reads --hub-strip-h only
+    // when a rule sets it on the root itself
+    const style = document.createElement('style')
+    style.textContent = css
+    document.head.append(style)
+    const onRoot = () => getComputedStyle(document.documentElement).getPropertyValue('--hub-strip-h').trim()
+    try {
+      expect(onRoot()).toBe('')
+      document.body.classList.add('hub-strip-bar')
+      expect(onRoot()).toBe('36px')
+    } finally {
+      document.body.classList.remove('hub-strip-bar')
+      style.remove()
+    }
+  })
+
   it('moves every fixed or sticky offset down by the strip bar, in All and on This Mac', () => {
     expect(rule('body.hub-strip-bar')).toMatch(/--hub-strip-h: 36px;/)
     // release 2: the rail of marks scrolls inside the fixed rail and is no longer placed from the top (F17)

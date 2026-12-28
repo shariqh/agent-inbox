@@ -1124,6 +1124,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   overscroll-behavior: contain;
   scrollbar-width: thin;
   padding-block: var(--sp-1);
+  scroll-padding-block: var(--sp-1);
 }
 .rail-sep { width: 24px; height: 1px; flex: none; margin: var(--sp-10px) 0; background: var(--app-border); }
 .agent-pick { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: var(--sp-1); margin: 0; padding: 0; border: 0; }

@@ -90,7 +90,8 @@ describe('the rail (R3 to R7, R12, R19)', () => {
   })
 
   it('scrolls #rail with no fade', () => {
-    expectRule(flat, '#rail', ['flex: 1 1 auto;', 'min-height: 0;', 'overflow-y: auto;', 'overscroll-behavior: contain;', 'scrollbar-width: thin;', 'padding-block: var(--sp-1);'])
+    // a mark scrolled into view stops 4 px in from the rail's edge, so its 4 px focus ring stays whole
+    expectRule(flat, '#rail', ['flex: 1 1 auto;', 'min-height: 0;', 'overflow-y: auto;', 'overscroll-behavior: contain;', 'scrollbar-width: thin;', 'padding-block: var(--sp-1);', 'scroll-padding-block: var(--sp-1);'])
     for (const r of allRules(css).filter((r) => splitSelectors(r.selector).some((s) => /#rail\b/.test(s)))) {
       expect(r.body, r.selector).not.toMatch(/mask-image|gradient/)
     }

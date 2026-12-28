@@ -7513,6 +7513,8 @@ function promoteProjectTab(selector) {
   for (const tab of document.querySelectorAll('#rail .rail-tab')) tab.tabIndex = -1
   target.tabIndex = 0
   target.focus()
+  // focus() does not scroll when the mark already has focus, so the rail is brought back to it
+  target.scrollIntoView?.({ block: 'nearest' })
   return true
 }
 

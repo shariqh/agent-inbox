@@ -366,6 +366,27 @@ describe('keys in the release 2 frame', () => {
     })
   }
 
+  it('G O brings the chosen mark back into view when the rail has scrolled away from it', async () => {
+    const d = seed(FIFTEEN)
+    await bootApp(d)
+    const lastMark = () => document.querySelector<HTMLElement>('#rail .rail-row:last-child .rail-tab')!
+    // a press chooses the mark and leaves focus on it, as a browser does (jsdom moves no focus on a click)
+    click(lastMark())
+    await settle()
+    const last = lastMark()
+    last.focus()
+    expect(last.getAttribute('aria-selected')).toBe('true')
+    // the harness installs its own scrollIntoView as it mounts, so the spy comes after
+    const scrolls: Array<[Element, unknown]> = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, arg?: boolean | ScrollIntoViewOptions) { scrolls.push([this, arg]) })
+    // the mark already has focus, so focus() alone would not scroll the rail back to it
+    press('g')
+    press('o')
+    await settle()
+    expect(document.activeElement).toBe(last)
+    expect(scrolls).toContainEqual([last, { block: 'nearest' }])
+  })
+
   it('Tab order runs rail, Archived, Keys, Settings, the bar, the page and the slot', async () => {
     const d = seed(['garden', 'kitchen', 'orchard'])
     closeProject(d, 'orchard')

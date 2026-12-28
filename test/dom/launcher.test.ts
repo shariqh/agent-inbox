@@ -347,6 +347,23 @@ describe('the launcher on the page', () => {
     expect(document.querySelector('#boards .search-jump-highlight')?.closest<HTMLElement>('[data-row-id]')?.dataset.rowId).toBe(step.id)
   })
 
+  it('an ask found by its project names the project once, in its sub-line, with no evidence line', async () => {
+    const d = freshDb()
+    db = d
+    insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Pick pear 1' })
+    insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Which bed first?', detail: 'The orchard beds or the ones by the gate.' })
+    await bootApp(d)
+    await search('gard')
+    const asks = [...(group('Ask')?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])]
+    const pear = asks.find((o) => o.querySelector('.search-result-main')?.textContent === 'Pick pear 1')
+    expect(pear?.querySelector('.search-result-context')?.textContent).toBe('Ask · garden')
+    expect(pear?.querySelector('.search-result-match')).toBeNull()
+    await search('orchard')
+    const bed = group('Ask')?.querySelector('[role="option"]')
+    // a match the sub-line does not show keeps its evidence line
+    expect(bed?.querySelector('.search-result-match mark')?.textContent?.toLowerCase()).toBe('orchard')
+  })
+
   it('recents remember places, not tiles', async () => {
     db = freshDb()
     insertItem(db, { project: 'garden', ...A, kind: 'question', title: 'Which bed first?' })

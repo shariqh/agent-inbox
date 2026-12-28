@@ -2402,12 +2402,15 @@ function launcherRecordEntry(entity, { archived, result = null }) {
   const kind = label === 'Plan' && archived ? 'Archived plan' : LAUNCHER_RECORD_KINDS[label] ?? label
   const mac = searchMacLabel()?.(entity) ?? null
   const targetId = entity.id
+  const project = displayProject(entity.project)
+  // a match on the project the sub-line already names says it again, so the row shows no evidence line for it
+  const match = result?.match && !(result.match.label === 'Project' && result.match.text === project) ? result.match : null
   return {
     id: `item:${targetId}`, kind, title: result?.title ?? entity.title ?? '',
-    sub: [kind === 'Archived plan' ? kind : label, displayProject(entity.project), mac].filter(Boolean).join(' · '),
+    sub: [kind === 'Archived plan' ? kind : label, project, mac].filter(Boolean).join(' · '),
     keywords: [], project: entity.project ?? null, weak: false, keys: '', guest: true,
     action: { type: 'item', id: targetId, source: result?.source ?? null },
-    titleRanges: result?.titleRanges ?? [], match: result?.match ?? null, later: Boolean(result?.later), targetId,
+    titleRanges: result?.titleRanges ?? [], match, later: Boolean(result?.later), targetId,
     ...(kind === 'Ask' ? { disc: launcherDisc(entity.project) } : {}),
   }
 }

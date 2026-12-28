@@ -484,6 +484,7 @@ describe('the layout rules', () => {
       ['rows only', '<div class="settings-row"></div><label class="settings-row"></label>', false, false],
       ['a block that starts and ends with a row, as Updates in the app', '<section class="updates-settings"><div class="settings-row"></div><div class="settings-row"></div></section>', false, false],
       ['a connected Drive: its account row first, its counts last', '<section class="shared-settings"><p class="shared-intro" hidden></p><div class="shared-body"><div class="settings-row shared-account-row"></div><div class="shared-counts"><p>3 copied</p></div></div><details class="shared-what" hidden></details></section>', false, true],
+      ["the other Mac's connected Drive: its heading and paired line come before the hidden intro", '<section class="shared-settings"><h3>studio’s Inbox</h3><p class="setup-hint">Paired</p><p class="shared-intro" hidden></p><div class="shared-body"><div class="settings-row shared-account-row"></div><div class="shared-counts"><p>3 copied</p></div></div><details class="shared-what" hidden></details></section>', true, true],
     ]
     for (const [name, html, atTop, atFoot] of shapes) {
       const card = document.body.appendChild(document.createElement('div'))

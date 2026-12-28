@@ -1840,8 +1840,9 @@ a.link-file-action { text-decoration: none; }
 .settings-list > p.setup-hint { margin: var(--sp-3) 0; }
 /* A card has no vertical padding, so a first or last block that is not a row (a line, a hint, a heading, a list, a
    button block) takes a row's room at the card's top or foot. A block that starts or ends with a row already has the
-   row's padding, and so does a connected Drive, whose account row comes first under its hidden intro. */
-.settings-list > :first-child:not(.settings-row, :has(> .settings-row:first-child), :has(> .shared-intro[hidden] + .shared-body > .settings-row:first-child)) { margin-top: var(--sp-14px); }
+   row's padding, and so does a connected Drive whose account row starts the section under its hidden intro (the
+   other Mac's Drive starts with its heading). */
+.settings-list > :first-child:not(.settings-row, :has(> .settings-row:first-child), :has(> .shared-intro[hidden]:first-child + .shared-body > .settings-row:first-child)) { margin-top: var(--sp-14px); }
 .settings-list > :last-child:not(.settings-row, :has(> .settings-row:last-child)) { margin-bottom: var(--sp-14px); }
 .settings-group h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-title); }
 .settings-group h4 { margin: 0; font-size: var(--fs-body); }

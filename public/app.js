@@ -2378,9 +2378,13 @@ function settleLauncherFocus(opener) {
 // ruling 24: focus coming back to the Archived trigger or a mark shows no name tip
 function closeLauncher({ restoreFocus = true } = {}) {
   if (!launcherOpen()) return
-  const opener = launcherOpener
   launcherPanel.close({ restoreFocus })
-  if (restoreFocus) settleLauncherFocus(opener)
+}
+
+// WC-3: the panel tells every close, its own included (Escape, Stay, a backdrop press, a browser's close), so each
+// settles the way back and keeps the name tip away the same way
+function launcherClosed({ restoreFocus }) {
+  if (restoreFocus) settleLauncherFocus(launcherOpener)
   else {
     launcherOpener = null
     railTip?.hide()
@@ -2737,7 +2741,9 @@ function runPaletteAction(action) {
 // keyboard-ui's. ⌘K or Ctrl K toggles; / opens outside a field; while the launcher is open every key aimed inside
 // it stops there.
 function initLauncher() {
-  launcherPanel = createLauncherPanel({ documentRef: document, model: launcherModel, choose: chooseLauncherEntry, requestHistory })
+  launcherPanel = createLauncherPanel({
+    documentRef: document, model: launcherModel, choose: chooseLauncherEntry, requestHistory, onClose: launcherClosed,
+  })
   const onClick = (event) => {
     if (event.target instanceof Element && event.target.closest('#search')) openLauncher()
   }
@@ -2751,11 +2757,8 @@ function initLauncher() {
         if (!event.repeat) closeLauncher()
         return
       }
-      const opener = launcherOpener
       launcherPanel.onKey(event)
       event.stopImmediatePropagation()
-      // Escape (or Stay) closed it from inside the panel
-      if (!launcherOpen()) settleLauncherFocus(opener)
       return
     }
     if (isCommandK(event)) {

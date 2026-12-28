@@ -753,6 +753,38 @@ describe.each([1000, 1440])('archived projects at %ipx', (width) => {
     expect(tip.hidden).toBe(true)
   })
 
+  it('a backdrop press gives focus back as Escape does: no name tip, and a rebuilt trigger found again (WC-3)', async () => {
+    const d = open()
+    question(d, 'garden')
+    advanceClock()
+    question(d, 'cellar')
+    closeProject(d, 'cellar')
+    setViewport(width)
+    await bootApp(d)
+    const tip = document.getElementById('railTip')!
+    archivedTrigger()!.focus()
+    click(archivedTrigger())
+    const dialog = document.getElementById('launcher')!
+    dialog.getBoundingClientRect = () => ({ left: 100, top: 100, right: 780, bottom: 500, width: 680, height: 400, x: 100, y: 100, toJSON: () => ({}) })
+    dialog.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))
+    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))
+    expect(document.getElementById('launcher')).toBeNull()
+    expect(document.activeElement).toBe(archivedTrigger())
+    // ruling 24: focus coming back to the trigger shows no tip, whichever way the launcher closed
+    expect(tip.hidden).toBe(true)
+
+    // the trigger rebuilt by a poll while the launcher was open: the backdrop's close finds it again (B1 ruling 10)
+    click(archivedTrigger())
+    const before = archivedTrigger()!
+    before.replaceWith(before.cloneNode(true))
+    const again = document.getElementById('launcher')!
+    again.getBoundingClientRect = dialog.getBoundingClientRect
+    again.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))
+    again.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))
+    expect(document.activeElement).toBe(archivedTrigger())
+    expect(tip.hidden).toBe(true)
+  })
+
   it('a poll during a peek opens no launcher', async () => {
     const d = open()
     question(d, 'garden')

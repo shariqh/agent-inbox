@@ -43,7 +43,7 @@ function splitSub(sub) {
   return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at)]
 }
 
-export function createLauncherPanel({ documentRef, model, choose, requestHistory }) {
+export function createLauncherPanel({ documentRef, model, choose, requestHistory, onClose = null }) {
   const doc = documentRef
   let dialog = null
   let input = null
@@ -475,11 +475,14 @@ export function createLauncherPanel({ documentRef, model, choose, requestHistory
     busy = false
     const way = back
     back = null
-    if (!restoreFocus) return
-    const target = way && way.isConnected && !way.closest('[inert]') ? way : doc.getElementById('search')
-    target?.focus({ preventScroll: true })
-    // a way back that is connected but not drawn (a [hidden] section, display none) refuses focus: #search takes it
-    if (target === way && doc.activeElement !== way) doc.getElementById('search')?.focus({ preventScroll: true })
+    if (restoreFocus) {
+      const target = way && way.isConnected && !way.closest('[inert]') ? way : doc.getElementById('search')
+      target?.focus({ preventScroll: true })
+      // a way back that is connected but not drawn (a [hidden] section, display none) refuses focus: #search takes it
+      if (target === way && doc.activeElement !== way) doc.getElementById('search')?.focus({ preventScroll: true })
+    }
+    // WC-3: every close, the caller's or the panel's own (Escape, Stay, a backdrop press, a browser's close), is told
+    onClose?.({ restoreFocus })
   }
 
   /** The foot's own content again, and the question's promise settled. */

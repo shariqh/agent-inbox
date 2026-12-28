@@ -44,4 +44,6 @@ export function createLauncherPanel(options: {
   model: (query: string, group: LauncherGroup) => LauncherModel
   choose: (choice: LauncherChoice, how: 'enter' | 'alt') => void
   requestHistory: () => void
+  /** Told after every close, the caller's or the panel's own (Escape, Stay, a backdrop press, a browser's close). */
+  onClose?: ((close: { restoreFocus: boolean }) => void) | null
 }): LauncherPanel

@@ -310,6 +310,8 @@ describe('the launcher (release 4: K4, T3)', () => {
     expectRule(flat, '.launcher-field svg', ['width: 22px;', 'height: 22px;'])
     expectRule(flat, '.launcher-field input', ['font-size: var(--fs-field);', 'color: var(--app-text);', 'caret-color: var(--app-text);', 'background: transparent;'])
     expectRule(flat, '.launcher-body', ['overflow-y: auto;', 'min-height: 0;'])
+    // WV-3: a row the arrows choose stops clear of the field row and the foot, with its group's label above it
+    expectRule(flat, '.launcher-body', ['scroll-padding-block: var(--sp-6) var(--sp-2);'])
   })
 
   it('draws every key cap with one rule at the hint size', () => {
@@ -330,6 +332,8 @@ describe('the launcher (release 4: K4, T3)', () => {
     expectRule(flat, '.search-result:not(:has(.search-result-context, .search-result-match)) .search-result-main', ['grid-row: 1 / -1;'])
     // Reopen's quiet pill is the chosen row's own grey in dark, so on the chosen row it takes the key caps' raised fill
     expectRule(flat, '.search-result[aria-selected="true"] .search-result-reopen', ['background: var(--app-hint);', 'box-shadow: var(--app-hint-shadow);'])
+    // WV-4: the chosen rule outranks the pill's own hover, so the chosen row's Reopen has a hover of its own
+    expectRule(flat, '.search-result[aria-selected="true"] .search-result-reopen:hover', ['border-color: var(--app-edge);'])
     expectRule(flat, '.search-result-main mark, .search-result-match mark', ['background: transparent;', 'color: var(--app-text);', 'font-weight: 700;'])
     expectRule(flat, '.search-result-context, .search-result-match', ['font-size: var(--fs-meta);', 'color: var(--app-text-soft);'])
     expectRule(flat, '.search-result[aria-selected="true"]', ['background: var(--app-launcher-row);', 'box-shadow: var(--app-launcher-row-shadow);'])
@@ -339,8 +343,13 @@ describe('the launcher (release 4: K4, T3)', () => {
   it('lays the four tiles in a row, 137 px tall, the chosen one white and lifted 3 px', () => {
     expectRule(flat, '.launcher-tiles', ['display: grid;', 'grid-template-columns: repeat(4, minmax(0, 1fr));', 'gap: var(--sp-2);'])
     expectRule(flat, '.launcher-tile', ['height: 137px;', 'border-radius: var(--radius-tile);', 'background: var(--app-launcher-tile);', 'box-shadow: var(--app-launcher-tile-shadow);'])
-    // the plan's step chips end where a tile's key caps begin: a gap keeps the last chip off the first cap
+    // a gap keeps a tile's words off its key caps' column
     expectRule(flat, '.launcher-tile', ['column-gap: var(--sp-2);'])
+    // WV-1: the key caps take the top row, where the mockup draws a tile's icon, so the picture below spans the tile
+    expectRule(flat, '.launcher-tile', [
+      'grid-template-rows: var(--sp-5) auto minmax(0, 1fr) auto auto;',
+      'grid-template-areas: ". keys" "pic pic" ". ." "title title" "sub sub";',
+    ])
     expectRule(flat, '.launcher-tile[aria-selected="true"]', ['background: var(--app-launcher-chosen);', 'box-shadow: var(--app-launcher-chosen-shadow);', 'transform: translateY(-3px);'])
     expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-title', ['color: var(--app-launcher-chosen-ink);'])
     expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-sub', ['color: var(--app-launcher-chosen-sub);'])

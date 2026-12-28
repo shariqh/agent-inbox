@@ -1355,6 +1355,8 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   overscroll-behavior: contain;
   padding: var(--sp-1) var(--sp-2) var(--sp-2);
   border-top: 1px solid var(--app-line2);
+  /* a row the arrows choose stops clear of the field row and the foot, its group's label still above it */
+  scroll-padding-block: var(--sp-6) var(--sp-2);
 }
 .launcher-body > [data-updating="true"] { pointer-events: none; }
 /* the Do next tiles: four across, the chosen one white and lifted (white in dark too) */
@@ -1369,8 +1371,9 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   height: 137px;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: "pic keys" ". ." "title title" "sub sub";
+  /* the key caps take the top row, where the mockup draws a tile's icon, so the picture spans the tile below them */
+  grid-template-rows: var(--sp-5) auto minmax(0, 1fr) auto auto;
+  grid-template-areas: ". keys" "pic pic" ". ." "title title" "sub sub";
   column-gap: var(--sp-2);
   padding: var(--sp-14px);
   border-radius: var(--radius-tile);
@@ -1495,6 +1498,8 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .search-result-reopen:hover { background: var(--app-quiet-hover); }
 /* on the chosen row the quiet pill is the row's own grey in dark, so it takes the key caps' raised fill */
 .search-result[aria-selected="true"] .search-result-reopen { background: var(--app-hint); box-shadow: var(--app-hint-shadow); }
+/* the chosen rule outranks the pill's own hover, and the pointer chooses the row first: its hover is an edge */
+.search-result[aria-selected="true"] .search-result-reopen:hover { border-color: var(--app-edge); }
 .search-result-find { margin-top: var(--sp-1); }
 /* nothing found: one line in ink2 (the tiles' wrapper shares the class and keeps no padding) */
 .launcher-empty:not(:has(.launcher-tiles)) { padding: var(--sp-6) var(--sp-4); color: var(--app-muted); font-size: var(--fs-body); }

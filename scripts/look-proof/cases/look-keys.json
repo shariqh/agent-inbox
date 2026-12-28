@@ -16,7 +16,7 @@
   "steps": [
     { "do": "key", "key": "g" },
     { "do": "key", "key": "d" },
-    { "do": "see", "selector": "#dashboard:not([hidden])" },
+    { "do": "see", "selector": "#dashboard:focus" },
     { "do": "key", "key": "g" },
     { "do": "key", "key": "i" },
     { "do": "see", "selector": "#needsYouList :focus" },

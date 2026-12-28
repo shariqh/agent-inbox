@@ -644,7 +644,8 @@ Lines in `TODAY`: 0.
 ### look-keys
 
 The keys in the new frame, in all three views, with the mesh on and an ask in garden. The case
-presses `G` and each destination key and sees where it lands: `D` Home, `I` an ask in Needs you,
+presses `G` and each destination key and sees where it lands: `D` Home, focused (Home shows from the
+start, so only its focus proves the key), `I` an ask in Needs you,
 focused, `P` Plans, `F` Find's field, focused (Escape leaves it), `N`, `H` and `C` Find with its
 Notes, All or Chats chip pressed (a guest has no chats, so `C` leaves a guest on All, with no Chats
 chip), `M` Agent cards and `S` Settings in this-mac only, `A` the agent

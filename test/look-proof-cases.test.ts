@@ -1532,6 +1532,14 @@ describe('the rail and keys cases (release 2)', () => {
     expect(c.seed[0]).toEqual({ op: 'mesh' })
   })
 
+  it('look-keys sees Home focused after G D: Home shows from the start, so only the focus proves the key', () => {
+    for (const view of ['this-mac', 'other-mac', 'guest'] as const) {
+      const steps = stepsFor(at('look-keys'), view) as Array<Loose & { key?: string; selector?: string }>
+      const d = steps.findIndex((s, i) => s.key === 'd' && steps[i - 1]?.key === 'g')
+      expect(steps[d + 1], view).toEqual({ do: 'see', selector: '#dashboard:focus' })
+    }
+  })
+
   it('look-keys sees Chats after G C for the owner, and All with no Chats chip for a guest, who has no chats', () => {
     const sees = (view: 'this-mac' | 'other-mac' | 'guest') => {
       const steps = stepsFor(at('look-keys'), view) as Array<Loose & { key?: string; selector?: string }>

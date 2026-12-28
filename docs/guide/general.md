@@ -24,12 +24,22 @@ General controls how Agent Inbox looks and a few app-wide settings.
 2. Read the shortcuts in the panel that opens, and press Escape to close it.
 3. Press F on any page to see the key for each control on the current screen. **Show keys on this screen** in the panel does the same.
 
+## Go to or do anything
+
+1. Press **Go to or do anything** at the top of the window, or press Command-K or Control-K. Outside a text box, the slash key works too. A panel opens with the cursor in its field.
+2. With nothing typed, the panel shows four tiles: **Answer the next ask**, **See what agents do**, **Open a plan** and **Find something old**. When no ask is waiting, the first says **Nothing to answer**. Press the left and right arrows to move between tiles, and Enter to open one.
+3. Type a name to find a project, plan, session, ask, guide page or setting. Press the down and up arrows to choose a row and Enter to open it. When asks, plans, notes or chats match, the last row, such as All 7 results in Find, opens Find with your words across every project. Archived projects are listed too: Enter shows one, Command-Enter reopens it, and the Archived icon in the left rail opens the panel on them.
+4. To change a setting, type its name, such as **Appearance**, and press Enter. Settings opens at that control and highlights it for a moment.
+5. To act on an ask, open it on Home, press Command-K and type what to do, such as **Dismiss** or **Snooze 4h**. Enter does it to that ask. An action is listed only while its control is on the page.
+6. Press Escape, or Command-K again, to close the panel. Focus goes back to where you were.
+
 ## What you should see
 
-Each choice takes effect at once and is saved for next time. The Keyboard shortcuts panel groups shortcuts, starting with the ones to learn first.
+Each choice takes effect at once and is saved for next time. The Keyboard shortcuts panel groups shortcuts, starting with the ones to learn first. The launcher lists matches as you type and closes when you choose a row or press Escape.
 
 ## If something’s off
 
 - A choice does not stick. The bar at the top says the setting was not saved. Try again, and if it keeps happening, restart Agent Inbox.
 - The text is too small to read. Open the View menu and choose **Zoom In** until it is comfortable.
 - A shortcut does nothing while you are typing. Letters stay yours in a text box, so click outside it first.
+- An action you expect is missing from the launcher. Open the ask or page it belongs to first, then try again.

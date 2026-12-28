@@ -626,8 +626,9 @@ Lines in `TODAY`: 0.
 
 The rail with fifteen projects, in this-mac and other-mac: a session in each of garden, kitchen,
 orchard, cellar, porch, workshop, cottage, barn, dairy, field, hall, larder, meadow, shed and
-terrace (the first six take the six colours, the rest stone), an ask in cellar, and attic, archived
-after its session. The case counts fifteen marks and two of two characters, cellar's `ce` and
+terrace, an ask in cellar, and attic, archived after its session. Colours go by first sight in the
+rail's A to Z order, so barn, cellar, cottage, dairy, field and garden take the six colours and the
+other nine are stone; both two-character marks are coloured. The case counts fifteen marks and two of two characters, cellar's `ce` and
 cottage's `co` (R19), and measures the page at rest (`rail`). It presses the first mark, so a mark
 holds focus, scrolls the rail to its end with a real wheel, and holds the last mark and the Archived
 trigger still while an ask arrives in workshop and the page polls twice: the rebuild hands focus back
@@ -635,7 +636,8 @@ to the first mark without scrolling the rail to it (R12). It then shows the keys
 scrolled rail (`keys`), where each mark's code sits at its bottom right, off its letter, and a mark
 cut to less than half at the rail's top has none (Y6), and leaves them with Escape. It presses the
 last mark and sees it chosen and focused (`last`, measured over the whole page), then presses the
-Archived trigger and sees attic in its popover (`archived`, measured alone). It lists the archive cross as an overlap exception, as look-rail-few does.
+Archived trigger and sees attic in its popover (`archived`, measured alone). It lists the archive
+cross as an overlap exception, as look-rail-few does.
 
 - **Contrast, clipping and overlaps**: nothing, in either view.
 
@@ -660,10 +662,12 @@ Lines in `TODAY`: 0.
 
 What a person looks at in the pictures of these three cases, by eye at the gate: the key tiles on
 the rail's places, Keys and Settings, and F's codes (Y3, Y6); the name tip beside its mark; the
-two-character marks in both themes, coloured and stone (R19); the rail's scrollbar; the focus ring
+two-character marks in both themes (R19; look-rail-many draws both in colour, so a stone one is
+checked by hand); the rail's scrollbar; the focus ring
 on the first and the fifteenth mark, the Archived trigger, Keys and Settings (R12); the Archived
-popover beside its trigger, clear of the bottom slot; at 1000x700, a long project name in the chip
-and a long agent name in the agent menu, each cut with an ellipsis, and the page title whole (T2); a
+popover beside its trigger, clear of the bottom slot; at 1000x700 and at 1280x800 (where the empty
+notices cell takes half the bar), a long project name in the chip and a long agent name in the agent
+menu, each cut with an ellipsis, and the page title whole (T2); a
 page scrolled to its end, its last row clear of the bottom slot (F1); items 8, 13 and 15 below; the
 desk at 1000x700 (F10); widths under 900, where the bar takes two rows and the rail stays (F7, F8);
 the guest's title (T11); fifteen marks for a guest (P4); and the All view and the strip (P10, item

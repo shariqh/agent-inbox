@@ -133,10 +133,13 @@ describe('shell css', () => {
   // not responsive and sits before this one (test/motion-css.test.ts pins it).
   // The look's forced-colours block (the Settings switch, test/look-ink.test.ts pins it) is not
   // responsive either, and sits before it too, with the one block that draws the search fields'
-  // clear cross while forced colours are off.
+  // clear cross while forced colours are off. Release 2 nests one query inside the EOF block: the root's
+  // --top-h under 900 px (F1), which no container query can set, as the root is never a container's
+  // descendant (C38 item 13). It is still the one width block at EOF.
   it('has exactly one responsive @media rule, appended at EOF', () => {
     const mediaRules = css.match(/@media\s*\([^)]*\)\s*\{/g) ?? []
-    expect(mediaRules.filter((rule) => !/prefers-reduced-motion|forced-colors/.test(rule))).toEqual(['@media (max-width: 1279px) {'])
+    expect(mediaRules.filter((rule) => !/prefers-reduced-motion|forced-colors/.test(rule))).toEqual(['@media (max-width: 1279px) {', '@media (max-width: 899px) {'])
+    expect(css.indexOf('@media (max-width: 899px)')).toBeGreaterThan(css.indexOf('@media (max-width: 1279px)'))
     expect(mediaRules.filter((rule) => /prefers-reduced-motion/.test(rule)).length).toBe(1)
     expect(mediaRules.filter((rule) => /forced-colors/.test(rule))).toEqual(['@media (forced-colors: none) {', '@media (forced-colors: active) {'])
     expect(css.search(/@media\s*\(forced-colors/)).toBeLessThan(css.indexOf('@media (max-width: 1279px)'))

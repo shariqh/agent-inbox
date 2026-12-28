@@ -2957,7 +2957,7 @@ function runAction(action, { from = null } = {}) {
       break
     }
     case 'setting':
-      // C14: Settings opened at the control, never a press on it
+      // C11, C13: Settings opened at the control, never a press on it
       void openSettingsAt(run.id)
       return
     case 'updates':

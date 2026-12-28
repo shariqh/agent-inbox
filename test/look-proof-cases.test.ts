@@ -1699,6 +1699,9 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
     expect(by(OPTION)).toEqual([['see', null, ['guest']]])
     expect(by(NOTE)).toEqual([['see', null, null]])
     expect(by(LATER)).toEqual([['see', null, null]])
+    // the pins read each view's steps whatever their size, so a step kept to one size would pass them while running
+    // in half the combinations: no step of the case is kept to a size
+    expect(flat(raw).filter((s) => 'sizes' in s).map(label)).toEqual([])
   })
 
   it('uses only real input: a key, a type or a press opens, chooses and closes, never a script', () => {

@@ -218,7 +218,7 @@ describe('the action table (release 4)', () => {
   })
 
   it('target actions need a target', () => {
-    const TARGETED = ['ask', 'unsent', 'plan', 'session', 'chat', 'card', 'project', 'agent', 'mac']
+    const TARGETED = ['ask', 'unsent', 'plan', 'page', 'session', 'chat', 'card', 'project', 'agent', 'mac']
     const bare = actionEntries(ctx({ drawn: ALL_IDS }))
     for (const entry of bare) expect(TARGETED.includes(row(actOf(entry)).target as string), entry.id).toBe(false)
 

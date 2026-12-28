@@ -40,6 +40,14 @@ describe('stripProblems (release 5, P2)', () => {
     expect(stripProblems(r)).toEqual([])
     expect(stripProblems({ ...clean(), more: { hidden: false, text: '+1 working' } })).toEqual(['strip-more shows with no item hidden'])
   })
+  it('names a count that differs from the working items', () => {
+    expect(stripProblems({ ...clean(), count: '2' })).toEqual(['the strip says 2 working, but it holds 1 working items'])
+  })
+  it('names an "asking you" mark on an item that is not asking', () => {
+    const r = clean()
+    r.items[0]!.mark = true
+    expect(stripProblems(r)).toEqual(['strip item g1 shows "asking you" but is not asking'])
+  })
 })
 
 describe('readback', () => {
@@ -62,5 +70,18 @@ describe('readback', () => {
       sessions: ['g1'], launches: [], count: '1', more: { hidden: true, text: '' },
       items: [{ key: 'g1', asking: false, working: true, hidden: false, mark: false }],
     })
+  })
+
+  it('readStrip reads the launches route only while a launch item is drawn', async () => {
+    document.body.innerHTML = '<footer id="agentSlot"><button id="sessionsIndicator"><span class="si-k">1</span></button>'
+      + '<div class="strip-items"><button class="ag" data-strip-session="launch:x" data-asking="false" data-working="true"><span class="ask-mark" hidden>asking you</span></button></div>'
+      + '<button class="strip-more" hidden></button></footer>'
+    const fetch = vi.fn(async (url: string) =>
+      new Response(JSON.stringify(url === '/api/launches' ? [{ id: 'x' }] : [{ session: 'g1' }])))
+    const read = await readStrip({ document, fetch } as never, '#agentSlot')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(String(fetch.mock.calls[1]![0])).toBe('/api/launches')
+    expect(read?.launches).toEqual(['launch:x'])
+    expect(stripProblems(read!)).toEqual([])
   })
 })

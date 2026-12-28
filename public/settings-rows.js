@@ -78,16 +78,23 @@ export function paintFold(fold, entries, documentRef) {
   const ids = entries.map((entry) => entry.id).join('\n')
   if (foldIds.get(fold) === ids) return
   foldIds.set(fold, ids)
-  const summary = make(documentRef, 'summary')
-  const mark = make(documentRef, 'span', 'settings-fold-mark')
-  mark.setAttribute('aria-hidden', 'true')
+  // the summary is kept across rebuilds: it is the fold's one focusable part, and a new one would drop the keyboard
+  let summary = fold.querySelector(':scope > summary')
+  if (!summary) {
+    summary = make(documentRef, 'summary')
+    const mark = make(documentRef, 'span', 'settings-fold-mark')
+    mark.setAttribute('aria-hidden', 'true')
+    summary.append(mark)
+    fold.prepend(summary)
+  }
   const count = entries.length
-  summary.append(mark, count === 1 ? '1 more that shows in other states' : `${count} more that show in other states`)
+  summary.replaceChildren(summary.querySelector('.settings-fold-mark'), count === 1 ? '1 more that shows in other states' : `${count} more that show in other states`)
   const rows = entries.map((entry) => {
     const row = make(documentRef, 'div', 'settings-fold-row')
     row.dataset.setting = entry.id
     row.append(make(documentRef, 'span', '', entry.label), make(documentRef, 'span', 'settings-fold-when', `Shows when: ${entry.when}`))
     return row
   })
-  fold.replaceChildren(summary, ...rows)
+  for (const row of fold.querySelectorAll(':scope > .settings-fold-row')) row.remove()
+  fold.append(...rows)
 }

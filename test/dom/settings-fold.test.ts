@@ -77,6 +77,22 @@ describe('paintFold', () => {
     expect([...fold.attributes].map((a) => a.name).sort()).toEqual(['class', 'open'])
   })
 
+  it('keeps its summary, and the keyboard on it, when its list changes (WC-2)', () => {
+    paintFold(fold, [relayOff, relayKey], document)
+    const summary = fold.querySelector<HTMLElement>('summary')!
+    summary.focus()
+    expect(document.activeElement).toBe(summary)
+    paintFold(fold, [relayKey], document)
+    expect(fold.querySelector('summary')).toBe(summary)
+    expect(document.activeElement).toBe(summary)
+    expect([summary.textContent, summary.querySelectorAll('.settings-fold-mark').length]).toEqual(['1 more that shows in other states', 1])
+    expect(fold.firstElementChild).toBe(summary)
+    expect(rows().map((r) => r.dataset.setting)).toEqual(['macs.relay-key'])
+    paintFold(fold, [relayOff, relayKey, driveMine], document)
+    expect([fold.querySelector('summary'), document.activeElement, summary.textContent]).toEqual([summary, summary, '3 more that show in other states'])
+    expect(rows().map((r) => r.dataset.setting)).toEqual(['macs.relay-turn-off', 'macs.relay-key', 'drive.mine'])
+  })
+
   it('rebuilds after it was hidden and shown again with the same list', () => {
     paintFold(fold, [relayOff], document)
     paintFold(fold, [], document)

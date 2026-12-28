@@ -1279,7 +1279,9 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 #topbar:has(#searchResults:not([hidden])) { z-index: 45; }
 /* The bar's three cells (T2): the title group, the field and the notices. Long names are cut on one line. */
 .top-title { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: var(--sp-3); }
-.page-heading { display: flex; flex: 0 1 auto; min-width: 0; align-items: baseline; gap: var(--sp-2); }
+/* The title gives way last: it never shrinks with the chip and the menu, and a long one (an agent's name)
+   is cut at half the cell (T2). */
+.page-heading { display: flex; flex: 0 0 auto; max-width: 50%; min-width: 0; align-items: baseline; gap: var(--sp-2); }
 .page-kicker {
   display: block;
   flex: none;

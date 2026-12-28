@@ -1,7 +1,8 @@
 // Release 4 (T2): the launcher's agents picture draws one lane per working session from laneStretches. Pure: the
 // spans, the sessions, the activity row and now go in; solid and quiet stretches in epoch ms come out.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { laneStretches } from '../public/timeline.js'
+import { WINDOW_MS, buildLane, childIsRunning, claimEnds, graceMs, laneStretches, solidSegments } from '../public/timeline.js'
 
 const DAY = '2026-03-04'
 const at = (hm: string): number => Date.parse(`${DAY}T${hm.length === 5 ? `${hm}:00` : hm}Z`)
@@ -135,5 +136,95 @@ describe('laneStretches', () => {
     const before = structuredClone({ spans, sessions, row })
     expect(() => laneStretches({ spans, sessions, row, nowMs })).not.toThrow()
     expect({ spans, sessions, row }).toEqual(before)
+  })
+})
+
+describe('claimEnds: one solid rule for pills, the session header and charts (release 5, L2)', () => {
+  const s1 = (active: string, more: Partial<SpanIn> = {}) => span({ session: 's1', agent: 'claude-code', started: '14:12', active, ...more })
+
+  it('ends a closed claim solid at its last sign of life, with a tail to its end', () => {
+    expect(claimEnds(s1('14:44', { ended: '14:48' }), { nowMs })).toEqual({ startMs: at('14:12'), solidEndMs: at('14:44'), tailEndMs: at('14:48'), live: false, held: false })
+  })
+  it('keeps a silence under the grace solid: 2 minutes for Claude Code', () => {
+    expect(claimEnds(s1('14:46', { ended: '14:48' }), { nowMs })!.solidEndMs).toBe(at('14:48'))
+  })
+  it("ends an open claim at now, live, and its own row's tool use raises the last sign", () => {
+    const open = span({ session: 's1', agent: 'claude-code', started: '14:52', active: '14:56' })
+    expect(claimEnds(open, { nowMs })).toEqual({ startMs: at('14:52'), solidEndMs: at('14:56'), tailEndMs: nowMs, live: true, held: false })
+    expect(claimEnds(open, { nowMs, row: { session: 's1', host_tool_at: iso('14:58') } })!.solidEndMs).toBe(nowMs)
+    expect(claimEnds(open, { nowMs, row: { session: 'x9', host_tool_at: iso('14:59') } })!.solidEndMs).toBe(at('14:56'))
+  })
+  it("holds a claim solid to now while its row's claim_until is after now (L12)", () => {
+    const open = span({ session: 's1', agent: 'claude-code', started: '14:20', active: '14:40' })
+    expect(claimEnds(open, { nowMs, row: { session: 's1', claim_until: iso('15:30') } })).toEqual({ startMs: at('14:20'), solidEndMs: nowMs, tailEndMs: nowMs, live: true, held: true })
+  })
+  it('gives OpenCode 10 minutes of grace', () => {
+    expect(claimEnds(span({ session: 'o1', agent: 'opencode', started: '14:20', active: '14:51' }), { nowMs })!.solidEndMs).toBe(nowMs)
+    expect(claimEnds(span({ session: 'o1', agent: 'opencode', started: '14:20', active: '14:49' }), { nowMs })!.solidEndMs).toBe(at('14:49'))
+  })
+  it("ends an unlisted session's open claim 30 minutes after its last sign, never live", () => {
+    expect(claimEnds(span({ session: 'g', agent: 'claude-code', started: '14:00', active: '14:10' }), { nowMs, listed: false }))
+      .toEqual({ startMs: at('14:00'), solidEndMs: at('14:10'), tailEndMs: at('14:40'), live: false, held: false })
+    expect(claimEnds(span({ session: 'g', agent: 'claude-code', started: '14:00', active: '14:45' }), { nowMs, listed: false })!.tailEndMs).toBe(nowMs)
+  })
+  it('reads effective_ended_at as the end', () => {
+    expect(claimEnds(span({ session: 's2', agent: 'copilot', started: '13:50', active: '14:20', effective: '14:50' }), { nowMs })!.tailEndMs).toBe(at('14:50'))
+  })
+  it('gives each tool its grace', () => {
+    expect([graceMs('claude-code'), graceMs('copilot'), graceMs('opencode'), graceMs('something')]).toEqual([180_000, 180_000, 600_000, 600_000])
+    expect(WINDOW_MS).toBe(1_800_000)
+  })
+})
+
+describe('solidSegments', () => {
+  it('is the solid piece, unclipped, or nothing', () => {
+    expect(solidSegments(span({ session: 's1', agent: 'claude-code', started: '13:00', active: '14:44', ended: '14:48' }), { nowMs })).toEqual([{ from: at('13:00'), to: at('14:44') }])
+    expect(solidSegments(span({ session: 's1', agent: 'claude-code', started: '14:50', active: '14:50', ended: '14:58' }), { nowMs })).toEqual([])
+  })
+})
+
+describe('childIsRunning (release 5, parity with src/store.ts)', () => {
+  it("uses the server's words, character for character", () => {
+    const words = (path: string) => /const CHILD_OVER = (\/.+\/i)/.exec(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))![1]
+    expect(words('public/timeline.js')).toBe(words('src/store.ts'))
+  })
+  it('reads a helper as running unless its state starts with an ending word', () => {
+    const c = (state?: string) => childIsRunning({ name: 'reader', doing: 'Reading', ...(state === undefined ? {} : { state }) })
+    expect([c(), c(''), c('working'), c('doneish'), c('  Done: all four'), c('FAILED')]).toEqual([true, true, true, true, false, false])
+  })
+})
+
+describe('buildLane: the sweep (release 5)', () => {
+  const cc = (session: string, started: string, active: string, ended: string | null = null) => span({ session, agent: 'claude-code', started, active, ended })
+  const shape = (pills: ReturnType<typeof buildLane>) => pills.map((p) => [p.key, p.from, p.solidTo, p.to])
+
+  it('lets the later claim win a solid overlap: A, B, A', () => {
+    const a = cc('s1', '14:30', '14:55', '14:55')
+    const b = cc('s1', '14:40', '14:45', '14:45')
+    expect(shape(buildLane([a, b], { nowMs }))).toEqual([
+      [`s1@${iso('14:30')}:0`, at('14:30'), at('14:40'), at('14:40')],
+      [`s1@${iso('14:40')}:0`, at('14:40'), at('14:45'), at('14:45')],
+      [`s1@${iso('14:30')}:1`, at('14:45'), at('14:55'), at('14:55')],
+    ])
+  })
+  it('lets solid beat a tail', () => {
+    const a = cc('s1', '14:20', '14:30', '14:50')
+    const b = cc('s1', '14:35', '14:45', '14:45')
+    expect(shape(buildLane([a, b], { nowMs }))).toEqual([
+      [`s1@${iso('14:20')}:0`, at('14:30'), at('14:30'), at('14:35')],
+      [`s1@${iso('14:35')}:0`, at('14:35'), at('14:45'), at('14:45')],
+      [`s1@${iso('14:20')}:1`, at('14:45'), at('14:45'), at('14:50')],
+    ])
+  })
+  it('clips to the window and marks a pill cut', () => {
+    const [p] = buildLane([cc('s1', '14:00', '14:40', '14:40')], { nowMs })
+    expect([p!.from, p!.solidTo, p!.to, p!.cut, p!.claimStart, p!.claimEnd]).toEqual([at('14:30'), at('14:40'), at('14:40'), true, at('14:00'), at('14:40')])
+  })
+  it('drops a tail under 60 seconds left in the window (L2)', () => {
+    expect(buildLane([cc('s1', '13:50', '14:00', '14:30:30')], { nowMs })).toEqual([])
+  })
+  it('marks the open claim live and held as claimEnds says', () => {
+    const pills = buildLane([cc('s1', '14:52', '14:56')], { nowMs, rows: [{ session: 's1', claim_until: iso('15:30') }] })
+    expect(pills.map((p) => [p.solidTo, p.to, p.live, p.held, p.doing])).toEqual([[nowMs, nowMs, true, true, 'Pick pears']])
   })
 })

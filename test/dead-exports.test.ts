@@ -58,6 +58,9 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:listRequests', 'GET /api/requests serves it (PR 4, spec §3.7)'],
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
   ['sessions.js:stripModel', 'release 5: public/app.js renderAgentStrip calls it (task B4)'],
+  ['timeline.js:childIsRunning', 'release 5 PR 2: timeline.js buildTimeline (task L-B)'],
+  ['timeline.js:buildLane', 'release 5 PR 2: timeline.js buildTimeline (task L-B)'],
+  ['timeline.js:solidSegments', 'release 5 PR 2: dash-tokens.js agentTimeSeries (task F-C)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is
@@ -274,7 +277,8 @@ describe('public/*.js and src/*.ts have no dead exports', () => {
     expect(analysis.dead).not.toContain('store.ts:insertItem')
     // ALLOWED's entries count here too; the shared project's PR 3 added six built ahead of their consumers,
     // and its task 3.3 wired three of them
-    expect(analysis.dead.length).toBeLessThan(14)
+    // release 5 PR 2 builds its picture ahead of app.js; C2 puts the cap back
+    expect(analysis.dead.length).toBeLessThan(18)
   })
 
   it('every export has a consumer that ships — an import or a call, not a word match', () => {

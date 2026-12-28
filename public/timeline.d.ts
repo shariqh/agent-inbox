@@ -38,6 +38,61 @@ export interface Stretch {
   span: Span
 }
 
+/** A claim's ends by the one solid rule (release 5, L2), in epoch ms. */
+export interface ClaimEnds {
+  startMs: number
+  solidEndMs: number
+  tailEndMs: number
+  live: boolean
+  held: boolean
+}
+
+/** One pill of a lane (release 5). `from`, `solidTo` and `to` are clipped to the window; the claim times are not. */
+export interface Pill {
+  /** `${claim}:${n}`, n counting the claim's pills from 0. */
+  key: string
+  claim: string
+  session: string
+  agent: string
+  doing: string
+  from: number
+  solidTo: number
+  to: number
+  claimStart: number
+  claimEnd: number
+  claimSolidEnd: number
+  live: boolean
+  held: boolean
+  cut: boolean
+}
+
+export interface ClaimContext {
+  nowMs: number
+  row?: ActivityRow | null
+  /** False for a session no longer listed: its open claim is never live. Default true. */
+  listed?: boolean
+}
+
+/** The timeline's window, 30 minutes in ms. */
+export const WINDOW_MS: number
+
+/** 3 minutes for Claude Code and Copilot, 10 for any other agent. */
+export function graceMs(agent: string | null | undefined): number
+
+/** The server's rule: running unless `state` starts with an ending word. */
+export function childIsRunning(child: { name?: string; doing?: string | null; state?: string | null } | null | undefined): boolean
+
+/** Null when `started_at` does not parse. */
+export function claimEnds(span: Span, ctx: ClaimContext): ClaimEnds | null
+
+/** The claim's solid piece, unclipped, or nothing. */
+export function solidSegments(span: Span, ctx: ClaimContext): Array<{ from: number; to: number }>
+
+export function buildLane(
+  spans: readonly Span[],
+  opts: { nowMs: number; windowMs?: number; rows?: readonly ActivityRow[]; listed?: (session: string) => boolean },
+): Pill[]
+
 export function laneStretches(input: {
   spans: readonly Span[] | null | undefined
   sessions: Iterable<string>

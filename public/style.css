@@ -1208,6 +1208,9 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   border-color: var(--app-border);
   background: var(--app-inset);
 }
+/* A row's count follows its name: the mark's corner placement (.rail-badge) has no mark here, and
+   would put every row's count at the popover's own corner */
+.closed-project-peek .rail-badge { position: static; flex: none; }
 .closed-project-name {
   min-width: 0;
   flex: 1;

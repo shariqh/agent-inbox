@@ -168,6 +168,15 @@ describe('surfaces over the frame (F15, F16, R9, R14)', () => {
     expect(rule(narrow, '.closed-projects-trigger')).toBe('')
   })
 
+  it('keeps each archived row\'s count on its own row', () => {
+    // .rail-badge is absolute at a mark's corner (R7), and no popover row is positioned, so without
+    // this every row's count would land at the fixed popover's own corner, one over another
+    expect(rule(flat, '.closed-project-peek')).not.toMatch(/(?:^|;)\s*position:/)
+    expectRule(flat, '.closed-project-peek .rail-badge', ['position: static;'])
+    // the count keeps the grey ink and the 11 px of every rail count
+    expect(rule(flat, '.closed-project-peek .rail-badge')).not.toMatch(/(?:^|;)\s*(?:color|font-size|background):/)
+  })
+
   it('draws the tip as a small float that takes no pointer', () => {
     expectRule(flat, '.rail-tip', ['position: fixed;', 'display: flex;', 'gap: var(--sp-2);', 'border-radius: var(--radius-small);', 'background: var(--app-surface);',
       'box-shadow: var(--app-float-sm), var(--app-rim);', 'font-size: var(--fs-meta);', 'white-space: nowrap;', 'pointer-events: none;'])

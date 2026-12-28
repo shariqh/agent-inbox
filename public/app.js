@@ -2668,6 +2668,13 @@ function openFindChat(key) {
   document.querySelector(`#findList > [data-find-key="${CSS.escape(`chat:${key}`)}"] > .find-row-main`)?.focus({ preventScroll: true })
 }
 
+// WC-2: a Project row lands on its mark and an Archived row on the Archived trigger, as the chip's clear does, so a
+// keyboard landing never leaves focus on body; the name tip stays away (ruling 24)
+function landOnProject(name, { archived = false } = {}) {
+  focusProjectFallback(name, { preferArchived: archived })
+  railTip?.hide()
+}
+
 // A chosen row's action, which is data (public/launcher.js Action)
 function runPaletteAction(action) {
   switch (action?.type) {
@@ -2692,11 +2699,13 @@ function runPaletteAction(action) {
     case 'project':
       // what a rail mark's own click does (railRowEl, R11): it leaves Settings and keeps a chosen filter
       closeSettings()
-      if (projectFilter === action.name) return
-      projectFilter = action.name
-      resetPaging()
-      forceRender()
-      requestHistoryPaint()
+      if (projectFilter !== action.name) {
+        projectFilter = action.name
+        resetPaging()
+        forceRender()
+        requestHistoryPaint()
+      }
+      landOnProject(action.name)
       return
     case 'peek':
       closeSettings()
@@ -2704,6 +2713,7 @@ function runPaletteAction(action) {
       resetPaging()
       forceRender()
       requestHistoryPaint()
+      landOnProject(action.name, { archived: true })
       return
     case 'reopen':
       if (viewKind() !== 'guest') reopenProjectAction(action.name, { focusProject: true })

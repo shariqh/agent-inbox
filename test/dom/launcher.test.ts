@@ -403,6 +403,29 @@ describe('the launcher on the page', () => {
     expect(bridge.posts).toEqual([])
   })
 
+  it('a Project row lands on its mark and an Archived row on the Archived trigger, never on body (WC-2)', async () => {
+    db = freshDb()
+    insertItem(db, { project: 'garden', ...A, kind: 'question', title: 'Which bed first?' })
+    insertItem(db, { project: 'kitchen', ...A, kind: 'question', title: 'Bake on Sunday?' })
+    insertItem(db, { project: 'orchard', ...A, kind: 'question', title: 'Prune the pears?' })
+    closeProject(db, 'orchard')
+    await bootApp(db)
+    const mark = () => document.querySelector('#rail .rail-tab[data-project="garden"]')
+    await search('garden')
+    await choose('garden')
+    expect(document.activeElement).toBe(mark())
+    // the filter already chosen: the row still lands on the mark
+    document.getElementById('search')!.focus()
+    await search('garden')
+    await choose('garden')
+    expect(document.activeElement).toBe(mark())
+    await search('orchard')
+    await choose('orchard')
+    expect(document.querySelector('#projectChip .project-chip-name')?.textContent).toBe('orchard')
+    expect(document.activeElement).toBe(document.getElementById('closedProjectsTrigger'))
+    expect(document.getElementById('railTip')?.hidden ?? true).toBe(true)
+  })
+
   it('a Chat row opens that chat on Find', async () => {
     db = freshDb()
     const chat = chatEntry(1, { title: 'Weed the garden beds' })

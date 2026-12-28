@@ -133,6 +133,14 @@ export function installHubStrip({
   }
 
   // ── the strip ──────────────────────────────────────────────────────────
+  // what a press on a button does: main shows that Inbox, then the strip reads the view again
+  function showTo(to) {
+    return Promise.resolve()
+      .then(() => api.show(to))
+      .catch(() => null)
+      .then(() => refresh())
+  }
+
   function choice(className, text, target) {
     const button = documentRef.createElement('button')
     button.type = 'button'
@@ -141,12 +149,29 @@ export function installHubStrip({
     button.addEventListener('click', () => {
       const to = target()
       if (to === undefined) return
-      Promise.resolve()
-        .then(() => api.show(to))
-        .catch(() => null)
-        .then(() => refresh())
+      void showTo(to)
     })
     return button
+  }
+
+  // the buttons the strip draws now, as plain data for the launcher's Mac rows (release 4)
+  function listChoices() {
+    if (!shown() || held === null) return []
+    const out = []
+    for (const [button, to] of [
+      [back, null],
+      [hubChoice, typeof held.hub?.id === 'string' ? held.hub.id : undefined],
+      [allChoice, 'all'],
+    ]) {
+      if (to === undefined || button.hidden) continue
+      out.push({
+        to,
+        label: button.textContent ?? '',
+        disabled: button.disabled,
+        current: button.getAttribute('aria-pressed') === 'true',
+      })
+    }
+    return out
   }
 
   function build() {
@@ -347,6 +372,12 @@ export function installHubStrip({
   return {
     refresh,
     stop,
+    /** The strip's buttons now, in its order, those not hidden; empty while no strip is drawn. */
+    choices: listChoices,
+    /** The press of that button, when the strip offers it and it is not disabled; nothing otherwise. */
+    show(to) {
+      return listChoices().some((c) => c.to === to && !c.disabled) ? showTo(to) : Promise.resolve()
+    },
     /** The page read All's status on its own round: newer than any read of the strip's still in flight. */
     status(next) {
       statusReads += 1

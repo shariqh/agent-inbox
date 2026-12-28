@@ -658,3 +658,105 @@ describe('the strip for a hub that shares projects with this Mac', () => {
     expect(strip()?.querySelector('.hub-strip-note')?.textContent).toBe(words)
   })
 })
+
+// release 4, pull request 2: the launcher's Mac rows read the strip's choices and show one
+describe('the strip\'s choices, for the launcher\'s Mac rows', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<main><p>This Mac’s page</p></main>'
+    timers = []
+  })
+  afterEach(() => {
+    uninstall?.()
+    uninstall = null
+    document.body.replaceChildren()
+  })
+  const ALL_OK = { available: true, reason: null, macs: [{ id: ID, state: 'online' }] } as never
+  const button = (className: string) => strip()!.querySelector<HTMLButtonElement>(`.${className}`)!
+
+  it('no strip, no choices', async () => {
+    const api = connectBridge(view(null, null))
+    const handle = install(api)
+    await flush()
+    expect(strip()).toBeNull()
+    expect(handle!.choices()).toEqual([])
+    await handle!.show(null)
+    expect(api.show).not.toHaveBeenCalled()
+  })
+
+  it('choices mirror the buttons', async () => {
+    const api = connectBridge(view(null))
+    const handle = install(api)
+    await flush()
+    handle!.status(ALL_OK)
+    await flush()
+    expect(handle!.choices()).toEqual([
+      { to: null, label: 'This Mac', disabled: false, current: true },
+      { to: ID, label: 'MBP', disabled: false, current: false },
+      { to: 'all', label: 'All', disabled: false, current: false },
+    ])
+    const buttons = ['hub-strip-back', 'hub-strip-hub', 'hub-strip-all'].map(button)
+    expect(handle!.choices().map((c) => [c.disabled, c.current])).toEqual(
+      buttons.map((b) => [b.disabled, b.getAttribute('aria-pressed') === 'true']),
+    )
+    // the pressed one moves with the view
+    api.set({ ...view(null), mode: 'all' } as View)
+    await flush()
+    expect(handle!.choices().map((c) => c.current)).toEqual([false, false, true])
+  })
+
+  it('All disabled as the strip disables it', async () => {
+    const api = connectBridge(view(null))
+    const handle = install(api)
+    await flush()
+    expect(button('hub-strip-all').disabled).toBe(true)
+    expect(handle!.choices().map((c) => [c.to, c.disabled])).toEqual([[null, false], [ID, false], ['all', true]])
+    await handle!.show('all')
+    expect(api.show).not.toHaveBeenCalled()
+  })
+
+  it('a hub that removed this Mac offers This Mac only', async () => {
+    const api = connectBridge(view(null))
+    const handle = install(api)
+    await flush()
+    api.set({ ...view(null), mode: 'all' } as View)
+    handle!.status({ available: true, reason: null, macs: [{ id: ID, state: 'refused' }] } as never)
+    await flush()
+    expect(button('hub-strip-hub').hidden).toBe(true)
+    expect(button('hub-strip-all').hidden).toBe(true)
+    expect(handle!.choices()).toEqual([{ to: null, label: 'This Mac', disabled: false, current: false }])
+    await handle!.show(ID)
+    expect(api.show).not.toHaveBeenCalled()
+  })
+
+  it('show runs the button\'s own path', async () => {
+    // the same calls in the same order: the bridge's show, then a fresh read of the view
+    const trail = async (press: (handle: NonNullable<ReturnType<typeof install>>) => Promise<unknown> | void) => {
+      const api = connectBridge(view(null))
+      const calls: string[] = []
+      const read = api.view.getMockImplementation()!
+      api.view.mockImplementation(async () => { calls.push('view'); return read() })
+      api.show.mockImplementation(async (id: string | null) => { calls.push(`show:${id}`); return { ok: true, showing: id } })
+      const handle = install(api)!
+      await flush()
+      calls.length = 0
+      await press(handle)
+      await flush()
+      uninstall?.()
+      uninstall = null
+      document.body.replaceChildren()
+      return { calls, shown: api.show.mock.calls }
+    }
+    const byShow = await trail((handle) => handle.show(ID))
+    const byClick = await trail(() => { button('hub-strip-hub').click() })
+    expect(byShow.shown).toEqual([[ID]])
+    expect(byShow.calls).toEqual([`show:${ID}`, 'view'])
+    expect(byShow.calls).toEqual(byClick.calls)
+    expect(byShow.shown).toEqual(byClick.shown)
+    // a place the strip does not offer sends nothing
+    const api = connectBridge(view(null))
+    const handle = install(api)!
+    await flush()
+    await handle.show('elsewhere')
+    expect(api.show).not.toHaveBeenCalled()
+  })
+})

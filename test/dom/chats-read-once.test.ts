@@ -19,6 +19,7 @@ function view() {
   const requests: string[] = []
   const held: Array<() => void> = []
   let hold = false
+  let shown = true
   const fetch = vi.fn(async (url: string) => {
     requests.push(url)
     const json = url === '/api/usage' ? { claude: null } : CHATS
@@ -26,11 +27,12 @@ function view() {
     if (!hold) return response
     return await new Promise<Response>((resolve) => { held.push(() => resolve(response)) })
   })
-  const chats = installChatsView({ doc: document, fetch, now: () => Date.parse('2026-01-01T02:00:00.000Z'), countTokens: () => true, visible: () => true })
+  const chats = installChatsView({ doc: document, fetch, now: () => Date.parse('2026-01-01T02:00:00.000Z'), countTokens: () => true, visible: () => shown })
   return {
     chats, requests,
     holdReads: () => { hold = true },
-    release: () => { for (const go of held.splice(0)) go() },
+    release: () => { hold = false; for (const go of held.splice(0)) go() },
+    show: (on: boolean) => { shown = on },
   }
 }
 
@@ -58,5 +60,21 @@ describe('chats read once for the launcher', () => {
     expect(chats.list()).not.toBeNull()
     expect(chats.readOnce()).toBeUndefined()
     expect(requests.length).toBe(before)
+  })
+
+  it('Find entered while the launcher\'s read is in flight still counts', async () => {
+    const { chats, requests, holdReads, release, show } = view()
+    show(false)
+    holdReads()
+    const first = chats.readOnce()
+    expect(first).toBeInstanceOf(Promise)
+    show(true)
+    chats.opened()
+    release()
+    await first
+    await vi.waitFor(() => expect(chats.loading()).toBe(false))
+    expect(requests).toContain('/api/usage')
+    expect(requests.filter((url) => url.startsWith('/api/chats'))).toHaveLength(2)
+    expect(requests.some((url) => url.includes('usage=1'))).toBe(true)
   })
 })

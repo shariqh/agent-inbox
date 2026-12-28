@@ -1004,6 +1004,8 @@ export function installChatsView({
       followView()
       askResume()
       askDrive()
+      // the launcher's uncounted read (readOnce) still in flight does not cover a view that counts: it is dropped
+      if (loading && !readCounts && countsNow()) drop()
       // an unfinished count, or chats last read without counting, are read at once whatever the 60-second rule says
       if (!loading && (shouldFetchOnOpen({ loadedAt, loading, nowMs: now() }) || wantsCount())) read({ passive: true, quiet: true })
       readUsageAgain()

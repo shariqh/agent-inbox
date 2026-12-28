@@ -59,7 +59,7 @@ On their Mac, each project you share has a row that says **Your project that joi
 
 ## Reach your Inbox from claude.ai
 
-1. On the Mac that holds the Inbox, open Settings and choose **Macs**. The last block is Remote access through a relay.
+1. On the Mac that holds the Inbox, open Settings and choose **Macs**. The last block under Macs is Remote access through a relay.
 2. Enter the relay’s address in **Relay address** and press **Turn on**.
 3. Press **Copy** beside **This Inbox’s key** and give the key to whoever runs the relay.
 4. When the state says Connected, give the connection a label, press **Create connector key**, and copy the address and key it shows. They are shown once.

@@ -98,7 +98,8 @@ describe('viewer boots against a real DB', () => {
 
     await bootApp(d)
 
-    expect(document.querySelector('.brand')?.textContent).toContain('Agent Inbox')
+    // release 2 (R3): the rail starts with the logo; the words "Agent Inbox" are no longer drawn
+    expect(document.querySelector('.sidebar-shell > .brand-mark')).not.toBeNull()
     expect(document.getElementById('pageTitle')?.textContent).toBe('Home')
     expect(document.getElementById('pageKicker')?.hidden, 'an empty kicker draws nothing').toBe(true)
     // the Agent cards tab (Agent cards step 1) stays hidden while the mesh is off

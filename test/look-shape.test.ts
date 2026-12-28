@@ -81,15 +81,17 @@ describe('type', () => {
   })
 })
 
-type SmallKind = 'count' | 'count pill' | 'hint key'
-/** The only rules whose text may be under 13 px (K19; design 5 "Below 13 only: the count, hint keys and count pills"), by what each holds. */
+type SmallKind = 'count' | 'count pill' | 'hint key' | 'mark'
+/**
+ * The only rules whose text may be under 13 px (K19; design 5 "Below 13 only: the count, hint keys and count pills"), by what each holds.
+ * Release 2 adds a fourth place (R19, the owner's answer): the rail mark that shows two characters, drawn at the count's size in its disc.
+ */
 const SMALL_TYPE: Record<string, SmallKind> = {
   '.board-table .row-num': 'count',
-  'body.sidebar-collapsed #tabs .tab-count, body.sidebar-collapsed #rail .rail-badge': 'count',
-  '.tab-count': 'count pill',
-  '.rail-badge': 'count pill',
-  '#projectDisclosure #rail .rail-badge': 'count pill',
-  '.project-disclosure-count': 'count pill',
+  // release 2: a place's count and a mark's count sit on the rail's 40 px buttons at the count's size (R5, R7)
+  '.tab-count': 'count',
+  '.rail-badge': 'count',
+  '.rail-tab .project-disc[data-chars="2"]': 'mark',
   '.relay-count': 'count pill',
   '.queue-count': 'count pill',
   '.sp-approval-count': 'count pill',
@@ -101,7 +103,7 @@ const SMALL_TYPE: Record<string, SmallKind> = {
   '.lb-shortcuts kbd': 'hint key',
   '.key-hint': 'hint key',
 }
-const SMALL_SIZE: Record<SmallKind, string> = { count: 'var(--fs-count)', 'count pill': 'var(--fs-small)', 'hint key': 'var(--fs-small)' }
+const SMALL_SIZE: Record<SmallKind, string> = { count: 'var(--fs-count)', 'count pill': 'var(--fs-small)', 'hint key': 'var(--fs-small)', mark: 'var(--fs-count)' }
 
 describe('small type (K19)', () => {
   it('sizeOf reads the size a rule ends on', () => {
@@ -127,7 +129,8 @@ describe('spacing', () => {
       (a named layout size), 0, auto, 1px and -1px hairline offsets, calc() and env(). */
   const offScale = (value: string): string => {
     let rest = value.replace(/!important/g, ' ')
-    for (let i = 0; i < 4; i++) rest = rest.replace(/var\(--[\w-]+\)/g, ' ')
+    // a named size with a zero fallback, such as the All view's strip, `var(--hub-strip-h, 0px)`, is still a named size
+    for (let i = 0; i < 4; i++) rest = rest.replace(/var\(--[\w-]+(?:,\s*0px)?\)/g, ' ')
     return rest
       .replace(/\b(?:calc|env)\b/g, ' ').replace(/safe-area-inset-[a-z]+/g, ' ')
       .replace(/(?<![\w.])-?1px(?![\w.])/g, ' ').replace(/-1\s*\*/g, ' ')
@@ -148,6 +151,8 @@ describe('spacing', () => {
     expect(offScale('calc(-1 * var(--sp-1)) 0 var(--sp-2)')).toBe('')
     expect(offScale('0 0 .65em')).not.toBe('')
     expect(offScale('calc(var(--sp-3) + 2px)')).not.toBe('')
+    expect(offScale('calc(var(--top-h) + var(--hub-strip-h, 0px))')).toBe('')
+    expect(offScale('var(--hub-strip-h, 6px)')).not.toBe('')
   })
 
   it('every layout size is a multiple of 4px, or a named text-relative size', () => {

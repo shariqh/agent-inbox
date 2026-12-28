@@ -18,7 +18,7 @@ function open(): Database.Database {
 }
 
 describe('workspace search', () => {
-  it('lives in the utility header while the agent picker belongs to the responsive sidebar', async () => {
+  it('lives in the top bar, with the agent picker beside the title (T7)', async () => {
     const d = open()
     insertItem(d, {
       project: 'alpha',
@@ -35,8 +35,8 @@ describe('workspace search', () => {
     expect(search.closest('.floating-search')?.getAttribute('role')).toBe('search')
     expect(search.getAttribute('aria-keyshortcuts')).toBe('Meta+K Control+K')
     expect(document.getElementById('topbar')?.contains(search)).toBe(true)
-    expect(document.querySelector('.sidebar-shell')?.contains(agent)).toBe(true)
-    expect(document.getElementById('topbar')?.contains(agent)).toBe(false)
+    expect(document.querySelector('#topbar .top-title')?.contains(agent)).toBe(true)
+    expect(document.querySelector('.sidebar-shell')?.contains(agent)).toBe(false)
   })
 
   it('focuses and selects the query from Command/Ctrl+K even when a native select owns focus', async () => {

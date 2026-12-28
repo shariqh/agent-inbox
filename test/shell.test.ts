@@ -22,17 +22,19 @@ describe('shell markup', () => {
 
   it('keeps the heading in the top bar and assigns filters to their responsive shell surfaces', () => {
     expect(html).toContain('id="topbar"')
-    expect(html).toContain('class="brand"')
+    expect(html).toContain('class="brand-mark"')
     expect(html).toContain('id="status"')
     expect(html).toContain('id="pauseHint"')
     expect(html).toContain('id="agentSelect"')
     expect(html).toContain('id="search"')
     expect(html).toContain('id="gear"')
     expect(html).toContain('id="sidebarCollapse"')
-    const sidebar = html.slice(html.indexOf('<aside class="sidebar-shell">'), html.indexOf('</aside>'))
+    const sidebar = html.slice(html.indexOf('<aside class="sidebar-shell"'), html.indexOf('</aside>'))
     const topbar = html.slice(html.indexOf('<header id="topbar">'), html.indexOf('</header>'))
-    expect(sidebar).toContain('id="agentSelect"')
-    expect(topbar).not.toContain('id="agentSelect"')
+    // release 2 (T7): the agent menu sits beside the title, in the bar's title group
+    const title = topbar.slice(topbar.indexOf('<div class="top-title">'), topbar.indexOf('<div class="floating-search"'))
+    expect(sidebar).not.toContain('id="agentSelect"')
+    expect(title).toMatch(/<label class="agent-pick">\s*<select id="agentSelect"/)
     expect(topbar).toContain('id="search"')
     expect(html).toMatch(/class="floating-search"[^>]*role="search"/)
   })
@@ -78,12 +80,14 @@ describe('shell markup', () => {
     ]) expect(html, host).toContain(host)
   })
 
-  it('has the sidebar Sessions line where the Live footer strip was (spec §16, #454)', () => {
+  it('has the Sessions line where the Live footer strip was (spec §16, #454), in the bottom slot (F11)', () => {
     expect(html).not.toMatch(/id="live(Bar|Strip|Drawer|Pin)"/)
     expect(html).toMatch(/<button id="sessionsIndicator"[^>]*type="button"/)
     expect(html).toContain('<span class="si-k">Sessions</span><span class="si-v">Checking sessions…</span>')
-    // above the gear, in the sidebar
-    expect(html.indexOf('id="sessionsIndicator"')).toBeLessThan(html.indexOf('id="gear"'))
+    // inside the slot, the workspace's last child, past the rail and its gear
+    const slot = html.slice(html.indexOf('<footer id="agentSlot"'), html.indexOf('</footer>'))
+    expect(slot).toMatch(/<button id="sessionsIndicator"/)
+    expect(html.indexOf('id="gear"')).toBeLessThan(html.indexOf('id="sessionsIndicator"'))
   })
 
   it('leaves the pieces later tasks build in JS out of the static markup', () => {
@@ -446,25 +450,18 @@ describe('closed projects (issue #32)', () => {
 
 describe('closed-project css (issue #32)', () => {
   it('ships the fold, the row actions and the peek banner', () => {
-    for (const rule of ['.closed-fold', '.rail-close', '.rail-reopen', '.closed-muted', '.closed-banner', '.rail-row']) {
+    // release 2: the fold and its reopen arrow go; Archived is a trigger and a popover (R14)
+    for (const rule of ['.rail-close', '.closed-muted', '.closed-banner', '.rail-row', '.closed-projects-popover']) {
       expect(css, rule).toContain(rule)
     }
   })
 
-  it('closed rows never wear the escalated crimson badge', () => {
-    expect(css).toMatch(/\.closed-fold \.rail-badge \{/)
-  })
-
-  it('a Reopen button inside the fold still responds to hover (equal specificity, later rule wins)', () => {
-    // .closed-fold .rail-reopen and .rail-reopen:hover are both (0,2,0)/(0,1,1);
-    // the dimmed fold rule must not silently beat the hover feedback
-    expect(css.indexOf('.closed-fold .rail-reopen {')).toBeLessThan(css.indexOf('.rail-close:hover'))
-  })
-
-  it('the compact project-menu rules live INSIDE the single @media block', () => {
+  it('the archived popover\'s rules live BEFORE the single @media block, the same at every width (R14)', () => {
     const media = css.indexOf('@media (max-width: 1279px)')
-    expect(css.indexOf('.sidebar-shell .project-disclosure', media)).toBeGreaterThan(media)
-    expect(css.indexOf('.closed-projects-popover', media)).toBeGreaterThan(media)
+    expect(css.indexOf('.closed-projects-popover {')).toBeGreaterThan(-1)
+    expect(css.indexOf('.closed-projects-popover {')).toBeLessThan(media)
+    expect(css.indexOf('.closed-projects-popover', media)).toBe(-1)
+    expect(css).not.toContain('.sidebar-shell .project-disclosure')
   })
 })
 

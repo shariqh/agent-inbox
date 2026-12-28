@@ -35,7 +35,12 @@ describe('keyboard-first workspace', () => {
     expect(document.documentElement.classList.contains('keys-shown')).toBe(false)
 
     expect(document.getElementById('keyboardHelp')?.getAttribute('data-shortcut')).toBe('?')
-    expect(document.getElementById('keyboardHints')?.getAttribute('data-shortcut')).toBe('F')
+    // release 2 (Y2): no Show keys button; F shows the keys, and Escape leaves them
+    expect(document.getElementById('keyboardHints')).toBeNull()
+    press('f', document.body)
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(true)
+    press('Escape', document.body)
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(false)
     // UX pass, slice 4: G F goes to Find and carries its tab's tile; G N, G H and (step B) G C open
     // Find with a chip (Find: Notes, Find: All, Find: Chats) and carry no tile of their own
     const destinations = [

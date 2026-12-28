@@ -124,4 +124,15 @@ describe('workspace search layering', () => {
     results.hidden = true
     expect(getComputedStyle(topbar).zIndex).toBe('20')
   })
+
+  it('stacks the frame: the tip over the rail and the slot, those over the ask card and the bar, all under dialogs (F16)', async () => {
+    await boardWithBlockedRow()
+    const layer = (selector: string) => Number(getComputedStyle(document.querySelector(selector)!).zIndex)
+    expect(layer('#railTip')).toBe(40)
+    expect(layer('.sidebar-shell')).toBe(30)
+    expect(layer('#agentSlot')).toBe(30)
+    expect(layer('#topbar')).toBe(20)
+    expect(layer('#railTip')).toBeLessThan(layer('#relaybox'))
+    expect(layer('#railTip')).toBeLessThan(layer('#lightbox'))
+  })
 })

@@ -139,15 +139,18 @@ describe('A1 · one tab, find', () => {
   it('puts the key tile on the Find tab only, and says the corrected key list', async () => {
     db = freshDb()
     await bootApp(db)
-    click(document.getElementById('keyboardHints'))
+    // release 2 (Y2): F shows the keys, and Escape leaves them
+    key(document.body, 'f')
     await settle()
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(true)
     expect(document.querySelector('.tab[data-tab="find"]')?.getAttribute('data-shortcut')).toBe('G F')
     expect(document.querySelector('[data-shortcut="G N"]')).toBeNull()
     expect(document.querySelector('[data-shortcut="G H"]')).toBeNull()
     // step B: G C is Find: Chats, with no tile of its own either
     expect(document.querySelector('[data-shortcut="G C"]')).toBeNull()
-    click(document.getElementById('keyboardHints'))
+    key(document.body, 'Escape')
     await settle()
+    expect(document.documentElement.classList.contains('keys-shown')).toBe(false)
     key(document.body, 'g')
     const spoken = [...document.querySelectorAll('[aria-live]')].map((el) => el.textContent).join(' ')
     expect(spoken).toContain('F Find, N Find: Notes, H Find: All, C Find: Chats')

@@ -9,7 +9,7 @@
   {
     "surface": "Shell",
     "releases": ["2"],
-    "selectors": [".tab[data-tab=", "#tabs", "#sessionsIndicator", ".brand-copy", "#pauseHint"],
+    "selectors": [".tab[data-tab=", "#tabs", "#sessionsIndicator", ".brand-copy", "#pauseHint", "#topbar", "#pageTitle", "#agentSelect", ".floating-search", "#agentSlot", "#railTip", "#projectChip"],
     "helpers": ["tabCount", "showInbox"]
   },
   {

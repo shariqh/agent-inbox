@@ -37,6 +37,7 @@ Other tests:
 - `test/look-marks.test.ts`: `.project-disc`, `look-`
 - `test/look-plan-picture.test.ts`: `look-`
 - `test/look-shape.test.ts`: `.project-disc`, `look-`
+- `test/look-shell.test.ts`: `.project-disc`, `look-`
 - `test/look-stray.test.ts`: `look-`
 - `test/look-tokens.test.ts`: `look-`
 - `test/look-type.test.ts`: `look-`
@@ -48,7 +49,7 @@ Other tests:
 
 Releases: 2
 
-Selectors: `.tab[data-tab=`, `#tabs`, `#sessionsIndicator`, `.brand-copy`, `#pauseHint`
+Selectors: `.tab[data-tab=`, `#tabs`, `#sessionsIndicator`, `.brand-copy`, `#pauseHint`, `#topbar`, `#pageTitle`, `#agentSelect`, `.floating-search`, `#agentSlot`, `#railTip`, `#projectChip`
 
 Helpers: `tabCount`, `showInbox`
 
@@ -76,6 +77,7 @@ DOM tests (`test/dom`):
 - `test/dom/all-hub-only.test.ts`: `.tab[data-tab=`
 - `test/dom/all-joins.test.ts`: `.tab[data-tab=`, `#sessionsIndicator`
 - `test/dom/all-offline.test.ts`: `.tab[data-tab=`
+- `test/dom/all-strip.test.ts`: `#topbar`
 - `test/dom/all-usage.test.ts`: `.tab[data-tab=`
 - `test/dom/annotation-pickup.test.ts`: `tabCount(`
 - `test/dom/archived-plans-deeplink.test.ts`: `.tab[data-tab=`
@@ -92,11 +94,11 @@ DOM tests (`test/dom`):
 - `test/dom/chats-resume.test.ts`: `.tab[data-tab=`
 - `test/dom/chats-tab.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/chats-usage.test.ts`: `.tab[data-tab=`
-- `test/dom/closed-history.test.ts`: `.tab[data-tab=`, `#tabs`, `showInbox(`
+- `test/dom/closed-history.test.ts`: `.tab[data-tab=`, `#tabs`, `#agentSelect`, `showInbox(`
 - `test/dom/closed-projects.test.ts`: `.tab[data-tab=`, `#sessionsIndicator`, `tabCount(`
 - `test/dom/conditional-poll.test.ts`: `.tab[data-tab=`, `#sessionsIndicator`, `showInbox(`
 - `test/dom/copy-on-select.test.ts`: `showInbox(`
-- `test/dom/css-cascade.test.ts`: `.tab[data-tab=`
+- `test/dom/css-cascade.test.ts`: `.tab[data-tab=`, `#topbar`, `#agentSlot`, `#railTip`
 - `test/dom/dashboard-cards.test.ts`: `.tab[data-tab=`
 - `test/dom/dashboard-focus.test.ts`: `.tab[data-tab=`
 - `test/dom/dashboard-hours-tokens.test.ts`: `.tab[data-tab=`, `showInbox(`
@@ -112,7 +114,7 @@ DOM tests (`test/dom`):
 - `test/dom/guide-entry.test.ts`: `.tab[data-tab=`
 - `test/dom/guide-sheet.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/handoff-dismiss.test.ts`: `showInbox(`
-- `test/dom/harness-strict.test.ts`: `tabCount(`
+- `test/dom/harness-strict.test.ts`: `.floating-search`, `tabCount(`
 - `test/dom/history-ledger.test.ts`: `.tab[data-tab=`
 - `test/dom/home-keeps-place.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/hub-mode.test.ts`: `.tab[data-tab=`, `.brand-copy`
@@ -161,6 +163,7 @@ DOM tests (`test/dom`):
 - `test/dom/queue-hidden-target.test.ts`: `#tabs`
 - `test/dom/queue-roving.test.ts`: `#tabs`, `showInbox(`
 - `test/dom/queue-timestamp-actions.test.ts`: `showInbox(`
+- `test/dom/rail-tip.test.ts`: `#railTip`
 - `test/dom/recovery-mission-visibility.test.ts`: `.tab[data-tab=`
 - `test/dom/recovery-plans-visibility.test.ts`: `.tab[data-tab=`
 - `test/dom/relay-board.test.ts`: `.tab[data-tab=`
@@ -173,12 +176,13 @@ DOM tests (`test/dom`):
 - `test/dom/row-dismiss.test.ts`: `showInbox(`
 - `test/dom/row-handled.test.ts`: `.tab[data-tab=`, `tabCount(`
 - `test/dom/search-index.test.ts`: `#tabs`
+- `test/dom/search-shortcut.test.ts`: `#topbar`, `.floating-search`
 - `test/dom/session-decay.test.ts`: `.tab[data-tab=`, `#sessionsIndicator`
 - `test/dom/session-messages.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/session-presence.test.ts`: `#sessionsIndicator`
 - `test/dom/set-aside-draft.test.ts`: `showInbox(`
 - `test/dom/settings-from-hub.test.ts`: `#tabs`
-- `test/dom/settings-navigation.test.ts`: `#tabs`
+- `test/dom/settings-navigation.test.ts`: `#tabs`, `.floating-search`
 - `test/dom/silent-send.test.ts`: `.tab[data-tab=`, `#sessionsIndicator`, `tabCount(`
 - `test/dom/slow-link.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/stranded-answers.test.ts`: `.tab[data-tab=`, `showInbox(`
@@ -205,15 +209,17 @@ DOM tests (`test/dom`):
 
 Other tests:
 
-- `test/agent-cards-narrow-tab.test.ts`: `#tabs`
 - `test/critical-fixes.test.ts`: `#pauseHint`
-- `test/editorial-shell.test.ts`: `#tabs`
+- `test/editorial-shell.test.ts`: `.floating-search`
+- `test/find-style.test.ts`: `#topbar`, `.floating-search`
 - `test/issue-31-followups.test.ts`: `#pauseHint`
-- `test/look-controls.test.ts`: `.tab[data-tab=`
-- `test/look-depth.test.ts`: `#tabs`
-- `test/look-ink.test.ts`: `.tab[data-tab=`
-- `test/look-shape.test.ts`: `#tabs`
-- `test/shell.test.ts`: `#pauseHint`
+- `test/look-controls.test.ts`: `.tab[data-tab=`, `#agentSelect`, `.floating-search`
+- `test/look-corners.test.ts`: `#agentSelect`, `.floating-search`
+- `test/look-depth.test.ts`: `#tabs`, `#topbar`, `.floating-search`
+- `test/look-forced.test.ts`: `.floating-search`
+- `test/look-ink.test.ts`: `.tab[data-tab=`, `.floating-search`
+- `test/look-shell.test.ts`: `.tab[data-tab=`, `#tabs`, `#sessionsIndicator`, `#pauseHint`, `#topbar`, `#pageTitle`, `#agentSelect`, `.floating-search`, `#agentSlot`, `#projectChip`
+- `test/shell.test.ts`: `#pauseHint`, `.floating-search`
 
 ## Home's asks
 
@@ -372,6 +378,7 @@ Other tests:
 - `test/look-green.test.ts`: `.nrow`, `.calm-panel`
 - `test/look-ink.test.ts`: `.nrow`, `.nrow-dismiss`
 - `test/look-marks.test.ts`: `.nrow`
+- `test/look-shell.test.ts`: `.nrow-card`
 - `test/poll.test.ts`: `.nrow`
 - `test/theme.test.ts`: `.nrow`, `.nrow-title`
 
@@ -673,6 +680,7 @@ Other tests:
 - `test/look-corners.test.ts`: `#setup`, `#guideSheet`
 - `test/look-depth.test.ts`: `#setup`
 - `test/look-forced.test.ts`: `#setup`
+- `test/look-shell.test.ts`: `#gear`
 - `test/main-ipc.test.ts`: `theme-preference`
 - `test/setup-runner.test.ts`: `theme-preference`
 
@@ -724,7 +732,7 @@ DOM tests (`test/dom`):
 - `test/dom/item-annotation-feedback.test.ts`: `openOnFind(`
 - `test/dom/later-section.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/opencode-subagents.test.ts`: `#searchResults`, `searchFor(`
-- `test/dom/project-discs.test.ts`: `findFor(`, `findRowFor(`
+- `test/dom/project-discs.test.ts`: `findFor(`, `findRowFor(`, `openFindChats(`
 - `test/dom/queue-roving.test.ts`: `#searchResults`
 - `test/dom/relay-board.test.ts`: `data-tab="find"`
 - `test/dom/relay-project-label.test.ts`: `data-tab="find"`, `.find-row`, `findFor(`, `findRowFor(`
@@ -752,6 +760,7 @@ Other tests:
 - `test/look-controls.test.ts`: `.find-row`
 - `test/look-corners.test.ts`: `.find-row`
 - `test/look-depth.test.ts`: `.find-row`
+- `test/look-shell.test.ts`: `#searchResults`
 
 ## Dialogs
 
@@ -783,6 +792,7 @@ DOM tests (`test/dom`):
 - `test/dom/note-editor.test.ts`: `.triage-btn`
 - `test/dom/option-details.test.ts`: `#lightbox`
 - `test/dom/pr-preview.test.ts`: `.closed-fold`
+- `test/dom/project-discs.test.ts`: `.closed-fold`, `#closedProjectsPopover`
 - `test/dom/queue-actions.test.ts`: `.triage-btn`, `.relay-btn`
 - `test/dom/relay-board.test.ts`: `.relay-btn`
 - `test/dom/relay-project-label.test.ts`: `.closed-fold`
@@ -803,11 +813,9 @@ Other tests:
 - `test/editorial-shell.test.ts`: `.triage-btn`, `.relay-btn`
 - `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`, `.relay-btn`
 - `test/look-corners.test.ts`: `.launch-dialog`
-- `test/look-depth.test.ts`: `.launch-dialog`, `.closed-fold`
+- `test/look-depth.test.ts`: `.launch-dialog`
 - `test/look-forced.test.ts`: `.launch-dialog`
 - `test/look-green.test.ts`: `.relay-btn`
-- `test/look-ink.test.ts`: `.closed-fold`
-- `test/shell.test.ts`: `.closed-fold`
 
 ## Views
 
@@ -832,6 +840,7 @@ Other tests:
 - `test/find-style.test.ts`: `.mac-chip`
 - `test/guide-sheet-css.test.ts`: `.hub-strip`
 - `test/look-depth.test.ts`: `.mac-chip`
+- `test/look-shell.test.ts`: `#hubReconnecting`
 - `test/look-type.test.ts`: `.mac-chip`
 
 ## Keys
@@ -846,8 +855,12 @@ DOM tests (`test/dom`):
 - `test/dom/keyboard-first.test.ts`: `keys-shown`, `.key-hints-layer`
 - `test/dom/ux-ask-keys.test.ts`: `keys-shown`
 - `test/dom/ux-ask.test.ts`: `keys-shown`
+- `test/dom/ux-find.test.ts`: `keys-shown`
 
 Other tests:
 
-- `test/key-hints.test.ts`: `.key-hints-layer`
+- `test/key-hints.test.ts`: `keys-shown`, `.key-hints-layer`
 - `test/look-controls.test.ts`: `keys-shown`
+- `test/look-corners.test.ts`: `#keyboardHelp`
+- `test/look-depth.test.ts`: `#keyboardHelp`
+- `test/look-shell.test.ts`: `#keyboardHelp`

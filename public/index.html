@@ -19,37 +19,37 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
 </head>
 <body>
   <div class="app-shell">
-    <aside class="sidebar-shell">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true"><img class="brand-glyph" src="/icon-mark.svg" alt="" width="14" height="14" /></span>
-        <span class="brand-copy"><strong>Agent Inbox</strong><small>Local workspace</small></span>
-        <button id="sidebarCollapse" class="sidebar-collapse" type="button"
-          aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <rect x="1.5" y="2" width="13" height="12" rx="2"></rect>
-            <path d="M5.5 2v12M11 5.5 8.5 8 11 10.5"></path>
-          </svg>
-        </button>
-      </div>
-      <div id="tabs" class="tabstrip" role="tablist" aria-label="Library">
-        <button class="tab" type="button" role="tab" data-tab="dashboard" aria-selected="true">
+    <aside class="sidebar-shell" role="navigation" aria-label="Main">
+      <span class="brand-mark" aria-hidden="true"><img class="brand-glyph" src="/icon-mark.svg" alt="" width="18" height="18" /></span>
+      <span class="brand-copy visually-hidden"><strong>Agent Inbox</strong><small>Local workspace</small></span>
+      <button id="sidebarCollapse" class="sidebar-collapse" type="button"
+        aria-label="Collapse sidebar" aria-expanded="true" hidden>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="1.5" y="2" width="13" height="12" rx="2"></rect>
+          <path d="M5.5 2v12M11 5.5 8.5 8 11 10.5"></path>
+        </svg>
+      </button>
+      <!-- the places: icons named on hover and focus by the one tip (#railTip) -->
+      <div id="tabs" class="tabstrip" role="tablist" aria-orientation="vertical" aria-label="Library">
+        <button class="tab" type="button" role="tab" data-tab="dashboard" aria-selected="true" data-tip="Home" data-keys="G D">
           <svg class="tab-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7.5 8 2.5l6 5M3.5 6.5V13.5h3.5V10h2v3.5h3.5V6.5"></path></svg>
           <span class="tab-name">Home</span><span class="tab-count" hidden></span>
         </button>
-        <button class="tab" type="button" role="tab" data-tab="boards" aria-selected="false">
+        <button class="tab" type="button" role="tab" data-tab="boards" aria-selected="false" data-tip="Plans" data-keys="G P">
           <svg class="tab-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h10v12H3zM5.5 5h5M5.5 8h5M5.5 11h3"></path></svg>
           <span class="tab-name">Plans</span><span class="tab-count" hidden></span>
         </button>
-        <button class="tab" type="button" role="tab" data-tab="find" aria-selected="false" title="Find">
+        <button class="tab" type="button" role="tab" data-tab="find" aria-selected="false" data-tip="Find" data-keys="G F">
           <svg class="tab-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg>
           <span class="tab-name">Find</span><span class="tab-count" hidden></span>
         </button>
         <!-- Agent cards step 1: shown only while the mesh is on, or (step 2b) while this Mac's app can set one up; never a count -->
-        <button class="tab" type="button" role="tab" data-tab="cards" aria-selected="false" aria-controls="cards" aria-label="Agent cards" title="Agent cards" tabindex="-1" hidden>
+        <button class="tab" type="button" role="tab" data-tab="cards" aria-selected="false" aria-controls="cards" aria-label="Agent cards" tabindex="-1" data-tip="Agent cards" data-keys="G M" hidden>
           <svg class="tab-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.7 6l1.1-2.7h8.4L13.3 6M2.7 6h10.6M3.7 6v6.7h8.6V6M6.7 12.7v-3.4h2.6v3.4"></path></svg>
           <span class="tab-name">Agent cards</span>
         </button>
       </div>
+      <div id="railSep" class="rail-sep" aria-hidden="true"></div>
       <div class="sidebar-section-label">Projects</div>
       <div id="projectDisclosure" class="project-disclosure" data-open="false">
         <button id="projectDisclosureToggle" class="project-disclosure-toggle" type="button"
@@ -62,35 +62,54 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
             <path d="m4 6 4 4 4-4"></path>
           </svg>
         </button>
+        <!-- the projects: one mark each, a letter on its colour -->
         <nav id="rail" role="tablist" aria-orientation="vertical" aria-label="Projects"></nav>
       </div>
-      <label class="agent-pick"><span class="tab-label">Agent</span>
-        <select id="agentSelect" aria-label="Filter by agent"><option value="">All agents</option></select>
-      </label>
-      <button id="sessionsIndicator" class="sessions-indicator" type="button" data-tone="idle" title="Sessions · Checking sessions…"
-        aria-label="Sessions · Checking sessions…. Show the sessions on Home">
-        <span class="si-dot" aria-hidden="true"></span>
-        <span class="si-text"><span class="si-k">Sessions</span><span class="si-v">Checking sessions…</span><span class="si-s"></span><span class="si-older" hidden></span></span>
-      </button>
-      <button id="gear" class="gear" type="button" title="Settings" aria-label="Settings" aria-pressed="false">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2 4.25h6.5M11.5 4.25H14M2 11.75h2.5M7.5 11.75H14"></path>
-          <circle cx="10" cy="4.25" r="1.5"></circle>
-          <circle cx="6" cy="11.75" r="1.5"></circle>
-        </svg>
-        <span>Settings</span>
-      </button>
+      <!-- Archived: a trigger and, while open, its popover (app.js) -->
+      <div id="railArchived" class="rail-archived"></div>
+      <div class="rail-foot">
+        <div id="keyboardTools" class="keyboard-tools">
+          <button id="keyboardHelp" type="button" aria-label="Keyboard shortcuts" aria-haspopup="dialog"
+            aria-controls="keyboardbox" data-tip="Keyboard shortcuts" data-keys="?">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="1.5" y="4" width="13" height="8.5" rx="1.5"></rect>
+              <path d="M4 6.75h.5M6.5 6.75h.5M9 6.75h.5M11.5 6.75h.5M5 9.75h6"></path>
+            </svg>
+          </button>
+        </div>
+        <button id="gear" class="gear" type="button" aria-label="Settings" aria-pressed="false" data-tip="Settings" data-keys="G S">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 4.25h6.5M11.5 4.25H14M2 11.75h2.5M7.5 11.75H14"></path>
+            <circle cx="10" cy="4.25" r="1.5"></circle>
+            <circle cx="6" cy="11.75" r="1.5"></circle>
+          </svg>
+        </button>
+      </div>
       <div id="sidebarResize" class="pane-resizer sidebar-resizer" role="separator"
-        aria-label="Resize project pane" aria-orientation="vertical" tabindex="0"></div>
+        aria-label="Resize project pane" aria-orientation="vertical" tabindex="0" hidden></div>
+      <div id="railTip" class="rail-tip" aria-hidden="true" hidden></div>
     </aside>
     <div class="workspace-shell content">
       <header id="topbar">
-        <div class="page-heading">
-          <span class="page-kicker" id="pageKicker" hidden></span>
-          <div class="page-title-row">
-            <h1 id="pageTitle">Home</h1>
-            <button type="button" id="cardsGuide" class="guide-button" data-guide="agent-cards" aria-label="Guide: Agent cards" hidden>?</button>
+        <div class="top-title">
+          <div class="page-heading">
+            <span id="hubBrand" class="hub-brand" hidden></span>
+            <span class="page-kicker" id="pageKicker" hidden></span>
+            <div class="page-title-row">
+              <h1 id="pageTitle">Home</h1>
+              <button type="button" id="cardsGuide" class="guide-button" data-guide="agent-cards" aria-label="Guide: Agent cards" hidden>?</button>
+            </div>
           </div>
+          <span id="projectChip" class="project-chip" hidden>
+            <span class="project-disc" aria-hidden="true"></span>
+            <span class="project-chip-name"></span>
+            <button type="button" class="project-chip-clear" aria-label="Show every project">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 5 6 6M11 5l-6 6"></path></svg>
+            </button>
+          </span>
+          <label class="agent-pick">
+            <select id="agentSelect" aria-label="Filter by agent"><option value="">All agents</option></select>
+          </label>
         </div>
         <div class="floating-search" role="search" aria-label="Workspace search">
           <svg class="floating-search-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -105,12 +124,6 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
           <div id="searchResults" class="search-results" role="listbox"
             aria-label="Workspace search results" hidden></div>
           <span id="searchStatus" class="visually-hidden" role="status" aria-live="polite"></span>
-        </div>
-        <div id="keyboardTools" class="keyboard-tools">
-          <button id="keyboardHints" type="button" aria-pressed="false"
-            data-key-hints-ignore title="Show keys for controls on this screen">Show keys</button>
-          <button id="keyboardHelp" type="button" aria-haspopup="dialog"
-            aria-controls="keyboardbox" title="Keyboard shortcuts">Keyboard</button>
         </div>
         <div class="topbar-notices"><span id="status"></span><span id="pauseHint"></span></div>
       </header>
@@ -163,6 +176,14 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
         </section>
         <section class="panel" id="setup" role="tabpanel" hidden><div class="setup-body"></div></section>
       </main>
+      <!-- the bottom slot: Sessions until the Agents strip (release 5) -->
+      <footer id="agentSlot" class="agent-slot" aria-label="Sessions">
+        <button id="sessionsIndicator" class="sessions-indicator" type="button" data-tone="idle" title="Sessions · Checking sessions…"
+          aria-label="Sessions · Checking sessions…. Show the sessions on Home">
+          <span class="si-dot" aria-hidden="true"></span>
+          <span class="si-text"><span class="si-k">Sessions</span><span class="si-v">Checking sessions…</span><span class="si-s"></span><span class="si-older" hidden></span></span>
+        </button>
+      </footer>
     </div>
   </div>
   <aside id="guideSheet" class="guide-sheet" aria-labelledby="guideSheetTitle" hidden>

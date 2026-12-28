@@ -2,9 +2,11 @@
 import type { ActivityRow, Span } from './timeline.js'
 import type { StepState } from './lanes.js'
 
-/** What choosing an entry does, as plain data (never a function). Pull request 2 adds more types. */
+/** What choosing an entry does, as plain data (never a function). Pull request 2 adds a setting, a Settings group, an
+ * action, a Mac and an agent filter. */
 export type Action = {
   type: 'go' | 'help' | 'ask' | 'item' | 'session' | 'project' | 'peek' | 'reopen' | 'chat' | 'card' | 'guide' | 'find'
+    | 'setting' | 'group' | 'action' | 'mac' | 'agent'
   [key: string]: unknown
 }
 

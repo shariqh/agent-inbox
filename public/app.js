@@ -34,7 +34,7 @@ import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
 import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '/agents.js'
 import { RELEASED_ONLY, runtimesAction, runtimesNote } from '/runtimes.js'
 import { groupsForView, renderSettingsGroups } from '/settings-groups.js'
-import { folded } from '/settings-index.js'
+import { SETTINGS_INDEX, folded, resolve as resolveSetting } from '/settings-index.js'
 import { GUIDE_PAGES } from '/guide-pages.js'
 import { guideLink, installGuideSheet, logsView, toldView } from '/guide-sheet.js'
 import { paintFold, segmentedRow, switchRow } from '/settings-rows.js'
@@ -2443,7 +2443,10 @@ function launcherEntries(view) {
       action: { type: 'project', name: e.key }, disc: e.unknown ? null : launcherDisc(e.key),
     })
   }
+  // ruling 30: on the other Mac's page and a guest's, G S asks This Mac for its Settings, and the row says so
+  const notLocal = view === 'other-mac' || view === 'guest'
   const places = goToEntries(KEYBOARD_COMMANDS, { cardsShown: agentCardsShown() })
+    .map((entry) => (notLocal && entry.id === 'go:setup' ? { ...entry, sub: 'This Mac’s Settings' } : entry))
   entries.push(...places)
   const closed = closedSet()
   for (const row of lastData.activity ?? []) {
@@ -2582,7 +2585,9 @@ function launcherModel(query, group) {
     const here = launcherRecordHere(result.targetId)
     return here ? [launcherRecordEntry(here.entity, { archived: result.section === 'archived' || here.archived, result })] : []
   })
-  const listed = launcherGroups(q, { entries, records, findCount: 0 })
+  // pull request 2's rows: the Settings groups and settings of this view's Settings, listed only for a typed query
+  const more = settingsEntries()
+  const listed = launcherGroups(q, { entries: [...entries, ...more], records, findCount: 0 })
   const chatMatched = listed.groups.some((g) => g.kind === 'Chat')
   const findCount = records.length || chatMatched ? findCountFor(q) : 0
   const shown = listed.groups.flatMap((g) => g.items)
@@ -2692,6 +2697,103 @@ function landOnProject(name, { archived = false } = {}) {
   railTip?.hide()
 }
 
+// C12: a Settings group and each setting of the groups this view's Settings draws, every state's (ruling 29)
+function settingsEntries() {
+  const entries = []
+  for (const group of groupsForView({ local: hubMode.local(), guest: guestHub() })) {
+    entries.push({
+      id: `group:${group.id}`, kind: 'Settings group', title: group.label, sub: 'Settings group', keywords: [],
+      project: null, weak: false, keys: '', guest: true, action: { type: 'group', id: group.id },
+    })
+    for (const entry of SETTINGS_INDEX) {
+      if (entry.group !== group.id) continue
+      entries.push({
+        id: `setting:${entry.id}`, kind: 'Setting', title: entry.label, sub: `Setting · ${group.label}`,
+        keywords: [...entry.keywords], project: null, weak: entry.weak, keys: '', guest: true,
+        action: { type: 'setting', id: entry.id },
+      })
+    }
+  }
+  return entries
+}
+
+// C13: the setting the launcher opened at is held grey for 2 s; one flash at a time
+const SETTINGS_FLASH_MS = 2000
+let settingsFlash = null
+function flashSetting(el) {
+  if (settingsFlash) {
+    clearTimeout(settingsFlash.timer)
+    settingsFlash.el.classList.remove('settings-flash')
+  }
+  el.classList.add('settings-flash')
+  const flash = { el, timer: 0 }
+  flash.timer = setTimeout(() => {
+    el.classList.remove('settings-flash')
+    if (settingsFlash === flash) settingsFlash = null
+  }, SETTINGS_FLASH_MS)
+  settingsFlash = flash
+}
+
+const SETTING_FOCUSABLE = 'button, input, select, textarea, summary, a[href]'
+const enabledControl = (el) => el instanceof HTMLElement && el.matches(SETTING_FOCUSABLE) && !el.disabled
+
+// C13: focus on the control itself, a radio group's chosen radio (ruling 31), else the first enabled control in
+// it, else its row; the row (or a control in no row) flashes
+function landOnControl(control) {
+  const row = control.closest('.settings-row') ?? control
+  row.scrollIntoView({ block: 'center' })
+  const group = control.matches('[role="radiogroup"]') ? control
+    : control.closest('[role="radiogroup"]') ?? control.querySelector('[role="radiogroup"]')
+  const radios = group ? [...group.querySelectorAll('input[type="radio"]')].filter((radio) => !radio.disabled) : []
+  const target = enabledControl(control) ? control
+    : radios.length ? radios.find((radio) => radio.checked) ?? radios[0]
+      : [...control.querySelectorAll(SETTING_FOCUSABLE)].find((el) => enabledControl(el) && !el.closest('[hidden]')) ?? null
+  if (target) target.focus({ preventScroll: true })
+  else {
+    row.tabIndex = -1
+    row.focus({ preventScroll: true })
+  }
+  flashSetting(row)
+}
+
+// F6: a setting this state does not draw is named in its group's fold: the fold opens on its row
+function landOnFold(entry) {
+  const fold = settingsGroups?.fold(entry.group)
+  const row = fold?.querySelector(`.settings-fold-row[data-setting="${CSS.escape(entry.id)}"]`)
+  if (!row) return false
+  fold.open = true
+  row.tabIndex = -1
+  row.scrollIntoView({ block: 'center' })
+  row.focus({ preventScroll: true })
+  flashSetting(row)
+  return true
+}
+
+const nextFrame = () => new Promise((done) => requestAnimationFrame(() => done()))
+
+// C13: Settings opened at a setting: the page's own Settings on another Mac's page or a guest's (ruling 30). A
+// card a bridge draws after its read gets 10 frames (ruling 18); then, and for a setting whose block is switched
+// off, the group's heading, with no flash (ruling 29). True when it landed on the control or its fold row.
+async function openSettingsAt(id) {
+  const entry = SETTINGS_INDEX.find((candidate) => candidate.id === id)
+  if (!entry) return false
+  if (!settingsOpen()) showPanel('setup', { here: !hubMode.local() })
+  if (!settingsGroups?.select(entry.group)) return false
+  for (let frame = 0; frame < 10; frame++) {
+    const setup = document.getElementById('setup')
+    const control = resolveSetting(setup, entry)
+    if (control) {
+      landOnControl(control)
+      return true
+    }
+    paintSettingsFolds()
+    if (folded(setup, entry.group).some((candidate) => candidate.id === id) && landOnFold(entry)) return true
+    await nextFrame()
+  }
+  settingsGroups?.select(entry.group, { focus: true })
+  return false
+}
+
 // A chosen row's action, which is data (public/launcher.js Action); `from` is where a sheet it opens gives focus back
 function runPaletteAction(action, { from = null } = {}) {
   switch (action?.type) {
@@ -2747,6 +2849,13 @@ function runPaletteAction(action, { from = null } = {}) {
       return
     case 'find':
       findFromLauncher(action.query)
+      return
+    case 'setting':
+      void openSettingsAt(action.id)
+      return
+    case 'group':
+      if (!settingsOpen()) showPanel('setup', { here: !hubMode.local() })
+      settingsGroups?.select(action.id, { focus: true })
   }
 }
 

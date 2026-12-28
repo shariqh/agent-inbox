@@ -98,7 +98,8 @@ describe('workspace search index', () => {
     expect(option(target)?.textContent).toContain('Ask')
     expect(option(target)?.textContent).toContain('beta')
     expect(option(target)?.tabIndex).toBe(-1)
-    expect(document.getElementById('searchStatus')?.textContent).toContain('1 search result')
+    // the ask and the setting "Start sessions from Agent Inbox", whose keyword is "launch" (release 4, C12)
+    expect(document.getElementById('searchStatus')?.textContent).toContain('2 search results')
 
     const pointerDown = new PointerEvent('pointerdown', { bubbles: true, cancelable: true })
     option(target)?.dispatchEvent(pointerDown)

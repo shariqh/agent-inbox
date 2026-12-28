@@ -2883,6 +2883,9 @@ function actionContext() {
   return ctx
 }
 
+// an item ask answered, closed or set aside since the launcher opened: its open card can stay drawn, controls and all
+const askLeft = (row, t) => row.target === 'ask' && Boolean(t.ask?.item) && !openItemOf(t.ask.id)
+
 // ruling 25 for this pull request's rows: the target, the control, the agent or the Mac is still there
 function actionStillThere(action) {
   if (action.type === 'agent') {
@@ -2893,7 +2896,7 @@ function actionStillThere(action) {
   const t = launcherTargets
   if (!row || !t) return false
   if (row.run.type === 'intent') return Boolean(t.ask?.item && openItemOf(t.ask.id))
-  if (row.target === 'ask' && t.ask?.item && !openItemOf(t.ask.id)) return false
+  if (askLeft(row, t)) return false
   if (row.id === 'act-61') return railDrawn.open.some((e) => e.key === action.name)
   if (row.target !== null && t[row.target] !== undefined && !(t[row.target] && actionScopes(row.target, t).length)) return false
   if (['press', 'focus', 'pref', 'setting', 'updates'].includes(row.run.type)) return actionDrawn(row, t, viewGroups())
@@ -2913,7 +2916,8 @@ function landBack(from) {
 function runAction(action, { from = null } = {}) {
   const row = ACTIONS.find((candidate) => candidate.id === action.id)
   const t = launcherTargets
-  if (!row || !t) return
+  // the leave question over a New session or Continue dialog waits after the check; a poll can answer the ask meanwhile
+  if (!row || !t || askLeft(row, t)) return
   const run = row.run
   switch (run.type) {
     case 'intent': {

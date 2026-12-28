@@ -6,7 +6,7 @@
 // studio, laptop, garden, kitchen, owner@example.com.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { createLaunch, insertItem, parkLaunch, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
+import { closeProject, createLaunch, insertItem, parkLaunch, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import type { ChatEntry, ChatIndex } from '../../src/chat-index.js'
 import { createViewer } from '../../src/viewer.js'
 import { ACTIONS } from '../../public/palette.js'
@@ -17,7 +17,7 @@ import { releaseRuntime } from '../release-runtime.js'
 import { scratchDir } from '../scratch.js'
 import { bootAll, useAllBridges } from './all-page.js'
 import {
-  advanceClock, bootApp, changedPollTick, click, freshDb, openChatRow, openFindChats, pollTick, row, searchFor, settle, T0, useDomTest,
+  advanceClock, bootApp, changedPollTick, click, freshDb, openChatRow, openFindChats, pollTick, row, searchFor, settle, T0, type, useDomTest,
 } from './harness.js'
 import type { BootOptions, ViewerBridge } from './harness.js'
 import { agent, fakeMesh } from './agent-cards-fake.js'
@@ -180,6 +180,19 @@ async function openAsk(id: string) {
   click(row(id))
   await settle()
 }
+/**
+ * A New session dialog with words typed in it: a draft in use, so a poll's data comes in (lastData, the rail) while
+ * the page holds its lists and the open launcher's list as they were painted (renderIfIdle).
+ */
+async function draftInNewSession() {
+  click(document.querySelector('#dashboard .working-lane > .ah-lane-head .ah-new'))
+  await settle()
+  const prompt = document.querySelector<HTMLTextAreaElement>('dialog.launch-dialog textarea[name="prompt"]')
+  type(prompt, 'plant the beans')
+  prompt!.focus()
+}
+const leaveAsked = () => document.querySelector('#launcher .launcher-leave') !== null
+
 /** Opens session `key`'s panel from its card. */
 async function openSession(cardKey: string) {
   click(card(cardKey)?.querySelector('.sc-doing'))
@@ -302,6 +315,106 @@ describe('an action and its target (C11)', () => {
     expect(launcher()).not.toBeNull()
     await vi.advanceTimersByTimeAsync(200)
     expect(option('action:act-11')).toBeNull()
+  })
+
+  it('a disabled or hidden control is not listed', async () => {
+    const { db, soil } = seed()
+    await bootApp(db)
+    await openAsk(soil)
+    await searchFor('Decline')
+    expect(option('action:act-11')).not.toBeNull()
+    await escape()
+    for (const el of document.querySelectorAll<HTMLButtonElement>('[data-press-control="decline"]')) el.disabled = true
+    await searchFor('Decline')
+    expect(optionIds()).not.toContain('action:act-11')
+    await escape()
+    for (const el of document.querySelectorAll<HTMLButtonElement>('[data-press-control="decline"]')) {
+      el.disabled = false
+      el.hidden = true
+    }
+    await searchFor('Decline')
+    expect(optionIds()).not.toContain('action:act-11')
+  })
+
+  it('a session\'s actions leave with Home: its panel is still drawn, under a hidden page', async () => {
+    const { db } = seed()
+    await bootApp(db)
+    await pollTick()
+    await openSession('session:k2')
+    await searchFor('Message')
+    expect(optionIds('Action')).toContain('action:act-33')
+    await escape()
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    expect(document.getElementById('dashFocus')?.closest('[hidden]')).not.toBeNull()
+    await searchFor('Message')
+    expect(optionIds()).not.toContain('action:act-33')
+  })
+
+  it('an ask answered elsewhere while the list is held runs nothing at Enter, and the launcher stays open', async () => {
+    launchBridge()
+    const { db, water } = seed()
+    const bridge = await bootApp(db)
+    await pollTick()
+    await openAsk(water)
+    await draftInNewSession()
+    await searchFor('Decline')
+    expect(option('action:act-11')).not.toBeNull()
+    resolveItem(db, water)
+    await changedPollTick(db)
+    // the poll's data is in; the list and the open card are held as painted
+    expect(option('action:act-11')).not.toBeNull()
+    expect(row(water)?.querySelector('[data-press-control="decline"]')).not.toBeNull()
+    option('action:act-11')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+    key(field(), { key: 'Enter' })
+    await settle()
+    // the check failed before any leave question: nothing asked, nothing sent, the list painted again
+    expect(leaveAsked()).toBe(false)
+    expect(launcher()).not.toBeNull()
+    expect(option('action:act-11')).toBeNull()
+    expect(posts(bridge).filter((url) => url.startsWith('/api/'))).toEqual([])
+  })
+
+  it('an ask answered while the leave question waits runs nothing after Leave', async () => {
+    launchBridge()
+    const { db, water } = seed()
+    const bridge = await bootApp(db)
+    await pollTick()
+    await openAsk(water)
+    await draftInNewSession()
+    await searchFor('Decline')
+    option('action:act-11')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+    key(field(), { key: 'Enter' })
+    await settle()
+    expect(leaveAsked()).toBe(true)
+    resolveItem(db, water)
+    await changedPollTick(db)
+    expect(row(water)?.querySelector('[data-press-control="decline"]')).not.toBeNull()
+    click(document.querySelector('#launcher button[data-leave="go"]'))
+    await settle()
+    expect(launcher()).toBeNull()
+    expect(posts(bridge).filter((url) => url.startsWith('/api/'))).toEqual([])
+  })
+
+  it('a project archived elsewhere while the list is held runs no Archive at Enter', async () => {
+    launchBridge()
+    const { db } = seed()
+    const bridge = await bootApp(db)
+    await pollTick()
+    await draftInNewSession()
+    await searchFor('Archive garden')
+    expect(option('action:act-61:garden')).not.toBeNull()
+    closeProject(db, 'garden')
+    await changedPollTick(db)
+    // the rail took the poll's data in; the launcher's list is held as painted
+    expect(document.querySelector('#rail .rail-tab[data-project="garden"]')).toBeNull()
+    expect(option('action:act-61:garden')).not.toBeNull()
+    option('action:act-61:garden')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+    key(field(), { key: 'Enter' })
+    await settle()
+    expect(leaveAsked()).toBe(false)
+    expect(launcher()).not.toBeNull()
+    expect(bridge.posts.filter((p) => p.url === '/api/projects/close')).toEqual([])
   })
 
   it('an ask answered elsewhere leaves the open launcher at the next poll, before any Enter (L6)', async () => {

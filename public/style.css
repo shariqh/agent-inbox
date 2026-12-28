@@ -1824,7 +1824,7 @@ a.link-file-action { text-decoration: none; }
 /* align-self: a stretched column would not stick; the top clears the bar by the groups' scroll margin */
 .settings-side { position: sticky; top: calc(var(--top-h) + var(--hub-strip-h, 0px) + var(--sp-5)); align-self: start; display: flex; flex-direction: column; gap: var(--sp-4); }
 .settings-nav { display: grid; align-content: start; gap: var(--sp-1); }
-.settings-index-title { margin: 0 0 var(--sp-3); color: var(--app-text); font-size: var(--fs-page); font-weight: 600; line-height: 1.2; }
+.settings-index-title { margin: 0 0 var(--sp-3); padding-left: var(--sp-3); color: var(--app-text); font-size: var(--fs-page); font-weight: 600; line-height: 1.2; }
 .settings-tab { display: block; width: 100%; height: 34px; padding: 0 var(--sp-3); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
 .settings-tab:hover { background: var(--app-surface); color: var(--app-text); }
 /* the group in view: the rail's current lift, so the two indexes mark their place alike */
@@ -3152,7 +3152,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 
 /* The guide (public/guide-sheet.js): a Guide link beside each Settings group's heading opens a page in a sheet beside
    Settings, which makes room for it. Under 1280px the sheet covers the page instead (the one media block below). */
-.settings-head { display: flex; align-items: baseline; gap: var(--sp-3); margin: 0 0 var(--sp-3); }
+.settings-head { display: flex; align-items: baseline; gap: var(--sp-3); margin: 0 0 var(--sp-3) var(--sp-1); }
 .settings-heading { margin: 0; font-size: var(--fs-title); font-weight: 500; }
 /* a press on the index focuses the heading so Tab goes on into the group; it draws no ring, as the guide's title */
 .settings-heading:focus { outline: none; }

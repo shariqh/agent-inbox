@@ -464,6 +464,13 @@ describe('the layout rules', () => {
     expect(css).not.toMatch(/(?:^|\n)#setup\s*\{/)
   })
 
+  it("lines the index's title up with its entries' words and insets each group's head a step, as the mockup (WV-4)", () => {
+    // the entries' words sit inside their 12 px padding; the mockup's title takes the same inset, its group heads 4 px
+    expect(/(?:^|\n)\.settings-tab\s*\{([^}]*)\}/.exec(css)![1]).toMatch(/padding:\s*0 var\(--sp-3\);/)
+    expect(/(?:^|\n)\.settings-index-title\s*\{([^}]*)\}/.exec(css)![1]).toMatch(/padding-left:\s*var\(--sp-3\);?/)
+    expect(/(?:^|\n)\.settings-head\s*\{([^}]*)\}/.exec(css)![1]).toMatch(/margin:\s*0 0 var\(--sp-3\) var\(--sp-1\);?/)
+  })
+
   it("draws the heading's Guide link at normal weight, as the mockup, not the bold of other guide links (B-3)", () => {
     expect(/\.settings-head \.guide-link\s*\{([^}]*)\}/.exec(css)![1]).toMatch(/font-weight:\s*400;?/)
     // the general rule stays bold for the guide's own links

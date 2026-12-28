@@ -572,6 +572,26 @@ describe('the bar\'s agent picker (T7)', () => {
     await settle()
     expect((document.getElementById('agentSelect') as HTMLSelectElement).title).toBe('All agents')
   })
+
+  it('writes the title only when it changes', async () => {
+    db = freshDb()
+    question(db)
+    insertItem(db, { ...AGENT, agent: 'claude', kind: 'question', title: 'Another ask' })
+    await bootApp(db)
+    const select = document.getElementById('agentSelect') as HTMLSelectElement
+    const writes: MutationRecord[] = []
+    const watch = new MutationObserver((records) => writes.push(...records))
+    watch.observe(select, { attributes: true, attributeFilter: ['title'] })
+    // a new ask from an agent already listed repaints the frame and leaves the choice as it was
+    insertItem(db, { ...AGENT, agent: 'claude', kind: 'question', title: 'A third ask' })
+    await pollTick()
+    await settle()
+    expect(document.querySelectorAll('#needsYouList .nrow[data-card-id]')).toHaveLength(3)
+    writes.push(...watch.takeRecords())
+    watch.disconnect()
+    expect(select.title).toBe('All agents')
+    expect(writes, 'a repaint with the same choice writes no title').toHaveLength(0)
+  })
 })
 
 describe('a friend\'s card shows paths as plain text', () => {

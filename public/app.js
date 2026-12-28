@@ -7925,7 +7925,7 @@ function renderAgentSelect(agents) {
   const sel = document.getElementById('agentSelect')
   document.body.classList.toggle('agent-filtered', Boolean(agentFilter))
   // T2: the picker is cut at 160 px, so its title holds the whole choice
-  sel.title = agentFilter ?? 'All agents'
+  setAttr(sel, 'title', agentFilter ?? 'All agents')
   const sig = JSON.stringify([agents, agentFilter])
   if (sel.dataset.sig === sig) return
   sel.dataset.sig = sig

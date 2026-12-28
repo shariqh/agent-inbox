@@ -56,7 +56,7 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
   const showKeysButton = document.getElementById('keyboardHintsFromHelp')
   const modifier = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '\u2318' : 'Ctrl'
   const format = (label) => label.replace(/\bMod\b/g, modifier)
-  // the search field's cap always shows, so it reads as one key: ⌘K on a Mac, Ctrl K elsewhere
+  // the top bar's launcher button's cap always shows, so it reads as one key: ⌘K on a Mac, Ctrl K elsewhere
   const searchCap = () => (modifier === 'Ctrl' ? 'Ctrl K' : `${modifier}K`)
   let goPrefix = false
   let returnFocus = null

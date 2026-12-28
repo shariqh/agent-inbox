@@ -2125,7 +2125,7 @@ function focusItem(id, source = null) {
     openContexts.add(source.rowId ? `row:${source.rowId}` : `item:${id}`)
   }
   const tab = board ? 'boards' : tabForItem(item)
-  // `keepLens` (Home's "Plan" button): the filters, "Updates" and the search box stay as the person left them
+  // `keepLens` (Home's "Plan" button): the filters and "Updates" stay as the person left them
   if (tab === 'find') {
     // UX pass, slice 4: a landing on Find changes the lens only when the target is outside it
     closeLauncher({ restoreFocus: false })
@@ -7523,7 +7523,7 @@ function railActionEl(e) {
   // interpolated into innerHTML
   a.setAttribute('aria-label', `Archive project ${e.label}`)
   a.title = `Archive ${e.label}: it comes back the moment an agent flags into it`
-  // R18: archiving leaves the Archived popover as it was, and focus goes to its trigger
+  // R18: archiving opens nothing, and focus goes to the Archived trigger
   a.addEventListener('click', () => closeProjectAction(e.key, { focusArchived: true }))
   return a
 }
@@ -7835,10 +7835,10 @@ function renderRail() {
   if (projectFilter && !projects.includes(projectFilter)) {
     projectFilter = null
   }
-  // unsuppressed on purpose (see countsByProject in attention.js): the popover
-  // relocates a closed project's number, it never destroys it. #787: each record
-  // counts by its own Mac's closed set, marks taking the open ones and the
-  // popover the closed ones, so in All a name can have both a mark and an archived row
+  // unsuppressed on purpose (see countsByProject in attention.js): the launcher's
+  // Archived rows relocate a closed project's number, they never destroy it. #787:
+  // each record counts by its own Mac's closed set, marks taking the open ones and the
+  // Archived rows the closed ones, so in All a name can have both a mark and an archived row
   const closedNames = closedSet()
   const items = countedItems()
   const boards = countedBoards()
@@ -13683,7 +13683,7 @@ function rowInPlaceOf(id, order, els) {
 // keypress — for a screen-reader user that reads as random flakiness, not a
 // clean failure. `focusIt` is true only when focus was already inside the
 // list before the rebuild (see `hadListFocus` in renderNeedsYou) — otherwise
-// this would steal focus from the search box or a draft input on every poll.
+// this would steal focus from Find's field or a draft input on every poll.
 // `order`: the list's ids before the rebuild; a selected row that left hands the
 // selection to the row that took its place, never to the top of the list.
 function restoreRowSelection(focusIt, order) {

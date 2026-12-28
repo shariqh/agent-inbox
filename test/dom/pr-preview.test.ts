@@ -136,7 +136,7 @@ describe('preview links in actual approval cards', () => {
     expect(listSourceLinks(db)[0]?.preview_url).toBe(PREVIEW)
     expect(row(kept)?.querySelector(`a[href="${PREVIEW}"]`)).not.toBeNull()
     click(document.getElementById('closedProjectsTrigger'))
-    click(document.querySelector('#closedProjectsPopover [data-project="retired"] .closed-project-peek'))
+    click(document.querySelector('#launcher [role="option"][data-entry="archived:retired"]'))
     await settle()
     const retired = document.querySelector<HTMLElement>(`.nrow[data-key-hint-owner="${owner}"]`)!
     expect(retired).not.toBeNull()

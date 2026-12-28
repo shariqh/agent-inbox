@@ -19,11 +19,13 @@ const railBadge = (project: string) => document.querySelector(`#rail button.rail
 // the marks' counts summed: what the All row showed, which equals the suppressed badge
 const railAll = () => String([...document.querySelectorAll('#rail .rail-badge')].reduce((n, badge) => n + Number(badge.textContent || 0), 0))
 const archivedTrigger = () => document.getElementById('closedProjectsTrigger')
-// a row of the Archived popover, which this opens first as a person would
+// the waiting count on a row of the launcher's Archived projects group, which this opens first as a person would
+// (release 4: the row says it in words, "Archived · N waiting")
 const foldBadge = (project: string) => {
   const trigger = archivedTrigger()
-  if (trigger && trigger.getAttribute('aria-expanded') !== 'true') press(trigger)
-  return document.querySelector(`#closedProjectsPopover [data-project="${project}"] .rail-badge`)?.textContent ?? ''
+  if (trigger && !document.getElementById('launcher')) press(trigger)
+  const words = document.querySelector(`#launcher [data-entry="archived:${project}"] .search-result-context`)?.textContent ?? ''
+  return /· (\d+) waiting/.exec(words)?.[1] ?? ''
 }
 const foldMuted = () => archivedTrigger()?.getAttribute('aria-label') ?? ''
 const hours = () => document.querySelector('.dashboard-activity-total strong')?.textContent
@@ -175,7 +177,7 @@ describe('Home reads each record by its own Mac\'s closed set', () => {
     const lane = () => [...document.querySelectorAll<HTMLElement>('#dashboard .working-lane .ah-cards [data-session-card]')].map((el) => el.dataset.sessionCard)
     expect(lane()).not.toContain(`session:${HUB}_dig-1`)
     press(archivedTrigger())
-    press(document.querySelector('#closedProjectsPopover [data-project="garden"] .closed-project-peek'))
+    press(document.querySelector('#launcher [role="option"][data-entry="archived:garden"]'))
     await settle()
     expect(lane()).toEqual([`session:${HUB}_dig-1`])
     expect(queueCount()).toBe(1)

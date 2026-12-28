@@ -1,6 +1,7 @@
 // test/look-proof-views.test.ts: the proof tool's two remote views (scripts/look-proof/views.mjs). studio's
 // remote.json as the app itself reads it, the headers the stand-in for Tailscale Serve sends, its refusals,
-// and the bridge that stands in for the hub view's preload. The live test runs both views end to end.
+// the bridge that stands in for the hub view's preload, and the stand-in launch bridge a case asks for by view (P1).
+// The live test runs both views end to end.
 import { createHash } from 'node:crypto'
 import { chmodSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
@@ -10,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { readRemoteSetting } from '../src/viewer-remote.js'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
 import { startSource } from '../scripts/look-proof/proof.mjs'
-import { HUB, deskBridge, newSecret, offlineBridge, proxiedHeaders, remoteSetting, startHeaderProxy } from '../scripts/look-proof/views.mjs'
+import { HUB, bridgeSource, deskBridge, launchBridge, newSecret, offlineBridge, proxiedHeaders, remoteSetting, startHeaderProxy } from '../scripts/look-proof/views.mjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const closers: Array<() => Promise<void>> = []
@@ -171,6 +172,78 @@ describe('deskBridge', () => {
     const other = page('http://127.0.0.1:4404')
     runInNewContext(source, other)
     expect(other.agentInboxDesk).toBeUndefined()
+  })
+})
+
+describe('launchBridge (release 4, P1)', () => {
+  // every member public/launch-ui.js and public/launch-settings.js call on window.agentInboxLaunch
+  const MEMBERS = [
+    'approve', 'available', 'chooseWorktreeRoot', 'close', 'continueChat', 'forget', 'onStartProgress', 'openWorktree', 'removeWorktree',
+    'resetWorktreeRoot', 'resume', 'resumeWithBudget', 'setEnabled', 'setMaxSessions', 'start', 'stop', 'takeOver',
+  ]
+  const install = () => {
+    const win: Record<string, any> = {}
+    new Function('window', launchBridge())(win)
+    return win.agentInboxLaunch
+  }
+
+  it('defines agentInboxLaunch with every member the page reads, answering that launches are granted', async () => {
+    const launch = install()
+    expect(Object.keys(launch).sort()).toEqual(MEMBERS)
+    for (const name of MEMBERS) expect(typeof launch[name], name).toBe('function')
+    expect(await launch.available()).toEqual({ owned: true, enabled: true, available: true, canEnable: true, terminal: 'terminal' })
+    // no folder dialog: New session starts in the folder it lists, or none
+    expect(launch.chooseFolder).toBeUndefined()
+    expect(await launch.setEnabled(false)).toMatchObject({ ok: false })
+    expect(await launch.close('look-proof-launch')).toMatchObject({ ok: false })
+  })
+
+  it('starts nothing: a start says it is starting Copilot and never ends until it is stopped', async () => {
+    const launch = install()
+    const phases: unknown[][] = []
+    expect(launch.onStartProgress((...args: unknown[]) => phases.push(args))).toBe(true)
+    let answer: unknown = 'pending'
+    const started = launch.start({ root: null, prompt: 'Water the beds', startId: 'tag-1' }).then((a: unknown) => { answer = a })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(answer).toBe('pending')
+    expect(phases).toEqual([['copilot', 'look-proof-launch', 'tag-1']])
+    expect(await launch.stop('look-proof-launch')).toEqual({ ok: true, status: 'stopping' })
+    await started
+    expect(answer).toEqual({ ok: false, error: 'It was stopped before the session started.' })
+    // a stop with nothing in flight answers the same and ends nothing
+    expect(await launch.stop('look-proof-launch')).toEqual({ ok: true, status: 'stopping' })
+    launch.onStartProgress(null)
+  })
+
+  it('a second document gets a fresh bridge, with no start in flight', async () => {
+    const first = install()
+    first.start({ startId: 'tag-1' })
+    const second = install()
+    expect(second).not.toBe(first)
+    expect(await second.stop('look-proof-launch')).toEqual({ ok: true, status: 'stopping' })
+  })
+})
+
+describe('bridgeSource', () => {
+  const desk = deskBridge('3.15.1')
+  const withLaunch = { bridges: { launch: ['this-mac' as const] } }
+
+  it('adds the launch bridge only in a view the case lists under bridges.launch', () => {
+    expect(bridgeSource(withLaunch, 'this-mac', undefined)).toBe(launchBridge())
+    expect(bridgeSource(withLaunch, 'other-mac', desk)).toBe(desk)
+    expect(bridgeSource(withLaunch, 'guest', desk)).toBe(desk)
+    expect(bridgeSource({}, 'this-mac', undefined)).toBeUndefined()
+    expect(bridgeSource({}, 'other-mac', desk)).toBe(desk)
+  })
+
+  it('gives a hub view no launch bridge even when listed, as the app gives it only to its own window (WP-8)', () => {
+    for (const view of ['other-mac', 'guest'] as const) {
+      const source = bridgeSource({ bridges: { launch: [view] } }, view, desk)
+      expect(source).toBe(desk)
+      const win: Record<string, any> = {}
+      new Function('window', source!)(win)
+      expect(Object.keys(win)).toEqual(['agentInboxDesk'])
+    }
   })
 })
 

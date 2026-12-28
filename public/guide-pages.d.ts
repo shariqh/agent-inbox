@@ -5,6 +5,8 @@ export interface GuidePage {
   title: string
   summary: string
   markdown: string
+  /** The page's task headings (its `## ` lines), in order, without the closing two. */
+  headings: string[]
 }
 
 export const GUIDE_PAGES: readonly GuidePage[]

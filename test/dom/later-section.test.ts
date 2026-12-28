@@ -892,7 +892,8 @@ describe('search with the Later section (#247)', () => {
 
     const result = (id: string) => document.querySelector<HTMLElement>(`#searchResults [data-search-target="${id}"]`)
     const group = (id: string) => result(id)?.closest('.search-result-group')?.querySelector('.search-result-group-label')?.textContent
-    for (const id of [pinned, snoozed, asking]) expect(group(id), id).toBe('Open items')
+    // release 4: the launcher's group for open asks is "Ask"
+    for (const id of [pinned, snoozed, asking]) expect(group(id), id).toBe('Ask')
     expect(result(pinned)?.querySelector('.search-result-later')?.textContent).toBe('Later')
     expect(result(snoozed)?.querySelector('.search-result-later')?.textContent).toBe('Later')
     expect(result(asking)?.querySelector('.search-result-later')).toBeNull()
@@ -921,7 +922,7 @@ describe('search with the Later section (#247)', () => {
     await searchFor('Rollout')
     await settle()
     const result = document.querySelector<HTMLElement>(`#searchResults [data-search-target="${id}"]`)
-    expect(result?.closest('.search-result-group')?.querySelector('.search-result-group-label')?.textContent).toBe('Open items')
+    expect(result?.closest('.search-result-group')?.querySelector('.search-result-group-label')?.textContent).toBe('Ask')
     expect(result?.querySelector('.search-result-later')).toBeNull()
   })
 

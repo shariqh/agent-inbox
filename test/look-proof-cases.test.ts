@@ -611,6 +611,32 @@ describe('validateCase', () => {
   })
 })
 
+describe('the bridges member (release 4, P1)', () => {
+  it('accepts the stand-in launch bridge for this Mac, the one view whose page the app gives it', () => {
+    expect(validateCase({ ...base(), bridges: { launch: ['this-mac'] } })).toEqual([])
+  })
+
+  it('refuses the launch bridge for a hub view, which the app never gives it (WP-8)', () => {
+    const hubs = { ...base(), views: ['this-mac', 'other-mac', 'guest'] }
+    expect(validateCase({ ...hubs, bridges: { launch: ['this-mac', 'other-mac'] } })).toEqual(['bridges.launch: only this-mac has the launch bridge'])
+    expect(validateCase({ ...hubs, bridges: { launch: ['guest'] } })).toEqual(['bridges.launch: only this-mac has the launch bridge'])
+  })
+
+  it('refuses an unknown view, a view the case does not run, an empty list and an unknown member', () => {
+    expect(validateCase({ ...base(), bridges: { launch: ['studio'] } })).toEqual(['bridges.launch: expected one or more of this-mac, other-mac, guest'])
+    expect(validateCase({ ...base(), bridges: { launch: [] } })).toEqual(['bridges.launch: expected one or more of this-mac, other-mac, guest'])
+    expect(validateCase({ ...base(), bridges: { launch: 'this-mac' } })).toEqual(['bridges.launch: expected one or more of this-mac, other-mac, guest'])
+    expect(validateCase({ ...base(), views: ['other-mac'], bridges: { launch: ['this-mac'] } })).toEqual(['bridges.launch: this-mac is a view the case does not run'])
+    expect(validateCase({ ...base(), bridges: { desk: ['this-mac'] } })).toEqual(['bridges: unknown member "desk"'])
+    expect(validateCase({ ...base(), bridges: ['launch'] })).toEqual(['bridges: expected an object'])
+  })
+
+  it('refuses bridges in a page case, which has its own', () => {
+    const page = { name: 'offline', about: 'The offline page.', page: 'electron/remote-offline.html', views: ['other-mac'], seed: [], steps: [{ do: 'picture', name: 'start' }] }
+    expect(validateCase({ ...page, bridges: { launch: ['other-mac'] } })).toEqual(['page: a page case takes no bridges'])
+  })
+})
+
 describe('a page case', () => {
   /** The offline page in the other-mac view, as the live test runs it; each test breaks one thing in a copy. */
   function pageCase(): Record<string, any> {
@@ -1261,41 +1287,32 @@ describe('look-sheets.json', () => {
       '#settings-section-general .settings-head [data-guide]', '#guideSheet .guide-close',
       '#settings-section-updates .settings-head [data-guide]', '#guideSheet .guide-close', '#gear',
     ])
-    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['settings', 'settings-end', 'fold', 'guide-hover', 'guide', 'keys', 'keys-hover', 'search'])
+    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['settings', 'settings-end', 'fold', 'guide-hover', 'guide', 'keys', 'keys-hover'])
     expect(settingsPart.at(-1)).toEqual({ do: 'count', selector: '#setup:not([hidden])', equals: 0 })
     const rest = steps.slice(settingsPart.length)
     expect(rest.filter((s) => s.do === 'see' || s.do === 'count').map((s) => (s.do === 'count' ? [s.do, s.selector, s.equals] : [s.do, s.selector]))).toEqual([
       ['see', '#keyboardbox:not([hidden])'],
       ['count', '#keyboardbox:not([hidden])', 0],
-      ['see', '#searchResults:not([hidden])'],
     ])
-    expect(rest.filter((s) => s.do === 'press').map((s) => s.selector)).toEqual(['#keyboardHelp', '#search'])
-    expect(steps.at(-2)).toEqual({ do: 'picture', name: 'search' })
-    expect(steps.at(-1)).toEqual({ do: 'measure', scope: '#search, #searchResults', checks: ['overlap', 'clip', 'contrast', 'colours'] })
+    expect(rest.filter((s) => s.do === 'press').map((s) => s.selector)).toEqual(['#keyboardHelp'])
+    // the launcher's own proof is look-launcher's (P2): the case ends when the keyboard sheet closes
+    expect(steps.at(-2)).toEqual({ do: 'key', key: 'Escape' })
+    expect(steps.at(-1)).toEqual({ do: 'count', selector: '#keyboardbox:not([hidden])', equals: 0 })
+    expect(JSON.stringify(steps)).not.toMatch(/#search\b|#searchResults/)
+    // its README paragraph says the tool sees a page with no desktop bridge, which holds while it asks for none
+    expect(loadCase(file).bridges).toBeUndefined()
   })
 
   it('look-sheets measures Settings over its own panel and each sheet over itself', () => {
     const steps = loadCase(file).steps as Loose[]
     // a sheet over the page is measured alone, as Plan flow is. Settings is measured over its panel, the page heading
-    // it names and the gear that closes it, not the rail and search it dims on purpose (a person judges the dim); then
-    // over its own panel at each group a press lands on and with the fold open, and a group's Guide link alone with the
-    // pointer on it. Search measures its field and results list, not the box around them: the list hangs below the
-    // box, so the clip rule would count the box clipped
+    // it names and the gear that closes it, not the rail it dims on purpose (a person judges the dim); then over its
+    // own panel at each group a press lands on and with the fold open, and a group's Guide link alone with the pointer
+    // on it
     expect(steps.filter((s) => s.do === 'measure').map((s) => s.scope)).toEqual([
       '#setup, #topbar .page-heading, #gear', '#setup', '#setup', '#setup', '#setup', '#setup', '#setup', '#setup', '#setup',
       '#settings-section-general .settings-head [data-guide]', '#guideSheet',
-      '#keyboardbox', '#keyboardbox', '#search, #searchResults',
-    ])
-  })
-
-  it('look-sheets searches as Find does: one poll, then the results by text', () => {
-    const steps = loadCase(file).steps as Loose[]
-    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#search')
-    expect(steps.slice(at, at + 4)).toEqual([
-      { do: 'press', selector: '#search' },
-      { do: 'type', text: 'soil' },
-      { do: 'wait', polls: 1 },
-      { do: 'see', selector: '#searchResults:not([hidden])', text: 'Which soil' },
+      '#keyboardbox', '#keyboardbox',
     ])
   })
 })
@@ -1304,7 +1321,8 @@ describe('look-dialogs.json', () => {
   const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-dialogs.json')
   const OWNER = ['this-mac', 'other-mac']
   const ARCHIVED = '#closedProjectsTrigger'
-  type Loose = { do: string; selector?: string; name?: string; equals?: number; scope?: string; views?: string[]; sizes?: string[] }
+  const ARCHIVED_GROUP = '#launcher .search-result-group[data-launcher-kind="Archived project"] > .search-result-group-label'
+  type Loose = { do: string; selector?: string; name?: string; equals?: number; scope?: string; views?: string[]; sizes?: string[]; key?: string; text?: string; exact?: boolean }
 
   it('look-dialogs.json validates', () => {
     expect(validateCase(loadCase(file))).toEqual([])
@@ -1333,22 +1351,26 @@ describe('look-dialogs.json', () => {
     expect(last).toBeLessThan(close)
   })
 
-  it('look-dialogs reaches the Archived popover by one path at both sizes, measured alone (P3)', () => {
+  it('look-dialogs reaches the archived projects in the launcher by one path at both sizes, measured alone (P2, P3)', () => {
     const c = loadCase(file)
-    const tail = (size: '1440x900' | '1000x700') => (stepsFor(c, 'other-mac', size) as Loose[]).slice(-5).map(({ views: _v, sizes: _s, ...s }) => s)
+    const tail = (size: '1440x900' | '1000x700') => (stepsFor(c, 'other-mac', size) as Loose[]).slice(-8).map(({ views: _v, sizes: _s, ...s }) => s)
     for (const size of ['1440x900', '1000x700'] as const) {
-      // the popover lies over the page, so its state is measured over the popover alone
+      // the launcher lies over the page in the top layer, so its state is measured over the launcher alone; Reopen is
+      // seen before Enter, which chooses the row and closes the launcher (C43)
       expect(tail(size), size).toEqual([
         { do: 'see', selector: ARCHIVED },
         { do: 'press', selector: ARCHIVED },
-        { do: 'see', selector: '#closedProjectsPopover' },
+        { do: 'see', selector: ARCHIVED_GROUP, text: 'Archived projects (1)', exact: true },
         { do: 'picture', name: 'archived' },
-        { do: 'measure', scope: '#closedProjectsPopover', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+        { do: 'measure', scope: '#launcher', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+        { do: 'see', selector: '#launcher .search-result-reopen' },
+        { do: 'key', key: 'Enter' },
+        { do: 'see', selector: '.closed-banner' },
       ])
       expect(stepsFor(c, 'this-mac', size), size).toEqual(stepsFor(c, 'other-mac', size))
     }
     expect((c.steps as Loose[]).some((s) => s.sizes !== undefined)).toBe(false)
-    expect(JSON.stringify(c)).not.toMatch(/closed-fold|projectDisclosure/)
+    expect(JSON.stringify(c)).not.toMatch(/closed-fold|projectDisclosure|closedProjectsPopover/)
   })
 
   it('look-dialogs opens the Review queue, then Handoffs, in every view, each measured alone and closed with Escape', () => {
@@ -1380,12 +1402,240 @@ describe('look-dialogs.json', () => {
     for (const size of ['1440x900', '1000x700'] as const) {
       const owner = stepsFor(c, 'this-mac', size).filter((s) => (s.do === 'see' || s.do === 'count' || s.do === 'press') && s.selector === ARCHIVED)
       expect(owner, size).toEqual([{ do: 'see', selector: ARCHIVED, views: OWNER }, { do: 'press', selector: ARCHIVED, views: OWNER }])
+      // a guest has no trigger, so it opens the launcher by its key and types the archived project's name: it finds no
+      // archived project and so no Reopen (C43; the measure of Home stays, so the kept dims it finds stay). The guest is
+      // given garden only, so cellar never reaches its page: that a guest's archived rows carry no Reopen is the jsdom
+      // test's (WP-9)
       expect(stepsFor(c, 'guest', size).slice(13), size).toEqual([
         { do: 'count', selector: ARCHIVED, equals: 0, views: ['guest'] },
         { do: 'picture', name: 'home', views: ['guest'] },
         { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'], views: ['guest'] },
+        { do: 'key', key: 'k', meta: true, views: ['guest'] },
+        { do: 'see', selector: '#launcher:modal', views: ['guest'] },
+        { do: 'type', text: 'cellar', views: ['guest'] },
+        { do: 'wait', polls: 1, views: ['guest'] },
+        { do: 'count', selector: '#launcher .search-result-reopen', equals: 0, views: ['guest'] },
+        { do: 'count', selector: '#launcher .search-result-group[data-launcher-kind="Archived project"]', equals: 0, views: ['guest'] },
       ])
     }
+  })
+})
+
+describe('look-launcher.json (release 4, P1 to P3)', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-launcher.json')
+  type Loose = { do: string; selector?: string; name?: string; equals?: number; text?: string; exact?: boolean; scope?: string; key?: string; meta?: boolean; ctrl?: boolean; views?: string[]; polls?: number; selectors?: string[]; during?: Loose[]; title?: string }
+  const VIEWS3 = ['this-mac', 'other-mac', 'guest'] as const
+  const steps = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(loadCase(file), view) as Loose[]
+  const flat = (list: Loose[]): Loose[] => list.flatMap((s) => [s, ...flat(s.during ?? [])])
+  const label = (s: Loose) => `${s.do} ${s.key ? `${s.meta ? 'meta ' : ''}${s.ctrl ? 'ctrl ' : ''}${s.key}` : s.selector ?? s.scope ?? s.name ?? s.text ?? ''}`.trim()
+
+  it('look-launcher.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-launcher'))
+  })
+
+  it('asks for the stand-in launch bridge on this Mac only, as a hub page never has one (P1)', () => {
+    expect(loadCase(file).bridges).toEqual({ launch: ['this-mac'] })
+    // the launch dialog is reached only where the bridge is
+    for (const view of ['other-mac', 'guest'] as const) {
+      expect(JSON.stringify(steps(view)), view).not.toMatch(/launch-dialog|ah-new|data-leave/)
+    }
+  })
+
+  it('seeds three projects at work, seven pear asks, a plan with a step of every status, a done note, an answered ask and an archived attic', () => {
+    const seed = loadCase(file).seed as Array<Record<string, any>>
+    expect(seed.slice(0, 3).map((op) => [op.op, op.project])).toEqual([['status', 'garden'], ['status', 'kitchen'], ['status', 'orchard']])
+    expect(seed.filter((op) => op.op === 'flag' && /pear/i.test(op.title)).map((op) => op.title)).toEqual([1, 2, 3, 4, 5, 6, 7].map((n) => `Pick pear ${n}`))
+    expect(seed.filter((op) => op.op === 'row').map((op) => op.status ?? 'blocked').sort()).toEqual(['blocked', 'done', 'missing', 'na', 'partial', 'tracked'])
+    expect(seed.filter((op) => op.op === 'flag' && op.kind === 'done')).toEqual([{ op: 'flag', session: 'g1', kind: 'done', title: 'Gate hung' }])
+    const answered = seed.find((op) => op.op === 'reply')!
+    expect(seed.find((op) => op.op === 'flag' && op.ref === answered.ref)?.title).toBe('Which soil for the raised beds?')
+    expect(seed.at(-1)).toEqual({ op: 'close', project: 'attic' })
+    // five pear asks in garden and two in kitchen: on the page filtered to garden, the Find row still counts all seven
+    // (C6, WP-4); a guest, given garden only, sees the five
+    expect(seed.filter((op) => op.op === 'flag' && /pear/i.test(op.title)).map((op) => op.session)).toEqual(['g1', 'g1', 'g1', 'g1', 'g1', 'k1', 'k1'])
+    // nothing else matches the pear query, so Find counts exactly the seven asks
+    expect(JSON.stringify(seed.filter((op) => !/^Pick pear \d$/.test(op.title ?? '')))).not.toMatch(/pick|pear/i)
+  })
+
+  it('follows every type with one poll, inside a hold too (L6, P3)', () => {
+    for (const view of VIEWS3) {
+      const check = (list: Loose[]) => list.forEach((s, i) => {
+        if (s.do === 'type') expect(list[i + 1], `${view}: after type ${s.text}`).toEqual(expect.objectContaining({ do: 'wait', polls: 1 }))
+        if (s.during) check(s.during)
+      })
+      check(steps(view))
+    }
+  })
+
+  it('measures the launcher alone, and only it, after each picture of it', () => {
+    for (const view of VIEWS3) {
+      const list = steps(view)
+      const measures = list.filter((s) => s.do === 'measure')
+      expect(measures.every((s) => s.scope === '#launcher'), view).toBe(true)
+      list.forEach((s, i) => {
+        if (s.do === 'picture') expect(list[i + 1], `${view}: ${s.name}`).toEqual(expect.objectContaining({ do: 'measure', scope: '#launcher', checks: ['overlap', 'clip', 'contrast', 'colours'] }))
+      })
+    }
+    expect(steps('this-mac').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-archived', 'launcher-leave'])
+    expect(steps('other-mac').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-archived'])
+    expect(steps('guest').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results'])
+    expect(loadCase(file).marks).toBeUndefined()
+  })
+
+  it("excepts only the plan tile's partly-done stripes from the colours check, as look-plans excepts the plan bar's", () => {
+    const plans = loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-plans.json'))
+    const reason = (plans.exceptions?.colours as Array<{ reason: string }>)[0]!.reason
+    expect(loadCase(file).exceptions).toEqual({ colours: [{
+      selector: '.tile-pic-steps > i[data-state="progress"]',
+      reason: reason.replace('(spec 1.4), not a family token;', '(spec 1.4), not a family token, as on the plan bar;'),
+    }] })
+  })
+
+  it('(1) Command-K opens it empty in the top layer: field focused, four tiles, three pictures; ArrowRight chooses the second; Escape closes it', () => {
+    expect(steps('guest').slice(0, 18).map(label)).toEqual([
+      'key meta k', 'see #launcher:modal', 'see #launcherInput:focus', 'count #launcher .launcher-tile', 'count #launcher .launcher-tile .tile-pic',
+      'count #launcher .tile-pic-queue .tile-disc', 'see #launcher .tile-pic-lanes .tile-lane > i', 'see #launcher .tile-pic-lanes[data-lanes="1"]',
+      'see #launcher .tile-pic-steps > i[data-state="needs"]',
+      'see #launcher .launcher-tile[data-tile="answer"][aria-selected="true"]', 'picture launcher-empty', 'measure #launcher',
+      'key ArrowRight', 'see #launcher .launcher-tile[data-tile="agents"][aria-selected="true"]', 'picture launcher-tile-2', 'measure #launcher',
+      'key Escape', 'count #launcher',
+    ])
+    expect(steps('guest').slice(3, 6).map((s) => s.equals)).toEqual([4, 3, 6])
+    expect(steps('guest')[17]!.equals).toBe(0)
+    // what each picture draws (T3, WP-10): a disc per waiting ask (8 at most), a lane per working project (3 at most) with
+    // a stretch in it, and the plan's chips with the step that needs the person
+    for (const view of ['this-mac', 'other-mac'] as const) {
+      expect(steps(view).slice(5, 9).map(label), view).toEqual([
+        'count #launcher .tile-pic-queue .tile-disc', 'see #launcher .tile-pic-lanes .tile-lane > i', 'see #launcher .tile-pic-lanes[data-lanes="3"]',
+        'see #launcher .tile-pic-steps > i[data-state="needs"]',
+      ])
+      expect(steps(view)[5]!.equals, view).toBe(8)
+    }
+  })
+
+  it('holds the frame still while it opens, takes a press and text, and closes, and the open tiles still while an ask arrives', () => {
+    const list = steps('this-mac')
+    const holds = list.filter((s) => s.do === 'still')
+    expect(holds).toHaveLength(2)
+    expect(holds[0]!.selectors).toEqual(['#topbar', '.tab[data-tab="dashboard"] .tab-count', '#rail .rail-row:first-child .rail-tab'])
+    expect(holds[0]!.polls).toBe(3)
+    // a press on the field is hit-tested: the launcher lies over the page in the top layer
+    expect(holds[0]!.during!.map(label)).toEqual(['key meta k', 'press #launcherInput', 'type pear', 'wait', 'key Escape'])
+    expect(holds[1]!.selectors).toEqual(['answer', 'agents', 'plan', 'find'].map((t) => `#launcher .launcher-tile[data-tile="${t}"]`).concat('#launcherInput'))
+    expect(holds[1]!.polls).toBe(3)
+    expect(holds[1]!.during!.map((s) => [s.do, s.title])).toEqual([['seed', 'Water the beds tonight?']])
+    // WP-2: the second tile is chosen before the hold, so a repaint that reset the choice would move two tiles by the
+    // lift; after it, the choice is kept and the answer tile counts the ask that arrived, so the launcher did repaint
+    const at = list.indexOf(holds[1]!)
+    const AGENTS = '#launcher .launcher-tile[data-tile="agents"][aria-selected="true"]'
+    expect(list.slice(at - 3, at).map(label)).toEqual(['key meta k', 'key ArrowRight', `see ${AGENTS}`])
+    const SUB = '#launcher .launcher-tile[data-tile="answer"] .launcher-tile-sub'
+    expect(list.slice(at + 1, at + 3).map((s) => [label(s), s.text ?? null])).toEqual([[`see ${AGENTS}`, null], [`see ${SUB}`, '9 waiting']])
+    const guest = steps('guest')
+    const g = guest.findIndex((s) => s.do === 'still' && s.during?.[0]?.do === 'seed')
+    expect(guest.slice(g + 1, g + 4).map((s) => [label(s), s.text ?? s.equals])).toEqual([
+      [`see ${AGENTS}`, undefined], [`see ${SUB}`, '7 waiting'], ['count #launcher .tile-pic-queue .tile-disc', 7],
+    ])
+  })
+
+  it('(2) slash and a project\'s first letters choose that project, a press on a group label keeps the field, and Enter filters', () => {
+    const list = steps('guest')
+    const at = list.findIndex((s) => s.do === 'key' && s.key === '/')
+    const FIRST = '#searchResults > .search-result-group:first-child > .search-result-group-label + .search-result[data-entry="project:garden"]'
+    expect(list.slice(at, at + 15).map(label)).toEqual([
+      'key /', 'see #launcherInput:focus', 'type gar', 'wait', `see ${FIRST} .project-disc`,
+      'press #searchResults > .search-result-group:first-child > .search-result-group-label', 'see #launcherInput:focus', 'type d', 'wait',
+      `see ${FIRST}[aria-selected="true"] .project-disc`, 'picture launcher-results', 'measure #launcher',
+      'key Enter', 'count #launcher', 'see #projectChip:not([hidden])',
+    ])
+    // WP-4: the filter stays on for (3), whose Find row clears it
+    expect(list.some((s) => s.selector === '.project-chip-clear')).toBe(false)
+  })
+
+  it('(3) on the page filtered to garden, the pear asks list six and the Find row, which counts every project, clears the filter and lists them all', () => {
+    const ASKS = '#searchResults .search-result-group[data-launcher-kind="Ask"] > .search-result'
+    for (const [view, shown, all] of [['this-mac', 6, 7], ['other-mac', 6, 7], ['guest', 5, 5]] as const) {
+      const list = steps(view)
+      const at = list.findIndex((s) => s.do === 'type' && s.text === 'pick pear')
+      // the page is still filtered to garden from (2), while two of the seven asks are kitchen's (C6)
+      expect(list.slice(0, at).some((s) => s.selector === '.project-chip-clear'), view).toBe(false)
+      expect(list.slice(at + 2, at + 9).map((s) => [label(s), s.equals ?? s.text ?? null]), view).toEqual([
+        [`count ${ASKS}`, shown], ['see #searchResults .search-result-find', `All ${all} results in Find`],
+        ['press #searchResults .search-result-find', null], ['count #launcher', 0], ['wait', null],
+        ['gone #projectChip:not([hidden])', null], ['see #find:not([hidden]) [data-find-chip="all"][aria-pressed="true"]', null],
+      ])
+      expect(list[at + 9], view).toEqual(expect.objectContaining({ do: 'count', selector: '#findList > .find-row', equals: all }))
+    }
+  })
+
+  it('(4) Control-K over Settings, a guide sheet and the Keys sheet: a press on the field, then Escape closes the launcher only', () => {
+    const list = steps('guest')
+    const ctrl = list.flatMap((s, i) => (s.do === 'key' && s.ctrl ? [i] : []))
+    expect(ctrl).toHaveLength(3)
+    const under = ['#setup:not([hidden])', '#guideSheet:not([hidden])', '#keyboardbox:not([hidden])']
+    ctrl.forEach((i, n) => {
+      const next = list.slice(i, i + 8)
+      expect(next.map(label).slice(0, 4).filter((l) => l !== 'see #launcher:modal').slice(0, 3), under[n]).toEqual(['key ctrl k', 'press #launcherInput', 'key Escape'])
+      expect(next.some((s) => s.do === 'see' && s.selector === under[n]), under[n]).toBe(true)
+      expect(next.some((s) => s.do === 'count' && s.selector === '#launcher' && s.equals === 0), under[n]).toBe(true)
+    })
+    // the way back: Escape over Settings lands on the gear that opened it
+    expect(list.some((s) => s.do === 'see' && s.selector === '#gear:focus')).toBe(true)
+    expect(list.some((s) => s.selector === '#settings-section-general .settings-head [data-guide]')).toBe(true)
+  })
+
+  it('opens the archived projects from the rail\'s trigger in the owner\'s views, measured alone, and counts no trigger for a guest', () => {
+    for (const view of ['this-mac', 'other-mac'] as const) {
+      const list = steps(view)
+      const at = list.findIndex((s) => s.do === 'press' && s.selector === '#closedProjectsTrigger')
+      expect(list.slice(at, at + 7).map(label), view).toEqual([
+        'press #closedProjectsTrigger', 'see #launcher .search-result-group[data-launcher-kind="Archived project"] > .search-result-group-label',
+        'see #launcher .search-result-reopen', 'picture launcher-archived', 'measure #launcher', 'key Escape', 'count #launcher',
+      ])
+      expect(list[at + 1]!.text, view).toBe('Archived projects (1)')
+    }
+    expect(steps('guest').filter((s) => s.selector === '#closedProjectsTrigger')).toEqual([{ do: 'count', selector: '#closedProjectsTrigger', equals: 0, views: ['guest'] }])
+  })
+
+  it('(5) over New session with typed text: the leave question, Stay keeps the dialog open, its field focused, a second Escape closes it, Leave goes; a start in flight runs nothing', () => {
+    const list = steps('this-mac')
+    const from = list.findIndex((s) => s.do === 'press' && s.selector === '.ah-new')
+    const flow = list.slice(from).map(label)
+    expect(flow).toEqual([
+      'press .ah-new', 'see dialog.launch-dialog[open] .launch-prompt:focus', 'type Water the beds', 'wait',
+      'key meta k', 'see #launcher:modal', 'press #launcherInput', 'type plans', 'wait', 'key Enter',
+      'see #launcherFoot .launcher-leave', 'see #launcherFoot button[data-leave="stay"]:focus', 'picture launcher-leave', 'measure #launcher',
+      'press #launcherFoot button[data-leave="stay"]', 'count #launcher', 'see dialog.launch-dialog[open] .launch-prompt:focus',
+      // WP-6: the launcher again over the dialog: the first Escape closes the launcher only, the second reaches the
+      // dialog under it and closes it; New session again has the text
+      'key meta k', 'see #launcher:modal', 'key Escape', 'count #launcher', 'see dialog.launch-dialog[open] .launch-prompt:focus',
+      'key Escape', 'count dialog.launch-dialog', 'press .ah-new', 'see dialog.launch-dialog[open] .launch-prompt:focus',
+      'key meta k', 'type plans', 'wait', 'key Enter', 'press #launcherFoot button[data-leave="go"]', 'count #launcher', 'count dialog.launch-dialog',
+      'see #boards:not([hidden])',
+      'key g', 'key l', 'press .ah-new', 'see dialog.launch-dialog[open] .launch-prompt:focus', 'press dialog.launch-dialog .launch-dialog-actions button.primary',
+      'see dialog.launch-dialog .launch-dialog-message', 'key meta k', 'type plans', 'wait', 'key Enter', 'see #launcherLeaveText',
+      'count #launcherFoot button[data-leave="go"]', 'key Escape', 'count #launcher', 'see dialog.launch-dialog[open]',
+      // WP-5: nothing ran under the dialog: the page did not go to Plans
+      'gone #boards:not([hidden])',
+      'press dialog.launch-dialog .launch-dialog-actions button:not(.primary)', 'see dialog.launch-dialog .launch-dialog-message',
+      'press dialog.launch-dialog .launch-dialog-actions button:not(.primary)', 'count dialog.launch-dialog',
+    ])
+    const seen = (selector: string) => list.slice(from).filter((s) => s.do === 'see' && s.selector === selector).map((s) => s.text)
+    expect(seen('#launcherFoot .launcher-leave')).toEqual(['Leave New session? What you typed is kept for next time.'])
+    expect(seen('#launcherLeaveText')).toEqual(['New session is starting. Stop it in its dialog first.'])
+    expect(list.slice(from - 2, from).map(label)).toEqual(['key g', 'key l'])
+    const escapes = list.map((s, i) => (i > from && s.do === 'key' && s.key === 'Escape' ? i : -1)).filter((i) => i >= 0)
+    expect(list[escapes[0]! + 1]).toEqual({ do: 'count', selector: '#launcher', equals: 0, views: ['this-mac'] })
+    expect(list[escapes[1]! + 1]).toEqual({ do: 'count', selector: 'dialog.launch-dialog', equals: 0, views: ['this-mac'] })
+  })
+
+  it('uses only real input: a key, a type or a press opens, chooses and closes, never a script', () => {
+    const dos = new Set(flat(loadCase(file).steps as Loose[]).map((s) => s.do))
+    expect([...dos].sort()).toEqual(['count', 'gone', 'key', 'measure', 'picture', 'press', 'see', 'seed', 'still', 'type', 'wait'])
   })
 })
 
@@ -1525,10 +1775,18 @@ describe('the rail and keys cases (release 2)', () => {
     expect(steps.slice(still + 1, still + 7).map((s) => `${s.do} ${(s as { key?: string }).key ?? s.selector ?? ''}`.trim())).toEqual([
       'key f', 'see html.keys-shown', 'picture', 'key Escape', 'gone html.keys-shown', 'press #rail .rail-row:last-child .rail-tab',
     ])
-    // the popover lies over the page, so it is measured alone, as look-dialogs measures it
-    expect(steps.slice(-4).map((s) => `${s.do} ${s.selector ?? (s as { scope?: string }).scope ?? ''}`.trim())).toEqual([
-      'press #closedProjectsTrigger', 'see #closedProjectsPopover', 'picture', 'measure #closedProjectsPopover',
+    // the trigger opens the launcher on its archived group, which lies over the page in the top layer, so it is
+    // measured alone, as look-dialogs measures it
+    expect(steps.slice(-5).map((s) => `${s.do} ${s.selector ?? (s as { scope?: string }).scope ?? ''}`.trim())).toEqual([
+      'press #closedProjectsTrigger', 'see #launcher .search-result-group[data-launcher-kind="Archived project"] > .search-result-group-label',
+      'see #launcher .search-result-group[data-launcher-kind="Archived project"] .search-result-main', 'picture', 'measure #launcher',
     ])
+    expect(steps.at(-4)!.text).toBe('Archived projects (1)')
+    // WP-14: attic's own row is listed in the group
+    expect(steps.at(-3)).toMatchObject({ text: 'attic', exact: true })
+    // the hold keeps the trigger still, as before
+    expect(steps.find((s) => s.do === 'still') as { selectors?: string[] }).toMatchObject({ selectors: ['#rail .rail-row:last-child .rail-tab', '#closedProjectsTrigger'] })
+    expect(JSON.stringify(c)).not.toMatch(/closedProjectsPopover/)
   })
 
   it('look-keys presses each G key, M and S on this Mac only, then F, Escape and ?', () => {
@@ -1570,7 +1828,7 @@ describe('every case', () => {
 
   it('turns colours on in every case and cvd in look-agents only (P14)', () => {
     const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
-    expect(names).toHaveLength(13)
+    expect(names).toHaveLength(14)
     for (const name of names) {
       const c = loadCase(join(dir, `${name}.json`))
       const measures = all(c.steps as Loose[]).filter((s) => s.do === 'measure')

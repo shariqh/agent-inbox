@@ -102,6 +102,8 @@ const SMALL_TYPE: Record<string, SmallKind> = {
   '[data-shortcut]::after, .keyboard-panel kbd': 'hint key',
   '.lb-shortcuts kbd': 'hint key',
   '.key-hint': 'hint key',
+  // release 4: every key cap in the launcher (the field's esc, the foot's, a row's and a tile's) is this one rule
+  '.launcher kbd': 'hint key',
 }
 const SMALL_SIZE: Record<SmallKind, string> = { count: 'var(--fs-count)', 'count pill': 'var(--fs-small)', 'hint key': 'var(--fs-small)', mark: 'var(--fs-count)' }
 
@@ -136,6 +138,8 @@ describe('spacing', () => {
       .replace(/(?<![\w.])-?1px(?![\w.])/g, ' ').replace(/-1\s*\*/g, ' ')
       .replace(/(?<![\w.-])0(?![\w.%-])/g, ' ')
       .replace(/\bauto\b/g, ' ')
+      // a share of the window places a box (the launcher sits 12vh down, K4); it is no spacing step
+      .replace(/(?<![\w.])\d+v[hw](?![\w.])/g, ' ')
       .replace(/[()+*/-]|\s/g, '')
   }
   const spacing = (): { line: number; name: string; value: string }[] => declarationsOf(/margin(?:-[a-z]+)*|padding(?:-[a-z]+)*|(?:row-|column-)?gap|scroll-(?:margin|padding)(?:-[a-z]+)*/)
@@ -153,6 +157,8 @@ describe('spacing', () => {
     expect(offScale('calc(var(--sp-3) + 2px)')).not.toBe('')
     expect(offScale('calc(var(--top-h) + var(--hub-strip-h, 0px))')).toBe('')
     expect(offScale('var(--hub-strip-h, 6px)')).not.toBe('')
+    expect(offScale('12vh auto 0')).toBe('')
+    expect(offScale('12vh 6px')).not.toBe('')
   })
 
   it('every layout size is a multiple of 4px, or a named text-relative size', () => {

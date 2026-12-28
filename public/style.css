@@ -293,7 +293,7 @@
 body { font: var(--fs-body)/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif; margin: 0; padding: 0 0 calc(var(--slot-h) + var(--body-end)); max-width: none; min-height: 100vh; background: var(--app-bg); color: var(--app-text); }
 /* F1: what focus or scrollIntoView brings into view stops clear of the bar and the slot, its focus ring too */
 html { scroll-padding-top: calc(var(--top-h) + var(--top-second-row) + var(--hub-strip-h, 0px) + var(--sp-1)); scroll-padding-bottom: calc(var(--slot-h) + var(--sp-1)); }
-.nrow-card, .closed-projects-popover, .lb-card, .relay-body, .mission-paths, .mission-detail-body, .setup-body pre { overscroll-behavior: contain; }
+.nrow-card, .lb-card, .relay-body, .mission-paths, .mission-detail-body, .setup-body pre { overscroll-behavior: contain; }
 header { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-4) 0; position: sticky; top: 0; background: var(--app-surface); z-index: 1; }
 #status { color: var(--app-danger); font-size: var(--fs-body); }
 main { flex: 1; min-width: 0; }
@@ -587,7 +587,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .runtimes-result.success { border: 1px solid var(--app-border); border-radius: var(--radius-tile); background: var(--app-inset); }
 .runtimes-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-tile); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 .agents-restart ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-size: var(--fs-body); }
-body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating-search { opacity: .32; }
+body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .meta { font-size: var(--fs-meta); color: var(--app-text-soft); }
 .title { font-weight: 600; margin: var(--sp-1) 0; }
 .detail, .annotation { font-size: var(--fs-body); color: var(--app-muted); white-space: pre-wrap; }
@@ -1162,84 +1162,12 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 #keyboardHelp:hover { background: var(--app-rail-hover); color: var(--app-text); }
 #keyboardHelp svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.25; }
 .rail-foot { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--sp-1); margin-top: auto; }
-/* R14: Archived, a trigger after the marks; its popover opens to the rail's right, at every width */
+/* R14: Archived, a trigger after the marks; release 4 opens the archived projects in the launcher (C9, C10) */
 .rail-archived { display: flex; flex: none; flex-direction: column; align-items: center; }
 .rail-archived:empty { display: none; }
 .closed-projects-trigger { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; cursor: pointer; }
 .closed-projects-trigger:hover { background: var(--app-rail-hover); color: var(--app-text); }
-.closed-projects-trigger[aria-expanded="true"] { background: var(--app-rail-current); box-shadow: var(--app-rail-current-shadow); color: var(--app-text); }
 .closed-projects-trigger svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
-.closed-projects-popover {
-  position: fixed;
-  left: calc(var(--rail-w) + var(--sp-2));
-  z-index: 40;
-  width: min(360px, calc(100vw - var(--rail-w) - var(--sp-5)));
-  max-height: min(420px, calc(100vh - 180px));
-  overflow-y: auto;
-  padding: var(--sp-2);
-  border: 0;
-  border-radius: var(--radius-menu);
-  background: var(--app-surface);
-  box-shadow: var(--app-float-sm), var(--app-rim);
-}
-.closed-projects-heading {
-  padding: var(--sp-1) var(--sp-2) var(--sp-2);
-  color: var(--app-muted);
-  font-size: var(--fs-meta);
-  font-weight: 700;
-  letter-spacing: .05em;
-  text-transform: uppercase;
-}
-.closed-project-entry { display: flex; align-items: center; gap: var(--sp-1); }
-.closed-project-entry + .closed-project-entry { margin-top: var(--sp-1); }
-.closed-project-peek {
-  display: flex;
-  min-width: 0;
-  min-height: 36px;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.closed-project-peek:hover, .closed-project-peek:focus-visible {
-  border-color: var(--app-border);
-  background: var(--app-inset);
-}
-/* A row's count follows its name: the mark's corner placement (.rail-badge) has no mark here, and
-   would put every row's count at the popover's own corner */
-.closed-project-peek .rail-badge { position: static; flex: none; }
-.closed-project-name {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-meta);
-}
-.closed-project-reopen {
-  min-height: 32px;
-  flex: 0 0 auto;
-  padding: var(--sp-1) var(--sp-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  background: var(--app-quiet);
-  color: var(--app-text);
-  font: inherit;
-  font-size: var(--fs-meta);
-  cursor: pointer;
-}
-.closed-project-reopen:hover, .closed-project-reopen:focus-visible {
-  border-color: transparent;
-  background: var(--app-quiet-hover);
-  color: var(--app-text);
-}
 /* R9: the one name tip of the rail, beside the button under the pointer or focus (rail-tip.js) */
 .rail-tip { position: fixed; top: 0; left: 0; z-index: 40; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--radius-small); background: var(--app-surface); color: var(--app-text); box-shadow: var(--app-float-sm), var(--app-rim); font-size: var(--fs-meta); line-height: 1.4; white-space: nowrap; pointer-events: none; }
 .rail-tip[hidden] { display: none; }
@@ -1279,8 +1207,6 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   border: 0;
   background: var(--app-bg);
 }
-/* Lift the dropdown's parent above the inspector, but below modal owners. */
-#topbar:has(#searchResults:not([hidden])) { z-index: 45; }
 /* The bar's three cells (T2): the title group, the field and the notices. Long names are cut on one line. */
 .top-title { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: var(--sp-3); }
 /* The title gives way last: it never shrinks with the chip and the menu, and a long one (an agent's name)
@@ -1335,17 +1261,15 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 :is(input, textarea)::placeholder { color: var(--app-text-soft); }
 .search-box:focus { outline: none; }
 #agentSelect:focus { outline: 2px solid var(--app-focus); outline-offset: 1px; }
-/* T8: the field, a 36 px pill on the card fill with no ring; its key cap always shows */
+/* T8: the top bar's control, a 36 px pill on the card fill with no ring; its key cap always shows.
+   Release 4 (L4): it is the button that opens the launcher, filling the pill, its words in ink2 */
 .floating-search {
   position: relative;
-  display: grid;
+  display: flex;
   flex: 0 1 380px;
   min-width: 0;
   height: 36px;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: 0 var(--sp-1) 0 var(--sp-3);
+  padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--app-surface);
@@ -1356,79 +1280,6 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   outline: 2px solid var(--app-focus);
   outline-offset: 1px;
 }
-.search-results {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  bottom: auto;
-  left: auto;
-  width: 100%;
-  min-width: min(380px, calc(100vw - var(--rail-w) - 2 * var(--sp-4)));
-  display: flex;
-  max-height: min(420px, calc(100vh - 180px));
-  flex-direction: column;
-  gap: var(--sp-1);
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  padding: var(--sp-1);
-  border: 0;
-  border-radius: var(--radius-menu);
-  background: var(--app-surface);
-  box-shadow: var(--app-float-sm), var(--app-rim);
-}
-.search-results[hidden] { display: none; }
-.search-result-group {
-  display: grid;
-  gap: var(--sp-1);
-}
-.search-result-group + .search-result-group {
-  margin-top: var(--sp-1);
-  padding-top: var(--sp-1);
-  border-top: 1px solid var(--app-border);
-}
-.search-result-group-label {
-  padding: var(--sp-1) var(--sp-2) var(--sp-1);
-  color: var(--app-text-soft);
-  font-size: var(--fs-meta);
-  font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-.search-result {
-  display: grid;
-  width: 100%;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--sp-1) var(--sp-3);
-  padding: var(--sp-2) var(--sp-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--app-text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.search-result:hover,
-.search-result[aria-selected="true"] {
-  border-color: transparent;
-  background: var(--app-inset);
-}
-.search-results[data-updating="true"] .search-result {
-  pointer-events: none;
-}
-.search-result-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); font-weight: 600; }
-.search-result-kind { color: var(--app-muted); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
-.search-result-tags { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
-.search-result-later { padding: 0 var(--sp-1); border: 1px solid var(--app-border); border-radius: var(--radius-pill); color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
-.search-result-main mark,
-.search-result-match mark {
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-}
 .search-jump-highlight {
   border-radius: 0;
   background: var(--app-raise);
@@ -1437,32 +1288,252 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   outline: 1px solid var(--app-edge);
   outline-offset: 1px;
 }
-.search-result-match {
+/* Release 4: the launcher (K4, T3). dialog#launcher is built on open and shown modal, so it sits in the top layer
+   over the rail, the slot, the bar, Settings and every sheet, on the frosted scrim every dialog::backdrop draws.
+   It opens and closes with no fade or pop, and the chosen tile lifts with no motion. */
+.launcher {
+  display: flex;
+  width: min(680px, 100vw - 48px);
+  max-width: none;
+  max-height: 72vh;
+  flex-direction: column;
+  margin: 12vh auto 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: var(--app-launcher-panel);
+  color: var(--app-text);
+  box-shadow: var(--app-float), var(--app-rim);
+}
+.launcher:not([open]) { display: none; }
+/* the field row: its icon sits on the rows' icon line (the body's and a row's side padding) */
+.launcher-field {
+  display: flex;
+  height: 64px;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-18px) 0 calc(var(--sp-2) + var(--sp-3));
+}
+.launcher-field svg { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--app-muted); stroke-linecap: round; stroke-width: 1.25; }
+.launcher-field input {
   min-width: 0;
-  grid-column: 1 / -1;
+  height: 100%;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--app-text);
+  caret-color: var(--app-text);
+  font: inherit;
+  font-size: var(--fs-field);
+}
+/* every key cap in the launcher: the field's esc, the foot's, a row's and a tile's */
+.launcher kbd {
+  display: inline-flex;
+  min-width: 20px;
+  min-height: 20px;
+  align-items: center;
+  justify-content: center;
+  padding: 1px var(--sp-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-hint);
+  background: var(--app-hint);
+  box-shadow: var(--app-hint-shadow);
+  color: var(--app-hint-ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.launcher-body {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-1) var(--sp-2) var(--sp-2);
+  border-top: 1px solid var(--app-line2);
+  /* a row the arrows choose stops clear of the field row and the foot, its group's label still above it */
+  scroll-padding-block: var(--sp-6) var(--sp-2);
+}
+.launcher-body > [data-updating="true"] { pointer-events: none; }
+/* the Do next tiles: four across, the chosen one white and lifted (white in dark too) */
+.launcher-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-2);
+  padding: var(--sp-3) 0 var(--sp-10px);
+}
+.launcher-tile {
+  display: grid;
+  height: 137px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  /* the icon and the key caps share the top row, so the picture spans the tile below them; the words keep the foot */
+  grid-template-rows: var(--sp-5) auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "icon keys" "pic pic" ". ." "title title" "sub sub";
+  column-gap: var(--sp-2);
+  padding: var(--sp-14px);
+  border-radius: var(--radius-tile);
+  background: var(--app-launcher-tile);
+  box-shadow: var(--app-launcher-tile-shadow);
+  color: var(--app-text);
+  cursor: pointer;
+}
+.launcher-tile:hover { background: var(--app-launcher-tile-hover); }
+.launcher-tile-title { grid-area: title; min-width: 0; color: var(--app-text); font-size: var(--fs-body); line-height: 1.3; }
+.launcher-tile-sub { grid-area: sub; min-width: 0; margin-top: 1px; color: var(--app-text-soft); font-size: var(--fs-meta); line-height: 1.35; }
+.launcher-tile .tile-pic { grid-area: pic; }
+/* the place's line icon, the mockup's 20 px in ink2; its ink is a colour, so forced colours replace it */
+.launcher-tile-icon { grid-area: icon; width: 20px; height: 20px; align-self: start; justify-self: start; color: var(--app-muted); fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
+.launcher-tile .search-result-keys { grid-area: keys; align-self: start; }
+.launcher-tile[aria-selected="true"] {
+  background: var(--app-launcher-chosen);
+  box-shadow: var(--app-launcher-chosen-shadow);
+  transform: translateY(-3px);
+}
+.launcher-tile[aria-selected="true"] .launcher-tile-title { color: var(--app-launcher-chosen-ink); }
+.launcher-tile[aria-selected="true"] .launcher-tile-sub { color: var(--app-launcher-chosen-sub); }
+.launcher-tile[aria-selected="true"] .launcher-tile-icon { color: var(--app-launcher-chosen-ink); }
+/* the tiles' small live pictures (T3), drawn by launcher.js and hidden from screen readers */
+.tile-pic { display: flex; height: 14px; min-width: 0; align-items: center; padding-top: var(--sp-3); box-sizing: content-box; }
+.tile-pic-queue { gap: var(--sp-6px); }
+.tile-disc { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--slot, var(--app-p-stone)); }
+.tile-pic-lanes { flex-direction: column; align-items: stretch; justify-content: center; gap: var(--sp-1); }
+.tile-lane { position: relative; height: 4px; border-radius: var(--radius-seg); background: color-mix(in srgb, var(--app-text-soft) 22%, transparent); }
+.tile-pic-lanes[data-lanes="3"] .tile-lane { height: 2px; }
+.tile-lane > i { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-seg); background: var(--slot, var(--app-p-stone)); }
+.tile-pic-steps { gap: var(--sp-1); }
+.tile-pic-steps > i { min-width: 0; height: 8px; flex: 1 1 0; border-radius: var(--radius-seg); }
+/* a plan's steps in the plan bar's six looks */
+.tile-pic-steps > i[data-state="done"] { background: var(--app-success); }
+.tile-pic-steps > i[data-state="progress"] { border: 1.5px solid var(--app-success); background: var(--app-partly); }
+.tile-pic-steps > i[data-state="needs"] { background: var(--app-needs-dot) var(--app-accent-mark); }
+.tile-pic-steps > i[data-state="todo"], .tile-pic-steps > i[data-state="others"] { border: 1.5px solid var(--app-edge); }
+.tile-pic-steps > i[data-state="na"] { background: var(--app-na-line); }
+.tile-pic-steps > i[data-state="missing"] { border: 1.5px solid var(--app-danger); background: var(--app-missing-dots); }
+/* the chosen tile is white in dark too: its picture darkens so every mark keeps 3 to 1 on it */
+:root[data-theme="dark"] .launcher-tile[aria-selected="true"] .tile-pic { filter: brightness(.6) saturate(1.35); }
+/* and its key caps, drawn for a dark ground, take a hairline and the tile's sub-line ink there */
+:root[data-theme="dark"] .launcher-tile[aria-selected="true"] kbd { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-launcher-chosen-ink) 18%, transparent); color: var(--app-launcher-chosen-sub); }
+/* the results: a group's heading, then 48 px rows of an icon tile, the title over its sub-line, and key caps last */
+.search-result-group { display: grid; }
+.search-result-group-label {
+  padding: var(--sp-3) var(--sp-3) var(--sp-1);
+  color: var(--app-text-soft);
+  font-size: var(--fs-meta);
+}
+.search-result {
+  display: grid;
+  min-width: 0;
+  min-height: 48px;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto;
+  align-content: center;
+  align-items: center;
+  column-gap: var(--sp-3);
+  padding: var(--sp-6px) var(--sp-3);
+  border-radius: var(--radius-result);
+  color: var(--app-text);
+  text-align: left;
+  cursor: pointer;
+}
+.search-result[aria-selected="true"] {
+  background: var(--app-launcher-row);
+  box-shadow: var(--app-launcher-row-shadow);
+}
+.search-result-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  grid-column: 1;
+  grid-row: 1 / -1;
+  place-items: center;
+  border-radius: var(--radius-small);
+  background: var(--app-result-icon);
+  box-shadow: var(--app-result-icon-shadow);
+  color: var(--app-muted);
+}
+.search-result-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
+.search-result .project-disc { width: 14px; height: 14px; }
+.search-result-main {
+  min-width: 0;
+  grid-column: 2;
+  grid-row: 1;
   overflow: hidden;
   color: var(--app-text);
-  font-size: var(--fs-meta);
+  font-size: var(--fs-lead);
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.search-result-match-source { color: var(--app-text); font-weight: 700; }
-.search-result-match-value { color: var(--app-text-soft); }
-.search-result-context {
+/* a row of one line (the Find row) centres its words on the icon, which spans the three rows */
+.search-result:not(:has(.search-result-context, .search-result-match)) .search-result-main { grid-row: 1 / -1; }
+.search-result-main mark, .search-result-match mark { background: transparent; color: var(--app-text); font-weight: 700; }
+.search-result-context, .search-result-match {
   min-width: 0;
-  grid-column: 1 / -1;
+  grid-column: 2;
   overflow: hidden;
   color: var(--app-text-soft);
   font-size: var(--fs-meta);
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.search-results-empty {
-  padding: var(--sp-4) var(--sp-3);
+.search-result-context { grid-row: 2; }
+.search-result-match { grid-row: 3; }
+.search-result[aria-selected="true"] :is(.search-result-context, .search-result-match) { color: var(--app-muted); }
+.search-result-tags { display: inline-flex; grid-column: 3; grid-row: 1; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
+.search-result-later { padding: 0 var(--sp-1); border: 1px solid var(--app-border); border-radius: var(--radius-pill); color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.search-result-keys { display: inline-flex; grid-column: 3; grid-row: 1 / -1; align-items: center; justify-content: flex-end; gap: var(--sp-6px); }
+.search-result-reopen {
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--app-quiet);
+  color: var(--app-text);
+  font: inherit;
+  font-size: var(--fs-meta);
+  cursor: pointer;
+}
+.search-result-reopen:hover { background: var(--app-quiet-hover); }
+/* on the chosen row the quiet pill is the row's own grey in dark, so it takes the key caps' raised fill */
+.search-result[aria-selected="true"] .search-result-reopen { background: var(--app-hint); box-shadow: var(--app-hint-shadow); }
+/* the chosen rule outranks the pill's own hover, and the pointer chooses the row first: its hover is an edge */
+.search-result[aria-selected="true"] .search-result-reopen:hover { border-color: var(--app-edge); }
+.search-result-find { margin-top: var(--sp-1); }
+/* nothing found: one line in ink2 (the tiles' wrapper shares the class and keeps no padding) */
+.launcher-empty:not(:has(.launcher-tiles)) { padding: var(--sp-6) var(--sp-4); color: var(--app-muted); font-size: var(--fs-body); }
+/* the foot: what the keys do, or the leave question over a launch dialog (L9) */
+.launcher-foot {
+  display: flex;
+  min-height: 48px;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-5);
+  padding: var(--sp-2) var(--sp-18px) var(--sp-2) calc(var(--sp-2) + var(--sp-3));
+  border-top: 1px solid var(--app-line2);
   color: var(--app-text-soft);
   font-size: var(--fs-meta);
-  text-align: center;
 }
+.launcher-foot > span { display: inline-flex; align-items: center; gap: var(--sp-6px); }
+.launcher-leave { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: var(--sp-2); color: var(--app-text); font-size: var(--fs-meta); }
+.launcher-leave p { min-width: 0; flex: 1 1 auto; margin: 0; }
+.launcher-leave button {
+  min-height: 32px;
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--app-quiet);
+  color: var(--app-text);
+  font: inherit;
+  cursor: pointer;
+}
+.launcher-leave button:hover { background: var(--app-quiet-hover); }
+.launcher-leave button:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -1477,7 +1548,24 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .ok-tick { display: inline-block; flex: none; width: 1em; height: 1em; color: var(--app-success); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; }
 .pickup.picked::before, .outcome-label::before, .structured-code-status[data-state="success"]::before, .mission-result.outcome > span:first-child::before { content: ""; display: inline-block; width: 0; height: 0; margin-right: var(--sp-1); border: 3px solid var(--app-success); border-radius: 50%; vertical-align: middle; }
 .floating-search-icon { width: 16px; height: 16px; fill: none; stroke: var(--app-text-soft); stroke-linecap: round; stroke-width: 1.5; }
-.floating-search .search-box { padding-block: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.floating-search .search-box {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-1) 0 var(--sp-3);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--app-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.floating-search:hover .search-box { color: var(--app-text); }
+.floating-search .search-box > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .floating-search-key {
   min-width: 34px;
   padding: var(--sp-1) var(--sp-1);
@@ -1883,10 +1971,13 @@ a.link-file-action { text-decoration: none; }
   /* Forced colours: each surface that lost its border gets a 1 px edge; nothing moves (issue 830). */
   :where(.settings-list, .item, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc, .stalled-fold, .card-context,
     .connect-confirm, .ma-json-text, .mac-approval, .rs-confirm, .rs-made, .sp-appr, .sp-ask, .sp-transcript-box, .structured-code, .launch-dialog,
-    .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel, .search-results, .dash-ribbon-tip, .keyboard-status, .selection-copy-status,
-    .link-open-status, .guide-sheet, .closed-projects-popover, .rail-tip):not(:focus-visible) {
+    .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel, .launcher, .dash-ribbon-tip, .keyboard-status, .selection-copy-status,
+    .link-open-status, .guide-sheet, .rail-tip):not(:focus-visible) {
     outline: 1px solid CanvasText !important; outline-offset: -1px !important;
   }
+  /* the launcher's chosen row and tile are a fill, painted as Canvas here: each takes a Highlight edge */
+  :where(.launcher [role="option"][aria-selected="true"]):not(:focus-visible) { outline: 2px solid Highlight !important; outline-offset: -2px !important; }
+  :where(.launcher-leave button):not(:focus-visible) { outline: 1px solid ButtonBorder !important; outline-offset: -1px !important; }
   /* The open ask rings on any :focus, a mouse press too, and its pinned head would paint over an inner edge. */
   :where(.nrow-card):not(:focus) { outline: 1px solid CanvasText !important; outline-offset: 0 !important; }
   .keyboard-panel { outline: 1px solid CanvasText !important; outline-offset: -1px !important; }
@@ -3767,7 +3858,6 @@ body.hub-reconnecting #status { display: none; }
    the list. A row is one button: the type's icon, the title, the extra, the project and the age, at the
    picture's sizes. Rows that open show the card under the button. Nothing enters or leaves the layout
    on hover or focus; the narrow row follows the column's own width (a container query, never a second width query). */
-#topbar .floating-search[hidden] { display: none; }
 .find {
   --find-slot: 152px;
   --find-slot-h: 32px;

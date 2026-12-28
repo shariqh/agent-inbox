@@ -35,13 +35,15 @@ describe('shell markup', () => {
     expect(sidebar).not.toContain('id="agentSelect"')
     expect(title).toMatch(/<label class="agent-pick">\s*<select id="agentSelect"/)
     expect(topbar).toContain('id="search"')
-    expect(html).toMatch(/class="floating-search"[^>]*role="search"/)
+    // release 4: the top bar's search is a button that opens the launcher
+    expect(html).toMatch(/<div class="floating-search">\s*<button id="search"[^>]*aria-haspopup="dialog"[^>]*aria-keyshortcuts="Meta\+K Control\+K"/)
   })
 
   it('dims the app chrome behind Settings without motion', () => {
     expect(js).toContain("document.body.classList.toggle('settings-open', id === 'setup')")
     expect(css).toContain('body.settings-open #rail')
-    expect(css).toContain('body.settings-open .floating-search')
+    // release 4 (L7): the top bar's button leaves the dim, since Command-K opens the launcher over Settings
+    expect(css).not.toContain('body.settings-open .floating-search')
     expect(css).not.toMatch(/settings-open[^}]*transition/)
   })
 
@@ -281,11 +283,12 @@ describe('closed projects (issue #32)', () => {
     expect(js).not.toMatch(/closedFoldLabel|closed-fold|rail-reopen|function closedFoldEl\(/)
   })
 
-  it('the rail signature includes the closed rows and the fold state, or the rail goes stale', () => {
+  it('the rail signature includes the closed rows, or the rail goes stale', () => {
     const body = fn('function renderRail()', '\n// the top bar')
     const sig = body.split('\n').find((l) => l.includes('const sig = JSON.stringify(['))!
     expect(sig).toContain('closedEntries')
-    expect(sig).toContain('foldOpen')
+    // release 4: no popover, so no fold state
+    expect(sig).not.toContain('foldOpen')
   })
 
   it('draws no marks before the version is read, and draws them once it is (R13)', () => {
@@ -304,13 +307,12 @@ describe('closed projects (issue #32)', () => {
     }
   })
 
-  it('opens and shuts the Archived popover by its trigger, an outside press, Escape and a rail scroll (R14, Y7)', () => {
-    const popover = fn('function initArchivedPopover()', '\nfunction railActionEl(')
-    expect(popover).toContain("'pointerdown'")
-    expect(popover).toContain("'Escape'")
-    expect(popover).toContain('setClosedProjectsOpen(false, { restoreFocus: true })')
-    expect(popover).toMatch(/getElementById\('rail'\)[\s\S]*'scroll'/)
-    expect(popover, 'no width guard: the popover is the same at every width').not.toMatch(/layout|tablet/)
+  it('the Archived trigger opens the launcher\'s Archived projects group; the popover is gone (release 4)', () => {
+    expect(js).not.toMatch(/function initArchivedPopover\(|function setClosedProjectsOpen\(|closedProjectsPopover/)
+    const trigger = fn('function closedProjectsControl(', '\n// The peek banner')
+    expect(trigger).toContain("openLauncher({ group: 'archived' })")
+    expect(trigger).toContain("setAttribute('aria-haspopup', 'dialog')")
+    expect(trigger).not.toContain('aria-expanded')
   })
 
   it('has no type-to-narrow rail filter (R10)', () => {
@@ -338,8 +340,7 @@ describe('closed projects (issue #32)', () => {
     expect(promote).toMatch(/querySelectorAll\('#rail \.rail-tab'\).*tabIndex = -1/)
     expect(promote).toMatch(/target\.tabIndex = 0/)
     expect(promote).toMatch(/target\.focus\(\)/)
-    const restore = fn('function restoreProjectFocus(', '\nfunction setClosedProjectsOpen(')
-    expect(restore).toMatch(/state\.kind === 'peek'/)
+    const restore = fn('function restoreProjectFocus(', '\n// R14: the Archived trigger')
     expect(restore).toMatch(/state\.kind === 'trigger'.*promoteProjectTab/s)
     expect(restore).toMatch(/state\.kind === 'tab'.*focusArchivedProjectControl/s)
     expect(restore).toMatch(/promoteProjectTab\(/)
@@ -361,7 +362,7 @@ describe('closed projects (issue #32)', () => {
     const loadBody = fn('async function load()', '\n// fix round 1 (hardening)')
     expect(loadBody).toContain('applyProjectMutationIntents()')
     const close = fn('async function closeProjectAction(', '\nasync function reopenProjectAction(')
-    const reopen = fn('async function reopenProjectAction(', '\n// Search is a combobox')
+    const reopen = fn('async function reopenProjectAction(', '\n// ── Agents (#197 part 2')
     for (const body of [close, reopen]) {
       expect(body).toMatch(/beginProjectMutation\(/)
       expect(body).toMatch(/await queueProjectMutation\(/)
@@ -422,7 +423,7 @@ describe('closed projects (issue #32)', () => {
 
   it('the optimistic close/reopen revert comes from the authoritative snapshot', () => {
     const close = fn('async function closeProjectAction(', '\nasync function reopenProjectAction(')
-    const reopen = fn('async function reopenProjectAction(', '\n// Search is a combobox')
+    const reopen = fn('async function reopenProjectAction(', '\n// ── Agents (#197 part 2')
     for (const [name, body] of [['close', close], ['reopen', reopen]] as const) {
       expect(body, `${name} must not splice by index`).not.toMatch(/\.splice\(/)
       expect(body, `${name} must route through postJSON`).toMatch(/postJSON\('\/api\/projects\//)
@@ -439,17 +440,15 @@ describe('closed projects (issue #32)', () => {
 
 describe('closed-project css (issue #32)', () => {
   it('ships the fold, the row actions and the peek banner', () => {
-    // release 2: the fold and its reopen arrow go; Archived is a trigger and a popover (R14)
-    for (const rule of ['.rail-close', '.closed-banner', '.rail-row', '.closed-projects-popover']) {
+    // release 2: the fold and its reopen arrow go; Archived is a trigger (R14), and release 4 opens the
+    // archived projects in the launcher (C10), so the popover's rules go
+    for (const rule of ['.rail-close', '.closed-banner', '.rail-row']) {
       expect(css, rule).toContain(rule)
     }
+    expect(css).not.toContain('.closed-projects-popover')
   })
 
-  it('the archived popover\'s rules live BEFORE the single @media block, the same at every width (R14)', () => {
-    const media = css.indexOf('@media (max-width: 1279px)')
-    expect(css.indexOf('.closed-projects-popover {')).toBeGreaterThan(-1)
-    expect(css.indexOf('.closed-projects-popover {')).toBeLessThan(media)
-    expect(css.indexOf('.closed-projects-popover', media)).toBe(-1)
+  it('keeps no sidebar project disclosure (R14)', () => {
     expect(css).not.toContain('.sidebar-shell .project-disclosure')
   })
 })

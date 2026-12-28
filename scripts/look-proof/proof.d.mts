@@ -126,7 +126,7 @@ export function pollsIn(win: object, marker: string): number
  * within `roundMs` more), then two frames. Null when it has; else the problem that names the deadline that passed.
  */
 export function firstPaint(page: Page, marker: string, firstMs?: number, roundMs?: number): Promise<string | null>
-/** What every new document in the tab runs first; it stamps `marker` on each document on `origin`, and runs `desk` (deskBridge) there first. */
+/** What every new document in the tab runs first; it stamps `marker` on each document on `origin`, and runs `desk` (deskBridge, then launchBridge where a case asks for it) there first. */
 export function startSource(opts: { origin: string; theme: Theme; storage?: Record<string, string>; marker: string; desk?: string }): string
 /** What a page case's tab runs first: on the document at `url` only, it runs `desk` (offlineBridge), stamps `marker` and installs the press recorder once. */
 export function pageSource(opts: { url: string; marker: string; desk: string }): string

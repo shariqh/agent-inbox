@@ -48,7 +48,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `needsYou`, label Needs you, its tile on `#needsYouTitle`) selects Home, scrolls to the top
   and focuses the first operable row. The Needs you lane, its lane chips and the way back
   from an ask to the Dashboard (`jumpToAsk`, `dashReturn`) are gone: a session card's "Asking
-  you · N" chip and ⌘K's "answer …" open the ask in front through `openAskInInbox`. New
+  you · N" chip and the launcher's Answer tile open the ask in front through `openAskInInbox`. New
   session… sits at the right end of the Working lane's head, its note (`p.ah-note`) right
   after that head; `.dash-since` is the first child of `.dashboard`.
 - **The list's header is quiet** (slice 2). Its first line is `h2#needsYouTitle` "Needs you",
@@ -274,7 +274,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   child's session joins the card's `sessions`, so its asks and stamped plans count on the
   parent's card. A row whose parent has no card (another lens, a launch, or none listed) stays
   a card of its own. The card that shows a session is not the session a message goes to: a
-  jump to a child (⌘K → Jump to session) opens the parent's card and panel, opens the fold once
+  jump to a child (a Session row in the launcher) opens the parent's card and panel, opens the fold once
   for that jump and marks the child's line (`li.sel`, `aria-current`), and the panel has no
   composer then, only a `.dash-focus-sub` line saying the child takes no messages there and the
   card itself messages the parent. Ending the row of a session opencode deleted is not done here
@@ -306,8 +306,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   archived plans load only for the chips that list them (`findInUse`). 20 rows, then Show 20
   more. Rows the person acted on, or whose Note editor holds text, stay in their painted place
   until they leave Find. Only the Notes chip with no query, in a visible focused window, marks
-  notes read; the New marks are a snapshot taken on entering. On Find the top bar's search is
-  not drawn and ⌘K and `/` focus `#findQuery`; `G F` opens Find on the field, `G N` and `G H`
+  notes read; the New marks are a snapshot taken on entering. On Find the top bar's launcher
+  button stays, and ⌘K opens the launcher there as everywhere; `G F` opens Find on the field, `G N` and `G H`
   open it with Notes or All, the query cleared and the list focused. `tabForItem` returns
   `find` for notes and closed items; a landing keeps the query and chip when the target is
   listed, else clears the query and selects the narrowest chip, changes the lens only when the
@@ -483,7 +483,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   row an older server wrote has none of the fields and draws exactly what it drew before.
 - Command-center polish (#307) adds no read and no answer surface. The keyboard help's "Home" group is
   help-only (`legacy`) entries in `public/keys.js`; keep them legacy. The session
-  panel (`.dash-focus`, from a card or ⌘K; since #454 mounted in the Dashboard grid
+  panel (`.dash-focus`, from a card or a launcher Session row; since #454 mounted in the Dashboard grid
   itself, never inside a card or fold that can be hidden; since the lanes PR 5 in
   `.dash-split` with the lanes: at 1280px and wider beside them in `.dash-split.open`
   (`syncSplit`), sticky under the top bar; under 1280px static after its card's row (`placeFocusPanel`), closed by a trusted
@@ -499,11 +499,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   and its links are #300's `cardLinks`/`linkStripHtml`. Parts are rewritten only when
   their markup changes; opening and closing move focus only in a focused window. Its
   handlers repaint their own region from `lastDashModel`, never a new render entry,
-  and `focusSession` is in `frameInputs()`. ⌘K actions
-  (`public/palette.js`): only the full names "answer ", "open plan ", "jump to
-  session " (with the space) are commands and list targets first; a prefix of a
-  name or hint only suggests the command and never
-  outranks the top Open-item match. Answer opens the ask in front on Home (`openAskInInbox`).
+  and `focusSession` is in `frameInputs()`. The launcher (release 4) replaced the ⌘K
+  commands: its Answer tile opens the ask in front on Home (`openAskInInbox`), and its
+  rows reach plans and sessions by name with no typed prefix.
 
 - **Settings as one page** (look, release 3). `renderSetup()` draws the groups the view has
   (`groupsForView` in `public/settings-groups.js`: seven on this Mac; General, Inbox and Google
@@ -595,7 +593,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   IS `attentionEntries` under the Dashboard's lens (`relay.human`), so the session cards,
   the badge, the tabs and the dock cannot disagree (the model's `needsYou` and `later` are
   read by nothing since the lane went). `sortRail` (`public/attention.js`) orders a card's
-  asks and ⌘K's answer targets: an
+  asks and the launcher's Answer tile: an
   item whose session is live (`classifyLiveness` → `waiting`) comes first, the rest keep
   `sortNeedsYou` order; never filter or add an entry there. A deferral of an ask
   holding a draft gives it the open card on Home (`keepDraftInView`; from a Review queue
@@ -744,18 +742,16 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   nothing. A panel held inline by focus across a resize stays inline, with no split, until
   focus leaves. `focusSession` is in `frameInputs()`; its handlers repaint only their own
   region from `lastDashModel` (the model the last paint drew), never through a new render
-  entry, so the cards never re-sort under the pointer. (4) **⌘K
-  actions** (`public/palette.js`, pure): only the FULL names "answer ", "open plan " and
-  "jump to session " (with the space) are commands, so a search such as "plan flow
-  rollout" stays a search; they list their
-  targets over every open project (the attention set in rail order, active plans, working
-  sessions) ahead of ordinary results; a two-letter-or-longer prefix of a name or of a
-  hint ("plan", "session") only suggests the command (it fills the box), placed after the results when the first is an
-  Open item, so the strongest Open-item match keeps first place. Among trim-equivalent
-  edits only the one that turns a name into its command re-runs search (`commandShape`).
-  Answer opens the ask in front on Home (`openAskInInbox`, from any tab); open plan is
-  `focusItem`; jump to session is Home, scoped to the session's project as a deep
-  link scopes to its item's, with that panel open. No action opens a new editor.
+  entry, so the cards never re-sort under the pointer. (4) **The launcher** (release 4;
+  `public/launcher.js` ranks and groups, pure; `public/launcher-panel.js` draws it and runs
+  its keys; `public/app.js` builds its rows and owns its one key listener). The typed
+  prefixes "answer ", "open plan " and "jump to session " are gone: asks, plans and
+  sessions are rows found by name over every open project, never the page's lens. The
+  Answer tile opens the first ask in rail order in front on Home (`openAskInInbox`, from
+  any tab); a Plan row is `focusItem`; a Session row is Home, scoped to the session's
+  project as a deep link scopes to its item's, with that panel open. A row's target is
+  checked against the data as it is now before anything closes, so a row gone since the
+  paint runs nothing and the list repaints. No row opens a new editor.
 - **Motion is CSS-only, compositor-only and always switchable off (#302, Dashboard 2.0
   phase 0).** Design: [`2026-10-22-dashboard-2-proposal.md`](../../docs/superpowers/specs/2026-10-22-dashboard-2-proposal.md)
   §10. Rules every later phase follows: (1) Keyframes animate only `transform` and
@@ -804,33 +800,31 @@ These landed after v1 and still hold invariants; the release history itself is i
   static inline layout. The frame is the same at every width (`DESIGN.md`, Information
   Architecture and Responsive Contract): a fixed 64px rail (the logo, the places, the project
   marks in `#rail`, the Archived trigger, Keys and Settings), a sticky 60px top bar of three
-  cells (the title group with the project chip and the agent picker, the search field, and the
+  cells (the title group with the project chip and the agent picker, the launcher button, and the
   notices), and a fixed 48px bottom slot that holds Sessions. Only the bar changes: from 1180px
   it tightens, and under 900px it takes two rows, 100px in all. The marks scroll in `#rail` on their own, and a
-  poll's rebuild keeps that scroll. Archived projects sit behind one trigger whose popover
-  (`#closedProjectsPopover`) lists them with look and reopen actions; it closes from its trigger,
-  on an outside press or focus, on a scroll of the rail, and on Escape (focus going back to the
-  trigger). The chosen project is window-local and never saved. Workspace search lives in
-  the sticky topbar. While its results are open, raise that parent stacking context above
-  the desktop inspector and resize handles, but below phone action cards and modal
-  owners; raising only the child dropdown cannot escape a lower parent context. Closing
-  results restores the normal header layer. It is a combobox index over the open asks, Notes, finished things,
-  and active/archived Plans; it never filters the queue, project rail, tab badges, or the
-  Sessions line. Results use one visible lifecycle hierarchy — Open items, Active plans, Notes,
-  Finished (History until UX pass slice 4), Archived plans — with relevant matches ranked inside each section, so past work never
-  outranks current action. Every result explains its match: visible title characters are rendered
+  poll's rebuild keeps that scroll. Archived projects sit behind one trigger that opens the
+  launcher's Archived projects group (release 4): Enter looks at one, `Cmd/Ctrl Enter`
+  reopens it, and Escape gives focus back to the trigger. The chosen project is
+  window-local and never saved. The top bar's `#search` is a button that opens the launcher,
+  a modal dialog (`#launcher`) over every page, Settings, sheets and dialogs included; ⌘K,
+  Ctrl K and `/` outside a text field open it too, and while it is open no key typed into
+  it reaches the page. Its records are an index over the open asks, Notes, finished
+  things, and active/archived Plans; it never filters the queue, project rail, tab badges,
+  or the Sessions line. Results are grouped by kind (`launcherGroups`), each group placed by
+  the best row it shows, so an old answer that matches closely can come before a weaker open ask;
+  inside a group, records keep the search's order. Every result explains its match: visible title characters are rendered
   through safe `<mark>` nodes, while hidden-field matches get a bounded, source-labelled snippet
   with ranges adjusted into snippet coordinates. Agent text still enters the DOM only through
-  `textContent`/text nodes; never turn match highlighting into authored `innerHTML`. The initially
-  highlighted first option is the strongest Open-item match when one exists. Results navigate
+  `textContent`/text nodes; never turn match highlighting into authored `innerHTML`. The first row of
+  the first group is highlighted at first. Records navigate
   through the existing deep-link path, carrying the exact matched field and plan-row identity:
   hidden Background sources open on arrival and the matched text is safely highlighted in the
   destination through poll rebuilds. Arrow keys/Enter operate the listbox without moving focus,
-  Escape cancels the debounce, clears, closes, and blurs, and leaving the dock closes the list
-  without discarding the query. While a changed query debounces, the prior list remains mounted
+  and Escape closes the launcher alone, focus going back where it was (or to `#search`). While a changed query debounces, the prior list remains mounted
   but `aria-busy` and non-activatable; once ready, unchanged result identities update their
   highlights in place. Poll refreshes preserve the active result by identity and do not rebuild
-  an unchanged list under the pointer.
+  an unchanged list under the pointer; a press held on a row holds the poll's paint (#38).
   Multi-term searches use `createBoundedMatcher` to match ordered terms separately
   over the complete text; uFuzzy remains the finite-edit, single-term matcher.
   Never send an entire plan's concatenated background through the old multi-term
@@ -840,8 +834,8 @@ These landed after v1 and still hold invariants; the release history itself is i
   The per-build cache must not outlive its data snapshot. `test/search-bounded.test.ts`
   exercises long positive, negative and wrong-order cases with independent process
   deadlines so a performance regression cannot hang the test runner itself.
-  Command/Ctrl+K focuses and selects its query even from the agent select; `/` remains the
-  unmodified keyboard shortcut. The queue itself is an
+  Command/Ctrl+K opens and closes the launcher even from the agent select; `/` opens it
+  outside a text field. The queue itself is an
   inline-size container: filter/tool groups reflow rather than scroll beneath the inspector, and
   below 620px each row gives its title a full primary line before wrapping status metadata.
   Above 620px the title and its metadata share a line only while the title keeps 18rem; a row

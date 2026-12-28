@@ -624,9 +624,10 @@ describe('PR and CI chips stay ambient (#307)', () => {
   })
 })
 
-describe('⌘K actions (#307)', () => {
+// Release 4: the typed prefixes "answer ", "open plan " and "jump to session " are gone; the launcher finds asks,
+// plans and sessions by a plain search over every project, and each lands as the command did.
+describe('⌘K: asks, plans and sessions found by name (#307, release 4)', () => {
   async function choose(query: string, title: string): Promise<void> {
-    document.getElementById('search')!.focus()
     await searchFor(query)
     const option = [...document.querySelectorAll<HTMLElement>('#searchResults [role="option"]')]
       .find((el) => el.querySelector('.search-result-main')?.textContent === title)
@@ -637,14 +638,13 @@ describe('⌘K actions (#307)', () => {
 
   const firstOption = () => document.querySelector<HTMLElement>('#searchResults [role="option"]')
 
-  it('keeps a plain search that starts with a command word a search, and Enter opens the best Open item', async () => {
+  it('keeps a search that starts with an old command word a plain search, and Enter opens the best ask', async () => {
     const d = open()
     const q = insertItem(d, { ...A, kind: 'question', title: 'Plan flow rollout' })
     upsertBoard(d, { ...A, title: 'Flow board', rows: [{ label: 'Flow', status: 'missing' }] })
     work(d, 'flowing', 'Flow work')
     await bootApp(d)
     for (const query of ['plan flow', 'session flow', 'jump flow']) {
-      document.getElementById('search')!.focus()
       await searchFor(query)
       expect([...document.querySelectorAll('#searchResults .search-result-kind')].map((el) => el.textContent), query)
         .not.toContain('Open plan')
@@ -653,25 +653,24 @@ describe('⌘K actions (#307)', () => {
     }
     await searchFor('plan flow')
     expect(firstOption()?.dataset.searchTarget).toBe(q)
-    document.getElementById('search')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    document.getElementById('launcherInput')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     await settle()
     expect(location.hash).toBe(`#item/${q}`)
     expect(document.getElementById('needsYou')?.hidden).toBe(false)
   })
 
-  it('never puts a command suggestion above the best Open-item match', async () => {
+  it('lists no command suggestion, and the chosen row is the first one drawn', async () => {
     const d = open()
     const q = insertItem(d, { ...A, kind: 'question', title: 'Plan the release' })
     await bootApp(d)
-    document.getElementById('search')!.focus()
     await searchFor('pl')
-    expect(firstOption()?.dataset.searchTarget).toBe(q)
     const titles = [...document.querySelectorAll('#searchResults .search-result-main')].map((el) => el.textContent)
-    expect(titles).toContain('Open plan…')
-    expect(document.getElementById('search')!.getAttribute('aria-activedescendant')).toBe(firstOption()?.id)
+    expect(titles).not.toContain('Open plan…')
+    expect(document.querySelector(`#searchResults [data-search-target="${q}"]`)).not.toBeNull()
+    expect(document.getElementById('launcherInput')!.getAttribute('aria-activedescendant')).toBe(firstOption()?.id)
   })
 
-  it('"answer…" lands on the ask’s Inbox card, open, from any tab (dashboard lanes design §6)', async () => {
+  it('an ask lands on its Inbox card, open, from any tab (dashboard lanes design §6)', async () => {
     const d = open()
     work(d, 'mine', 'Asking')
     const ids: string[] = []
@@ -684,20 +683,20 @@ describe('⌘K actions (#307)', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
-    await choose('answer decision 3', 'Decision 3')
+    await choose('decision 3', 'Decision 3')
     expect(document.getElementById('needsYou')?.hidden).toBe(false)
     expect(row(ids[3]!)?.dataset.open).toBe('1')
     expect(row(ids[3]!)?.querySelector('.nrow-card')).not.toBeNull()
 
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
-    await choose('answer ', 'Ship it?')
+    await choose('ship it', 'Ship it?')
     expect(document.getElementById('needsYou')?.hidden).toBe(false)
     expect(row(own)?.dataset.open).toBe('1')
     expect(panel()?.hidden).toBe(true)
   })
 
-  it('"answer…" opens an @sessions approval’s Inbox card, from a lens that hides it (#462 review)', async () => {
+  it('an @sessions approval opens its Inbox card, from a lens that hides it (#462 review)', async () => {
     const d = open()
     work(d, 'mcp-1', 'Running the tests')
     const id = insertItem(d, {
@@ -707,32 +706,32 @@ describe('⌘K actions (#307)', () => {
     await bootApp(d)
     click(document.querySelector('#rail button.rail-tab[data-project="alpha"]'))
     await settle()
-    await choose('answer allow', 'Allow shell: npm test')
+    await choose('allow shell', 'Allow shell: npm test')
     expect(document.getElementById('needsYou')?.hidden).toBe(false)
     expect(row(id)?.dataset.open).toBe('1')
     // its live session's card holds it, so the Inbox card offers the way to its panel
     expect(row(id)?.querySelector('.nrow-show-agents')).not.toBeNull()
   })
 
-  it('"open plan…" lands on the plan through the deep link, and a prefix fills in the command', async () => {
+  it('a plan lands through the deep link', async () => {
     const d = open()
     const board = upsertBoard(d, { ...A, title: 'Release plan', rows: [{ label: 'Tag', status: 'missing' }] }).boardId
     await bootApp(d)
-    await choose('pla', 'Open plan…')
-    expect((document.getElementById('search') as HTMLInputElement).value).toBe('open plan ')
-    await choose('open plan release', 'Release plan')
+    await choose('release plan', 'Release plan')
     expect(location.hash).toBe(`#item/${board}`)
     expect(document.getElementById('boards')?.hidden).toBe(false)
   })
 
-  it('"jump to session…" opens that session on the Dashboard', async () => {
+  it('a session opens on the Dashboard', async () => {
     const d = open()
     work(d, 'mine', 'Painting the panel')
     work(d, 'theirs', 'Reviewing', { project: 'beta' })
     await bootApp(d)
+    // jsdom reports no window focus once the launcher's focused field is removed; a browser keeps it
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
-    await choose('jump to session review', 'Reviewing')
+    await choose('reviewing', 'Reviewing')
     expect(document.getElementById('dashboard')?.hidden).toBe(false)
     expect(panel()?.hidden).toBe(false)
     // shown, not merely unhidden: no ancestor hides it (#454, the Dashboard opens on Agents)

@@ -16,7 +16,7 @@ export const GUEST_HIDDEN = [
   // taking back "I've done my part"
   '.handled-btn.undo-btn',
   // closing and reopening a project, archiving a plan and bringing one back
-  '.rail-close', '.closed-project-reopen', '[id^="plan-archive-"]', '.archive-stalled', '.unarchive-btn',
+  '.rail-close', '.search-result-reopen', '[id^="plan-archive-"]', '.archive-stalled', '.unarchive-btn',
   // messages to the owner's sessions
   '.msg-composer', '.sc-action[data-ah-action="message"]',
   // files on the owner's Mac

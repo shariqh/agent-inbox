@@ -138,12 +138,13 @@ describe('the rail (R3 to R7, R12, R19)', () => {
 describe('the top bar (T1 to T3, T6 to T8, T10)', () => {
   it('lays the bar out as three cells', () => {
     expectRule(flat, '#topbar', ['display: flex;', 'height: var(--top-h);', 'align-items: center;', 'padding: 0 var(--sp-6);', 'gap: var(--sp-5);', 'background: var(--app-bg);', 'z-index: 20;'])
-    expect(zOf('#topbar:has(#searchResults:not([hidden]))')).toBe('45')
+    // release 4: the results left the bar for the launcher, a dialog in the top layer, so the bar never lifts
+    expect(allRules(css).filter((r) => r.selector.includes('#searchResults'))).toEqual([])
     expectRule(flat, '.floating-search', ['flex: 0 1 380px;', 'height: 36px;', 'border-radius: var(--radius-pill);', 'background: var(--app-surface);', 'box-shadow: none;'])
     expectRule(flat, '.floating-search:hover', ['background: var(--app-raise);'])
-    // the results keep the desktop field's 380 px when the bar narrows the field to 300 px (1000x700), hung from
-    // its right edge and never wider than the page beside the rail: a real browser found a result's title cut there
-    expectRule(flat, '.search-results', ['right: 0;', 'left: auto;', 'width: 100%;', 'min-width: min(380px, calc(100vw - var(--rail-w) - 2 * var(--sp-4)));'])
+    // release 4 (L4): the field is a button that fills the pill, its words in ink2 and its key cap last
+    expectRule(flat, '.floating-search .search-box', ['display: grid;', 'width: 100%;', 'height: 100%;', 'grid-template-columns: 18px minmax(0, 1fr) auto;', 'color: var(--app-muted);', 'cursor: pointer;'])
+    expect(css).not.toMatch(/\.search-results\b/)
     expectRule(flat, '.topbar-notices', ['flex: 1 1 0;', 'align-items: flex-end;'])
   })
 
@@ -193,19 +194,14 @@ describe('the top bar (T1 to T3, T6 to T8, T10)', () => {
 })
 
 describe('surfaces over the frame (F15, F16, R9, R14)', () => {
-  it('keeps the archived popover outside the 1279 block', () => {
-    expectRule(flat, '.closed-projects-popover', ['position: fixed;', 'left: calc(var(--rail-w) + var(--sp-2));', 'border-radius: var(--radius-menu);', 'box-shadow: var(--app-float-sm), var(--app-rim);'])
-    expect(rule(narrow, '.closed-projects-popover')).toBe('')
+  it('keeps the launcher outside the 1279 block, in the top layer with no z-index (release 4, L1)', () => {
+    expectRule(flat, '.launcher', ['border-radius: var(--radius-panel);', 'background: var(--app-launcher-panel);', 'box-shadow: var(--app-float), var(--app-rim);'])
+    expect(zOf('.launcher')).toBeUndefined()
+    expect(rule(narrow, '.launcher')).toBe('')
     expect(rule(narrow, '.closed-projects-trigger')).toBe('')
-  })
-
-  it('keeps each archived row\'s count on its own row', () => {
-    // .rail-badge is absolute at a mark's corner (R7), and no popover row is positioned, so without
-    // this every row's count would land at the fixed popover's own corner, one over another
-    expect(rule(flat, '.closed-project-peek')).not.toMatch(/(?:^|;)\s*position:/)
-    expectRule(flat, '.closed-project-peek .rail-badge', ['position: static;'])
-    // the count keeps the grey ink and the 11 px of every rail count
-    expect(rule(flat, '.closed-project-peek .rail-badge')).not.toMatch(/(?:^|;)\s*(?:color|font-size|background):/)
+    // the archived projects open in the launcher (C10): the popover and its rows have no rules left
+    expect(css).not.toMatch(/\.closed-project(?:s-popover|-peek|-reopen|-entry|-name|s-heading)\b/)
+    expect(allRules(css).filter((r) => r.selector.includes('.closed-projects-trigger[aria-expanded'))).toEqual([])
   })
 
   it('draws the tip as a small float that takes no pointer', () => {
@@ -224,7 +220,6 @@ describe('surfaces over the frame (F15, F16, R9, R14)', () => {
 
   it('stacks tip 40 over rail 31 over slot 30 over the ask card 25', () => {
     expect(zOf('.rail-tip')).toBe('40')
-    expect(zOf('.closed-projects-popover')).toBe('40')
     expect(zOf('.sidebar-shell')).toBe('31')
     expect(zOf('.agent-slot')).toBe('30')
     expect(zOf('.nrow-card')).toBe('25')
@@ -270,7 +265,7 @@ describe('the markup (R1, Y1, Y2)', () => {
     expect(page.querySelector('#topbar > .top-title > .page-heading > #hubBrand[hidden]')).not.toBeNull()
     expect(page.querySelector('#topbar > .top-title > #projectChip[hidden] > .project-chip-clear')!.getAttribute('aria-label')).toBe('Show every project')
     expect(page.querySelector('#topbar > .top-title > label.agent-pick > select#agentSelect')!.getAttribute('aria-label')).toBe('Filter by agent')
-    expect(page.querySelector('#topbar > .floating-search[role="search"]')).not.toBeNull()
+    expect(page.querySelector('#topbar > .floating-search > button#search')).not.toBeNull()
     expect(page.querySelector('#topbar > .topbar-notices > #status')).not.toBeNull()
     const slot = page.querySelector('.workspace-shell > footer#agentSlot')!
     expect(slot.parentElement!.lastElementChild).toBe(slot)
@@ -296,5 +291,99 @@ describe('the markup (R1, Y1, Y2)', () => {
     expect(by('agents').selector).toBe('.agent-pick')
     // G O lands on the projects: the line above them is what its key tile marks (Y1)
     expect(by('projects').selector).toBe('#railSep')
+  })
+})
+
+describe('the launcher (release 4: K4, T3)', () => {
+  /** Every top-level rule whose selector names one of the launcher's parts. */
+  const launcherRules = () => allRules(flat).filter((r) => /\.launcher|\.search-result|\.tile-(?:pic|disc|lane)/.test(r.selector))
+
+  it('draws the panel 680 px wide at most, 12vh down and 72vh tall at most, with no box of its own and no motion', () => {
+    expectRule(flat, '.launcher', ['width: min(680px, 100vw - 48px);', 'margin: 12vh auto 0;', 'max-height: 72vh;', 'padding: 0;', 'border: 0;', 'color: var(--app-text);', 'display: flex;', 'flex-direction: column;', 'overflow: hidden;'])
+    // the UA shows a closed dialog as none; the panel's own display must not show one before showModal
+    expect(rule(flat, '.launcher:not([open])')).toBe('display: none;')
+    for (const r of launcherRules()) expect(r.body, r.selector).not.toMatch(/(?:^|[;\s])(?:transition|animation)(?:-[a-z]+)?:/)
+  })
+
+  it('draws a 64 px field row with a 22 px icon and the typed words at 20 px in ink, never pink', () => {
+    expectRule(flat, '.launcher-field', ['display: flex;', 'height: 64px;', 'flex: none;'])
+    expectRule(flat, '.launcher-field svg', ['width: 22px;', 'height: 22px;'])
+    expectRule(flat, '.launcher-field input', ['font-size: var(--fs-field);', 'color: var(--app-text);', 'caret-color: var(--app-text);', 'background: transparent;'])
+    expectRule(flat, '.launcher-body', ['overflow-y: auto;', 'min-height: 0;'])
+    // WV-3: a row the arrows choose stops clear of the field row and the foot, with its group's label above it
+    expectRule(flat, '.launcher-body', ['scroll-padding-block: var(--sp-6) var(--sp-2);'])
+  })
+
+  it('draws every key cap with one rule at the hint size', () => {
+    expectRule(flat, '.launcher kbd', ['font-size: var(--fs-small);', 'background: var(--app-hint);', 'box-shadow: var(--app-hint-shadow);'])
+    for (const r of launcherRules().filter((r) => r.selector !== '.launcher kbd')) expect(r.body, r.selector).not.toMatch(/--fs-(?:small|count)/)
+    expectRule(flat, '.launcher-foot', ['font-size: var(--fs-meta);'])
+    expectRule(flat, '.launcher-leave', ['font-size: var(--fs-meta);'])
+  })
+
+  it('draws a 48 px row with a 32 px icon tile, a 15 px title, its match in ink at 700, and a 13 px sub-line', () => {
+    expectRule(flat, '.search-result-group-label', ['font-size: var(--fs-meta);', 'color: var(--app-text-soft);'])
+    expectRule(flat, '.search-result', ['min-height: 48px;', 'border-radius: var(--radius-result);', 'grid-template-columns: 32px minmax(0, 1fr) auto;'])
+    expectRule(flat, '.search-result-icon', ['width: 32px;', 'height: 32px;', 'border-radius: var(--radius-small);', 'background: var(--app-result-icon);'])
+    expectRule(flat, '.search-result .project-disc', ['width: 14px;', 'height: 14px;'])
+    expectRule(flat, '.search-result-main', ['font-size: var(--fs-lead);', 'color: var(--app-text);'])
+    // a row of one line (the Find row) centres its words on the icon: the icon spans the three rows, so a title
+    // left in the first would sit at the top
+    expectRule(flat, '.search-result:not(:has(.search-result-context, .search-result-match)) .search-result-main', ['grid-row: 1 / -1;'])
+    // Reopen's quiet pill is the chosen row's own grey in dark, so on the chosen row it takes the key caps' raised fill
+    expectRule(flat, '.search-result[aria-selected="true"] .search-result-reopen', ['background: var(--app-hint);', 'box-shadow: var(--app-hint-shadow);'])
+    // WV-4: the chosen rule outranks the pill's own hover, so the chosen row's Reopen has a hover of its own
+    expectRule(flat, '.search-result[aria-selected="true"] .search-result-reopen:hover', ['border-color: var(--app-edge);'])
+    expectRule(flat, '.search-result-main mark, .search-result-match mark', ['background: transparent;', 'color: var(--app-text);', 'font-weight: 700;'])
+    expectRule(flat, '.search-result-context, .search-result-match', ['font-size: var(--fs-meta);', 'color: var(--app-text-soft);'])
+    expectRule(flat, '.search-result[aria-selected="true"]', ['background: var(--app-launcher-row);', 'box-shadow: var(--app-launcher-row-shadow);'])
+    expectRule(flat, '.search-result[aria-selected="true"] :is(.search-result-context, .search-result-match)', ['color: var(--app-muted);'])
+  })
+
+  it('lays the four tiles in a row, 137 px tall, the chosen one white and lifted 3 px', () => {
+    expectRule(flat, '.launcher-tiles', ['display: grid;', 'grid-template-columns: repeat(4, minmax(0, 1fr));', 'gap: var(--sp-2);'])
+    expectRule(flat, '.launcher-tile', ['height: 137px;', 'border-radius: var(--radius-tile);', 'background: var(--app-launcher-tile);', 'box-shadow: var(--app-launcher-tile-shadow);'])
+    // a gap keeps a tile's words off its key caps' column
+    expectRule(flat, '.launcher-tile', ['column-gap: var(--sp-2);'])
+    // WV-1, C53: the icon and the key caps share the 20 px top row, the picture spans the tile in its own row below
+    // them (12 px above it, .tile-pic's padding), and the title and sub-line stay at the foot
+    expectRule(flat, '.launcher-tile', [
+      'grid-template-rows: var(--sp-5) auto minmax(0, 1fr) auto auto;',
+      'grid-template-areas: "icon keys" "pic pic" ". ." "title title" "sub sub";',
+    ])
+    expectRule(flat, '.launcher-tile[aria-selected="true"]', ['background: var(--app-launcher-chosen);', 'box-shadow: var(--app-launcher-chosen-shadow);', 'transform: translateY(-3px);'])
+    expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-title', ['color: var(--app-launcher-chosen-ink);'])
+    expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-sub', ['color: var(--app-launcher-chosen-sub);'])
+  })
+
+  it('draws each tile\'s icon top left as the mockup does: a 20 px line icon in ink2, the chosen ink on the white tile (C53)', () => {
+    // the mockup's svg.i is 20 px at a 1.6 stroke on its 20 grid; the app's paths are on a 16 grid, so the rail's
+    // 1.3 draws the same 1.6 px line, and one place's icon looks the same in the rail and on its tile
+    expectRule(flat, '.launcher-tile-icon', [
+      'grid-area: icon;', 'width: 20px;', 'height: 20px;', 'color: var(--app-muted);',
+      'fill: none;', 'stroke: currentColor;', 'stroke-width: 1.3;',
+    ])
+    expect(rule(flat, '.tab-icon')).toContain('stroke-width: 1.3;')
+    expectRule(flat, '.launcher-tile[aria-selected="true"] .launcher-tile-icon', ['color: var(--app-launcher-chosen-ink);'])
+    // the picture and the words keep their own areas, so the icon never shares a row with them
+    expectRule(flat, '.launcher-tile .tile-pic', ['grid-area: pic;'])
+    expectRule(flat, '.launcher-tile .search-result-keys', ['grid-area: keys;'])
+  })
+
+  it('draws the pictures: a 14 px box, 9 px discs 6 apart, lanes 4 px (2 px for three) on ink3 at 22%, 8 px step chips', () => {
+    expectRule(flat, '.tile-pic', ['display: flex;', 'height: 14px;', 'padding-top: var(--sp-3);', 'box-sizing: content-box;'])
+    expectRule(flat, '.tile-pic-queue', ['gap: var(--sp-6px);'])
+    expectRule(flat, '.tile-disc', ['width: 9px;', 'height: 9px;', 'border-radius: 50%;', 'background: var(--slot, var(--app-p-stone));'])
+    expectRule(flat, '.tile-pic-lanes', ['flex-direction: column;', 'gap: var(--sp-1);'])
+    expectRule(flat, '.tile-lane', ['height: 4px;', 'background: color-mix(in srgb, var(--app-text-soft) 22%, transparent);'])
+    expectRule(flat, '.tile-pic-lanes[data-lanes="3"] .tile-lane', ['height: 2px;'])
+    expectRule(flat, '.tile-lane > i', ['position: absolute;', 'background: var(--slot, var(--app-p-stone));'])
+    expectRule(flat, '.tile-pic-steps', ['gap: var(--sp-1);'])
+    expectRule(flat, '.tile-pic-steps > i', ['height: 8px;', 'border-radius: var(--radius-seg);'])
+    for (const state of ['done', 'progress', 'needs', 'todo', 'na', 'missing']) {
+      expect(launcherRules().some((r) => r.selector.includes(`.tile-pic-steps > i[data-state="${state}"]`)), state).toBe(true)
+    }
+    // the chosen tile is white in dark too: its picture darkens so every mark keeps 3 to 1 on it
+    expect(rule(flat, ':root[data-theme="dark"] .launcher-tile[aria-selected="true"] .tile-pic')).toBe('filter: brightness(.6) saturate(1.35);')
   })
 })

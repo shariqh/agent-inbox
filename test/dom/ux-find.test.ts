@@ -111,10 +111,10 @@ describe('A1 · one tab, find', () => {
     await openFindTab()
     expect(document.getElementById('find')!.hidden).toBe(false)
     const heading = document.getElementById('pageTitle')!
-    // T4: the bar names the page on Find too; only the top field steps aside for Find's own
+    // T4: the bar names the page on Find too; release 4 (L3): the top bar's launcher button stays on Find
     expect(heading.textContent).toBe('Find')
     expect(heading.classList.contains('visually-hidden')).toBe(false)
-    expect(document.querySelector<HTMLElement>('.floating-search')!.hidden).toBe(true)
+    expect(document.querySelector<HTMLElement>('.floating-search')!.hidden).toBe(false)
   })
 
   it('G F opens Find on the field; G N and G H open it with a chip, the query cleared, the list focused', async () => {
@@ -180,26 +180,25 @@ describe('A2 · the field', () => {
     expect(field(), 'a frame never rebuilds the field').toBe(input)
   })
 
-  it('hides the top-bar search on Find; ⌘K and / focus Find’s field; the top bar’s text moves in', async () => {
+  it('keeps the top bar\'s launcher button on Find; ⌘K and / open the launcher there (release 4, L3)', async () => {
     db = freshDb()
     seed(db)
     await bootApp(db)
-    const top = document.getElementById('search') as HTMLInputElement
-    type(top, 'staging')
-    await vi.advanceTimersByTimeAsync(200)
     await openFindTab()
-    expect(unreachableReason(top)).toMatch(/hidden/)
-    expect(field().value).toBe('staging')
-    expect(top.value).toBe('')
-    await vi.advanceTimersByTimeAsync(200)
-    await settle()
-    expect(findTitles()).toEqual(['Where should staging live?'])
+    expect(unreachableReason(document.getElementById('search')!)).toBeNull()
     field().blur()
     key(document.body, 'k', { metaKey: true })
-    expect(document.activeElement).toBe(field())
+    expect(document.getElementById('launcher')).not.toBeNull()
+    key(document.getElementById('launcherInput')!, 'Escape')
+    expect(document.getElementById('launcher')).toBeNull()
     field().blur()
     key(document.body, '/')
-    expect(document.activeElement).toBe(field())
+    expect(document.getElementById('launcher')).not.toBeNull()
+    key(document.getElementById('launcherInput')!, 'Escape')
+    // / typed in Find's own field is a letter of the query
+    field().focus()
+    type(field(), '/')
+    expect(document.getElementById('launcher')).toBeNull()
   })
 
   it('arrows move a painted highlight, Enter opens it, Escape clears then blurs', async () => {
@@ -236,17 +235,13 @@ describe('A2 · the field', () => {
     expect(document.activeElement).not.toBe(field())
   })
 
-  it('takes the command forms of the palette: their rows lead the list', async () => {
+  it('takes no command forms: the typed prefixes moved into the launcher and went (release 4)', async () => {
     db = freshDb()
     seed(db)
     await bootApp(db)
     await openFindTab()
     await findFor('open plan backups')
-    expect(findRows()[0]?.dataset.findType).toBe('action')
-    expect(findTitles()[0]).toBe('Backups and restore drill')
-    key(field(), 'Enter')
-    await settle()
-    expect(document.getElementById('boards')!.hidden).toBe(false)
+    expect(findRows().map((el) => el.dataset.findType)).not.toContain('action')
   })
 
   it('keeps the query in module state across a return to Find', async () => {
@@ -509,7 +504,7 @@ describe('A7, A8 · a row, and a row opened in place', () => {
     await bootApp(db)
     click(document.getElementById('closedProjectsTrigger'))
     await settle()
-    click(document.querySelector('#closedProjectsPopover [data-project="atlas"] .closed-project-peek'))
+    click(document.querySelector('#launcher [role="option"][data-entry="archived:atlas"]'))
     await settle()
     await openFindTab()
     const k = `item:${ids.note}`

@@ -70,7 +70,8 @@ describe('Needs-you deep-link lens reconciliation', () => {
     navigateToHash(`#item/${target}`)
     await settle()
 
-    expect((document.getElementById('search') as HTMLInputElement).value).toBe('')
+    // release 4: a landing leaves no launcher open
+    expect(document.getElementById('launcher')).toBeNull()
     expect((document.getElementById('agentSelect') as HTMLSelectElement).value).toBe('')
     expect(document.querySelector('#rail button[data-project="alpha"]')?.getAttribute('aria-selected')).toBe('true')
     expect(buttonLabelled('All')?.classList.contains('active')).toBe(true)

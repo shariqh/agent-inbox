@@ -75,7 +75,6 @@ describe('jumping to an opencode subagent session (#709)', () => {
   const visible = (el: Element | null | undefined): boolean => Boolean(el) && !el!.closest('[hidden]')
 
   async function jump(query: string, title: string): Promise<void> {
-    document.getElementById('search')!.focus()
     await searchFor(query)
     const option = [...document.querySelectorAll<HTMLElement>('#searchResults [role="option"]')]
       .find((el) => el.querySelector('.search-result-main')?.textContent === title)
@@ -92,7 +91,8 @@ describe('jumping to an opencode subagent session (#709)', () => {
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
 
-    await jump('jump to session reading', 'Reading the schema')
+    // release 4: a Session row is found by a plain search; the typed prefix is gone
+    await jump('reading', 'Reading the schema')
     expect(panel().dataset.session).toBe('oc-child')
     expect(panel().dataset.card).toBe('session:oc-parent')
     const fold = card('oc-parent')!.querySelector<HTMLDetailsElement>('details.sc-subs')!

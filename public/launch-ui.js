@@ -429,6 +429,14 @@ export function createLaunchUi(deps) {
     const own = dialog
     // Escape does nothing while its start is in flight
     own.addEventListener('cancel', (event) => { if (starting?.own === own) event.preventDefault() })
+    // the page's key listener cancels Escape's keydown, so no "cancel" comes: the dialog takes the key itself, as Cancel
+    own.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      // one Escape closes one layer: the page's key listener never sees this one
+      event.stopPropagation()
+      if (starting?.own !== own && dialog === own) closeDialog()
+    })
     own.addEventListener('close', () => {
       own.remove()
       if (dialog === own) dialog = null
@@ -969,6 +977,10 @@ export function createLaunchUi(deps) {
     drafts: () => (dialog && drafts.has(dialogDraft) ? [[dialogDraft, drafts.get(dialogDraft)]] : []),
     /** Whether typed text would be lost to a viewer restart's reload. A dialog's text kept after it closed holds nothing. */
     held: () => [...drafts.keys()].some((key) => (key !== 'new' && !key.startsWith('continue:')) || dialog !== null) || busy.size > 0,
+    /** Release 4 (L9): closes and removes the open New session or Continue dialog; its typed text stays in drafts for the next one. */
+    closeDialog,
+    /** Release 4 (L9): whether a start is in flight, while the launcher runs nothing. */
+    starting: () => starting !== null,
     approve,
     /** The Agents home's New session… (#454): null with the switch off. */
     newSession: () => (on()

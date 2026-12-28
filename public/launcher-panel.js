@@ -417,6 +417,10 @@ export function createLauncherPanel({ documentRef, model, choose, requestHistory
     })
     dialog.addEventListener('pointerdown', (event) => {
       downOnDialog = event.target === dialog
+      // L2: a press on no control (a group label, the status, the field row's icon, the foot's words, the padding)
+      // keeps focus in the field, so keys stay aimed inside the launcher; the field and the foot's buttons take it
+      const target = event.target instanceof Element ? event.target : null
+      if (!target?.closest('input, button')) event.preventDefault()
     })
     dialog.addEventListener('click', (event) => {
       const fromBackdrop = downOnDialog && event.target === dialog

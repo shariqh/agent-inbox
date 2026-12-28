@@ -177,6 +177,26 @@ describe('the launcher panel', () => {
     expect(panel.isOpen()).toBe(false)
   })
 
+  it('a press on no control keeps focus in the field', async () => {
+    const { panel } = make()
+    panel.open()
+    type('ga')
+    vi.advanceTimersByTime(120)
+    const prevented = (target: Element) => pointer(target, 'pointerdown').defaultPrevented
+    expect(prevented(list().querySelector('.search-result-group-label')!)).toBe(true)
+    expect(prevented(document.querySelector('#launcherFoot span')!)).toBe(true)
+    expect(prevented(document.querySelector('.launcher-field svg')!)).toBe(true)
+    expect(prevented(document.querySelector('.launcher-field kbd')!)).toBe(true)
+    expect(prevented(document.getElementById('searchStatus')!)).toBe(true)
+    expect(prevented(dialog()!)).toBe(true)
+    expect(prevented(field())).toBe(false)
+    const asked = panel.askLeave({ words: 'Leave New session? What you typed is kept for next time.' })
+    expect(prevented(document.querySelector('button[data-leave="go"]')!)).toBe(false)
+    expect(prevented(document.getElementById('launcherLeaveText')!)).toBe(true)
+    panel.close()
+    await expect(asked).resolves.toBe('stay')
+  })
+
   it('the dialog\'s cancel closes the panel', () => {
     const { panel } = make()
     panel.open()

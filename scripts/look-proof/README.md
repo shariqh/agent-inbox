@@ -491,11 +491,14 @@ for overlap, so no control lies over another wherever a press leaves the page, a
 `settings-end` picture at the last group. On this Mac it then proves the index sticks: it presses
 Inbox, and while it wheels the window 400 px down and presses Updates, the index holds still through
 a poll, and Updates is current. It presses `G` `S`, which brings the page to its top, waits one
-poll, then presses Tab and sees General's entry focused, the index being one Tab stop; ArrowDown
+poll, then presses Tab and sees General's entry focused (that the index is one Tab stop is pinned
+by `test/dom/settings-groups.test.ts`, since a plain Tab lands on General either way); ArrowDown
 focuses Inbox's entry and makes Inbox current, and Tab goes on to Inbox's heading. It opens Agents'
 fold and wheels the page 200 px so the fold's row clears the bottom slot (`fold`, measured with all
-four checks), presses Updates, closes Settings with the gear and opens it again, and sees it open at
-the top on General with every fold closed. In every view, from the page's top (the other Mac's view
+four checks), presses Updates, closes Settings with the gear and opens it again, and sees General
+current with every fold closed. That it opens at the top is pinned by
+`test/dom/settings-views.test.ts`, not here: Home in this fixture is about one window tall and at its
+top, so closing Settings already brings the page back there. In every view, from the page's top (the other Mac's view
 and a guest's wheel back up to it), it adds an ask and presses the Count tokens switch while the
 index and a group's heading hold still through three polls, then sees the switch off.
 

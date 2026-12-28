@@ -47,5 +47,5 @@ Each card has a dot and a word: Running or Reachable when it works, otherwise a 
 - A card says Not running. Built-in agents start on their first call, so this is normal until something calls them.
 - A card says Unreachable. Check that the other Mac or service is on, then press **Refresh**.
 - A card says it does not match this build, or shows a Fix line. Follow the Fix line. Some name a step that still needs a terminal; the [developer guide](https://github.com/shariqh/agent-inbox/blob/main/docs/dev/README.md) covers those steps.
-- The tab is missing. This Mac has no agents and cannot set one up from here. Look in [Agents](guide:agents).
+- The Agent cards icon is missing from the rail. This Mac has no agents and cannot set one up from here. Look in [Agents](guide:agents).
 - A page says to set these up in the app on the Mac that runs your agents. Open Agent Inbox on that Mac.

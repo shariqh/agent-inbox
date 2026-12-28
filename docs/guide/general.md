@@ -26,7 +26,7 @@ General controls how Agent Inbox looks and a few app-wide settings.
 
 ## What you should see
 
-Each choice takes effect at once and is saved for next time. The Keyboard panel groups shortcuts, starting with the ones to learn first.
+Each choice takes effect at once and is saved for next time. The Keyboard shortcuts panel groups shortcuts, starting with the ones to learn first.
 
 ## If something’s off
 

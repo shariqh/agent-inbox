@@ -56,6 +56,7 @@ describe("keyAction: 't' goes to the first ask (K4)", () => {
 describe('keyAction: the Escape ladder (K7)', () => {
   it('closes the deck, then Priority, then More, then Details, then an archived peek, then clears the selection', () => {
     const all = { deckOpen: true, priorityOpen: true, moreOpen: true, detailsOpen: true, peeking: true }
+    expect(keyAction('Escape', { ...all, typing: true })).toEqual({ type: 'blur' })
     expect(keyAction('Escape', all)).toEqual({ type: 'closeDeck' })
     expect(keyAction('Escape', { ...all, deckOpen: false })).toEqual({ type: 'closePriority' })
     expect(keyAction('Escape', { moreOpen: true, detailsOpen: true, peeking: true })).toEqual({ type: 'closeMore' })

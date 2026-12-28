@@ -7996,6 +7996,9 @@ function showPanel(id, { here = false } = {}) {
     settingsFocusWhenUncovered = null
   }
   const openingSettings = id === 'setup' && document.getElementById('setup').hidden
+  const closingSettings = id !== 'setup' && !document.getElementById('setup').hidden
+  // read before the panels change: hiding the page under Settings can clamp it
+  if (openingSettings) settingsCovered = { tab: activeTab, y: window.scrollY }
   const panel = id
   // Home is two panels, the list of asks and then the lanes, shown and hidden together
   const shows = (p) => p.id === panel || (panel === 'dashboard' && p.id === 'needsYou')
@@ -8009,6 +8012,15 @@ function showPanel(id, { here = false } = {}) {
   const topSearch = document.querySelector('#topbar .floating-search')
   if (topSearch) topSearch.hidden = id === 'find'
   syncAskFront()
+  if (closingSettings) {
+    // Settings is a long page that opened at the top: the page it covered gets its own scroll back,
+    // and any other place starts at its top, as a go-to destination does
+    const covered = settingsCovered
+    settingsCovered = null
+    if (covered?.tab === id) {
+      if (window.scrollY !== covered.y) window.scrollTo(0, covered.y)
+    } else scrollPageToTop()
+  }
   const gear = document.getElementById('gear')
   gear.classList.toggle('active', id === 'setup')
   gear.setAttribute('aria-pressed', String(id === 'setup'))
@@ -8037,6 +8049,9 @@ function showPanel(id, { here = false } = {}) {
 function settingsOpen() {
   return !document.getElementById('setup').hidden
 }
+
+// the tab Settings opened over and that page's scroll, given back when Settings closes to it (showPanel)
+let settingsCovered = null
 
 // the projects of the open items and active plans the page holds, for Settings → Shared location
 function pageProjects() {

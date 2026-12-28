@@ -138,6 +138,30 @@ describe('opening (O1, O2)', () => {
     expect(currentGroup()).toBe('general')
   })
 
+  it('closing gives the page under Settings its own scroll back, and another place starts at the top (WC-3)', async () => {
+    await bootApp(seed())
+    // the window's scroll, as a browser keeps it: scrollTo moves it
+    define(window, 'scrollY', 640)
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(((x: number, y: number) => {
+      define(window, 'scrollY', y)
+    }) as typeof window.scrollTo)
+    await openSettings()
+    expect(window.scrollY).toBe(0)
+    // the person scrolls Settings down to Updates, then closes it with the gear
+    click(entry('updates'))
+    define(window, 'scrollY', 1800)
+    await openSettings()
+    expect(document.getElementById('setup')!.hidden).toBe(true)
+    expect(window.scrollY).toBe(640)
+    // opened again, Settings is left for another place: that place starts at the top, not at Settings' scroll
+    await openSettings()
+    define(window, 'scrollY', 1800)
+    click(document.querySelector('#tabs .tab[data-tab="boards"]'))
+    await settle()
+    expect([document.getElementById('setup')!.hidden, window.scrollY]).toEqual([true, 0])
+    expect(scrollTo).toHaveBeenCalled()
+  })
+
   it('reopens on General with every fold closed after choosing Updates', async () => {
     await bootApp(seed())
     await openSettings()

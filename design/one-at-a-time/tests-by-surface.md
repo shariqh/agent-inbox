@@ -137,6 +137,7 @@ DOM tests (`test/dom`):
 - `test/dom/later-dimming.test.ts`: `showInbox(`
 - `test/dom/later-review-tab.test.ts`: `.tab[data-tab=`
 - `test/dom/later-section.test.ts`: `.tab[data-tab=`, `tabCount(`, `showInbox(`
+- `test/dom/launcher-actions.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/launcher-panel.test.ts`: `.tab[data-tab=`
 - `test/dom/launcher.test.ts`: `.tab[data-tab=`, `#tabs`, `#projectChip`
 - `test/dom/link-settings.test.ts`: `showInbox(`
@@ -299,6 +300,7 @@ DOM tests (`test/dom`):
 - `test/dom/later-review-tab.test.ts`: `#needsYouList`, `row(`
 - `test/dom/later-section.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`
 - `test/dom/launch-ask-refusal.test.ts`: `.nrow-dismiss`, `row(`
+- `test/dom/launcher-actions.test.ts`: `#needsYouList`, `.nrow-card`, `data-card-id`, `.nrow-title`, `row(`
 - `test/dom/launcher.test.ts`: `.nrow-card`, `data-card-id`
 - `test/dom/link-settings.test.ts`: `.nrow-card`, `row(`
 - `test/dom/live-build.test.ts`: `rows(`
@@ -435,6 +437,7 @@ DOM tests (`test/dom`):
 - `test/dom/later-review-tab.test.ts`: `.reply-input`, `answerInput(`
 - `test/dom/later-section.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/launch-ask-refusal.test.ts`: `.write-error`, `answerInput(`
+- `test/dom/launcher-actions.test.ts`: `data-press-control`, `answerInput(`
 - `test/dom/mission-focus.test.ts`: `.reply-input`
 - `test/dom/mobile-card-hierarchy.test.ts`: `.opt-detail`, `.compare-toggle`
 - `test/dom/motion.test.ts`: `answerInput(`
@@ -519,6 +522,7 @@ DOM tests (`test/dom`):
 - `test/dom/issue-attention.test.ts`: `#boards`
 - `test/dom/issue-relations.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/later-section.test.ts`: `#boards`, `.row-panel-row`
+- `test/dom/launcher-actions.test.ts`: `#boards`, `.plan-flow-open`
 - `test/dom/launcher.test.ts`: `#boards`
 - `test/dom/mission-focus.test.ts`: `#boards`
 - `test/dom/mission-map.test.ts`: `#boards`, `.row-panel`
@@ -590,6 +594,7 @@ DOM tests (`test/dom`):
 - `test/dom/driven-sessions.test.ts`: `.sc-doing`, `.dash-focus-close`, `data-session-card`
 - `test/dom/home-keeps-place.test.ts`: `data-session-card`
 - `test/dom/idle-frame.test.ts`: `.sc-doing`, `data-session-card`
+- `test/dom/launcher-actions.test.ts`: `.sc-doing`, `data-session-card`
 - `test/dom/live-build.test.ts`: `.sc-doing`, `.dash-focus-close`, `data-session-card`
 - `test/dom/mesh-agents.test.ts`: `.sc-doing`, `data-session-card`
 - `test/dom/opencode-subagents.test.ts`: `data-session-card`
@@ -638,6 +643,7 @@ DOM tests (`test/dom`):
 - `test/dom/agent-setup-keys.test.ts`: `data-tab="cards"`
 - `test/dom/agent-setup-screens.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
 - `test/dom/guide-entry.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`, `#agentPage`
+- `test/dom/launcher-actions.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
 - `test/dom/launcher.test.ts`: `data-tab="cards"`
 - `test/dom/mesh-agents.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
 
@@ -672,6 +678,9 @@ DOM tests (`test/dom`):
 - `test/dom/hub-mode.test.ts`: `#setup`, `settings-group-`, `.settings-tab`
 - `test/dom/idle-frame.test.ts`: `theme-preference`
 - `test/dom/later-section.test.ts`: `#setup`, `settings-group-`
+- `test/dom/launcher-actions.test.ts`: `#setup`, `.settings-row`
+- `test/dom/launcher-panel.test.ts`: `#gear`
+- `test/dom/launcher-settings.test.ts`: `#setup`, `settings-group-`, `.settings-row`, `.settings-tab`, `.settings-fold`, `settings-section-`, `settings-heading-`
 - `test/dom/launcher.test.ts`: `#guideSheet`, `.guide-close`
 - `test/dom/motion.test.ts`: `#setup`
 - `test/dom/plan-grouping.test.ts`: `#setup`
@@ -703,6 +712,7 @@ Other tests:
 - `test/look-ink.test.ts`: `.settings-tab`
 - `test/look-shell.test.ts`: `#gear`
 - `test/main-ipc.test.ts`: `theme-preference`
+- `test/palette.test.ts`: `settings-group-`
 - `test/settings-index.test.ts`: `settings-group-`
 - `test/setup-runner.test.ts`: `theme-preference`
 
@@ -756,7 +766,9 @@ DOM tests (`test/dom`):
 - `test/dom/item-annotation-feedback.test.ts`: `openOnFind(`
 - `test/dom/keyboard-first.test.ts`: `data-find-chip`
 - `test/dom/later-section.test.ts`: `#searchResults`, `.search-result`, `searchFor(`
+- `test/dom/launcher-actions.test.ts`: `#searchResults`, `#launcher`, `.launcher-leave`, `searchFor(`, `openFindChats(`
 - `test/dom/launcher-panel.test.ts`: `#search`, `#launcher`, `.launcher-tile`, `.launcher-leave`
+- `test/dom/launcher-settings.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/launcher.test.ts`: `#searchResults`, `#launcher`, `.launcher-tile`, `.search-result`, `.launcher-leave`, `#find`, `.find-row`, `data-find-chip`
 - `test/dom/opencode-subagents.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/pr-preview.test.ts`: `#launcher`
@@ -815,6 +827,7 @@ DOM tests (`test/dom`):
 - `test/dom/keyboard-first.test.ts`: `#relaybox`
 - `test/dom/later-review-tab.test.ts`: `.triage-btn`
 - `test/dom/later-section.test.ts`: `.triage-btn`
+- `test/dom/launcher-actions.test.ts`: `.launch-dialog`
 - `test/dom/launcher.test.ts`: `.launch-dialog`
 - `test/dom/note-editor.test.ts`: `.triage-btn`
 - `test/dom/option-details.test.ts`: `#lightbox`
@@ -856,6 +869,8 @@ DOM tests (`test/dom`):
 - `test/dom/guest-hub.test.ts`: `data-guest`
 - `test/dom/guide-sheet.test.ts`: `data-guest`
 - `test/dom/hub-strip.test.ts`: `#hubStrip`, `.hub-strip`, `.hub-strip-all`
+- `test/dom/launcher-actions.test.ts`: `#hubStrip`, `.hub-strip-all`
+- `test/dom/launcher-settings.test.ts`: `data-guest`
 - `test/dom/relay-project-label.test.ts`: `.mac-chip`
 - `test/dom/settings-views.test.ts`: `data-guest`
 
@@ -877,6 +892,7 @@ DOM tests (`test/dom`):
 
 - `test/dom/dashboard-focus.test.ts`: `#keyboardbox`
 - `test/dom/keyboard-first.test.ts`: `keys-shown`, `.key-hints-layer`
+- `test/dom/launcher-actions.test.ts`: `keys-shown`
 - `test/dom/search-shortcut.test.ts`: `data-go-prefix`, `keys-shown`
 - `test/dom/ux-ask-keys.test.ts`: `keys-shown`
 - `test/dom/ux-ask.test.ts`: `keys-shown`

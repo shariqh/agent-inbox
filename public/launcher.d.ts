@@ -33,6 +33,8 @@ export interface Entry {
   match?: { label: string, text: string, ranges: number[] } | null
   later?: boolean
   targetId?: string
+  /** An Action row's target: its kind in the action table and the title its sub-line names (C65). */
+  via?: { target: string, title: string }
 }
 
 export interface Group { kind: string, label: string, items: Entry[] }

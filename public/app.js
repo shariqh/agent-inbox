@@ -2567,6 +2567,16 @@ function launcherRecent(entries) {
 
 const LAUNCHER_IDLE = { groups: [], findCount: 0, busy: false, status: '', tiles: [], recent: [] }
 
+// A Guide row's sub-line names three of its sections and is cut at its end: the sections the query names come first,
+// so the reason a row is listed is never the part cut off
+function guideSubFor(entry, q) {
+  if (entry.kind !== 'Guide' || entry.keywords.length === 0) return entry
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  const named = (heading) => words.every((word) => heading.toLowerCase().includes(word))
+  const order = [...entry.keywords.filter(named), ...entry.keywords.filter((heading) => !named(heading))]
+  return { ...entry, sub: `Guide · ${order.slice(0, 3).join(', ')}` }
+}
+
 // What the launcher draws for `query` (launcher-panel.js `model`)
 function launcherModel(query, group) {
   // before the first payload: nothing to read yet, the list waits
@@ -2593,7 +2603,10 @@ function launcherModel(query, group) {
   // page keeps only its guest rows, as launcherEntries does
   const actions = actionEntries(actionContext())
   const more = [...settingsEntries(), ...actions]
-  const listed = launcherGroups(q, { entries: [...entries, ...(viewKind() === 'guest' ? more.filter((entry) => entry.guest) : more)], records, findCount: 0 })
+  const listed = launcherGroups(q, {
+    entries: [...entries.map((entry) => guideSubFor(entry, q)), ...(viewKind() === 'guest' ? more.filter((entry) => entry.guest) : more)],
+    records, findCount: 0,
+  })
   const chatMatched = listed.groups.some((g) => g.kind === 'Chat')
   const findCount = records.length || chatMatched ? findCountFor(q) : 0
   const shown = listed.groups.flatMap((g) => g.items)
@@ -2916,8 +2929,12 @@ function landBack(from) {
 function runAction(action, { from = null } = {}) {
   const row = ACTIONS.find((candidate) => candidate.id === action.id)
   const t = launcherTargets
-  // the leave question over a New session or Continue dialog waits after the check; a poll can answer the ask meanwhile
-  if (!row || !t || askLeft(row, t)) return
+  // the leave question over a New session or Continue dialog waits after the check; a poll can take the target
+  // (an ask, a project, a control) meanwhile, so it is checked again
+  if (!row || !t || !actionStillThere(action)) {
+    landBack(from)
+    return
+  }
   const run = row.run
   switch (run.type) {
     case 'intent': {
@@ -2953,7 +2970,7 @@ function runAction(action, { from = null } = {}) {
       break
     }
     case 'setting':
-      // C14: Settings opened at the control, never a press on it
+      // C11, C13: Settings opened at the control, never a press on it
       void openSettingsAt(run.id)
       return
     case 'updates':
@@ -2976,9 +2993,15 @@ function runAction(action, { from = null } = {}) {
   landBack(from)
 }
 
+// The other Mac's settings whose label names no Mac ("Update", "Show its Inbox"): their sub-line names it, as the
+// Settings page shows them beside its name
+const NAMES_THE_OTHER_MAC = new Set(['macs.show-inbox', 'macs.disconnect', 'macs.desk', 'macs.update', 'macs.join'])
+
 // C12: a Settings group and each setting of the groups this view's Settings draws, every state's (ruling 29)
 function settingsEntries() {
   const entries = []
+  // the name is read only while its block is shown: after Disconnect the span keeps the Mac that left
+  const otherMac = (document.querySelector('#connect-hub:not([hidden]) #connect-hub-name')?.textContent ?? '').trim()
   for (const group of groupsForView({ local: hubMode.local(), guest: guestHub() })) {
     entries.push({
       id: `group:${group.id}`, kind: 'Settings group', title: group.label, sub: 'Settings group', keywords: [],
@@ -2987,7 +3010,8 @@ function settingsEntries() {
     for (const entry of SETTINGS_INDEX) {
       if (entry.group !== group.id) continue
       entries.push({
-        id: `setting:${entry.id}`, kind: 'Setting', title: entry.label, sub: `Setting · ${group.label}`,
+        id: `setting:${entry.id}`, kind: 'Setting', title: entry.label,
+        sub: otherMac && NAMES_THE_OTHER_MAC.has(entry.id) ? `Setting · ${group.label} · ${otherMac}` : `Setting · ${group.label}`,
         keywords: [...entry.keywords], project: null, weak: entry.weak, keys: '', guest: true,
         action: { type: 'setting', id: entry.id },
       })
@@ -3025,10 +3049,11 @@ const SETTING_FOCUSABLE = 'button, input, select, textarea, summary, a[href]'
 const enabledControl = (el) => el instanceof HTMLElement && el.matches(SETTING_FOCUSABLE) && !el.disabled
 
 // C13: focus on the control itself, a radio group's chosen radio (ruling 31), else the first enabled control in
-// it, else its row; the row (or a control in no row) flashes
+// it, else its row; the row (or a control in no row) flashes. The group's select() scrolled to its start: the row
+// scrolls only as far as it must, as a centred row pulls the group above into the band the index follows.
 function landOnControl(control) {
   const row = control.closest('.settings-row') ?? control
-  row.scrollIntoView({ block: 'center' })
+  row.scrollIntoView({ block: 'nearest' })
   const group = control.matches('[role="radiogroup"]') ? control
     : control.closest('[role="radiogroup"]') ?? control.querySelector('[role="radiogroup"]')
   const radios = group ? [...group.querySelectorAll('input[type="radio"]')].filter((radio) => !radio.disabled) : []
@@ -3050,7 +3075,7 @@ function landOnFold(entry) {
   if (!row) return false
   fold.open = true
   row.tabIndex = -1
-  row.scrollIntoView({ block: 'center' })
+  row.scrollIntoView({ block: 'nearest' })
   row.focus({ preventScroll: true })
   flashSetting(row)
   return true
@@ -3076,6 +3101,8 @@ async function openSettingsAt(id) {
     paintSettingsFolds()
     if (folded(setup, entry.group).some((candidate) => candidate.id === id) && landOnFold(entry)) return true
     await nextFrame()
+    // Settings closed during the wait: nothing to land on
+    if (!settingsOpen()) return false
   }
   settingsGroups?.select(entry.group, { focus: true })
   return false
@@ -3148,13 +3175,14 @@ function runPaletteAction(action, { from = null } = {}) {
       runAction(action, { from })
       return
     case 'mac':
-      void hubStrip?.show(action.to)
+      // checked again after a leave question, as runAction does
+      if (actionStillThere(action)) void hubStrip?.show(action.to)
       landBack(from)
       return
     case 'agent': {
       // the select's own change path (initAgentSelect), as a person's choice there runs it
       const select = document.getElementById('agentSelect')
-      if (select) {
+      if (select && actionStillThere(action)) {
         select.value = action.value
         select.dispatchEvent(new Event('change', { bubbles: true }))
       }
@@ -14747,8 +14775,8 @@ function agentLine(host, label, mark) {
 function paintAgents(agents) {
   const block = agentsBlock
   if (!block) return
-  // Settings re-reads the agents as it opens, right after the launcher landed on this block's button: focus and
-  // the flash move to the button drawn in its place
+  // focus in this block's actions survives any repaint (Settings re-reads the agents as it opens, right after the
+  // launcher landed on this block's button): it and the flash move to the button drawn in its place
   const held = block.actions.contains(document.activeElement) ? document.activeElement : null
   block.actions.replaceChildren()
   const current = typeof agents.current === 'string' ? agents.current : null
@@ -14799,13 +14827,13 @@ function paintAgents(agents) {
     agentsHint(hooks.text, hooks.guide)
     if (hooks.command) agentsCommand(hooks.command)
   }
-  const again = held instanceof HTMLButtonElement
-    ? [...block.actions.querySelectorAll('button')].find((el) => el.classList.contains(held.classList[0])) ?? null
-    : null
+  // the same button again, else (Update agents became Set up again) the block's first enabled one, else its heading
+  const drawn = held instanceof HTMLButtonElement ? [...block.actions.querySelectorAll('button')] : []
+  const again = drawn.find((el) => el.classList.contains(held.classList[0])) ?? drawn.find((el) => !el.disabled) ?? null
   if (again) {
     moveSettingsFlash(held, again)
     again.focus({ preventScroll: true })
-  }
+  } else if (held instanceof HTMLButtonElement) settingsGroups?.select('agents', { focus: true })
 }
 
 // A command the viewer built and quoted, shown as text with a Copy button.

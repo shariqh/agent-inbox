@@ -61,6 +61,15 @@ const CASES: readonly string[] = [
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
+// what one view of a case may take: each combination gets COMBO_MS, or STEP_MS a step when its steps need longer
+// (a step takes close to a second on a loaded machine, and look-launcher runs over 180 of them in this-mac)
+const STEP_MS = 1_200
+const viewMs = (name: string, view: View): number => {
+  const c = LOADED[name]!
+  const combos = expandCase(c, { views: [view] })
+  const byStep = combos.reduce((ms, x) => ms + Math.max(COMBO_MS, stepsFor(c, view, `${x.width}x${x.height}` as SizeName).length * STEP_MS), 0)
+  return Math.max(4 * COMBO_MS, byStep)
+}
 
 // what today's app fails, by combination id; each entry takes one of the forms findingsOf writes
 // (test/look-proof-findings.ts): `<state>: contrast <ratio> at <path>`, `<state>: clip <path>`,
@@ -444,7 +453,7 @@ async function proveCase(name: string, view: View): Promise<void> {
   const tmp = scratchDir('look-proof-live-')
   const out = scratchDir('look-proof-live-out-')
   evidence.push(tmp, out)
-  const result = await runProof(['run', '--out', out, '--case', file, '--view', view], tmp, 4 * COMBO_MS - 10_000)
+  const result = await runProof(['run', '--out', out, '--case', file, '--view', view], tmp, viewMs(name, view) - 10_000)
   const reportFile = join(out, 'report.json')
   expect(existsSync(reportFile), `${result.stdout}\n${result.stderr}`).toBe(true)
   const report = JSON.parse(readFileSync(reportFile, 'utf8')) as Report
@@ -544,8 +553,10 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
   }, 150_000)
 
   // every case in every view its file runs; studio's remote entry serves the other-mac and guest views
-  it.each(CASES.flatMap((name) => (LOADED[name]!.views ?? VIEWS).map((view) => [name, view] as const)))(
-    'proves %s in %s', (name, view) => proveCase(name, view), 4 * COMBO_MS,
+  const PROVED = CASES.flatMap((name) => (LOADED[name]!.views ?? VIEWS).map((view) => [name, view] as const))
+  // the tool stops a view at its own limit (viewMs); the test's limit is the longest of them
+  it.each(PROVED)(
+    'proves %s in %s', (name, view) => proveCase(name, view), Math.max(...PROVED.map(([name, view]) => viewMs(name, view))),
   )
 
   it('emulates prefers-color-scheme', async () => {

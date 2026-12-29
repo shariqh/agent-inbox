@@ -634,6 +634,9 @@ describe('what a Send or a click says and leaves', () => {
     const bridge = await bootApp(d, {
       interceptFetch: async (input, init, next) => {
         if (armed && init?.method !== 'POST') throw new Error('reread blocked')
+        // the agent's write lands after the page's last read, as the held Send leaves: a poll inside
+        // the hold would have shown it, and the Send would then go to the current revision (H20)
+        if (init?.method === 'POST' && String(input).includes('/annotate')) agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
         const response = await next()
         if (init?.method === 'POST' && String(input).includes('/annotate')) armed = true
         return response
@@ -641,7 +644,6 @@ describe('what a Send or a click says and leaves', () => {
     })
     expectConsoleError(/reread blocked/)
     await draftOn(rowId)
-    agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
     click(sendButton(rowId))
     await settle()
     await holdPast()

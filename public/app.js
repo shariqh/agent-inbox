@@ -4514,7 +4514,8 @@ function paintFocusComposer(aside, session) {
   const part = aside.querySelector('.dash-focus-message')
   const slot = part?.querySelector('.dash-focus-composer')
   if (!slot) return
-  const listed = Boolean(session && activityRow(session))
+  // a guest's composer is styled away (guest-view.js), so its part is hidden: an empty one draws a band
+  const listed = Boolean(session && activityRow(session)) && !guestHub()
   setHidden(part, !listed)
   if (!listed) return
   const el = composerEl('focus', session)

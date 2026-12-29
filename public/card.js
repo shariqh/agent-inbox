@@ -1,6 +1,6 @@
 // public/card.js
 // Which sections the unified item card shows (spec §4). Pure so the one
-// component behind the inline accordion and the triage lightbox has a single,
+// component behind Home's card has a single,
 // tested definition of "what belongs on a card".
 import { humanActedOnRow, isOpenHandoff } from './attention.js'
 import { itemAnnotationReceipt } from './action.js'

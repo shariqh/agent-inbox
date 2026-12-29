@@ -311,6 +311,31 @@ describe('a held step whose world changed under the hold never lands (H20)', () 
     expect(kept()[0]).toContain('Your choice "Order now" was not applied: this project was closed first.')
   })
 
+  it('its project closed and the plan moved on another step: the choice is refused, kept, and never lands on the closed project', async () => {
+    const page = await bootWith((db) => {
+      upsertBoard(db, { ...AGENT, title: 'Spring plan', rows: [
+        { label: 'Order seeds', status: 'blocked', next_step: 'Decide on the seeds.', action_owner: 'decision', options: [{ label: 'Order now', recommended: true }, { label: 'Wait' }] },
+        { label: 'Dig the beds', status: 'doing', note: 'Digging.' },
+      ] })
+      return { db, id: getBoard(db, 'garden', 'Spring plan')!.rows[0]!.id }
+    })
+    await pressTile()
+    // an agent updates the other step, which moves the plan's revision, and then the project is closed
+    const plan = getBoard(page.db, 'garden', 'Spring plan')!
+    updateBoardRow(page.db, {
+      ...AGENT, title: 'Spring plan', label: 'Dig the beds', expectedBoardVersion: plan.revision,
+      expectedRevision: plan.rows[1]!.revision, status: 'doing', note: 'Digging the second bed.',
+    })
+    expect(closeProject(page.db, 'garden')).toBe(true)
+    await pollTick()
+    await holdPast()
+    await pollTick()
+    expect(planRows(page).map((r) => r.annotation ?? null)).toEqual([null, null])
+    expect(rowWrites(page).filter((w) => w === 'annotate').length, 'the write is not resent against the current revisions').toBeLessThanOrEqual(1)
+    expect(kept()).toHaveLength(1)
+    expect(kept()[0]).toContain('Your choice "Order now" was not applied: this project was closed first.')
+  })
+
   it('its project closed: "I’ve done my part" is refused by the page and marks nothing', async () => {
     const page = await bootWith((db) => row(db, true))
     click(card().querySelector('[data-press-control="handled"]'))

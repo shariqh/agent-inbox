@@ -5726,8 +5726,8 @@ function rowDraftMetaFor(b, r) {
 function rowAskFate(owner, typedFor, held = null) {
   if (!owner) return 'removed'
   const { row } = owner
-  if (row.revision === typedFor.revision) return 'same'
   if (isClosedFor(closedSet(), owner.board)) return 'projectClosed'
+  if (row.revision === typedFor.revision) return 'same'
   const waiting = typedFor.blocked !== false
   if (waiting) {
     if (row.status !== 'blocked') return 'closed'

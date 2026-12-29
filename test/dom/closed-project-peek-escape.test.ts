@@ -17,7 +17,7 @@ const railTab = (project: string): HTMLElement | null =>
 const rowAction = (project: string): HTMLElement | null =>
   railTab(project)?.parentElement?.querySelector('.rail-close') ?? null
 
-it('exits an archived-project peek on Escape, after the first Escape shuts the popover', async () => {
+it('exits an archived-project peek on Escape; the launcher closed on the peek (release 4)', async () => {
   db = freshDb()
   insertItem(db, { project: 'alpha', stream: 'main', agent: 'copilot', kind: 'question', title: 'a-question' })
   advanceClock()
@@ -27,8 +27,10 @@ it('exits an archived-project peek on Escape, after the first Escape shuts the p
   click(rowAction('beta'))
   await settle()
   click(document.getElementById('closedProjectsTrigger'))
-  click(document.querySelector('#closedProjectsPopover [data-project="beta"] .closed-project-peek'))
   await settle()
+  click(document.querySelector('#launcher [role="option"][data-entry="archived:beta"]'))
+  await settle()
+  expect(document.getElementById('launcher')).toBeNull()
   expect(document.querySelector('.closed-banner')?.textContent).toContain('beta is closed')
   expect(rowTitles()).toEqual(['b-question'])
 
@@ -37,13 +39,6 @@ it('exits an archived-project peek on Escape, after the first Escape shuts the p
     bubbles: true,
     cancelable: true,
   }))
-  // the open popover takes the first Escape and gives focus to its trigger (Y7)
-  escape()
-  await settle()
-  expect(document.getElementById('closedProjectsPopover')).toBeNull()
-  expect(document.activeElement).toBe(document.getElementById('closedProjectsTrigger'))
-  expect(rowTitles()).toEqual(['b-question'])
-
   escape()
   await settle()
   expect(closedProjects(db), 'exiting a peek must not reopen the project').toEqual(['beta'])
@@ -51,5 +46,4 @@ it('exits an archived-project peek on Escape, after the first Escape shuts the p
   expect(rowTitles()).toEqual(['a-question'])
   expect(document.querySelector('#rail .rail-tab[aria-selected="true"]')).toBeNull()
   expect(document.getElementById('projectChip')!.hidden).toBe(true)
-  expect(document.activeElement).toBe(document.getElementById('closedProjectsTrigger'))
 })

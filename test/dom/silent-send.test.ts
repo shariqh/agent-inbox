@@ -351,7 +351,7 @@ describe('#38 · forceRender() before there is anything to render', () => {
   // and it lands inside a setTimeout, so it is OUTSIDE load()'s try/catch: no
   // console.error, no 'disconnected' status line, nothing on screen. A blank page
   // with no signal is the exact failure mode load()'s catch was hardened for.
-  it('typing in the search box before any data has arrived defers, and does not throw', async () => {
+  it('⌘K and typing before any data has arrived defer, and throw nothing', async () => {
     const d = open()
     insertItem(d, { ...AGENT, kind: 'question', title: 'ship it?' })
     const bridge = await bootApp(d, { holdFetch: true })
@@ -361,7 +361,7 @@ describe('#38 · forceRender() before there is anything to render', () => {
     // The rendered list is rebuilt by mountShell on every boot, so it is.)
     expect(rowTitles(), 'nothing can have rendered yet, or the payload is not actually held').toEqual([])
 
-    // initSearch's 120ms debounce fires forceRender() with lastData still null.
+    // The launcher's 120ms debounce asks for its model with lastData still null (release 4).
     // THE DISCRIMINATOR IS THIS LINE, not the assertions after it: without the
     // guard, the debounce callback throws and `advanceTimersByTimeAsync` rethrows
     // it, so the test dies here with the stack quoted above. In the browser the

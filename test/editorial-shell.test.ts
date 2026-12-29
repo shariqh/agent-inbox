@@ -42,9 +42,12 @@ describe('the editorial desk shell', () => {
     expect(foot.indexOf('id="keyboardTools"')).toBeLessThan(foot.indexOf('id="gear"'))
     expect(topbar).not.toContain('id="keyboardTools"')
     expect(topbar).toContain('id="search"')
-    expect(html).toMatch(/class="floating-search"[^>]*role="search"[\s\S]*id="search"[^>]*aria-keyshortcuts="Meta\+K Control\+K"/)
+    // release 4: the top bar's search is a button that opens the launcher
+    expect(html).toMatch(/<div class="floating-search">\s*<button id="search"[^>]*aria-haspopup="dialog"[^>]*aria-keyshortcuts="Meta\+K Control\+K"/)
     expect(css).toMatch(/\.floating-search\s*\{[^}]*position:\s*relative[^}]*flex:\s*0 1 380px/s)
-    expect(css).toMatch(/\.search-results\s*\{[^}]*top:\s*calc\(100% \+ 8px\)[^}]*bottom:\s*auto/s)
+    // release 4 (K4): the results live in the launcher, a dialog 680 px wide at most, 12vh down
+    expect(css).toMatch(/\.launcher\s*\{[^}]*width:\s*min\(680px,\s*100vw - 48px\)/s)
+    expect(css).toMatch(/\.launcher\s*\{[^}]*margin:\s*12vh auto 0/s)
     expect(css).toMatch(/\.nrow-card\s*\{[^}]*bottom:\s*104px/s)
   })
 
@@ -167,7 +170,7 @@ describe('the editorial desk shell', () => {
   })
 
   it('contains nested scroll surfaces including the compact project menu', () => {
-    expect(css).toMatch(/\.nrow-card,\s*\.closed-projects-popover,\s*\.lb-card,\s*\.relay-body,\s*\.mission-paths,\s*\.mission-detail-body,\s*\.setup-body pre\s*\{[^}]*overscroll-behavior:\s*contain/s)
+    expect(css).toMatch(/\.nrow-card,\s*\.lb-card,\s*\.relay-body,\s*\.mission-paths,\s*\.mission-detail-body,\s*\.setup-body pre\s*\{[^}]*overscroll-behavior:\s*contain/s)
     const desktop = css.slice(0, css.indexOf('@media (max-width: 1279px)'))
     // release 2 (R12): the rail of marks scrolls in its own box at every width
     expect(desktop).toMatch(/#rail\s*\{[^}]*overscroll-behavior:\s*contain/s)

@@ -9,9 +9,45 @@
 // another state but unavailable, so its fold says nothing of them (F6). `text` tells two controls
 // apart where one selector serves both. Nothing here touches the page at import.
 
+// K1, C12: words besides the label a person may type to find a setting, by entry id. Only words the label
+// lacks: the group's name already rides in the launcher's sub-line.
+const KEYWORDS = Object.freeze({
+  'general.appearance': ['theme', 'dark', 'light', 'system'],
+  'general.motion': ['calm', 'animation'],
+  'general.copy': ['clipboard'],
+  'general.count-tokens': ['tokens', 'usage'],
+  'inbox.order': ['sort', 'priority', 'newest', 'oldest'],
+  'inbox.later': ['pin', 'snooze'],
+  'inbox.group-plans': ['parent issue', 'github'],
+  'drive.connect': ['sign in', 'google'],
+  'drive.connect-again': ['sign in', 'google'],
+  'drive.disconnect': ['sign out'],
+  'files.web': ['links', 'browser'],
+  'files.markdown': ['md'],
+  'files.add-type': ['file type', 'extension'],
+  'files.terminal': ['shell'],
+  'macs.share': ['sharing', 'remote'],
+  'macs.login': ['startup'],
+  'macs.add-mac': ['pair'],
+  'macs.add-guest': ['share', 'guest'],
+  'macs.connect': ['remote'],
+  'macs.update': ['update'],
+  'macs.relay-key': ['connector'],
+  'agents.setup': ['install', 'claude code', 'copilot', 'opencode'],
+  'agents.start-sessions': ['launch', 'new session'],
+  'agents.worktree': ['folder'],
+  'updates.check': ['update', 'version'],
+  'updates.automatic': ['update'],
+  'updates.download': ['update'],
+  'updates.install': ['update', 'restart'],
+})
+
+// `keywords` and `weak` ride on every entry: an entry that shows only in some state ranks below a setting
+// always drawn (K1's -30), so `weak` reads only `when`.
 const block = (group, within, off, rows) =>
   rows.map(([slug, label, selector, when, extra = {}]) => {
-    const entry = { id: `${group}.${slug}`, group, label, when, selector, within }
+    const id = `${group}.${slug}`
+    const entry = { id, group, label, when, selector, within, keywords: Object.freeze([...(KEYWORDS[id] ?? [])]), weak: when !== null }
     if (off !== undefined) entry.off = off
     return Object.assign(entry, extra)
   })

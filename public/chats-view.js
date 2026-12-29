@@ -209,8 +209,9 @@ export function installChatsView({
   const terminal = () => (resumeAnswer?.terminal === 'iterm2' ? 'iterm2' : 'terminal')
 
   // `keepNoted`: the read a refused Resume or a failed Jump asks for, which keeps a chat that left
-  // the list for as long as its note is shown; any other read drops them
-  async function read({ passive = false, reset = false, quiet = false, keepNoted = false } = {}) {
+  // the list for as long as its note is shown; any other read drops them. `count: false` never counts,
+  // whatever the setting and Find's showing say (the launcher's one read, readOnce)
+  async function read({ passive = false, reset = false, quiet = false, keepNoted = false, count = true } = {}) {
     const mine = ++seq
     const sentOn = mac.on()
     flightOn = sentOn
@@ -223,7 +224,7 @@ export function installChatsView({
     else notify({ passive, reset })
     let next = null
     let failed = null
-    const counting = countsNow()
+    const counting = count && countsNow()
     readCounts = counting
     // this read's usage is asked for now, after any change of a Mac's state that came before
     if (counting) {
@@ -1003,6 +1004,8 @@ export function installChatsView({
       followView()
       askResume()
       askDrive()
+      // the launcher's uncounted read (readOnce) still in flight does not cover a view that counts: it is dropped
+      if (loading && !readCounts && countsNow()) drop()
       // an unfinished count, or chats last read without counting, are read at once whatever the 60-second rule says
       if (!loading && (shouldFetchOnOpen({ loadedAt, loading, nowMs: now() }) || wantsCount())) read({ passive: true, quiet: true })
       readUsageAgain()
@@ -1029,8 +1032,22 @@ export function installChatsView({
     left: drop,
     /** The list as last read, plus a chat that left it while its refusal note shows; null before any read. */
     list: listed,
+    /**
+     * Release 4 (C4): the launcher's one read when nothing is listed and no read is in flight: passive, quiet and uncounted,
+     * never from the poll. Returns that read, or undefined when it reads nothing.
+     */
+    readOnce() {
+      if (listed() !== null || loading) return undefined
+      return read({ passive: true, quiet: true, count: false })
+    },
     /** The Chats line's tool toggle. */
     tool: () => filter.tool,
+    /** Release 4 (WC-5): the toggle set to `tool`, as its press does; nothing when it is already. */
+    showTool(tool) {
+      if (filter.tool === tool || !TOOL_FILTERS.some(([value]) => value === tool)) return
+      filter.tool = tool
+      notify({ reset: true })
+    },
     /** Whether the last read failed. */
     failed: () => error !== null,
     /** Whether a read is in flight. */

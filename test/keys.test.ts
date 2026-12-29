@@ -269,3 +269,16 @@ describe('KEYBOARD_COMMANDS: the sheet row of release 3', () => {
     expect(ids.indexOf('settingsGroups')).toBe(ids.indexOf('archiveProject') + 1)
   })
 })
+
+// Release 4: the launcher's own keys, help-only rows after the search row.
+describe('KEYBOARD_COMMANDS: the launcher rows of release 4', () => {
+  it('names the launcher and its keys in the sheet', () => {
+    const by = (id: string) => KEYBOARD_COMMANDS.find((c) => c.id === id)!
+    const ids = KEYBOARD_COMMANDS.map((c) => c.id)
+    expect(by('search').label).toBe('Go to or do anything (or press /)')
+    expect(by('launcherReopen')).toMatchObject({ key: 'mod+Enter', display: 'Mod ↵', label: 'Reopen an archived project', legacy: true, group: 'Start here' })
+    expect(by('launcherMove')).toMatchObject({ key: 'ArrowDown', display: '↑↓ ← →', label: 'Move between tiles and results', legacy: true, group: 'Start here' })
+    expect(ids.indexOf('launcherReopen')).toBe(ids.indexOf('search') + 1)
+    expect(ids.indexOf('launcherMove')).toBe(ids.indexOf('search') + 2)
+  })
+})

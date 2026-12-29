@@ -1137,6 +1137,99 @@ describe('New session (§8)', () => {
     await settle()
     expect(document.querySelector<HTMLTextAreaElement>('.launch-dialog textarea[name="prompt"]')!.value).toBe('Do it.')
   })
+
+  // WP-6: the page's key listener cancels an Escape keydown, and a browser then sends the dialog no
+  // "cancel"; jsdom sends none either, so these press the real key and expect the dialog to take it
+  const escapeOn = (el: Element) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  // what a document listener after the page's own sees of Escape: nothing, when the dialog keeps the key
+  function escapesSeenByThePage() {
+    const seen: KeyboardEvent[] = []
+    const spy = (event: KeyboardEvent) => { if (event.key === 'Escape') seen.push(event) }
+    document.addEventListener('keydown', spy)
+    return { seen, done: () => document.removeEventListener('keydown', spy) }
+  }
+
+  it('Escape in its field closes it as Cancel does: the task kept, focus where Cancel leaves it', async () => {
+    launchBridge()
+    db = freshDb()
+    insertItem(db, { project: 'alpha', stream: 'main', agent: 'copilot', kind: 'note', title: 'seen', repo_root: '/work/alpha' })
+    await bootApp(db)
+    await changedPollTick(db)
+    click(newSessionButton())
+    await settle()
+    click(buttonLabelled('Cancel', document.querySelector<HTMLDialogElement>('.launch-dialog')!))
+    await settle()
+    const afterCancel = document.activeElement
+    click(newSessionButton())
+    await settle()
+    const prompt = document.querySelector<HTMLTextAreaElement>('.launch-dialog textarea[name="prompt"]')!
+    type(prompt, 'Water the beds')
+    expect(document.activeElement).toBe(prompt)
+    escapeOn(prompt)
+    await settle()
+    expect(document.querySelector('.launch-dialog')).toBeNull()
+    expect(document.activeElement).toBe(afterCancel)
+    click(newSessionButton())
+    await settle()
+    expect(document.querySelector<HTMLTextAreaElement>('.launch-dialog textarea[name="prompt"]')!.value).toBe('Water the beds')
+  })
+
+  it('Escape does nothing while its start is in flight: the dialog, its field and its focus stay', async () => {
+    const api = launchBridge()
+    const { dialog, finish } = await startPending(api)
+    const prompt = dialog.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')!
+    prompt.focus()
+    const page = escapesSeenByThePage()
+    try {
+      escapeOn(prompt)
+      await settle()
+      expect(document.querySelector('.launch-dialog')).toBe(dialog)
+      expect(dialog.querySelector('.launch-dialog-message')!.textContent).toBe('Agent Inbox is asking you to confirm…')
+      expect(buttonLabelled('Stop starting', dialog)).not.toBeNull()
+      expect(api.stop).not.toHaveBeenCalled()
+      // the page's own Escape (blur the field) did not run either
+      expect(document.activeElement).toBe(prompt)
+      expect(page.seen).toEqual([])
+    } finally {
+      page.done()
+    }
+    await finish({ ok: false, error: 'It was stopped before the session started.' })
+  })
+
+  it('one Escape closes one layer: the page under the dialog is as it was', async () => {
+    launchBridge()
+    db = freshDb()
+    insertItem(db, { project: 'alpha', stream: 'main', agent: 'copilot', kind: 'note', title: 'seen', repo_root: '/work/alpha' })
+    insertItem(db, { project: 'beta', stream: 'main', agent: 'copilot', kind: 'note', title: 'seen too', repo_root: '/work/beta' })
+    await bootApp(db)
+    click(document.querySelector('#rail .rail-tab[data-project="beta"]'))
+    await settle()
+    await changedPollTick(db)
+    const before = {
+      tab: document.querySelector('.tab[aria-selected="true"]')?.getAttribute('data-tab'),
+      lens: document.querySelector('#rail .rail-tab[aria-selected="true"]')?.getAttribute('data-project'),
+      dashboard: document.getElementById('dashboard')!.hidden,
+    }
+    expect(before.lens).toBe('beta')
+    click(newSessionButton())
+    await settle()
+    const prompt = document.querySelector<HTMLTextAreaElement>('.launch-dialog textarea[name="prompt"]')!
+    type(prompt, 'Water the beds')
+    const page = escapesSeenByThePage()
+    try {
+      expect(escapeOn(prompt)).toBe(false)
+      await settle()
+      expect(document.querySelector('.launch-dialog')).toBeNull()
+      expect(page.seen).toEqual([])
+    } finally {
+      page.done()
+    }
+    expect({
+      tab: document.querySelector('.tab[aria-selected="true"]')?.getAttribute('data-tab'),
+      lens: document.querySelector('#rail .rail-tab[aria-selected="true"]')?.getAttribute('data-project'),
+      dashboard: document.getElementById('dashboard')!.hidden,
+    }).toEqual(before)
+  })
 })
 
 describe('Approve on an @sessions ask (§4.3)', () => {
@@ -1718,5 +1811,63 @@ describe('session cards for launches (#454, #412)', () => {
     await settle()
     expect(document.querySelector<HTMLButtonElement>('#dashboard .working-lane > .ah-lane-head .ah-new')?.disabled).toBe(true)
     expect(document.querySelector('#dashboard .ah-note')?.textContent).toBe('Starting and approving sessions works only in Agent Inbox’s own window.')
+  })
+})
+
+// Release 4 (L9): the launcher asks before leaving a launch dialog. It closes the dialog through
+// closeDialog(), which keeps the typed task for next time, and runs nothing while starting() holds.
+describe('the launcher\'s seams', () => {
+  async function seams() {
+    const api = launchBridge()
+    const { createLaunchUi } = await import('../../public/launch-ui.js')
+    const ui = createLaunchUi({
+      allOn: vi.fn(() => false),
+      fetchJson: vi.fn(async () => []),
+      postJSON: vi.fn(async () => ({})),
+      activity: vi.fn(() => []),
+      launches: vi.fn(() => null),
+      rel: vi.fn(() => ''),
+      sendTo: vi.fn(),
+      changed: vi.fn(),
+      settled: vi.fn(async () => {}),
+      forgotten: vi.fn(),
+      started: vi.fn(),
+      showLaunch: vi.fn(),
+      openChats: vi.fn(),
+      pending: vi.fn(async (action: () => Promise<unknown>) => action()),
+    })
+    await ui.refresh()
+    return { api, ui }
+  }
+  const launchDialog = () => document.querySelector<HTMLDialogElement>('dialog.launch-dialog')
+  const task = () => launchDialog()!.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')!
+
+  it('closeDialog keeps the typed draft', async () => {
+    const { ui } = await seams()
+    await ui.openNewSession()
+    type(task(), 'plant the beans')
+    expect(ui.drafts()).toEqual([['new', 'plant the beans']])
+    ui.closeDialog()
+    expect(launchDialog()).toBeNull()
+    expect(ui.drafts()).toEqual([])
+    await ui.openNewSession()
+    expect(task().value).toBe('plant the beans')
+  })
+
+  it('starting is true only while a start runs', async () => {
+    const { api, ui } = await seams()
+    let finish: (value: { ok: boolean; launch: string }) => void = () => {}
+    api.start.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    api.chooseFolder.mockResolvedValueOnce({ ok: true, folder: '/work/garden', project: 'garden', repository: true })
+    expect(ui.starting()).toBe(false)
+    await ui.openNewSession()
+    type(task(), 'plant the beans')
+    launchDialog()!.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+    expect(api.start).toHaveBeenCalledWith(expect.objectContaining({ root: '/work/garden', prompt: 'plant the beans' }))
+    expect(ui.starting()).toBe(true)
+    finish({ ok: true, launch: LAUNCH })
+    await settle()
+    expect(ui.starting()).toBe(false)
   })
 })

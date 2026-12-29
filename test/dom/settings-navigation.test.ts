@@ -59,7 +59,8 @@ describe('native settings navigation', () => {
     expect(panelIsOpen('setup')).toBe(true)
     expect(document.body.classList.contains('settings-open')).toBe(true)
     expect(getComputedStyle(document.getElementById('rail')!).opacity).toBe('0.32')
-    expect(getComputedStyle(document.querySelector('.floating-search')!).opacity).toBe('0.32')
+    // release 4 (L7): Command-K opens the launcher over Settings, so its button is not dimmed
+    expect(getComputedStyle(document.querySelector('.floating-search')!).opacity).toBe('1')
     expect(document.getElementById('gear')?.getAttribute('aria-pressed')).toBe('true')
     shortcut()
     expect(panelIsOpen('dashboard')).toBe(true)

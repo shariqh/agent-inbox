@@ -9,9 +9,9 @@ import { useDomTest } from './harness.js'
 
 useDomTest()
 
-const relayOff: SettingEntry = { id: 'macs.relay-turn-off', group: 'macs', label: 'Turn off', when: 'the relay is on', selector: '#relay-turn-off', within: '#relay-settings' }
-const relayKey: SettingEntry = { id: 'macs.relay-key', group: 'macs', label: 'Create connector key', when: 'the relay is connected', selector: '#relay-create', within: '#relay-settings' }
-const driveMine: SettingEntry = { id: 'drive.mine', group: 'drive', label: 'This Mac’s Inbox', when: 'another Mac’s Inbox is in use', selector: '#shared-settings-mine', within: '#settings-group-drive' }
+const relayOff: SettingEntry = { id: 'macs.relay-turn-off', group: 'macs', label: 'Turn off', when: 'the relay is on', selector: '#relay-turn-off', within: '#relay-settings', keywords: [], weak: true }
+const relayKey: SettingEntry = { id: 'macs.relay-key', group: 'macs', label: 'Create connector key', when: 'the relay is connected', selector: '#relay-create', within: '#relay-settings', keywords: [], weak: true }
+const driveMine: SettingEntry = { id: 'drive.mine', group: 'drive', label: 'This Mac’s Inbox', when: 'another Mac’s Inbox is in use', selector: '#shared-settings-mine', within: '#settings-group-drive', keywords: [], weak: true }
 
 let fold: HTMLDetailsElement
 

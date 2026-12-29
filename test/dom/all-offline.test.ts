@@ -265,7 +265,7 @@ describe('the closed banner in All', () => {
     if (mark) press(mark)
     else {
       press(document.getElementById('closedProjectsTrigger'))
-      press(document.querySelector(`#closedProjectsPopover [data-project="${project}"] .closed-project-peek`))
+      press(document.querySelector(`#launcher [role="option"][data-entry="archived:${project}"]`))
     }
     await settle()
   }

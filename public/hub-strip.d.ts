@@ -22,4 +22,8 @@ export function installHubStrip(opts?: {
   stop(): void
   /** #787: All's status as the page read it on its own round; a read of the strip's still in flight is then ignored. */
   status(next: AllViewStatus | null): void
+  /** Release 4: the strip's buttons as drawn (This Mac, the stored Mac, All), the hidden ones left out; empty without a strip. */
+  choices(): { to: string | null; label: string; disabled: boolean; current: boolean }[]
+  /** Release 4: what a press on that button does, or nothing when the strip does not offer it or it is disabled. */
+  show(to: string | null): Promise<void>
 } | null

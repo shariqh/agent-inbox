@@ -1,3 +1,5 @@
+import type { View } from './cases.mjs'
+
 export const HUB: Readonly<{ host: 'studio.example.ts.net'; login: 'owner@example.com'; guestLogin: 'guest@example.com' }>
 
 export type Who = { login: string; secret: string }
@@ -41,3 +43,7 @@ export function startHeaderProxy(o: {
 export function deskBridge(version: string): string
 /** Start-up source that defines `window.agentInboxDesk` as the hub view's bridge for studio while studio does not answer (retrying). */
 export function offlineBridge(): string
+/** Start-up source that defines `window.agentInboxLaunch` as a stand-in for the app's launch bridge: granted, and a start that never ends until stopped. */
+export function launchBridge(): string
+/** `desk`, then launchBridge when the case's `bridges.launch` lists `view`; undefined when there is neither. */
+export function bridgeSource(c: { bridges?: { launch?: readonly View[] } }, view: View, desk: string | undefined): string | undefined

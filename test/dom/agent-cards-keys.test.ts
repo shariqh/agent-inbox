@@ -28,8 +28,8 @@ describe('the Agent cards tab’s keys (Agent cards step 1, D3)', () => {
     click(card())
     await settle()
     expect(page().hidden).toBe(false)
-    // in a field (the top bar's search), Escape is the field's
-    const search = document.getElementById('search') as HTMLInputElement
+    // in a field, Escape is the field's (release 4: the top bar's search is a button; the test adds a field there)
+    const search = document.getElementById('topbar')!.appendChild(Object.assign(document.createElement('input'), { type: 'text', id: 'p4TopField' }))
     search.focus()
     escape(search)
     await settle()

@@ -10,7 +10,10 @@ export const KEYS = {
 export const KEYBOARD_COMMANDS = [
   { id: 'hints', key: 'f', display: 'F', label: 'Show keys for the controls on screen', group: 'Start here' },
   { id: 'help', key: '?', display: '?', label: 'Open keyboard shortcuts', group: 'Start here', selector: '#keyboardHelp' },
-  { id: 'search', key: 'mod+k', display: 'Mod K', label: 'Search this workspace, or Find’s field on Find (or press /)', group: 'Start here', legacy: true },
+  { id: 'search', key: 'mod+k', display: 'Mod K', label: 'Go to or do anything (or press /)', group: 'Start here', legacy: true },
+  // release 4: the launcher's own keys, handled inside it
+  { id: 'launcherReopen', key: 'mod+Enter', display: 'Mod ↵', label: 'Reopen an archived project', group: 'Start here', legacy: true },
+  { id: 'launcherMove', key: 'ArrowDown', display: '↑↓ ← →', label: 'Move between tiles and results', group: 'Start here', legacy: true },
   { id: 'dashboard', key: 'd', prefix: 'g', display: 'G D', label: 'Home', group: 'Go to', selector: '#tabs [data-tab="dashboard"]' },
   // Home's list of asks (no tab of its own): its tile sits on the list's heading
   { id: 'needsYou', key: 'i', prefix: 'g', display: 'G I', label: 'Needs you', group: 'Go to', selector: '#needsYouTitle' },

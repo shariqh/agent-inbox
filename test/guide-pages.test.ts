@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { emptyState, launcherGroups } from '../public/launcher.js'
+import { ACTIONS } from '../public/palette.js'
 import { SETTINGS_GROUPS } from '../public/settings-groups.js'
 import { SETTINGS_INDEX } from '../public/settings-index.js'
 import { GUIDE_ORDER, buildGuideModule, checkGuidePage, guideLabels, labelDrawn } from '../scripts/guide-pages.mjs'
@@ -57,12 +59,18 @@ function markupTexts(texts: string[]): string[] {
   return texts.flatMap((text) => [...text.matchAll(/>([^<>]+)</g)].map((match) => match[1]!))
 }
 
+// A fold row of the action table is listed by another row (a Go to command, a Setting), so its name is never drawn.
+const NEVER_DRAWN: ReadonlySet<string> = new Set(ACTIONS.filter((a) => a.run.type === 'fold').map((a) => a.name))
+
 // the text a label can be drawn from: string literals of the scripts, element text of the page; never comments
 function drawnTexts(): string[] {
   // not the generated pages themselves: they hold every label in quotes and would vouch for themselves
   const scripts = readdirSync(join(root, 'public')).filter((name) => name.endsWith('.js') && name !== 'guide-pages.js').map((name) => join(root, 'public', name))
   scripts.push(join(root, 'electron', 'help-menu.cjs'))
-  const texts = scripts.filter((file) => existsSync(file)).flatMap((file) => literalTexts(file, readFileSync(file, 'utf8')))
+  const texts = scripts.filter((file) => existsSync(file)).flatMap((file) => {
+    const literals = literalTexts(file, readFileSync(file, 'utf8'))
+    return file === join(root, 'public', 'palette.js') ? literals.filter((text) => !NEVER_DRAWN.has(text)) : literals
+  })
   texts.push(...markupTexts(texts))
   const html = readFileSync(join(root, 'public', 'index.html'), 'utf8')
   for (const match of html.matchAll(/>([^<>]+)</g)) texts.push(match[1]!)
@@ -183,10 +191,60 @@ describe('guide pages', () => {
     const { GUIDE_PAGES } = await import('../public/guide-pages.js')
     expect(GUIDE_PAGES.map((page: { id: string }) => page.id)).toEqual([...GUIDE_ORDER])
     expect(Object.isFrozen(GUIDE_PAGES)).toBe(true)
-    for (const page of GUIDE_PAGES as { id: string; title: string; summary: string; markdown: string }[]) {
+    for (const page of GUIDE_PAGES as readonly { id: string; title: string; summary: string; markdown: string }[]) {
       expect(page.markdown).toBe(read(page.id))
       expect(page.markdown.startsWith(`# ${page.title}\n`)).toBe(true)
       expect(page.markdown).toContain(`\n\n${page.summary}\n\n## `)
     }
+  })
+
+  it('the general page teaches the launcher by its real button, tiles and keys', () => {
+    const page = read('general')
+    const names = [...page.matchAll(/^## (.*)$/gm)].map((match) => match[1])
+    expect(names.slice(names.indexOf('Find the keyboard shortcuts'))).toEqual(['Find the keyboard shortcuts', 'Go to or do anything', 'What you should see', 'If something’s off'])
+    const section = page.split('\n## ').find((part) => part.startsWith('Go to or do anything\n'))!
+    const steps = section.split('\n').filter((line) => /^\d+\. \S/.test(line))
+    expect(steps.length).toBeGreaterThanOrEqual(4)
+    expect(steps.length).toBeLessThanOrEqual(6)
+    // the button's words are the ones the top bar draws, and the first step names it and the keys
+    expect(readFileSync(join(root, 'public', 'index.html'), 'utf8')).toContain('<span>Go to or do anything</span>')
+    expect(steps[0]).toContain('**Go to or do anything**')
+    expect(steps[0]).toContain('Command-K')
+    expect(steps[0]).toContain('Control-K')
+    expect(steps[0]).toContain('slash key')
+    // the four tiles named are the launcher's own, in its order, and so is the first tile's other title
+    const tiles = emptyState({ queue: [{ id: 'a' }], working: 0, plans: [], recent: [] }).tiles.map((tile) => tile.title)
+    expect(tiles).toEqual(['Answer the next ask', 'See what agents do', 'Open a plan', 'Find something old'])
+    for (const title of tiles) expect(steps[1]).toContain(`**${title}**`)
+    expect(steps[1]).toContain(`**${emptyState({ queue: [], working: 0, plans: [], recent: [] }).tiles[0]!.title}**`)
+    expect(steps[2]).toContain('Command-Enter')
+    expect(steps[4]).toContain('**Dismiss**')
+    expect(steps[4]).toContain('**Note**')
+    expect(ACTIONS.filter((action) => action.name === 'Dismiss' || action.name === 'Note')).toHaveLength(2)
+    expect(steps.at(-1)).toContain('Escape')
+    // the launcher finds the task by the words a person types, through its Guide row
+    const entry = { id: 'guide:general', kind: 'Guide', title: 'General settings', sub: 'Guide', keywords: ['Go to or do anything'], project: null, weak: false, keys: '', guest: true, action: { type: 'guide', id: 'general' } } as const
+    for (const query of ['do anything', 'go to or do', 'go to or do anything']) {
+      expect({ query, found: launcherGroups(query, { entries: [{ ...entry, keywords: [...entry.keywords] }], records: [], findCount: 0 }).groups.flatMap((g) => g.items.map((item) => item.id)) }).toEqual({ query, found: ['guide:general'] })
+    }
+  })
+
+  it('each page carries its task headings', async () => {
+    // the generated module holds one page per line, as JSON
+    const built = buildGuideModule(guideDir).split('\n').filter((line: string) => line.startsWith('  {'))
+      .map((line: string) => JSON.parse(line.trim().replace(/,$/, '')) as { id: string; headings: unknown })
+    expect(built.map((page) => page.id)).toEqual([...GUIDE_ORDER])
+    expect(built.find((page) => page.id === 'general')!.headings)
+      .toEqual(['Change how Agent Inbox looks', 'Make text bigger or smaller', 'Set copying and token counting', 'Find the keyboard shortcuts', 'Go to or do anything'])
+    for (const page of built) {
+      const headings = page.headings as string[]
+      expect({ id: page.id, list: Array.isArray(headings) }).toEqual({ id: page.id, list: true })
+      expect({ id: page.id, empty: headings.length === 0 }).toEqual({ id: page.id, empty: false })
+      expect(headings.every((heading) => typeof heading === 'string')).toBe(true)
+      expect(headings).not.toContain('What you should see')
+      expect(headings).not.toContain('If something’s off')
+    }
+    const { GUIDE_PAGES } = await import('../public/guide-pages.js')
+    expect(GUIDE_PAGES.every((page) => Array.isArray(page.headings))).toBe(true)
   })
 })

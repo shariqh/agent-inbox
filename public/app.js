@@ -9334,7 +9334,8 @@ function paintStripItem(el, item) {
   const doing = el.querySelector('.ag-doing')
   // T4: cut once per task, so an unchanged frame measures and writes nothing
   if (doing.getAttribute('title') !== item.doing) {
-    setText(doing, fitLabel(item.doing, 220, stripMeasure))
+    // a cut never ends on a separator: "Task not reported ·…" reads as unfinished
+    setText(doing, fitLabel(item.doing, 220, stripMeasure).replace(/[\s·,:–-]+…$/, '…'))
     setAttr(doing, 'title', item.doing)
   }
   setText(el.querySelector('.ag-meta'), [item.project, mac, age].filter(Boolean).join(' · '))

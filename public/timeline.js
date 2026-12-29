@@ -154,6 +154,8 @@ export function clockTime(value) {
 
 const HOST_STAMPS = ['host_tool_at', 'host_turn_at', 'host_idle_at']
 const ago = (gap) => (gap < MINUTE ? 'just now' : `${formatDuration(gap)} ago`)
+// The time from `from` to now, never below zero: a clock set back leaves stamps after now.
+const upTo = (nowMs, from) => Math.max(0, nowMs - from)
 const quote = (text) => `“${text}”`
 
 // Release 5, design 5 and L15: the live line's words. Claude Code and Copilot say their turn and last tool use from
@@ -166,7 +168,7 @@ export function liveWords(row, nowMs) {
   if ((tool === 'claude-code' || tool === 'copilot') && (turnAt != null || toolAt != null || idleAt != null)) {
     const running = turnAt != null && (idleAt == null || turnAt > idleAt)
     return {
-      turn: running ? `turn running ${formatDuration(nowMs - turnAt)}` : 'no turn running',
+      turn: running ? `turn running ${formatDuration(upTo(nowMs, turnAt))}` : 'no turn running',
       last: toolAt != null ? `last tool use ${ago(nowMs - toolAt)}` : null,
     }
   }
@@ -256,7 +258,7 @@ function laneParts({ sessions, card, laneRow, ctx }) {
     const askedAt = ms(currentAskAt(entry))
     if (askedAt == null) continue
     const title = entry.kind === 'row' ? entry.row?.label ?? '' : entry.item.title ?? ''
-    rails.push({ ask: askIdOf(entry), title, askedAt, from: Math.max(askedAt, startMs), to: nowMs })
+    rails.push({ ask: askIdOf(entry), title, askedAt, from: Math.min(Math.max(askedAt, startMs), nowMs), to: nowMs })
   }
 
   const marks = []
@@ -288,7 +290,7 @@ function laneParts({ sessions, card, laneRow, ctx }) {
       for (const message of [...shown, ...earlier]) {
         const created = ms(message.created_at)
         if (created == null || created < startMs) continue
-        messages.push({ id: message.id, at: created, deliveredAt: ms(message.delivered_at), text: message.text ?? '' })
+        messages.push({ id: message.id, at: created, deliveredAt: ms(message.delivered_at), open: message.status === 'open', text: message.text ?? '' })
         if (message.status === 'open' && !message.delivered_at) marks.push({ mark: 'message', id: message.id, at: created, text: message.text ?? '' })
       }
     }
@@ -308,7 +310,7 @@ function waitLine(rails, laneSpans, nowMs) {
     return e != null && Math.floor(e / MINUTE) === minute
   })
   const text = stopped ? `Stopped ${clockTime(askedAt)} to ask you` : `Waiting on you since ${clockTime(askedAt)}`
-  return { text, since: formatDuration(nowMs - askedAt) }
+  return { text, since: formatDuration(upTo(nowMs, askedAt)) }
 }
 
 const latestMoment = (lane) => Math.max(-Infinity, ...lane.pills.map((p) => p.from), ...lane.rails.map((r) => r.askedAt), ...lane.marks.map((m) => m.at))
@@ -490,6 +492,8 @@ export function sessionLog(lane, { nowMs, guest = false }) {
   }
   if (!guest) {
     for (const message of lane.messages) {
+      // a message closed before pickup (withdrawn) waits on nothing and has no words of its own
+      if (message.deliveredAt == null && !message.open) continue
       const label = message.deliveredAt != null ? `Your message, picked up ${t(message.deliveredAt)}` : 'Your message, not picked up yet'
       rows.push({ kind: 'message', label, time: t(message.at), length: '', at: message.at })
     }
@@ -537,7 +541,7 @@ export function hoverCard(target, lane, { nowMs, guest = false, macLabel = 'This
     const since = t(pill.claimSolidEnd)
     const lines = [pill.orToolUse ? `No Agent Inbox call or tool use since ${since}.` : `No Agent Inbox call since ${since}.`]
     if (!pill.live && pill.claimEnd < nowMs) lines.push(`The claim ended ${claimGap(pill.claimEnd - pill.claimSolidEnd)} after that.`)
-    const waiting = guest ? null : lane.messages.find((m) => m.deliveredAt == null)
+    const waiting = guest ? null : lane.messages.find((m) => m.deliveredAt == null && m.open)
     if (waiting) lines.push(`Your message from ${t(waiting.at)} is not picked up yet.`)
     const time = pill.live
       ? `${since} to now · ${d(nowMs - pill.claimSolidEnd)}`
@@ -548,8 +552,8 @@ export function hoverCard(target, lane, { nowMs, guest = false, macLabel = 'This
     const rail = lane.rails.find((r) => r.ask === key)
     if (!rail) return null
     return {
-      dot: 'waits', title: rail.title, kind: 'Waits on you', lines: [`Asked ${t(rail.askedAt)}, ${d(nowMs - rail.askedAt)} ago.`],
-      time: `open since ${t(rail.askedAt)} · ${d(nowMs - rail.askedAt)}`, place,
+      dot: 'waits', title: rail.title, kind: 'Waits on you', lines: [`Asked ${t(rail.askedAt)}, ${d(upTo(nowMs, rail.askedAt))} ago.`],
+      time: `open since ${t(rail.askedAt)} · ${d(upTo(nowMs, rail.askedAt))}`, place,
     }
   }
   if (target?.kind === 'mark') {
@@ -803,13 +807,15 @@ function paintMark(doc, el, mark, model) {
     }
   }
   setAttr(node, 'data-at', String(mark.at))
+  // a clock set back leaves stamps after now: they are drawn at the now line, never past it
+  const at = Math.min(mark.at, model.endMs)
   if (mark.mark === 'answer') {
-    const from = Math.max(mark.from, model.startMs)
+    const from = Math.min(Math.max(mark.from, model.startMs), model.endMs)
     setAttr(node, 'data-from', String(from))
     setAttr(node, 'data-place', mark.place)
     setStyle(node, 'left', pct(((from - model.startMs) / WINDOW_MS) * 100))
-    setStyle(node, 'width', pct((Math.max(0, mark.at - from) / WINDOW_MS) * 100))
-  } else setStyle(node, 'left', pct(((mark.at - model.startMs) / WINDOW_MS) * 100))
+    setStyle(node, 'width', pct((Math.max(0, at - from) / WINDOW_MS) * 100))
+  } else setStyle(node, 'left', pct(((at - model.startMs) / WINDOW_MS) * 100))
   return node
 }
 
@@ -938,7 +944,7 @@ function fit(state) {
       const node = rowParts.marks.get(`${mark.mark}@${mark.at}`)
       const wordsEl = node?.querySelector('.tl-mark-words')
       if (!wordsEl) continue
-      const gap = pxOf(Math.max(0, mark.at - Math.max(mark.from, model.startMs)))
+      const gap = pxOf(Math.max(0, Math.min(mark.at, model.endMs) - Math.min(Math.max(mark.from, model.startMs), model.endMs)))
       // LP Answered ask: the words show only when the gap leaves 22 px to spare after them and the two 7 px ends.
       const fits = (text) => gap - 14 - measure(text) >= 22
       const long = `asked you · ${formatDuration(mark.at - mark.from)}`

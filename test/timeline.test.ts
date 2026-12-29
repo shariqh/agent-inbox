@@ -502,6 +502,28 @@ describe('buildTimeline: lanes, rails, marks and words (release 5)', () => {
     const empty = buildTimeline(input({ view: 'session', cards: [cardOf('k1', { base: 'idle' })], rows: [rowOf('k1')] })).lanes[0]!
     expect(sessionLog(empty, { nowMs })).toEqual([{ kind: 'empty', label: 'Nothing in the last 30 minutes. Its last task: “Weeding the beds”', time: '', length: '', at: nowMs }])
   })
+
+  it('never says a time below zero when the clock is set back 5 minutes, and keeps a rail inside the window', () => {
+    const back = at('14:55')
+    const ask = { id: 'q1', kind: 'question', title: 'Keep the old boxes?', session: 'a1', agent: 'claude-code', created_at: iso('14:58'), status: 'open' }
+    const a1 = cardOf('a1', { base: 'idle', asks: [{ kind: 'item', item: ask }] })
+    const lane = buildTimeline(input({ nowMs: back, cards: [a1], rows: [a1.row], items: [ask], spans: [cc('a1', '14:40', '14:50', '14:50')] })).lanes[0]!
+    expect(lane.rails.map((r) => [r.from, r.to])).toEqual([[back, back]])
+    expect(lane.wait).toEqual({ text: `Waiting on you since ${t('14:58')}`, since: '0m' })
+    expect(hoverCard({ kind: 'rail', key: 'q1' }, lane, { nowMs: back })).toMatchObject({ lines: [`Asked ${t('14:58')}, 0m ago.`], time: `open since ${t('14:58')} · 0m` })
+    expect(liveWords({ session: 'g1', agent: 'claude-code', host_turn_at: iso('14:58'), host_tool_at: iso('14:58') } as never, back)).toEqual({ turn: 'turn running 0m', last: 'last tool use just now' })
+  })
+
+  it('logs a withdrawn message only when it was picked up, and the tail card names only an open one (L13)', () => {
+    const msg = (id: string, more: Record<string, unknown>) => ({ id, session: 'g1', text: 'Check the hose', status: 'open', created_at: iso('14:54'), delivered_at: null, ...more })
+    const withdrawn = msg('m1', { status: 'withdrawn', closed_at: iso('14:55') })
+    const late = msg('m2', { status: 'withdrawn', created_at: iso('14:52'), delivered_at: iso('14:53'), closed_at: iso('14:56') })
+    const g1 = cardOf('g1', { row: rowOf('g1', { host_tool_at: iso('14:50') }) })
+    const lane = buildTimeline(input({ cards: [g1], rows: [g1.row], messages: { open: [], closed: [withdrawn, late] }, spans: [cc('g1', '14:30', '14:50')] })).lanes[0]!
+    expect(lane.marks).toEqual([])
+    expect(sessionLog(lane, { nowMs }).filter((r) => r.kind === 'message').map((r) => r.label)).toEqual([`Your message, picked up ${t('14:53')}`])
+    expect(hoverCard({ kind: 'tail', key: lane.pills[0]!.key }, lane, { nowMs })!.lines).toEqual([`No Agent Inbox call or tool use since ${t('14:50')}.`])
+  })
 })
 
 describe('liveWords (design 5)', () => {

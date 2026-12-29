@@ -193,6 +193,8 @@ export interface LaneMessage {
   id: string
   at: number
   deliveredAt: number | null
+  /** Whether the message is still open; one closed before pickup waits on nothing. */
+  open: boolean
   text: string
 }
 

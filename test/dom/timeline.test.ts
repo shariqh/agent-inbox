@@ -94,6 +94,21 @@ describe('paintTimeline on Agents (release 5)', () => {
       .toEqual([1, '0%', '100%', '100%', true])
   })
 
+  it('keeps stamps after a clock set back 5 minutes at the now line, with no time below zero', () => {
+    const back = nowMs - 5 * 60_000
+    const ask = { id: 'q1', kind: 'question', title: 'Keep the old boxes?', session: 'a1', agent: 'claude-code', created_at: iso('14:58'), status: 'open' }
+    const done = { id: 'd1', kind: 'done', title: 'Beds dug', session: 'a1', agent: 'claude-code', created_at: iso('14:57'), handoff: null, status: 'open' }
+    const answered = { id: 'q2', kind: 'question', title: 'Water the pears?', session: 'a1', agent: 'claude-code', created_at: iso('14:52'), status: 'resolved', reply: 'Yes', replied_at: iso('14:58') }
+    const a1 = cardOf('a1', { base: 'idle', asks: [{ kind: 'item', item: ask }] })
+    const w = cardOf('g1', { row: rowOf('g1', { detail: 'Two beds left.', host_turn_at: iso('14:58'), host_tool_at: iso('14:58') }) })
+    paintTimeline(host, model({ nowMs: back, cards: [w, a1], rows: [w.row, a1.row], items: [ask, done, answered], spans: [sp('g1', '14:40', '14:54'), sp('a1', '14:40', '14:50', '14:50')] }), deps)
+    const lefts = [...host.querySelectorAll<HTMLElement>('.tl-rail, .tl-mark')].map((el) => parseFloat(el.style.left) + parseFloat(el.style.width || '0'))
+    expect(lefts).toHaveLength(3)
+    expect(lefts.every((n) => n <= 100)).toBe(true)
+    expect(host.querySelector<HTMLElement>('.tl-mark[data-mark="done"]')!.dataset.at).toBe(String(at('14:57')))
+    expect([host.querySelector('.tl-wait')!.textContent, host.querySelector('.tl-live')!.textContent].join(' ')).not.toContain('-')
+  })
+
   it('patches in place, moves once a minute and writes nothing for the same key (L11)', () => {
     paintTimeline(host, twoPills(), deps)
     const pill = host.querySelector<HTMLElement>('.tl-pill')!

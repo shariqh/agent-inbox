@@ -308,10 +308,11 @@ export async function hoverStep(page, selector) {
 
 /**
  * One real mouse wheel of `dy` CSS px (down when positive) at the centre of the part of the first match of `selector`
- * inside the window, then the pointer back at rest. The scroller is the element or its nearest ancestor that scrolls,
- * else the page (`document`). `ok` only when the scroller's `scrollTop` changed: a covered aim sends no wheel, and a
- * scroller that left the page, or a read that is not a number, is never a pass. A pass proves the box moved by wheel,
- * not that a child came into view.
+ * inside the window. The pointer moves there first and stays over it while the reads settle, as a person's pointer is on
+ * the list they scroll, and only then goes back to rest. The scroller is the element or its nearest ancestor that
+ * scrolls, else the page (`document`). `ok` only when the scroller's `scrollTop` changed: a covered aim sends no wheel,
+ * and a scroller that left the page, or a read that is not a number, is never a pass, the pointer on it or not. A pass
+ * proves the box moved by wheel, not that a child came into view.
  */
 export async function scrollStep(page, selector, dy) {
   const failed = (problem, rest = {}) => ({ ok: false, problems: [problem], hit: false, scroller: null, before: null, after: null, ...rest })
@@ -325,21 +326,26 @@ export async function scrollStep(page, selector, dy) {
     return failed(`the centre of ${selector} (${round(aim.x)}, ${round(aim.y)}) is covered by another element`, { scroller, before })
   }
   await page.wheel(aim.x, aim.y, dy)
-  // read after each two frames until a number differs from before and the next read agrees, or the time is up
-  const deadline = Date.now() + SCROLL_SETTLE_MS
-  let after = before
-  let last = null
-  for (;;) {
-    await page.evaluate(twoFrames)
-    const now = await page.evaluate(scrollTopNow)
-    if (typeof now !== 'number' || !Number.isFinite(now)) return failed(`${scroller} left the page during the wheel`, { hit: true, scroller, before })
-    after = now
-    if (now !== before && now === last) break
-    last = now
-    if (Date.now() >= deadline) break
+  try {
+    // read after each two frames until a number differs from before and the next read agrees, or the time is up
+    const deadline = Date.now() + SCROLL_SETTLE_MS
+    let after = before
+    let last = null
+    for (;;) {
+      await page.evaluate(twoFrames)
+      const now = await page.evaluate(scrollTopNow)
+      if (typeof now !== 'number' || !Number.isFinite(now)) return failed(`${scroller} left the page during the wheel`, { hit: true, scroller, before })
+      after = now
+      if (now !== before && now === last) break
+      last = now
+      if (Date.now() >= deadline) break
+    }
+    const problems = after === before ? [`the wheel did not scroll ${scroller}: scrollTop stayed ${before}`] : []
+    return { ok: problems.length === 0, problems, hit: true, scroller, before, after }
+  } finally {
+    // the reads are done: the pointer leaves only now
+    await page.rest()
   }
-  const problems = after === before ? [`the wheel did not scroll ${scroller}: scrollTop stayed ${before}`] : []
-  return { ok: problems.length === 0, problems, hit: true, scroller, before, after }
 }
 
 const idsIn = (list) => (Array.isArray(list) ? list.flatMap((item) => (typeof item?.id === 'string' ? [item.id] : [])) : [])
@@ -616,7 +622,7 @@ export const STEPS = {
   async scroll(step, ctx) {
     const selector = fill(step.selector, ctx.refs)
     const r = await scrollStep(ctx.page, selector, step.dy)
-    // a wheel ends with the pointer back at its rest point, as a press does
+    // a scroll ends with the pointer back at its rest point, once its reads have settled, as a press does
     ctx.hovering = null
     return { selector, dy: step.dy, scroller: r.scroller, before: r.before, after: r.after, hit: r.hit, problems: r.problems }
   },

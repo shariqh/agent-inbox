@@ -1341,7 +1341,7 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   address, which the viewer marks invalid and never contacts, and waits up to 10 seconds for the
   viewer to read it). `status` takes `detail`, `children` and `done` as the MCP tool does; `age`
   takes `silent`, which also moves the open span's last activity.
-- `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
+- `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window, with the real pointer moved there first and left over it, as a person's is on what they scroll, until the reads settle; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move, or when the page built that scroller again during the reads, the pointer on it or not; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, `writes` (how many writes
   the page sent since the last `writes` step, in `equals`: every `fetch` whose method is not GET or

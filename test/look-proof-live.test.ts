@@ -5,7 +5,7 @@
 // The others prove, on small pages, that a press on a button rebuilt between the press and the release is reported
 // as not landed, that one built again before the press is taken as landed on the fresh button only while it still
 // matches the selector, and is recorded as rebuilt, that a press on a tab that a count shown on the move shifts away is
-// reported as not landed, that a press on a label is one press, that two overlapping buttons are reported as a pair, that a write the page sends is recorded and still reaches the network, that a held write is timed from the press that started its hold and two holds each from their own, that a page that never posts has sent none, and that fit fails a page 1 px too tall and makes the window 36 px shorter in a remote view. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// reported as not landed, that a press on a label is one press, that two overlapping buttons are reported as a pair, that a write the page sends is recorded and still reaches the network, that a held write is timed from the press that started its hold and two holds each from their own, that a page that never posts has sent none, that a scroll keeps the pointer on its scroll box until its reads settle and still reports a box the page builds again while hovered, and that fit fails a page 1 px too tall and makes the window 36 px shorter in a remote view. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
@@ -799,6 +799,58 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     let last = down
     for (let i = 0; i < 4 && last.ok; i++) last = await scrollStep(page, '#list', 480)
     expect(last.problems).toEqual(['the wheel did not scroll div#list: scrollTop stayed 480'])
+  }, 60_000)
+
+  // a list the page builds again (a fresh box in its place, which carries no mark of the scroll step) in the frame after a
+  // wheel: 'hovered' builds it while the pointer is on it; 'away' builds it only while the pointer is not on it, and again
+  // when the pointer leaves it, as Home's queue keeps its lines while the pointer is over them and draws them on leave. The
+  // list stands clear of the pointer's rest point (2, 2)
+  const rebuildingList = (when: 'hovered' | 'away') => {
+    const marks = Array.from({ length: 15 }, (_, i) => `<button style="display:block;width:160px;height:40px">Line ${i + 1}</button>`).join('')
+    return `<!doctype html><body style="margin:0;height:2000px">
+<div id="list" style="position:absolute;left:40px;top:40px;width:200px;height:120px;overflow-y:auto">${marks}</div>
+<script>
+  const when = ${JSON.stringify(when)}
+  window.hoveredAtWheel = null
+  window.rebuilt = 0
+  const rebuild = () => {
+    const now = document.getElementById('list')
+    const fresh = document.createElement('div')
+    fresh.id = 'list'
+    fresh.setAttribute('style', now.getAttribute('style'))
+    fresh.innerHTML = now.innerHTML
+    fresh.scrollTop = now.scrollTop
+    fresh.addEventListener('pointerleave', leave)
+    now.replaceWith(fresh)
+    window.rebuilt += 1
+  }
+  const leave = () => { if (when === 'away' && window.hoveredAtWheel !== null) rebuild() }
+  document.getElementById('list').addEventListener('pointerleave', leave)
+  addEventListener('wheel', () => {
+    window.hoveredAtWheel = document.getElementById('list').matches(':hover')
+    requestAnimationFrame(() => {
+      if (document.getElementById('list').matches(':hover') === (when === 'hovered')) rebuild()
+    })
+  }, { capture: true, passive: true })
+</script></body>`
+  }
+
+  it('keeps the pointer on a scroll box through its wheel and reads, and still reports a box built again while hovered', async () => {
+    const page = await chromeWith(rebuildingList('hovered'))
+    const r = await scrollStep(page, '#list', 200)
+    expect(r.problems).toEqual(['div#list left the page during the wheel'])
+    expect(await page.evaluate('window.hoveredAtWheel')).toBe(true)
+    // the reads are done: the pointer is back at rest
+    expect(await page.evaluate('document.getElementById("list").matches(":hover")')).toBe(false)
+  }, 60_000)
+
+  it('passes a scroll box that a page builds again only once the pointer is away from it', async () => {
+    const page = await chromeWith(rebuildingList('away'))
+    const r = await scrollStep(page, '#list', 200)
+    expect(r).toMatchObject({ ok: true, problems: [], hit: true, scroller: 'div#list', before: 0 })
+    expect(await page.evaluate('window.hoveredAtWheel')).toBe(true)
+    // built again once, when the pointer left it, after the reads
+    expect(await page.evaluate('window.rebuilt')).toBe(1)
   }, 60_000)
 
   it('counts a press on a label as one landed, trusted press, though Chrome also clicks its control', async () => {

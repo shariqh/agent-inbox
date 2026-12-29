@@ -14,10 +14,11 @@ afterEach(() => { db?.close(); db = null })
 
 const AGENT = { project: 'alpha', stream: 'main', agent: 'copilot' } as const
 
+// release 6 (L11): the queue's order is the Priority menu's Order radios
 function sortBy(value: 'newest' | 'oldest'): void {
-  const select = document.querySelector<HTMLSelectElement>('#needsYouList .queue-sort select')!
-  select.value = value
-  select.dispatchEvent(new Event('change', { bubbles: true }))
+  const radio = document.querySelector<HTMLInputElement>(`#priorityPanel input[name="queueOrder"][value="${value}"]`)!
+  radio.checked = true
+  radio.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
 function recoveryFold(): HTMLDetailsElement {

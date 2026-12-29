@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import {
   secondaryLine, streamCounts, agentCounts, rowModel, urgencyChip, relMs,
   FRESH_MS, AGING_MS, freshnessTone, needsYouEntries, staleFoldLabel,
-  SECONDARY_BUDGET, rowStarOption, stagedLabel, undoRefusal, handledUndoRefusal, repliedEntries,
+  undoRefusal, handledUndoRefusal, repliedEntries,
   nextFront, ASK_SORT_OPTIONS, currentAskAt, askTimeModel, shortAge, sortNeedsYouByAsk, sortLaterEntries, laterBreakdown, runsAnswerWatcher,
 } from '../public/rowview.js'
 import type { RowItem, Entry } from '../public/rowview.js'
@@ -544,11 +544,6 @@ describe('needsYouEntries', () => {
     expect(rendered.map((e) => (e.kind === 'row' ? e.row.id : e.item.id))).toEqual(['r-api', 'q-api'])
     expect(attentionCount(items, boards, T0, new Set<string>())).toBe(3)
   })
-  it('folds extra entries through the same ordering', () => {
-    const extra = [{ kind: 'item' as const, item: item({ id: 'ans', reply: 'go' }), liveness: 'parked' as const }]
-    const out = needsYouEntries(items, [], T0, new Set<string>(), extra)
-    expect(out.map((e) => (e.kind === 'item' ? e.item.id : ''))).toEqual(['q-api', 'ans'])
-  })
 })
 
 describe('nextFront (L9)', () => {
@@ -580,11 +575,11 @@ describe('staleFoldLabel', () => {
 })
 
 // spec §10: the row-staging pin (Task 9's orderedIds) only protects the list if
-// renderNeedsYou actually runs its entries through it BEFORE paginating. This is
+// renderNeedsYou actually runs its entries through it (release 6: every ask is a line, nothing pages). This is
 // wiring inside app.js, which — like the rest of the shell — has no DOM test
 // harness in this repo (see test/shell.test.ts), so the check is source-level:
 // the same pattern already used to pin renderNeedsYou/jumpToCard/openTriage wiring.
-describe('renderNeedsYou reorders through the poll-suspension pin before paginating (spec §10)', () => {
+describe('renderNeedsYou reorders through the poll-suspension pin (spec §10)', () => {
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
   const start = js.indexOf('function renderNeedsYou')
   const fn = js.slice(start, js.indexOf('function staleFoldEl', start))
@@ -592,10 +587,6 @@ describe('renderNeedsYou reorders through the poll-suspension pin before paginat
   it('runs the entries through orderedIds', () => {
     expect(start, 'renderNeedsYou is missing').toBeGreaterThan(-1)
     expect(fn).toContain('orderedIds(')
-  })
-
-  it('reorders BEFORE paginating — reordering after slicing cannot stop a new row landing under the pointer', () => {
-    expect(fn.indexOf('orderedIds(')).toBeLessThan(fn.indexOf('paginateNeedsYou('))
   })
 })
 
@@ -635,39 +626,6 @@ describe('staleFoldEl persists open state across re-renders (fix round 1)', () =
   })
 })
 
-describe('rowStarOption', () => {
-  const withOpts = (opts: RowItem['options'], detail = 'short') => {
-    const it2 = item({ options: opts, detail })
-    return { it2, m: rowModel({ kind: 'item', item: it2, liveness: 'waiting' }) }
-  }
-  it('returns the single recommended option', () => {
-    const { it2, m } = withOpts([{ label: 'Roll forward', recommended: true }, { label: 'Revert' }])
-    expect(rowStarOption(m, it2)?.label).toBe('Roll forward')
-  })
-  it('is null when the agent marked two recommendations', () => {
-    const { it2, m } = withOpts([{ label: 'A', recommended: true }, { label: 'B', recommended: true }])
-    expect(rowStarOption(m, it2)).toBeNull()
-  })
-  it('is null when line 2 blows the one-line budget', () => {
-    const { it2, m } = withOpts([{ label: 'A', recommended: true }], 'x'.repeat(SECONDARY_BUDGET + 1))
-    expect(rowStarOption(m, it2)).toBeNull()
-  })
-  it('is null for a blocked board row and for an answered item', () => {
-    const rowM = rowModel({
-      kind: 'row', row: { id: 'r1', label: 'Deploy' }, board: { id: 'b1', project: 'web', title: 'Rollout' },
-    })
-    expect(rowStarOption(rowM, item())).toBeNull()
-    const answered = item({ reply: 'go', options: [{ label: 'A', recommended: true }] })
-    expect(rowStarOption(rowModel({ kind: 'item', item: answered, liveness: 'parked' }), answered)).toBeNull()
-  })
-})
-
-describe('stagedLabel', () => {
-  it('names what was accepted', () => {
-    expect(stagedLabel({ label: 'Roll forward' })).toBe('Sent: Roll forward')
-  })
-})
-
 describe('undoRefusal', () => {
   it('is null while the reply is still un-picked-up', () => {
     expect(undoRefusal(item({ reply: 'go' }), T0)).toBeNull()
@@ -693,33 +651,6 @@ describe('undoRefusal distinguishes a stale snapshot from the fresh one (fix rou
     const fresh = item({ reply: 'go', reply_seen_at: new Date(T0).toISOString() }) // current truth
     expect(undoRefusal(stale, T0)).toBeNull() // a stale check would wrongly allow it
     expect(undoRefusal(fresh, T0)).not.toBeNull() // the fresh check correctly refuses
-  })
-})
-
-describe('the star Undo fallback in app.js is wired to fresh state, not the stale render-time snapshot (fix round 1)', () => {
-  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
-  const start = js.indexOf('function needsRowEl')
-  const end = js.indexOf('function rowCardBodyEl', start)
-  const fn = js.slice(start, end)
-  const before = js.slice(0, start)
-
-  it('needsRowEl is where this is expected to live', () => {
-    expect(start, 'needsRowEl is missing').toBeGreaterThan(-1)
-  })
-
-  it('looks the item up fresh (freshItem) before deciding, rather than trusting the closure', () => {
-    expect(before, 'freshItem is missing').toMatch(/function\s+freshItem\s*\(/)
-    expect(fn).toMatch(/const\s+fresh\s*=\s*freshItem\(m\.id\)/)
-  })
-
-  it('feeds the fresh lookup — not entry.item — into undoRefusal and changeAnswer', () => {
-    expect(fn).toMatch(/undoRefusal\(\s*fresh\s*,/)
-    // fix round 1 (hardening): changeAnswer also takes the existing `label` element,
-    // so it can surface a server-side refusal it wouldn't otherwise catch — see
-    // test/hardening.test.ts for that behavior
-    expect(fn).toMatch(/changeAnswer\(\s*fresh\s*,\s*label\s*\)/)
-    expect(fn).not.toMatch(/undoRefusal\(\s*entry\.item\s*,/)
-    expect(fn).not.toMatch(/changeAnswer\(\s*entry\.item\s*\)/)
   })
 })
 

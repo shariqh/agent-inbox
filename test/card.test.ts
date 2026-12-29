@@ -159,7 +159,8 @@ describe('app.js wiring (source-level pins)', () => {
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
 
   it('imports the shared card builders instead of re-declaring them', () => {
-    expect(js).toMatch(/import\s*\{\s*cardSections,\s*optionOrder,\s*actionPresentation\s*\}\s*from\s*'\/card\.js'/)
+    // release 6 (L13): Home's tiles also take firstSentence
+    expect(js).toMatch(/import\s*\{\s*cardSections,\s*optionOrder,\s*actionPresentation,\s*firstSentence\s*\}\s*from\s*'\/card\.js'/)
   })
 
   it('has no separate expansion-state variable — only Task 9\'s openRowId/setOpenRow', () => {
@@ -204,12 +205,12 @@ describe('app.js wiring (source-level pins)', () => {
     expect(fn).toMatch(/className\s*=\s*'nrow-card'/)
   })
 
-  it('needsRowEl wires activation and explicit collapse, then restores the open row on rebuild', () => {
+  it('needsRowEl wires activation and no collapse (L9), then restores the open row on rebuild', () => {
     const start = js.indexOf('function needsRowEl(')
     const fn = js.slice(start, js.indexOf('\nfunction rowCardBodyEl('))
     expect(fn).toContain('activateRow(el, m, entry, nowMs)')
-    // Esc on the row may return to the Dashboard it was opened from (dashboard lanes design §3.2)
-    expect(fn).toContain('collapseRow(m.id, { explicit: true })')
+    // release 6 (L9): Home's ask has no close, so Escape on a line closes nothing
+    expect(fn).not.toContain('collapseRow(')
     expect(fn).toMatch(/openRowId === m\.id/)
   })
 
@@ -276,7 +277,7 @@ describe('app.js wiring (source-level pins)', () => {
   it('keeps inline row saves independent from triage completion ownership', () => {
     const start = js.indexOf('function rowCardEl(')
     const fn = js.slice(start, js.indexOf('\nfunction renderTriage('))
-    expect(fn).toContain('rowAnswerEl(b, r, onSaved)')
+    expect(fn).toContain('rowAnswerEl(b, r, onSaved, { home })')
     expect(fn).not.toContain('triageDeck')
     expect(js).toContain('() => triageRemoveEntry(renderedDeck, renderedEntryKey)')
   })

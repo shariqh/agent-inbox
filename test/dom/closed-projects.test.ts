@@ -132,19 +132,6 @@ describe('closing a project from the rail (issue #32)', () => {
     expect(openRailTab('beta')).toBeNull()
   })
 
-  it('cannot resurrect a closed project through the triage deck (tenet 3 names the deck)', async () => {
-    const d = open()
-    q(d, 'beta', 'b-question')
-    await bootApp(d)
-
-    click(rowAction('beta', 'rail-close'))
-    await settle()
-    click(buttonLabelled('Review queue'))
-    await settle()
-
-    expect(document.querySelector('.lb-clear')?.textContent).toContain('All clear')
-  })
-
   it('folds a closed project\'s session out of the strip, as out of Working (release 5, T3)', async () => {
     const d = open()
     q(d, 'beta', 'b-question')

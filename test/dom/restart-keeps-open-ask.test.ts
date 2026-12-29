@@ -6,9 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { answerItem, dismissItem, insertItem, resolveItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, click, collapseRow, freshDb, pollTick, row, rows, settle, setViewport, showInbox, type,
-  useDomTest,
-} from './harness.js'
+  advanceClock, answerInput, bootApp, click, freshDb, pollTick, row, rows, settle, setViewport, showInbox, type,
+  useDomTest, frontId } from './harness.js'
 
 useDomTest()
 
@@ -95,7 +94,7 @@ describe('a viewer restart keeps the open ask', () => {
     await restartViewer()
     await reloadedPage(db!)
     await settle()
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
     expect(card(other)).toBeNull()
     expect(card(id)?.scrollTop).toBe(300)
   })
@@ -134,7 +133,7 @@ describe('a viewer restart keeps the open ask', () => {
       await reloadedPage(db!)
       await settle()
       expect(card(id)).toBeNull()
-      expect(row(id)?.getAttribute('aria-expanded') ?? 'false').toBe('false')
+      expect(frontId()).not.toBe(id)
     })
   }
 
@@ -143,7 +142,6 @@ describe('a viewer restart keeps the open ask', () => {
     await restartViewer()
     await reloadedPage(db!)
     await settle()
-    await collapseRow(id)
     await reloadedPage(db!)
     await settle()
     expect(card(id)).toBeNull()
@@ -169,21 +167,11 @@ describe('a viewer restart keeps the open ask', () => {
       await reloadedPage(db!)
       await settle()
       expect(document.querySelector<HTMLElement>('#tabs .tab[aria-selected="true"]')?.dataset.tab).toBe('dashboard')
-      expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+      expect(frontId()).toBe(id)
       expect(card(id)?.scrollTop).toBe(300)
       expect(card(other)).toBeNull()
     })
   }
-
-  it('still lands on the hash when there is no saved ask to restore', async () => {
-    const { id, other } = await readerInAsk()
-    await collapseRow(id)
-    location.hash = `#item/${other}`
-    await restartViewer()
-    await reloadedPage(db!)
-    await settle()
-    expect(row(other)?.getAttribute('aria-expanded')).toBe('true')
-  })
 
   it('reopens an ask the reader had open from the stale fold', async () => {
     setViewport('wide')
@@ -209,7 +197,7 @@ describe('a viewer restart keeps the open ask', () => {
     await reloadedPage(db!)
     await settle()
     expect(fold().open).toBe(true)
-    expect(row(stale)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(stale)
     expect(card(stale)?.scrollTop).toBe(300)
     expect(card(fresh)).toBeNull()
   })

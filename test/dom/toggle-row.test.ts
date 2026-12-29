@@ -15,7 +15,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listItems, markReplySeen, replyItem } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, collapseRow, expectConsoleError, freshDb,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb,
   pollTick, row, rowTitles, rows, sendButton, settle, setViewport, showInbox, type, useDomTest,
 } from './harness.js'
 
@@ -289,23 +289,6 @@ describe('Needs-you row selection is idempotent and single-open', () => {
     expect(row(id)?.querySelector('.nrow-card')).toBe(desktopCard)
   })
 
-  it('explicitly collapses with Escape and restores row focus', async () => {
-    setViewport('wide')
-    const d = open()
-    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'collapse me' })
-    await bootApp(d)
-    await showInbox()
-
-    click(row(id))
-    await settle()
-    expect(document.activeElement).toBe(row(id)?.querySelector('.nrow-card'))
-
-    await collapseRow(id)
-
-    expect(row(id)?.hasAttribute('data-open')).toBe(false)
-    expect(row(id)?.querySelector('.nrow-card')).toBeNull()
-    expect(document.activeElement).toBe(row(id))
-  })
 })
 
 describe('I5 · every write must survive page teardown', () => {
@@ -349,10 +332,12 @@ describe('C4 · a non-2xx write must not read as success', () => {
 })
 
 describe('C3 · a failed write must not discard the typed answer', () => {
-  it('the draft survives a collapse and re-expand', async () => {
+  it('the draft survives another ask coming in front and going back', async () => {
     expectConsoleError(/HTTP 500/)
     const d = open()
     const id = insertItem(d, { ...AGENT, kind: 'question', title: 'ship it?' })
+    advanceClock()
+    const other = insertItem(d, { ...AGENT, kind: 'question', title: 'another ask' })
     const bridge = await bootApp(d)
     bridge.failPostsWith(500)
 
@@ -367,16 +352,18 @@ describe('C3 · a failed write must not discard the typed answer', () => {
     expect(err?.hidden).toBe(false)
     expect(err?.textContent).toBe('Not sent — nothing was lost; press Send to retry.')
 
-    // Collapse and RE-EXPAND before asserting. With the row open the poll is suspended
-    // and the input node keeps its value either way, so a naive assertion passes on the
-    // buggy code too; only a rebuild-from-module-state proves the draft was kept.
-    await collapseRow(id)
-    expect(document.querySelectorAll('.nrow-card').length).toBe(0)
+    // Put another ask in front and go BACK before asserting. With the row open the poll is
+    // suspended and the input node keeps its value either way, so a naive assertion passes on
+    // the buggy code too; only a rebuild-from-module-state proves the draft was kept.
+    // (release 6, L9: Home has no close, so another ask in front is how the card goes.)
+    click(row(other))
+    await settle()
+    expect(row(id)?.querySelector('.nrow-card')).toBeNull()
     click(row(id))
     await settle()
 
     expect(answerInput()?.value).toBe('yes, ship it')
-    expect(listItems(d)[0]?.reply).toBeNull()
+    expect(listItems(d).find((item) => item.id === id)?.reply).toBeNull()
   })
 })
 
@@ -416,7 +403,6 @@ describe('C2 · a REFUSED change-answer must not freeze the viewer', () => {
     expect(document.querySelector('.refusal-msg')?.textContent ?? '').toMatch(/Delivered/)
     expect(listItems(d)[0]?.reply, 'the picked-up answer must survive the refusal').toBe(ANSWER)
 
-    await collapseRow(id) // the rejected reply draft remains the only suspend reason
 
     advanceClock()
     insertItem(d, { ...AGENT, kind: 'question', title: 'SECOND question' })

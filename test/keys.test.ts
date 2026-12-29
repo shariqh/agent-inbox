@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { keyAction, rovingIndex, ariaAnswerLabel, livenessGlyph, deckEntryAt, KEYBOARD_COMMANDS } from '../public/keys.js'
+import { keyAction, rovingIndex, deckEntryAt, KEYBOARD_COMMANDS } from '../public/keys.js'
 
 describe('keyAction — list keys', () => {
   it('j/ArrowDown move down, k/ArrowUp move up', () => {
@@ -99,27 +99,6 @@ describe('rovingIndex — tablist roving focus', () => {
   })
 })
 
-describe('ariaAnswerLabel — the star says what it sends', () => {
-  it('reads "Answer: <label>"', () => {
-    expect(ariaAnswerLabel({ label: 'Ship it', recommended: true })).toBe('Answer: Ship it')
-  })
-  it('is null with no option — no star, no name', () => {
-    expect(ariaAnswerLabel(null)).toBeNull()
-    expect(ariaAnswerLabel({})).toBeNull()
-  })
-})
-
-describe('livenessGlyph — colour is never the only carrier', () => {
-  it('gives every state a glyph AND text', () => {
-    expect(livenessGlyph('waiting')).toEqual({ glyph: '◉', text: 'waiting' })
-    expect(livenessGlyph('parked')).toEqual({ glyph: '◌', text: 'parked' })
-    expect(livenessGlyph('stale')).toEqual({ glyph: '·', text: 'stale' })
-  })
-  it('degrades rather than rendering a bare colour', () => {
-    expect(livenessGlyph('nonsense')).toEqual({ glyph: '·', text: 'nonsense' })
-  })
-})
-
 // fix round 1: `keyTargetItem`'s deck-index lookup used to be a raw
 // `triageDeck.entries[triageDeck.index]`, pinned only by a source-string test
 // that also matched the brief's original UNSAFE reference (it never asserted
@@ -178,16 +157,15 @@ describe('app.js wiring — deck-open keyboard options target the deck entry, no
     const body = js.slice(start, js.indexOf('function initKeys'))
     const dismiss = body.slice(body.indexOf("case 'dismiss'"), body.indexOf("case 'resolve'"))
     const resolve = body.slice(body.indexOf("case 'resolve'"), body.indexOf("case 'search'"))
-    expect(dismiss).toContain('stageDismiss(it.id)')
+    expect(dismiss).toContain("act(it.id, 'dismiss')")
+    expect(dismiss).toContain('guestHub()')
     expect(resolve).toContain('act(it.id')
   })
 
-  it("keyboard dismiss reuses the row task's staged 5s-undo path, not a second undo mechanism", () => {
-    expect(js).not.toContain('function dismissRowStaged')
-    const start = js.indexOf('function stageDismiss')
-    expect(start, 'stageDismiss is missing').toBeGreaterThan(-1)
-    // stageDismiss is defined exactly once — the ✕ button and the keyboard both call it
-    expect(js.split('function stageDismiss').length - 1).toBe(1)
+  it('has no staged dismiss and no star any more (U10)', () => {
+    for (const gone of ['function stageDismiss', 'stagedDismiss', 'starStage', 'stagedStars', 'rowStarOption', 'stagedLabel', 'cancelStagedItemIntent']) {
+      expect(js, gone).not.toContain(gone)
+    }
   })
 
   // The Now strip's own "Triage →" button is gone (Task 6); 't' → keyAction's
@@ -220,11 +198,12 @@ describe('app.js wiring — keyboard row selection survives the poll rebuild (sp
     expect(start, 'renderNeedsYou is missing').toBeGreaterThan(-1)
     const body = js.slice(start, js.indexOf('function staleFoldEl'))
     const captureAt = body.indexOf('hadListFocus =')
-    const clearAt = body.indexOf('replaceNeedsYouBody(host, header)')
-    const restoreAt = body.lastIndexOf('restoreRowSelection(hadListFocus && !restoredCardFocus && !restoredAskedTimeFocus, ')
+    // release 6: the queue column keeps its head and rebuilds the rest; the age is no tab stop any more (L6)
+    const clearAt = body.indexOf('replaceNeedsYouBody(queue, head)')
+    const restoreAt = body.lastIndexOf('restoreRowSelection(hadListFocus && !restoredCardFocus, ')
     expect(captureAt, 'hadListFocus is not captured').toBeGreaterThan(-1)
-    expect(clearAt, 'replaceNeedsYouBody(host, header) not found').toBeGreaterThan(-1)
-    expect(restoreAt, 'row focus is not restored after giving card and timestamp controls first refusal').toBeGreaterThan(-1)
+    expect(clearAt, 'replaceNeedsYouBody(queue, head) not found').toBeGreaterThan(-1)
+    expect(restoreAt, 'row focus is not restored after giving card controls first refusal').toBeGreaterThan(-1)
     // captured BEFORE the list is cleared — clearing a focused element's
     // subtree moves document.activeElement immediately, so capturing after
     // would always read false

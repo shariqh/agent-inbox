@@ -40,7 +40,7 @@ const doing = (session: string): string => card(session)?.querySelector('.sc-doi
 const chip = (key: 'needs' | 'working' | 'quiet'): string => String(key === 'needs'
   ? Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
   : document.querySelectorAll(key === 'working' ? '.working-lane .ah-cards [data-session-card]' : '.quiet-lane .qt-rows [data-session-card]').length)
-const laneIds = (): string[] => [...document.querySelectorAll<HTMLElement>('#needsYouList > .nrow:not(.answered)')].map((el) => el.dataset.cardId!)
+const laneIds = (): string[] => [...document.querySelectorAll<HTMLElement>('#needsYouList .queue-list > .nrow:not(.answered)')].map((el) => el.dataset.cardId!)
 
 // A real MCP call stamps last_call_at, then status() claims the work.
 function work(d: Database.Database, session: string, what: string, extra: Record<string, unknown> = {}): void {

@@ -65,7 +65,7 @@ describe('viewer boots against a real DB', () => {
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
     expect(rowTitles().sort()).toEqual(['Complete the handoff.', 'alpha decision'])
-    expect(document.querySelector('.header-toggle.active')?.textContent).toBe('All')
+    expect(document.querySelector<HTMLInputElement>('#priorityPanel input[name="queueShow"]:checked')?.value).toBe('all')
     // UX slice 2: on a wide window the first waiting ask is in front from the first paint
     expect(document.querySelectorAll('.nrow[data-open="1"]')).toHaveLength(1)
     expect(document.querySelector('.nrow[data-open="1"]')).toBe(document.querySelector('#needsYouList .nrow[data-card-id]'))
@@ -109,41 +109,15 @@ describe('viewer boots against a real DB', () => {
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
     expect(document.getElementById('pageTitle')?.textContent).toBe('Home')
-    // UX pass, slice 2: a quiet first line (the heading, its count, the Filter toggle); the
-    // filters, Sort, Handoffs and Review queue rest out of sight in one wrapper
-    expect(document.querySelector('#needsYouList .tab-header .queue-head')?.textContent).toBe('Needs you2Filter')
-    expect(document.querySelector<HTMLElement>('#needsYouList .queue-tools')?.hidden).toBe(true)
-    expect(document.querySelector('#needsYouList .queue-tools')?.textContent)
-      .toBe('AllDecisionsTo doUpdatesSortPriorityNewestOldestHandoffsReview queue')
-    expect(document.querySelectorAll('#needsYouList .queue-filter-group > .header-toggle')).toHaveLength(4)
-    expect(document.querySelector('#needsYouList .queue-tool-group .queue-sort')).not.toBeNull()
-    expect(document.querySelector('#needsYouList .queue-tool-group .triage-btn')).not.toBeNull()
+    // release 6 (L11): the queue's head is its figure and one Priority menu
+    expect(document.querySelector('#needsYouList .queue-head .queue-figure')?.textContent).toBe('2 waiting on you')
+    expect(document.getElementById('priorityMenu')?.textContent).toBe('Priority')
     expect(document.querySelectorAll('#needsYouList .nrow-primary')).toHaveLength(2)
     expect(document.querySelectorAll('#needsYouList .nrow-meta')).toHaveLength(2)
     expect(document.querySelector('#needsYouList')?.textContent).not.toContain('blocked')
     expect(document.querySelector('#needsYouList')?.textContent).not.toContain('Agent acts after approval')
     expect(document.querySelector('#needsYouList')?.textContent).not.toContain('🚧')
     expect(document.querySelector('#needsYouList')?.textContent).toContain('Ready after approval')
-  })
-
-  it('restores the inspector width and lets the keyboard resize or reset it', async () => {
-    const d = open()
-    setViewport('wide')
-    localStorage.setItem('agent-inbox-inspector-width', '540')
-
-    await bootApp(d)
-
-    const root = document.documentElement.style
-    const inspector = document.getElementById('inspectorResize')!
-    expect(root.getPropertyValue('--inspector-width')).toBe('540px')
-    expect(inspector.getAttribute('aria-valuenow')).toBe('540')
-
-    inspector.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
-    expect(root.getPropertyValue('--inspector-width')).toBe('556px')
-    expect(localStorage.getItem('agent-inbox-inspector-width')).toBe('556')
-
-    inspector.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-    expect(root.getPropertyValue('--inspector-width')).toBe('640px')
   })
 
   it('forgets the old sidebar width and collapse, and has no control for either (F12)', async () => {

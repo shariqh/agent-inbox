@@ -109,7 +109,7 @@ describe('the page with no agentInboxDesk (a browser, an older app)', () => {
     expect(document.querySelector('.brand-copy')).toBeNull()
     expect(document.getElementById('hubStrip')).toBeNull()
     expect(visible(reconnecting())).toBe(false)
-    expect(document.querySelector('[inert]')).toBeNull()
+    expect(document.querySelector('[inert]:not(#askMeasure)')).toBeNull()
     click(document.getElementById('gear'))
     await settle()
     for (const id of ['connect-settings', 'remote-settings', 'hub-settings-note']) expect(document.getElementById(id), id).toBeNull()

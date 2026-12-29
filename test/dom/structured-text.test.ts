@@ -52,7 +52,7 @@ describe('structured agent text on cards and plans', () => {
     expect(card?.querySelector('.card-context')?.hasAttribute('open')).toBe(false)
     expect(card?.querySelectorAll('.card-context li')).toHaveLength(2)
     expectSafeLink(
-      card?.querySelector<HTMLAnchorElement>('.card-title .structured-link') ?? null,
+      card?.querySelector<HTMLAnchorElement>('.ask-title .structured-link') ?? null,
       'https://example.com/decision',
     )
   })
@@ -295,31 +295,6 @@ describe('structured agent text on cards and plans', () => {
 })
 
 describe('structured agent text on outcome, relay, and mission projections', () => {
-  it('renders completed outcomes in receipts and relay cards', async () => {
-    const d = open()
-    const id = insertItem(d, {
-      ...AGENT,
-      kind: 'question',
-      title: 'Ship?',
-      detail: 'Canary report:\n\n- healthy\n- stable',
-      action_owner: 'approval',
-    })
-    resolveItem(d, id, 'Shipped.\n\n- Notes: https://example.com/release.\n- No rollback.')
-
-    await bootApp(d)
-    // UX pass, slice 4: a closed ask is a row on Find, found by a query, that opens in place
-    const doneCard = (await openOnFind(id, 'Ship?')).querySelector('.card')
-    expect(doneCard?.querySelectorAll('.outcome-block li')).toHaveLength(2)
-    expect(doneCard?.querySelectorAll('.lifecycle-step li')).toHaveLength(0)
-
-    click(document.querySelector('.relay-btn'))
-    await settle()
-    const relay = document.querySelector('[data-relay-lane="outcome"] .relay-card')
-    expectSafeLink(
-      relay?.querySelector<HTMLAnchorElement>('.relay-result .structured-link') ?? null,
-      'https://example.com/release',
-    )
-  })
 
   it('renders plan summaries and outcomes in the mission map', async () => {
     const d = open()

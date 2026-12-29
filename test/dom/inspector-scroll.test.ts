@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
-import { bootApp, buttonLabelled, click, collapseRow, freshDb, pollTick, row, settle, showInbox, T0, useDomTest } from './harness.js'
+import { bootApp, buttonLabelled, click, freshDb, openMore, pollTick, row, settle, showInbox, T0, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -10,7 +10,8 @@ let db: Database.Database | null = null
 afterEach(() => { db?.close(); db = null })
 
 describe('item inspector scroll', () => {
-  const scrollHosts = ['.nrow-card', '.nrow-card-scroll', '.nrow-card-head', '.nrow-card-compose']
+  // release 6: the card's head is gone; its meta line and title do not scroll
+  const scrollHosts = ['.nrow-card', '.nrow-card-scroll', '.nrow-card-compose']
 
   it.each(scrollHosts)('keeps %s in position when the 3-second poll rebuilds the open card', async (selector) => {
     const d = freshDb()
@@ -68,7 +69,8 @@ describe('item inspector scroll', () => {
     await showInbox()
     click(row(id))
     await settle()
-    buttonLabelled('Note', row(id)!)!.focus()
+    // release 6 (L14): Add a note is in More
+    buttonLabelled('Add a note', await openMore(row(id)))!.focus()
     await settle()
     const before = row(id)!.querySelector<HTMLElement>('.nrow-card-compose')!
     expect(before.querySelector('.opt-pill[data-shortcut]')).not.toBeNull()
@@ -82,7 +84,7 @@ describe('item inspector scroll', () => {
     expect(after).not.toBe(before)
     expect(after.querySelector('.opt-pill[data-shortcut]')).not.toBeNull()
     expect(after.scrollTop).toBe(158)
-    expect(document.activeElement).toBe(buttonLabelled('Note', row(id)!))
+    expect(document.activeElement).toBe(buttonLabelled('Add a note', row(id)!))
   })
 
   it.each(scrollHosts)('does not replace the inspector while %s is still scrolling', async (selector) => {
@@ -201,7 +203,6 @@ describe('item inspector scroll', () => {
     await settle()
     expect(row(secondId)?.querySelector<HTMLElement>(selector)?.scrollTop).toBe(0)
 
-    await collapseRow(secondId)
     click(row(firstId))
     await settle()
     expect(row(firstId)?.querySelector<HTMLElement>(selector)?.scrollTop).toBe(0)

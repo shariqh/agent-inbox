@@ -19,7 +19,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { annotateBoardRow, listBoards, markAnnotationDelivered, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, click, collapseRow, freshDb, pollTick, row, rowTitles,
+  advanceClock, answerInput, badgeCount, bootApp, click, freshDb, pollTick, row, rowTitles,
   sendButton, settle, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -46,10 +46,9 @@ function blockedRow(d: Database.Database, label = 'Merge'): string {
  * The leading glyph is an `aria-hidden` element, so read only the text nodes —
  * otherwise every assertion here is really asserting the glyph too.
  */
+// release 6 (L6): a With the agent line draws its state where a waiting line draws its age
 function chipText(id: string): string {
-  const chip = row(id)?.querySelector('.chip')
-  if (!chip) return ''
-  return [...chip.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').trim()
+  return row(id)?.querySelector('.nrow-meta > span.nrow-asked')?.textContent?.trim() ?? ''
 }
 
 describe('#36 · the human can clear a blocked row without any agent round-trip', () => {
@@ -60,7 +59,6 @@ describe('#36 · the human can clear a blocked row without any agent round-trip'
     await bootApp(d)
     expect(badgeCount(), 'a blocked row starts in the attention set').toBe(1)
     expect(tabCount('dashboard')).toBe('1')
-    expect(chipText(rowId)).toBe('Needs input')
 
     // the human answers it, through the real UI: expand the row, type, Send
     click(row(rowId))
@@ -86,21 +84,6 @@ describe('#36 · the human can clear a blocked row without any agent round-trip'
     expect(row(rowId)?.className, 'it renders dimmed, like an answered question').toContain('answered')
   })
 
-  it('the deck agrees with the badge — annotating empties it too (tenet 3)', async () => {
-    const d = open()
-    const rowId = blockedRow(d)
-    await bootApp(d)
-    click(document.querySelector('.triage-btn'))
-    await settle()
-    expect(document.querySelector('#lightbox .lb-count')?.textContent).toBe('1 of 1')
-
-    advanceClock()
-    annotateBoardRow(d, rowId, 'merge it')
-    await pollTick()
-
-    expect(badgeCount()).toBe(0)
-    expect(document.querySelector('#lightbox .lb-count')?.textContent).toBe('all clear')
-  })
 })
 
 describe('#37 · annotated-and-unpicked renders differently from annotated-and-picked', () => {
@@ -125,7 +108,6 @@ describe('#37 · annotated-and-unpicked renders differently from annotated-and-p
     // shut the card — and THAT is what hands the suspended poll its pending data
     // back. §10 still holds the 3s rebuild while a card is open; what it no longer
     // does is hold the frame a human action asked for.
-    await collapseRow(rowId)
 
     // an agent finally polls pending() — modelled by the exact store call that
     // tool makes. STAMP FIRST, then move the clock: markAnnotationDelivered

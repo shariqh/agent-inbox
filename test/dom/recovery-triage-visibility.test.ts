@@ -14,54 +14,14 @@ afterEach(() => { db?.close(); db = null })
 
 const AGENT = { project: 'alpha', stream: 'main', agent: 'copilot' } as const
 
+// release 6 (L11): the queue's order is the Priority menu's Order radios
 function sortBy(value: 'newest' | 'oldest'): void {
-  const select = document.querySelector<HTMLSelectElement>('#needsYouList .queue-sort select')!
-  select.value = value
-  select.dispatchEvent(new Event('change', { bubbles: true }))
+  const radio = document.querySelector<HTMLInputElement>(`#priorityPanel input[name="queueOrder"][value="${value}"]`)!
+  radio.checked = true
+  radio.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
 describe('draft recovery visibility from Review queue', () => {
-  it('closes triage and focuses recovery after a removed-row CAS refusal', async () => {
-    db = freshDb()
-    upsertBoard(db, {
-      ...AGENT,
-      title: 'Removed approval',
-      rows: [{ label: 'Approve launch', status: 'blocked', note: 'Choose now.' }],
-    })
-    const original = getBoard(db, 'alpha', 'Removed approval')!
-    await bootApp(db)
-
-    click(buttonLabelled('Review queue'))
-    await settle()
-    const lightbox = document.getElementById('lightbox')!
-    type(lightbox.querySelector<HTMLInputElement>('.reply-input'), 'Preserve triage response')
-    upsertBoard(db, {
-      ...AGENT,
-      title: 'Removed approval',
-      expectedVersion: original.revision,
-      rows: [],
-    })
-    click(buttonLabelled('Send', lightbox))
-    await settle()
-
-    const fold = document.querySelector<HTMLDetailsElement>('.stale-drafts-fold')!
-    expect(lightbox.hidden).toBe(true)
-    expect(document.getElementById('needsYou')?.hidden).toBe(false)
-    expect(fold?.textContent).toContain('Preserve triage response')
-    expect(document.activeElement).toBe(fold?.querySelector('summary'))
-    expect(lightbox.querySelector('.lb-count')?.textContent).not.toBe('all clear')
-
-    // #407: its row is gone, so nothing in the deck can meet it: the queue
-    // opens, and the response stays listed behind it
-    click(buttonLabelled('Review queue'))
-    expect(lightbox.hidden).toBe(false)
-    expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('Preserve triage response')
-    click(lightbox.querySelector('.lb-close'))
-    await settle()
-    click(buttonLabelled('Discard', document.querySelector('.stale-drafts-fold')!))
-    await settle()
-    expect(document.querySelector('.stale-drafts-fold')).toBeNull()
-  })
 
   it('sends again by itself after an unrelated board-version race (#636)', async () => {
     db = freshDb()
@@ -120,13 +80,10 @@ describe('draft recovery visibility from Review queue', () => {
     await settle()
     sortBy('newest')
     await settle()
-    expect(row(target.id)).toBeNull()
-    click(document.querySelector('#needsYouList .show-more'))
-    await settle()
+    // release 6: every ask is a line, so no pager stands between
     expect(row(target.id)).not.toBeNull()
     click(row(target.id))
     await settle()
-    const lightbox = document.getElementById('lightbox')!
     type(answerInput(target.id), 'Retry this exact action')
     updateBoardRow(db, {
       ...AGENT,
@@ -145,13 +102,8 @@ describe('draft recovery visibility from Review queue', () => {
 
     // the ask did not change, so the page sent it at the current revision
     expect(getBoard(db, 'alpha', 'Shared launch')!.rows[0]!.annotation).toBe('Retry this exact action')
-    expect(lightbox.hidden).toBe(true)
     expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('Unrelated removed recovery')
     expect(document.querySelector('.stale-drafts-fold')?.textContent).not.toContain('Retry this exact action')
-    // only the removed row's response is left, and the deck cannot meet it
-    click(buttonLabelled('Review queue'))
-    expect(lightbox.hidden).toBe(false)
-    expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('Unrelated removed recovery')
   })
 
   it('sends from a deferred row whose fold closed, after an unrelated board-version race (#636)', async () => {

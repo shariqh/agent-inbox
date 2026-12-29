@@ -44,8 +44,4 @@ export interface KeyboardCommand {
 export const KEYBOARD_COMMANDS: readonly KeyboardCommand[]
 export function keyAction(key: string, ctx?: KeyContext): KeyIntent | null
 export function rovingIndex(current: number, key: string, count: number): number
-export function ariaAnswerLabel(
-  option: { label?: string; detail?: string; recommended?: boolean } | null | undefined,
-): string | null
-export function livenessGlyph(liveness: string): { glyph: string; text: string }
 export function deckEntryAt<T>(entries: readonly T[] | null | undefined, index: number): T | null

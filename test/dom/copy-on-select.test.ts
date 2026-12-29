@@ -232,7 +232,8 @@ describe('#222 · Copy text when selected', () => {
     await settle()
     expect(writeText).toHaveBeenCalledOnce()
 
-    const close = row(id)!.querySelector('.nrow-card-close')!
+    // release 6: the card has no close; its Details button is a control that selects no text
+    const close = row(id)!.querySelector('.ask-details')!
     mouse(close, 'mousedown')
     mouse(close, 'mouseup')
     await settle()

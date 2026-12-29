@@ -90,7 +90,7 @@ describe('the Working and Quiet lanes split the cards (#307, #454, dashboard lan
     expect([cardIds('working').sort(), cardIds('quiet')]).toEqual([['a', 'c'], ['b']])
     expect([chip('working'), chip('quiet')]).toEqual(['2', '1'])
     // its ask still shows once, in Needs you; the row only counts it
-    expect(document.querySelectorAll('#needsYouList > .nrow:not(.answered)')).toHaveLength(2)
+    expect(document.querySelectorAll('#needsYouList .queue-list > .nrow:not(.answered)')).toHaveLength(2)
     expect(card('b')?.querySelector('.sc-asking')?.textContent).toBe('Asking you · 1')
     expect(await attentionSurfaces()).toEqual(before)
   })

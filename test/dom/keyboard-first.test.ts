@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { advanceBoardRow, closeProject, getBoard, getItem, insertItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, click, freshDb, pollTick, row, settle, showInbox, type, useDomTest,
-} from './harness.js'
+  advanceClock, answerInput, bootApp, click, freshDb, pollTick, row, settle, showInbox, type, useDomTest, frontId } from './harness.js'
 import { agent, fakeMesh } from './agent-cards-fake.js'
 
 useDomTest()
@@ -99,7 +98,7 @@ describe('keyboard-first workspace', () => {
     expect(document.activeElement).toBe(row(id))
     press('Enter')
     await settle()
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
     press('r')
     expect(document.activeElement).toBe(answerInput(id))
   })
@@ -172,13 +171,13 @@ describe('keyboard-first workspace', () => {
     card.focus()
     press('g')
     press('Escape')
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
     press('g')
     press('x')
     await vi.advanceTimersByTimeAsync(5_100)
     await settle()
     expect(getItem(d, id)?.status).toBe('open')
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
   })
 
   it('keeps shortcut help focused and restores its caller after a poll', async () => {
@@ -279,33 +278,13 @@ describe('keyboard-first workspace', () => {
     const reply = answerInput(id)!
     expect(document.activeElement).toBe(reply)
     type(reply, 'Use a canary\nThen expand')
-    expect(press('Enter', reply).defaultPrevented).toBe(false)
+    // release 6 (K2): on Home Enter sends; Shift-Enter is the new line
+    expect(press('Enter', reply, { shiftKey: true }).defaultPrevented).toBe(false)
     await settle()
     expect(getItem(d, id)?.reply).toBeNull()
     press('Enter', reply, { ctrlKey: true })
     await settle()
     expect(getItem(d, id)?.reply).toBe('Use a canary\nThen expand')
-  })
-
-  it('does not route navigation or destructive shortcuts behind another dialog', async () => {
-    const { db: d, id } = open()
-    await bootApp(d)
-    await showInbox()
-    const handoffs = [...document.querySelectorAll<HTMLButtonElement>('button')]
-      .find((button) => button.textContent === 'Handoffs')!
-    click(handoffs)
-    const panel = document.querySelector<HTMLElement>('#relaybox .relay-panel')!
-    panel.tabIndex = -1
-    panel.focus()
-    press('g')
-    press('s')
-    press('x')
-    press('e')
-    await vi.advanceTimersByTimeAsync(5_100)
-    await settle()
-    expect(document.getElementById('relaybox')?.hidden).toBe(false)
-    expect(document.getElementById('needsYou')?.hidden).toBe(false)
-    expect(getItem(d, id)?.status).toBe('open')
   })
 
 })

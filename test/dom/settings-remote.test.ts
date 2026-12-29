@@ -1461,7 +1461,8 @@ describe('a shared project on the owner\u2019s Mac: names and agents', () => {
 // again, and the new name shows on the next paint.
 describe('a name saved on the owner’s Mac shows on the page at once', () => {
   const LAB = { id: B, label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'], name: null, agents: [] }
-  const who = (id: string) => row(id)?.querySelector('.nrow-who')?.textContent ?? null
+  // release 6 (L6): a line names no person; the card in front names them in its Details
+  const who = (id: string) => row(id)?.querySelector('.nrow-card .card-who')?.textContent ?? null
 
   it('a guest’s name, and the owner’s own', async () => {
     db = freshDb()
@@ -1488,6 +1489,8 @@ describe('a name saved on the owner’s Mac shows on the page at once', () => {
       },
     })
     await pollTick()
+    await settle()
+    click(row(theirs))
     await settle()
     expect(who(theirs)).toBe('a friend · Claude Code')
     await pollTick()

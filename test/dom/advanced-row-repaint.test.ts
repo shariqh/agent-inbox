@@ -59,10 +59,8 @@ async function answer(id: string, text: string): Promise<void> {
   await settle()
 }
 
-const chip = (id: string): string => {
-  const el = row(id)?.querySelector('.chip')
-  return [...(el?.childNodes ?? [])].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').trim()
-}
+// release 6 (L6): a With the agent line draws its state where a waiting line draws its age
+const chip = (id: string): string => row(id)?.querySelector('.nrow-meta > span.nrow-asked')?.textContent?.trim() ?? ''
 const pauseHint = (): string => {
   const el = document.getElementById('pauseHint')
   return el && !el.hidden ? el.textContent ?? '' : ''
@@ -93,7 +91,6 @@ describe('#563 · an idle draft never keeps an advanced row on its old step', ()
 
     advanceClock(AWAY_MS)
     await pollTick()
-    expect(chip(rowId)).toBe('Needs input')
     click(row(rowId))
     await settle()
     expect(row(rowId)?.querySelector('.nrow-card')?.textContent).toContain('Choose the rollout')
@@ -140,7 +137,6 @@ describe('#563 · an idle draft never keeps an advanced row on its old step', ()
     // the poll painted the lists, and navigated nowhere
     expect(activeTab()).toBe('dashboard')
     expect(pauseHint()).toBe('')
-    expect(chip(rowId)).toBe('Needs input')
     // kept in the Inbox: beside the row, whose card is still open there (#636)
     expect(document.querySelector('#needsYouList .row-recovery-text')?.textContent).toBe('Design B, actually')
     expect(stored()).toContain('Design B, actually')

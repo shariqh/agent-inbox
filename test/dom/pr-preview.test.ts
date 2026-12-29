@@ -31,7 +31,9 @@ describe('preview links in actual approval cards', () => {
     seedLink(db)
     await bootApp(db)
     await showInbox()
-    expect(row(id)?.querySelector(`a[href="${PREVIEW}"]`)).not.toBeNull()
+    // release 6 (L6): a line draws no source chips, so the preview is read on each ask's card
+    click(row(ordinary))
+    await settle()
     expect(row(ordinary)?.querySelector(`a[href="${PREVIEW}"]`)).toBeNull()
     click(row(id))
     await settle()

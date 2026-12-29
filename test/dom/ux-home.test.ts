@@ -9,7 +9,7 @@ import { resolve } from 'node:path'
 import { getItem, insertItem, listBoards, recordActivityCall, replyItem, resolveItem, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { installAgentsHome } from '../../public/agents-home.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, changedPollTick, click, collapseRow, freshDb, navigateToHash, openOnFind, pollTick, row, rows,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, changedPollTick, choosePriority, click, freshDb, navigateToHash, openOnFind, pollTick, row, rows,
   searchFor, sendButton, settle, setViewport, showInbox, T0, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -77,7 +77,7 @@ describe('the ask and the session panel (moved from the Needs you lane tests)', 
     expect(shown('dashboard')).toBe(true)
   })
 
-  it('offers Show on Agents › only where a session card holds the ask or its session is live', async () => {
+  it('offers Show on Agents only where a session card holds the ask or its session is live', async () => {
     db = freshDb()
     live(db, 'here')
     idle(db, 'quiet', { project: 'harbor', stream: 'dev', agent: 'claude-code' })
@@ -91,11 +91,10 @@ describe('the ask and the session panel (moved from the Needs you lane tests)', 
       await settle()
       return row(id)?.querySelector('.nrow-show-agents') ?? null
     }
+    // release 6 (L14): Show on Agents is in More; the session's state is drawn nowhere on Home now
     expect(await show(gone)).toBeNull()
-    expect(row(gone)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
     expect(await show(joined)).not.toBeNull()
     expect(await show(own)).not.toBeNull()
-    expect(row(own)?.querySelector('.nrow-show-agents')?.getAttribute('title')).toBe('Open this ask in its session’s page')
     click(row(own)!.querySelector('.nrow-show-agents'))
     await settle()
     expect(shown('agents')).toBe(true)
@@ -217,68 +216,11 @@ describe('no lane, no chips (step 2)', () => {
 })
 
 describe('the list’s header is quiet (step 3)', () => {
-  const header = () => document.querySelector<HTMLElement>('#needsYouList .tab-header')!
-  const tools = () => header().querySelector<HTMLElement>('.queue-tools')!
-  const toggle = () => header().querySelector<HTMLButtonElement>('.queue-tools-toggle')!
-  const count = () => header().querySelector<HTMLElement>('.queue-count')!
-  const visible = (el: Element | null) => Boolean(el) && !el!.closest('[hidden]')
+  // release 6 (L7, L11): the queue's head is its figure ("N waiting on you") and Priority
+  const head = () => document.querySelector<HTMLElement>('#needsYouList .queue-head')
+  const count = () => head()!.querySelector<HTMLElement>('.queue-count')!
 
-  it('rests on its heading, its count and Filter; the toggle shows and hides the tools', async () => {
-    db = freshDb()
-    question(db, 'One')
-    await bootApp(db)
-    const head = header().querySelector('.queue-head')!
-    expect([...head.children].map((el) => el.tagName + (el.id ? `#${el.id}` : `.${el.className}`)))
-      .toEqual(['H2#needsYouTitle', 'B.queue-count', 'BUTTON.queue-tools-toggle'])
-    expect(document.getElementById('needsYouTitle')?.textContent).toBe('Needs you')
-    expect(document.getElementById('needsYou')?.getAttribute('aria-labelledby')).toBe('needsYouTitle')
-    expect([toggle().textContent, toggle().getAttribute('aria-controls'), toggle().getAttribute('aria-expanded')])
-      .toEqual(['Filter', 'queueTools', 'false'])
-    expect(tools().id).toBe('queueTools')
-    expect(tools().hidden).toBe(true)
-    // the hold line stays outside the wrapper, always in the document
-    expect(header().querySelector(':scope > .triage-hold')).not.toBeNull()
-    expect(tools().querySelector('.triage-hold')).toBeNull()
-    click(toggle())
-    expect(tools().hidden).toBe(false)
-    expect(toggle().getAttribute('aria-expanded')).toBe('true')
-    await pollTick()
-    expect(tools().hidden, 'a poll keeps the open tools open').toBe(false)
-    click(toggle())
-    expect(tools().hidden).toBe(true)
-    expect(toggle().getAttribute('aria-expanded')).toBe('false')
-  })
-
-  it('shows the tools whatever the toggle says while a filter or a non-default sort is in force', async () => {
-    db = freshDb()
-    question(db, 'One')
-    await bootApp(db)
-    click(toggle())
-    click(header().querySelector('[data-action-filter="decision"]'))
-    await settle()
-    click(toggle())
-    expect(tools().hidden, 'an active filter is never out of sight').toBe(false)
-    expect(toggle().getAttribute('aria-expanded')).toBe('true')
-    click(header().querySelector('[data-action-filter="all"]'))
-    await settle()
-    // back to rest by the toggle, never under the hand on a filter
-    expect(tools().hidden).toBe(false)
-    click(toggle())
-    expect(tools().hidden).toBe(true)
-    const sort = header().querySelector<HTMLSelectElement>('.queue-sort select')!
-    sort.value = 'newest'
-    sort.dispatchEvent(new Event('change', { bubbles: true }))
-    await settle()
-    click(toggle())
-    expect(tools().hidden, 'a non-default sort is never out of sight').toBe(false)
-    sort.value = 'priority'
-    sort.dispatchEvent(new Event('change', { bubbles: true }))
-    await settle()
-    click(toggle())
-    expect(tools().hidden).toBe(true)
-  })
-
-  it('counts the asks that still wait under the lens and the filters, hidden at zero', async () => {
+  it('counts the asks that still wait under the lens and the filters, 0 at zero', async () => {
     db = freshDb()
     question(db, 'Alpha decision')
     blockedRow(db, 'Alpha task')
@@ -291,63 +233,22 @@ describe('the list’s header is quiet (step 3)', () => {
     click(sendButton(answered))
     await settle()
     expect([count().hidden, count().textContent]).toEqual([false, '3'])
+    expect(head()!.querySelector('.queue-figure')?.textContent).toBe('3 waiting on you')
     click(document.querySelector('#rail button.rail-tab[data-project="atlas"]'))
     await settle()
     expect(count().textContent).toBe('2')
-    click(header().querySelector('[data-action-filter="task"]'))
-    await settle()
+    await choosePriority('queueShow', 'task')
     expect(count().textContent).toBe('1')
     click(document.querySelector('#rail button.rail-tab[data-project="harbor"]'))
     await settle()
-    expect([count().hidden, count().textContent]).toEqual([true, ''])
-  })
-
-  // jsdom keeps every earlier boot's document listeners in one file, so these press no `t`
-  it('shows the tools before the Review queue’s way back focuses its button', async () => {
-    db = freshDb()
-    question(db, 'One')
-    await bootApp(db)
-    click(toggle())
-    const button = header().querySelector<HTMLButtonElement>('.triage-btn')!
-    button.focus()
-    click(button)
-    await settle()
-    const lightbox = document.getElementById('lightbox')!
-    expect(lightbox.hidden).toBe(false)
-    // the tools go out of sight while the deck is open; its close still lands on a shown button
-    click(toggle())
-    expect(tools().hidden).toBe(true)
-    click(lightbox.querySelector('.lb-close'))
-    await settle()
-    expect(document.activeElement).toBe(button)
-    expect(visible(document.activeElement), 'a hidden control is never a focus target').toBe(true)
-  })
-
-  it('the hold line focuses a control that is not hidden', async () => {
-    db = freshDb()
-    const id = question(db, 'Release day?')
-    localStorage.setItem('agent-inbox-drafts-v1', JSON.stringify({ v: 1, entries: {
-      [`item-recovery:page:${id}`]: { savedAt: Date.now() - 1000, draft: {
-        type: 'item-recovery', itemId: id, title: 'Release day?', text: 'Friday.', context: '', kind: 'answer', intent: null,
-        reason: 'Not sent because this question changed.',
-      } },
-    } }))
-    await bootApp(db)
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    expect(tools().hidden).toBe(true)
-    click(header().querySelector('.triage-btn'))
-    await settle()
-    expect(document.getElementById('lightbox')!.hidden).toBe(true)
-    expect(document.activeElement).toBe(buttonLabelled('Show it'))
-    expect(visible(document.activeElement)).toBe(true)
-    expect(tools().hidden, 'the Review queue the person asked for is in view').toBe(false)
+    expect([head()!.hidden, count().hidden, count().textContent]).toEqual([false, false, '0'])
   })
 
   it('says "Nothing needs you" when nothing waits', async () => {
     db = freshDb()
     await bootApp(db)
     expect(document.querySelector('#needsYouList .calm-head')?.textContent).toBe('Nothing needs you')
-    expect(count().hidden).toBe(true)
+    expect(!head() || head()!.hidden).toBe(true)
   })
 })
 
@@ -480,34 +381,6 @@ describe('the ask in front (step 4)', () => {
     setViewport('wide')
   })
 
-  it('stays closed after ✕ or Esc across later polls; a click on a row opens it again; Plans and back brings it forward', async () => {
-    db = freshDb()
-    const first = question(db, 'First ask')
-    const second = question(db, 'Second ask')
-    await bootApp(db)
-    expect(openIds()).toEqual([first])
-    click(row(first)!.querySelector('.nrow-card-close'))
-    await settle()
-    expect(openIds()).toEqual([])
-    expect(front()).toBe(false)
-    await changedPollTick(db)
-    await changedPollTick(db)
-    expect(openIds(), 'the person closed the front').toEqual([])
-    click(row(second))
-    await settle()
-    expect(openIds()).toEqual([second])
-    await collapseRow(second)
-    expect(openIds()).toEqual([])
-    await changedPollTick(db)
-    expect(openIds()).toEqual([])
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    click(document.querySelector('.tab[data-tab="dashboard"]'))
-    await settle()
-    expect(openIds()).toEqual([first])
-    expect(front()).toBe(true)
-  })
-
   it('brings a new ask to the front when nothing was waiting', async () => {
     db = freshDb()
     await bootApp(db)
@@ -608,32 +481,6 @@ describe('the ask in front (step 4)', () => {
     setViewport('wide')
   })
 
-  it('keeps the front closed through a lens that shows nothing waiting, until nothing waits anywhere', async () => {
-    db = freshDb()
-    const first = question(db, 'Atlas ask')
-    live(db, 'elsewhere', { project: 'harbor' })
-    await bootApp(db)
-    expect(openIds()).toEqual([first])
-    click(row(first)!.querySelector('.nrow-card-close'))
-    await settle()
-    expect(openIds()).toEqual([])
-    // a project with nothing waiting, then back to all of them
-    click(document.querySelector('#rail .rail-tab[data-project="harbor"]'))
-    await settle()
-    expect(row(first)).toBeNull()
-    click(document.querySelector('#rail .rail-tab'))
-    await settle()
-    await changedPollTick(db)
-    expect(row(first)).not.toBeNull()
-    expect(openIds(), 'the ask the person closed did not come back by itself').toEqual([])
-    // once nothing waits anywhere, the next ask to arrive comes forward again
-    resolveItem(db, first)
-    await pollTick()
-    const next = question(db, 'Arrives later')
-    await pollTick()
-    expect(openIds()).toEqual([next])
-  })
-
   it('brings no ask forward behind an open native dialog', async () => {
     db = freshDb()
     await bootApp(db)
@@ -685,8 +532,8 @@ describe('the stylesheet (step 4)', () => {
     const media = css.indexOf('@media (max-width: 1279px)')
     expect(media).toBeGreaterThan(-1)
     for (const rule of [
-      'body.ask-front #needsYouList, body.ask-front #dashboard { padding-right: calc(var(--inspector-width) + var(--sp-6)); }',
-      'body.ask-front .inspector-resizer { display: block; }',
+      // release 6: the inspector's width and its resizer are gone (W18 table row); row 1's height is the ask-front rule
+      'body.ask-front #needsYouList { height: var(--home-ask-h); }',
     ]) {
       const at = css.indexOf(rule)
       expect(at, rule).toBeGreaterThan(-1)
@@ -709,8 +556,8 @@ describe('the stylesheet (step 4)', () => {
     expect(slice).toContain('.ah-groups { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-4); }')
     expect(slice).toContain('.ah-group { min-width: 0; flex: 1 1 340px; }')
     expect(slice).toContain('.ah-cards { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }')
-    expect(css).toMatch(/\n\.inspector-resizer \{ display: none; \}/)
-    expect(css).not.toMatch(/#needsYou(List)?\s*\{[^}]*min-height/)
+    // release 6: B1's one-line fold gives row 1 a floor under body.ask-front.home-one-line; the list itself has none
+    expect(css).not.toMatch(/\n#needsYou(List)?\s*\{[^}]*min-height/)
     // an empty kicker draws nothing: its own display would beat the UA's [hidden]
     expect(css).toContain('.page-kicker[hidden] { display: none; }')
   })
@@ -726,16 +573,18 @@ describe('whose card (task 4.1)', () => {
     const mine = question(db, 'Which pots?', { project: 'garden', agent: 'claude-code', session: 'gone' })
     await bootApp(db)
     await showInbox()
-    const who = (id: string) => row(id)?.querySelector<HTMLElement>('.nrow-who')
-    expect(who(theirs)?.textContent).toBe('Friend · Claude Code')
-    expect(who(theirs)?.querySelector('b')?.textContent).toBe('Friend')
-    expect(who(mine)?.textContent).toBe('You · Claude Code')
-    expect(row(theirs)?.querySelector('.nrow-session')).toBeNull()
-    expect(row(mine)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
+    // release 6 (L6): a line names no person; the card in front names them in its Details
+    const who = (id: string) => row(id)?.querySelector<HTMLElement>('.nrow-card .card-who')
+    for (const id of [theirs, mine]) expect(row(id)?.querySelector('.nrow-who, .nrow-session')).toBeNull()
     click(row(theirs))
     await settle()
+    expect(who(theirs)?.textContent).toBe('Friend · Claude Code')
+    expect(who(theirs)?.querySelector('b')?.textContent).toBe('Friend')
     expect(row(theirs)?.querySelector('.nrow-card-session')).toBeNull()
     expect(row(theirs)?.querySelector('.card-meta')?.textContent).toBe('garden · Friend · Claude Code · main')
+    click(row(mine))
+    await settle()
+    expect(who(mine)?.textContent).toBe('You · Claude Code')
   })
 
   it('puts the person first on Find\'s origin line, and leaves an owner-only card\'s line as it was', async () => {
@@ -761,18 +610,20 @@ describe('whose card (task 4.1)', () => {
     const theirs = question(db, 'Which seeds?', { project: 'garden', agent: 'claude-code', stream: `${friend}/main`, person: friend })
     await pollTick()
     await settle()
+    // release 6 (L6): a line names no person, so the name is read when the card in front first draws it
+    click(row(theirs))
+    await settle()
     await pollTick()
     await settle()
-    expect(row(theirs)?.querySelector('.nrow-who')?.textContent).toBe('Friend · Claude Code')
+    expect(row(theirs)?.querySelector('.nrow-card .card-who')?.textContent).toBe('Friend · Claude Code')
   })
 
-  it('draws an owner-only project as it did: no person, and its session state', async () => {
+  it('draws an owner-only project as it did: no person', async () => {
     db = freshDb()
     const own = question(db, 'Ended one', { session: 'gone' })
     await bootApp(db)
     await showInbox()
     expect(row(own)?.querySelector('.nrow-who')).toBeNull()
-    expect(row(own)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
     click(row(own))
     await settle()
     expect(row(own)?.querySelector('.card-meta')?.textContent).toBe('atlas · copilot · main')
@@ -839,14 +690,15 @@ describe('whose asks count (task 4.3)', () => {
     await settle()
     const card = row(theirs)!
     expect(answerInput(theirs)).not.toBeNull()
-    expect(card.querySelector('.wait-stop')).toBeNull()
+    // release 6 (L14): the wait sits in More when it applies
+    expect(card.querySelector('.wait-stop, .wait-menu')).toBeNull()
     for (const label of ['Not now · 4h', 'Tomorrow', 'Next week', 'Pin for later']) expect(buttonLabelled(label, card), label).toBeNull()
     expect(buttonLabelled('Needs clarification', card)).not.toBeNull()
     // the owner's own question keeps them
     click(row(mine))
     await settle()
     expect(buttonLabelled('Not now · 4h', row(mine)!)).not.toBeNull()
-    expect(row(mine)!.querySelector('.wait-stop')).not.toBeNull()
+    expect(row(mine)!.querySelector('.ask-more .wait-menu')).not.toBeNull()
   })
 
   it('counts every ask, as before, until the page has read who it is (fix round 1)', async () => {
@@ -882,7 +734,8 @@ describe('whose asks count (task 4.3)', () => {
     await bootApp(db)
     await showInbox()
     expect(row(mine), 'the owner\'s answered question waits in the foot').not.toBeNull()
-    expect(row(mine)!.closest('[data-deferred-fold]')).toBeNull()
+    // release 6 (L8): the foot is the With the agent fold under the queue
+    expect(row(mine)!.closest('.queue-footer [data-deferred-fold="with-agent"]')).not.toBeNull()
     // the friend's is not in the owner's foot; it stays in the fold apart (Minor A)
     expect(row(theirs)!.closest('[data-deferred-fold="others"]'), 'the friend\'s answered question is not the owner\'s to watch').not.toBeNull()
     expect(badgeCount()).toBe(0)
@@ -916,7 +769,6 @@ describe('whose asks count (task 4.3)', () => {
     expect(queueCount()).toBe('1')
     // once the friend's agent resolves it, it leaves the fold (resolveItem's default person is the owner,
     // which would leave the friend's card open)
-    await collapseRow(theirs)
     expect(resolveItem(db, theirs, undefined, undefined, { person: friend })).toMatchObject({ ok: true })
     await pollTick()
     await settle()

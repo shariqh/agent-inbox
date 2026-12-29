@@ -235,24 +235,6 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     expect(dot(), 'a theme switch never moves a project to another slot').toBe(light)
   })
 
-  it('takes back a staged dismiss whose send failed', async () => {
-    const d = open()
-    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'Noise' })
-    const bridge = await bootApp(d)
-    await showInbox()
-    await pollTick()
-    click(row(id)!.querySelector('.nrow-dismiss'))
-    await settle()
-    expect(buttonLabelled('Undo dismiss', row(id)!)).not.toBeNull()
-    bridge.failPostsWith(500)
-    expectConsoleError(/dismiss failed: HTTP 500/)
-    await vi.advanceTimersByTimeAsync(5000) // the undo window ends and the send fails
-    await pollTick()
-    expect(document.getElementById('status')?.textContent).toBe('')
-    expect(buttonLabelled('Undo dismiss', row(id)!), 'still showing a dismiss that never happened').toBeNull()
-    expect(row(id)?.classList.contains('staged')).toBe(false)
-  })
-
   it('shows build advice /api/version gives after the first frame', async () => {
     const d = open()
     upsertActivity(d, {

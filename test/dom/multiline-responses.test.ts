@@ -38,14 +38,16 @@ describe('multiline human responses', () => {
     type(reply, structuredReply)
     type(context, structuredContext)
 
+    // release 6 (K2): on Home Enter sends; Shift-Enter is the new line
     const enter = reply!.dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Enter',
+      shiftKey: true,
       bubbles: true,
       cancelable: true,
     }))
-    expect(enter, 'plain Enter must remain the textarea newline action').toBe(true)
+    expect(enter, 'Shift-Enter must remain the textarea newline action').toBe(true)
     await settle()
-    expect(listItems(d)[0]!.reply, 'plain Enter must not submit').toBeNull()
+    expect(listItems(d)[0]!.reply, 'Shift-Enter must not submit').toBeNull()
 
     const shortcut = context!.dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Enter',
@@ -66,7 +68,7 @@ describe('multiline human responses', () => {
     expect(getComputedStyle(rendered!).overflowWrap).toBe('anywhere')
   })
 
-  it('submits a structured board-row response only on Cmd/Ctrl+Enter', async () => {
+  it('submits a structured board-row response on Cmd/Ctrl+Enter, Shift-Enter keeping a new line (K2)', async () => {
     const d = open()
     upsertBoard(d, {
       ...AGENT,
@@ -84,7 +86,8 @@ describe('multiline human responses', () => {
     const structured = 'Proceed with safeguards:\n\n- keep rollback ready\n- pause on elevated errors'
     type(editor, structured)
 
-    editor!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    // release 6 (K2): on Home Enter sends; Shift-Enter is the new line
+    editor!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }))
     await settle()
     expect(listBoards(d)[0]!.rows[0]!.annotation).toBeNull()
 

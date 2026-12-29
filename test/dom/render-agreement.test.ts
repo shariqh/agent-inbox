@@ -38,52 +38,6 @@ const AGENT = { project: 'alpha', stream: 'main', agent: 'claude' } as const
 const createdAt = (d: Database.Database, id: string): string =>
   listItems(d).find((i) => i.id === id)!.created_at
 
-describe('I1 · the triage deck runs the same attention predicate as the badge', () => {
-  it('says "all clear" when the badge is 0', async () => {
-    const d = open()
-    // a blocked row the human already annotated AND the agent already saw is NOT
-    // attention (attention.js isBlockedRowAttention) — the deck used to count it anyway
-    upsertBoard(d, {
-      ...AGENT, title: 'rollout',
-      rows: [{ label: 'needs a call', status: 'blocked', note: 'which region?' }],
-    })
-    const board = listBoards(d)[0]!
-    annotateBoardRow(d, board.rows[0]!.id, 'use eu-west')
-    advanceClock()
-    markBoardRead(d, board.id) // last_read_at now beats annotated_at → annotation_unseen false
-
-    await bootApp(d)
-    expect(document.title, 'the badge must rest at zero').toBe('Agent Inbox')
-    expect(badgeCount()).toBe(0)
-    expect(tabCount('dashboard')).toBe('')
-
-    click(document.querySelector('.triage-btn'))
-    await settle()
-
-    const lb = document.getElementById('lightbox')
-    expect(lb?.hidden).toBe(false)
-    expect(lb?.querySelector('.lb-count')?.textContent, 'the deck size must equal the badge count').toBe('all clear')
-  })
-
-  it('opens a deck exactly as big as the badge when there IS work', async () => {
-    const d = open()
-    insertItem(d, { ...AGENT, kind: 'question', title: 'ship it?' })
-    advanceClock()
-    upsertBoard(d, {
-      ...AGENT, title: 'rollout',
-      rows: [{ label: 'needs a call', status: 'blocked', note: 'which region?' }],
-    })
-
-    await bootApp(d)
-    expect(badgeCount()).toBe(2)
-
-    click(document.querySelector('.triage-btn'))
-    await settle()
-
-    expect(document.querySelector('#lightbox .lb-count')?.textContent).toBe('1 of 2')
-  })
-})
-
 describe('I4 · an answered question awaiting pickup is still rendered somewhere', () => {
   it('renders as a Needs-you row once the agent has picked the reply up', async () => {
     const d = open()

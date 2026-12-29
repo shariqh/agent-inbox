@@ -16,7 +16,7 @@ import {
   upsertBoard,
 } from '../../src/store.js'
 import {
-  advanceClock, badgeCount, bootApp, buttonLabelled, click, freshDb, pollTick, row, rowTitles, settle, useDomTest, openOnFind,
+  advanceClock, badgeCount, bootApp, buttonLabelled, choosePriority, click, freshDb, pollTick, row, rowTitles, settle, useDomTest, openOnFind,
 } from './harness.js'
 
 useDomTest()
@@ -31,13 +31,9 @@ function open(): Database.Database {
   return db
 }
 
+// release 6 (L6): a With the agent line draws its state where a waiting line draws its age
 function chipText(id: string): string {
-  const chip = row(id)?.querySelector('.chip')
-  return [...(chip?.childNodes ?? [])]
-    .filter((node) => node.nodeType === 3)
-    .map((node) => node.textContent ?? '')
-    .join('')
-    .trim()
+  return row(id)?.querySelector('.nrow-meta > span.nrow-asked')?.textContent?.trim() ?? ''
 }
 
 describe('action lifecycle presentation', () => {
@@ -82,22 +78,13 @@ describe('action lifecycle presentation', () => {
     })
 
     await bootApp(d)
-    expect(row(taskId)?.textContent).toContain('To do')
-    expect(row(taskId)?.textContent).toContain('changed')
-    expect(row(decisionId)?.textContent).toContain('Ready after approval')
-    expect(row(decisionId)?.textContent).toContain('new')
-
-    click(buttonLabelled('Decisions'))
-    await settle()
+    await choosePriority('queueShow', 'decision')
     expect(rowTitles()).toEqual(['Choose whether to publish.'])
 
-    click(buttonLabelled('To do'))
-    await settle()
+    await choosePriority('queueShow', 'task')
     expect(rowTitles()).toEqual(['Upload the build.'])
 
-    click(buttonLabelled('All'))
-    click(buttonLabelled('Updates'))
-    await settle()
+    await choosePriority('queueShow', 'updates')
     expect(new Set(rowTitles())).toEqual(new Set(['Choose whether to publish.', 'Upload the build.']))
   })
 
@@ -181,6 +168,8 @@ describe('action lifecycle presentation', () => {
 
     await bootApp(d)
     expect(chipText(rowId)).toBe('follow-up due 2h')
+    click(document.querySelector('details[data-deferred-fold="with-agent"] > summary'))
+    await settle()
     click(row(rowId))
     await settle()
     expect(row(rowId)?.textContent).toContain('Delivered to claude-code')

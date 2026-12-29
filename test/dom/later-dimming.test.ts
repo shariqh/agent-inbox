@@ -58,7 +58,6 @@ describe('dimming folded rows, never the open card (#247)', () => {
     expect(getComputedStyle(container).opacity, 'no opacity, so no stacking context, on the fold').toBe('1')
     expect(effectiveOpacity(row(id)?.querySelector('.nrow-card'))).toBe(1)
     expect(effectiveOpacity(row(id)?.querySelector('.nrow-l1'))).toBeCloseTo(dim)
-    expect(effectiveOpacity(row(id)?.querySelector('.nrow-l2'))).toBeCloseTo(dim)
     if (container.matches('.stale-fold')) expect(effectiveOpacity(container.querySelector('summary'))).toBeCloseTo(dim)
   })
 

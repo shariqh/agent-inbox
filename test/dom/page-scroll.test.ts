@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
-import { bootApp, click, collapseRow, freshDb, row, settle, T0, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, row, settle, setViewport, T0, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -63,9 +63,10 @@ it('keeps polling normally during page scrolling when no row is expanded', async
     title: 'Keep the closed queue current',
   })
 
+  // release 6 (L9): a wide window always has an ask in front and no close, so the window is narrow,
+  // where nothing comes forward by itself and no row is expanded
+  setViewport('narrow')
   await bootApp(db)
-  // UX slice 2: on a wide window the ask comes to the front by itself; close it, so no row is expanded
-  await collapseRow(id)
   expect(row(id)?.dataset['open']).toBeUndefined()
   const before = row(id)
 

@@ -72,9 +72,9 @@ describe('Needs-you inspector keyboard ownership', () => {
     click(row(id))
     await settle()
 
+    // release 6: the deck and Handoffs doors are gone (W18); the card's foot holds Details and More (L14)
     const controls: HTMLElement[] = [
-      ...document.querySelectorAll<HTMLElement>('#needsYouList .triage-btn, #needsYouList .relay-btn'),
-      ...row(id)!.querySelectorAll<HTMLElement>('.opt-pill, .reply-row button, .actions button'),
+      ...row(id)!.querySelectorAll<HTMLElement>('.opt-pill, .reply-row button, .ask-foot button'),
     ]
     const link = document.createElement('a')
     link.href = 'https://example.com'
@@ -126,7 +126,7 @@ describe('hand-offs in the Inbox', () => {
     expect(card.textContent).toContain('Draft is ready')
     expect(card.textContent).toContain('The draft is written.')
     expect(card.textContent).toContain('Review the draft in the preview.')
-    expect(buttonLabelled('Acknowledge', card)).not.toBeNull()
+    expect(buttonLabelled('I’ve done my part', card)).not.toBeNull()
     expect(answerInput(h)).toBeNull()
     expect(sendButton(h)).toBeNull()
     expect(card.querySelector('textarea, .row-answer, .options, .opt-pill')).toBeNull()
@@ -148,7 +148,7 @@ describe('hand-offs in the Inbox', () => {
     expect(badgeCount()).toBe(2)
     click(row(h))
     await settle()
-    click(buttonLabelled('Acknowledge', row(h)!))
+    click(buttonLabelled('I’ve done my part', row(h)!))
     await settle()
     expect(listItems(d).find((item) => item.id === h)).toMatchObject({ status: 'resolved', outcome: 'Acknowledged' })
     expect(listItems(d).find((item) => item.id === other)?.status).toBe('open')
@@ -168,8 +168,13 @@ describe('hand-offs in the Inbox', () => {
     await settle()
     expect(listItems(d).find((item) => item.id === h)?.pinned_at).not.toBeNull()
     expect(badgeCount()).toBe(0)
-    expect(row(h)!.querySelector('.nrow-wake')).not.toBeNull()
-    click(row(h)!.querySelector('.nrow-wake'))
+    // release 6 (L8): the Later line's way back is on its card
+    click(document.querySelector('#needsYouList .later-section > summary'))
+    await settle()
+    click(row(h))
+    await settle()
+    expect(row(h)!.querySelector('.nrow-card .nrow-wake')).not.toBeNull()
+    click(row(h)!.querySelector('.nrow-card .nrow-wake'))
     await settle()
     expect(listItems(d).find((item) => item.id === h)?.pinned_at).toBeNull()
     expect(badgeCount()).toBe(1)
@@ -184,11 +189,11 @@ describe('hand-offs in the Inbox', () => {
     })
     await bootApp(d)
     await showInbox()
-    expect(row(h)!.querySelector('.nrow-star')!.children).toHaveLength(0)
     click(row(h))
     await settle()
-    expect(row(h)!.querySelector('.nrow-star')!.children).toHaveLength(0)
-    expect(row(h)!.querySelector('.opt-pill, .options, .reply-input, .reply-row')).toBeNull()
+    expect(row(h)!.querySelector('.opt-pill, .options, .reply-input')).toBeNull()
+    // release 6 (K8): the hand-off's reply row holds only its acknowledge press
+    expect([...row(h)!.querySelectorAll('.reply-row button')].map((b) => b.textContent)).toEqual(['I’ve done my part'])
   })
 
   it('shows the finished work’s title on the opened card, and no duplicate when it equals the next step', async () => {
@@ -219,7 +224,7 @@ describe('hand-offs in the Inbox', () => {
     await settle()
     // another window acknowledged it first
     expect(acknowledgeHandoff(d, h)).toEqual({ ok: true })
-    click(buttonLabelled('Acknowledge', row(h)!))
+    click(buttonLabelled('I’ve done my part', row(h)!))
     await settle()
     expect(listItems(d).find((item) => item.id === h)).toMatchObject({ status: 'resolved', outcome: 'Acknowledged' })
     expect(row(h)).toBeNull()

@@ -44,7 +44,6 @@ const sessionDoing = (session: string) =>
 // release 5 (T7): the strip's figure and its word
 const sessionsLine = () => [document.querySelector('#sessionsIndicator .si-k')?.textContent, document.querySelector('#sessionsIndicator .si-v')?.textContent].filter(Boolean).join(' ')
 const asked = (id: string) => row(id)?.querySelector('.nrow-asked')?.textContent ?? ''
-const chip = (id: string) => row(id)?.querySelector('.nrow-meta > .chip')?.lastChild?.textContent?.trim() ?? ''
 
 describe('Home keeps its list through what only the live bar shows (#747)', () => {
   it('keeps an open ask through calls and a new doing text, while the session card moves', async () => {
@@ -75,7 +74,6 @@ describe('Home keeps its list through what only the live bar shows (#747)', () =
     const id = insertItem(d, { ...AGENT, session: 'worker', kind: 'question', title: 'How long ago?' })
     const before = await openOnHome(d, id)
     expect(asked(id)).toBe('now')
-    expect(chip(id)).toBe('Waiting moments')
     expect(sessionsLine()).toBe('1 working')
     // 75 s: two 30 s clock repaints and a minute boundary
     for (let tick = 0; tick < 25; tick++) {
@@ -83,8 +81,6 @@ describe('Home keeps its list through what only the live bar shows (#747)', () =
       expect(row(id), `tick ${tick + 1} rebuilt the list`).toBe(before)
     }
     expect(asked(id)).toBe('1m')
-    expect(chip(id)).toBe('Waiting 1m')
-    expect(row(id)!.getAttribute('aria-label')).toContain('Waiting 1m')
   })
 
   it('rebuilds an open card when a time the card shows moves', async () => {
@@ -126,18 +122,6 @@ describe('Home still rebuilds for what it shows (#747)', () => {
     await pollTick()
     expect(row(other)?.classList.contains('answered')).toBe(true)
     expect(row(id)).not.toBe(before)
-  })
-
-  it('rebuilds when the asking session ends', async () => {
-    const d = open()
-    upsertActivity(d, { ...AGENT, session: 'worker', doing: 'Waiting on you' })
-    recordActivityCall(d, 'worker')
-    const id = insertItem(d, { ...AGENT, session: 'worker', kind: 'question', title: 'Still there?' })
-    await openOnHome(d, id)
-    expect(row(id)?.querySelector('.nrow-session')?.textContent).toBe('live · main')
-    endActivity(d, 'worker')
-    await pollTick()
-    expect(row(id)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
   })
 
   it("repaints the sidebar and keeps a row's slot when the OS switches theme with no input", async () => {

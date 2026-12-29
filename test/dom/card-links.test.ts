@@ -9,8 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, recordActivityCall, recordSharedCards, resolveItem, updateSharedCopy, upsertActivity, upsertBoard, upsertSourceLink } from '../../src/store.js'
 import {
-  advanceClock, badgeCount, bootApp, click, freshDb, pollTick, row, settle, showInbox, tabCount, useDomTest, reach, openOnFind,
-} from './harness.js'
+  advanceClock, badgeCount, bootApp, click, freshDb, pollTick, row, settle, showInbox, tabCount, useDomTest, reach, openOnFind, frontId } from './harness.js'
 
 useDomTest()
 
@@ -127,7 +126,7 @@ describe('the Links strip (issue #300)', () => {
     expect(path.tabIndex).toBe(0)
     expect(path.hasAttribute('href')).toBe(false)
     expect(tldr.querySelectorAll('[data-link-kind]')).toHaveLength(3)
-    expect(card.querySelector('.nrow-card-head .card-title a[data-link-kind="pr"]')?.getAttribute('href'))
+    expect(card.querySelector('.ask-title a[data-link-kind="pr"]')?.getAttribute('href'))
       .toBe('https://github.com/shariqh/agent-inbox/pull/284')
   })
 
@@ -138,39 +137,6 @@ describe('the Links strip (issue #300)', () => {
     const card = await openInspector(db, id)
     expect(stripOf(card)).toBeNull()
     expect(card.querySelector('.card-origin a[href="https://github.com/shariqh/agent-inbox/pull/284"]')).not.toBeNull()
-  })
-
-  it('appears on every card surface: Review queue, Find\'s notes and finished things, and the Plans row panel', async () => {
-    db = freshDb()
-    seed(db)
-    advanceClock()
-    const note = insertItem(db, { ...SCOPE, kind: 'note', title: 'Wrote the notes', detail: 'Read ~/notes/today.md' })
-    advanceClock()
-    const done = insertItem(db, { ...SCOPE, kind: 'question', title: 'Ship?', detail: 'Ready' })
-    resolveItem(db, done, 'Shipped; changelog at https://example.com/changelog')
-    upsertBoard(db, {
-      ...SCOPE, title: 'Links plan',
-      rows: [{ label: 'Draft the spec', status: 'tracked', note: 'Draft in /Users/s/docs/draft.md' }],
-    })
-    await bootApp(db)
-
-    click(document.querySelector('.triage-btn'))
-    await settle()
-    expect(chips(document.querySelector('#lightbox .lb-card'))).toContain('File spec.md:12')
-    click(document.querySelector('#lightbox .lb-close'))
-    await settle()
-
-    // UX pass, slice 4: Notes and History are rows on Find that open in place
-    expect(chips(await openOnFind(note))).toEqual(['File today.md'])
-
-    // an ask closed without a reply is listed on Find when a query finds it
-    expect(chips(await openOnFind(done, 'Ship?'))).toEqual(['Web example.com/changelog'])
-
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    click(await reach(() => document.querySelector('#boards .board-row')))
-    await settle()
-    expect(chips(document.querySelector('#boards .row-panel'))).toEqual(['File draft.md'])
   })
 
   it('folds links past six into “+N more”, and a poll keeps it open and focus on its chip', async () => {
@@ -264,7 +230,7 @@ describe('opening a link (issue #300)', () => {
     await settle()
     expect(open).toHaveBeenCalledWith({ kind: 'file', path: '/Users/s/docs/spec.md', reveal: false })
     expect(status()).toBe('spec.md isn’t there.')
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
   })
 
   it('says when a file was only shown because Agent Inbox does not open its type', async () => {
@@ -678,7 +644,7 @@ describe('a plan row linked to another repository (issue #588)', () => {
     expect(inline.length).toBeGreaterThan(0)
     for (const href of inline) expect(href.startsWith('https://github.com/octo/other/')).toBe(true)
     // the title, the inline row card (impact) and the option details each link there
-    expect(card.querySelector('.card-title a')?.getAttribute('href')).toBe('https://github.com/octo/other/pull/585')
+    expect(card.querySelector('.ask-title a')?.getAttribute('href')).toBe('https://github.com/octo/other/pull/585')
     expect([...card.querySelectorAll<HTMLAnchorElement>('a')].map((a) => a.href)).not.toContain('https://github.com/shariqh/agent-inbox/pull/585')
     expect([...card.querySelectorAll<HTMLAnchorElement>('.opt-detail a')].map((a) => a.href)).toEqual([
       'https://github.com/octo/other/pull/585',
@@ -692,7 +658,8 @@ describe('a plan row linked to another repository (issue #588)', () => {
     const calls = [...app.matchAll(/textContext\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)].map((m) => (m[1] ?? '').trim())
     expect(calls).not.toContain('b')
     expect(calls).not.toContain('entry.board')
-    expect(calls.filter((c) => c === 'b, r')).toHaveLength(8)
+    // release 6: a row's option detail on Home is drawn as a tile, the ninth (L13)
+    expect(calls.filter((c) => c === 'b, r')).toHaveLength(9)
     expect(calls).toContain('entry.board, entry.row')
   })
 })

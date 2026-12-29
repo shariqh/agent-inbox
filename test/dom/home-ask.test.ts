@@ -1,0 +1,530 @@
+// @vitest-environment jsdom
+// Release 6, pull request 2: Home, one ask at a time. The queue as lines, the ask in front, the folds as
+// footer lines, Priority, More, Enter in Home's reply field, row 1's height.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type Database from 'better-sqlite3'
+import { insertItem, listBoards, pinItem, replyItem, upsertBoard } from '../../src/store.js'
+import {
+  advanceClock, bootApp, buttonLabelled, click, freshDb, frontId, pollTick, queueLines, row, settle, setViewport,
+  showInbox, type, useDomTest,
+} from './harness.js'
+
+useDomTest()
+
+let db: Database.Database | null = null
+afterEach(() => { db?.close(); db = null; vi.restoreAllMocks() })
+
+const AGENT = { project: 'garden', stream: 'main', agent: 'copilot' } as const
+function ask(d: Database.Database, title: string, extra: Record<string, unknown> = {}): string {
+  return insertItem(d, { ...AGENT, kind: 'question', title, ...extra })
+}
+async function home(d: Database.Database, width: number | 'wide' = 'wide') {
+  setViewport(width)
+  const bridge = await bootApp(d)
+  await showInbox()
+  return bridge
+}
+const card = () => document.querySelector<HTMLElement>('#needsYouList .nrow[data-open="1"] > .nrow-card')
+const key = (target: Element, k: string, init: KeyboardEventInit = {}) => {
+  const event = new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })
+  target.dispatchEvent(event)
+  return event
+}
+
+describe('the queue holds waiting asks only, one line each (L6, L19)', () => {
+  it('draws a line as disc, title and age, with nothing else on it', async () => {
+    db = freshDb()
+    for (const title of ['Pick the orchard path', 'Name the kitchen release', 'Choose the garden bed']) ask(db, title)
+    await home(db)
+    const lines = queueLines()
+    expect(lines).toHaveLength(3)
+    for (const line of lines) {
+      const l1 = line.querySelector(':scope > .nrow-l1')!
+      expect(l1.querySelector('.nrow-primary .nrow-title')).not.toBeNull()
+      expect(l1.querySelector('.nrow-meta .nrow-asked')).not.toBeNull()
+      expect(l1.querySelector('.nrow-asked')!.hasAttribute('tabindex')).toBe(false)
+      for (const gone of ['.nrow-glyph', '.nrow-owner', '.nrow-change', '.nrow-session', '.nrow-src', '.nrow-star', '.star-btn', '.nrow-dismiss', '.nrow-caret', '.nrow-wake', '.chip']) {
+        expect(l1.querySelector(gone), gone).toBeNull()
+      }
+      expect(line.querySelector(':scope > .nrow-l2')).toBeNull()
+      expect(line.hasAttribute('aria-label')).toBe(false)
+      expect(line.hasAttribute('aria-expanded')).toBe(false)
+    }
+  })
+
+  it('puts role="list" on .queue-list, whose lines are one roving tab stop at the front line', async () => {
+    db = freshDb()
+    for (const title of ['Pick the orchard path', 'Name the kitchen release', 'Choose the garden bed']) ask(db, title)
+    await home(db)
+    const list = document.querySelector('#needsYouList .queue-list')!
+    expect(list.getAttribute('role')).toBe('list')
+    expect(list.getAttribute('aria-label')).toBe('Items needing attention')
+    expect(queueLines().every((line) => line.getAttribute('role') === 'listitem')).toBe(true)
+    const front = frontId()
+    expect(front).toBe(queueLines()[0]!.dataset.cardId)
+    expect(queueLines().map((line) => line.tabIndex)).toEqual([0, -1, -1])
+  })
+
+  it('shows every waiting ask, with no "Show more" past ten', async () => {
+    db = freshDb()
+    for (let i = 1; i <= 12; i++) ask(db, `Orchard ask ${i}`)
+    await home(db)
+    expect(queueLines()).toHaveLength(12)
+    expect(document.querySelector('#needsYouList .show-more')).toBeNull()
+  })
+
+  it('moves an answered ask out of the queue, under With the agent', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    const answered = ask(db, 'Name the kitchen release')
+    replyItem(db, answered, 'Call it Kitchen')
+    await home(db)
+    expect(queueLines().map((line) => line.dataset.cardId)).not.toContain(answered)
+    const fold = document.querySelector<HTMLDetailsElement>('#needsYouList .queue-footer > details[data-deferred-fold="with-agent"]')!
+    expect(fold.classList.contains('with-agent-fold')).toBe(true)
+    expect(fold.querySelector(':scope > summary')!.textContent).toBe('With the agent · 1')
+    expect(fold.querySelector(`.nrow[data-card-id="${answered}"]`)).not.toBeNull()
+  })
+})
+
+describe('the queue head: the figure and Priority (L11, L12)', () => {
+  const figure = () => document.getElementById('needsYouTitle')!
+  const priority = () => document.getElementById('priorityMenu') as HTMLButtonElement
+  const radio = (name: string, value: string) => document.querySelector<HTMLInputElement>(`#priorityPanel input[name="${name}"][value="${value}"]`)!
+
+  it('counts the waiting asks in a fixed slot: 1 and 9', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    await home(db)
+    expect(figure().classList.contains('queue-figure')).toBe(true)
+    expect(figure().tabIndex).toBe(-1)
+    expect(figure().textContent).toBe('1 waiting on you')
+    for (let i = 2; i <= 9; i++) ask(db, `Orchard ask ${i}`)
+    await pollTick()
+    expect(figure().querySelector('.queue-count')!.textContent).toBe('9')
+    expect(figure().querySelector('.queue-words')!.textContent).toBe('waiting on you')
+  })
+
+  it('shows 0 under a Show choice that empties the view', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path', { action_owner: 'task' })
+    await home(db)
+    click(priority())
+    await settle()
+    click(radio('queueShow', 'decision'))
+    await settle()
+    expect(figure().querySelector('.queue-count')!.textContent).toBe('0')
+    expect(document.querySelector<HTMLElement>('#needsYouList .queue-head')!.hidden).toBe(false)
+    expect(frontId()).toBeNull()
+    // the rail's badge does not follow Show (L12: "the rail badge stays filter-blind")
+    expect(document.querySelector('#rail .rail-tab[data-project="garden"] .rail-badge')?.textContent).toBe('1')
+    expect(document.body.classList.contains('home-waits')).toBe(true)
+    expect(document.body.classList.contains('ask-front')).toBe(false)
+  })
+
+  it('hides the head in calm, where nothing waits (W39)', async () => {
+    db = freshDb()
+    await home(db)
+    expect(document.querySelector<HTMLElement>('#needsYouList .queue-head')!.hidden).toBe(true)
+    expect(document.querySelector('#needsYouList .calm-panel')).not.toBeNull()
+    expect(document.body.classList.contains('home-waits')).toBe(false)
+  })
+
+  it('opens one Priority panel of radios: Order and Show, one choice each, applied at once', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    await home(db)
+    expect(priority().getAttribute('aria-haspopup')).toBe('dialog')
+    expect(priority().getAttribute('aria-controls')).toBe('priorityPanel')
+    expect(priority().getAttribute('aria-expanded')).toBe('false')
+    expect(priority().textContent).toBe('Priority')
+    click(priority())
+    await settle()
+    const panel = document.getElementById('priorityPanel')!
+    expect(panel.hidden).toBe(false)
+    expect(panel.getAttribute('role')).toBe('dialog')
+    expect(panel.getAttribute('aria-labelledby')).toBe('priorityMenu')
+    expect(priority().getAttribute('aria-expanded')).toBe('true')
+    expect([...panel.querySelectorAll('legend')].map((l) => l.textContent)).toEqual(['Order', 'Show'])
+    expect([...panel.querySelectorAll<HTMLInputElement>('input[name="queueOrder"]')].map((r) => r.value)).toEqual(['priority', 'newest', 'oldest'])
+    expect([...panel.querySelectorAll<HTMLInputElement>('input[name="queueShow"]')].map((r) => r.value)).toEqual(['all', 'decision', 'task', 'updates'])
+    expect([...panel.querySelectorAll('label')].map((l) => l.textContent!.trim())).toEqual(['Priority', 'Newest', 'Oldest', 'All', 'Decisions', 'To do', 'Updates'])
+    click(radio('queueShow', 'decision'))
+    await settle()
+    expect(priority().textContent).toBe('Priority · Decisions')
+    expect(priority().classList.contains('on')).toBe(true)
+    click(radio('queueShow', 'updates'))
+    await settle()
+    expect(radio('queueShow', 'decision').checked).toBe(false)
+    expect(priority().textContent).toBe('Priority · Updates')
+    click(radio('queueOrder', 'newest'))
+    await settle()
+    expect(priority().textContent).toBe('Newest · Updates')
+    expect(document.getElementById('priorityPanel')!.hidden).toBe(false)
+    expect(localStorage.getItem('agent-inbox-default-sort')).toBeNull()
+  })
+
+  it('keeps J, K and Esc inside the open panel; Escape closes it (focus back on the button), and so do a press outside and Tab out (K5, W70)', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    advanceClock(1000)
+    ask(db, 'Water the garden bed')
+    await home(db)
+    const front = frontId()
+    click(priority()); await settle()
+    radio('queueOrder', 'priority').focus()
+    for (const k of ['j', 'k']) {
+      const event = key(radio('queueOrder', 'priority'), k)
+      await settle()
+      expect(event.defaultPrevented, k).toBe(true)
+      expect(document.getElementById('priorityPanel')!.hidden, k).toBe(false)
+      expect(frontId(), k).toBe(front)
+      expect(document.activeElement, k).toBe(radio('queueOrder', 'priority'))
+    }
+    key(radio('queueOrder', 'priority'), 'Escape')
+    await settle()
+    expect(document.getElementById('priorityPanel')!.hidden).toBe(true)
+    expect(document.activeElement).toBe(priority())
+    click(priority()); await settle()
+    document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true }))
+    await settle()
+    expect(document.getElementById('priorityPanel')!.hidden).toBe(true)
+    click(priority()); await settle()
+    radio('queueOrder', 'priority').dispatchEvent(new window.FocusEvent('focusout', { bubbles: true, relatedTarget: figure() }))
+    await settle()
+    expect(document.getElementById('priorityPanel')!.hidden).toBe(true)
+    expect(priority().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('has no Filter, Sort, Review queue or Handoffs control any more', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    await home(db)
+    expect(document.getElementById('queueTools')).toBeNull()
+    for (const gone of ['.queue-tools-toggle', '.queue-sort', '.queue-filter-group', '.triage-btn', '.relay-btn', '.triage-hold', '.tab-header', '.queue-title']) {
+      expect(document.querySelector(`#needsYouList ${gone}`), gone).toBeNull()
+    }
+  })
+})
+
+describe('the ask in front (L13, L18)', () => {
+  it('draws meta with "n of N", the title as its heading, and no × or old head', async () => {
+    db = freshDb()
+    for (const title of ['Pick the orchard path', 'Name the kitchen release', 'Choose the garden bed']) ask(db, title)
+    await home(db)
+    const c = card()!
+    expect(c.getAttribute('role')).toBe('region')
+    expect(c.getAttribute('aria-labelledby')).toBe('askTitle')
+    const title = c.querySelector<HTMLElement>(':scope > h2.ask-title#askTitle')!
+    expect(title.tabIndex).toBe(-1)
+    expect(title.textContent!.trim()).toBe(row(frontId()!)!.querySelector('.nrow-title')!.textContent)
+    expect(c.querySelector(':scope > .ask-meta .ask-pos')!.textContent).toBe('1 of 3')
+    expect(c.querySelector(':scope > .ask-meta .ask-pos b')!.textContent).toBe('1')
+    expect(c.querySelector('.nrow-card-close, .nrow-card-head')).toBeNull()
+    expect([...c.children].map((el) => el.className.split(' ')[0])).toEqual(['ask-meta', 'ask-title', 'nrow-card-scroll', 'nrow-card-compose', 'ask-foot'])
+  })
+
+  it('keeps the same ask in front through three polls that each bring a newer ask, under Newest (L9)', async () => {
+    localStorage.setItem('agent-inbox-default-sort', 'newest')
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    advanceClock(1000)
+    ask(db, 'Name the kitchen release')
+    await home(db)
+    const front = frontId()!
+    expect(front).not.toBeNull()
+    const focused = document.activeElement
+    for (let i = 1; i <= 3; i++) {
+      advanceClock(1000)
+      ask(db, `Water the garden bed ${i}`)
+      await pollTick()
+      await settle()
+      expect(frontId(), `poll ${i}`).toBe(front)
+      expect(document.activeElement, `poll ${i}`).toBe(focused)
+    }
+    expect(queueLines()).toHaveLength(5)
+    expect(row(front)!.tabIndex).toBe(0)
+    expect(row(front)!.getAttribute('aria-current')).toBe('true')
+  })
+
+  it('marks a title past 90 characters long', async () => {
+    db = freshDb()
+    ask(db, 'Decide whether the orchard irrigation schedule moves to the early morning slot before the kitchen garden expands')
+    await home(db)
+    expect(card()!.querySelector('.ask-title')!.classList.contains('long')).toBe(true)
+  })
+
+  it('shows each tile’s first sentence, keeps the rest for Details and the description, and draws an empty ↵ cap', async () => {
+    db = freshDb()
+    ask(db, 'Choose the rollout', { options: [
+      { label: 'Canary', detail: 'Check a small group first. Then widen to everyone.', recommended: true },
+      { label: 'Full rollout', detail: 'Update every customer at once.' },
+    ] })
+    await home(db)
+    const pills = [...card()!.querySelectorAll<HTMLButtonElement>('.opt-pill')]
+    const details = [...card()!.querySelectorAll<HTMLElement>('.opt-detail')]
+    expect(details[0]!.querySelector('.opt-first')!.textContent).toBe('Check a small group first.')
+    expect(details[0]!.querySelector('.opt-rest')!.textContent).toBe('Then widen to everyone.')
+    expect(details[0]!.querySelector('.opt-first > p')).not.toBeNull()
+    expect(details[0]!.parentElement!.matches('.option')).toBe(true)
+    expect(details[0]!.previousElementSibling!.matches('.opt-pill')).toBe(true)
+    // keyboard-ui adds the tile's key after the description it finds (the ask in front's 1 to 4)
+    expect(pills[0]!.getAttribute('aria-description')).toBe('Check a small group first. Then widen to everyone. Keyboard shortcut: 1.')
+    expect(details[1]!.querySelector('.opt-rest')).toBeNull()
+    expect(pills[1]!.getAttribute('aria-description')).toBe('Keyboard shortcut: 2.')
+    expect(pills[0]!.querySelector('kbd.opt-enter[aria-hidden="true"]')!.textContent).toBe('')
+    expect(buttonLabelled('Full rollout', card()!)).not.toBeNull()
+  })
+
+  it('opens Details from the foot, and has no Escape or × close on the line or card', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path', { detail: 'The north path floods.' })
+    await home(db)
+    const before = frontId()
+    const details = card()!.querySelector<HTMLDetailsElement>('details.card-context#askDetails')!
+    const button = card()!.querySelector<HTMLButtonElement>('.ask-foot > button.ask-details')!
+    expect(button.textContent).toBe('Details')
+    expect(button.dataset.shortcutId).toBe('details')
+    expect(button.getAttribute('aria-controls')).toBe('askDetails')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    click(button); await settle()
+    expect(card()!.querySelector<HTMLDetailsElement>('#askDetails')!.open).toBe(true)
+    expect(card()!.querySelector('.ask-details')!.getAttribute('aria-expanded')).toBe('true')
+    key(row(before!)!, 'Escape'); await settle()
+    expect(frontId()).toBe(before)
+    expect(details.isConnected || card() !== null).toBe(true)
+  })
+
+  it('ignores a pointer press on a new front ask’s tile within 400 ms, and takes one after (L18)', async () => {
+    db = freshDb()
+    // neither is recommended, so each pill's text is its label alone (a recommended pill adds "recommended")
+    const id = ask(db, 'Choose the rollout', { options: [{ label: 'Canary' }, { label: 'Full rollout' }] })
+    const bridge = await home(db)
+    const pill = () => buttonLabelled('Canary', card()!)!
+    pill().dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+    await settle()
+    expect(bridge.posts.filter((p) => p.url.includes(`/api/items/${id}/reply`))).toHaveLength(0)
+    advanceClock(400)
+    pill().dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+    await settle()
+    expect(bridge.posts.filter((p) => p.url.includes(`/api/items/${id}/reply`))).toHaveLength(1)
+  })
+})
+
+describe('the footer lines (L7, L8)', () => {
+  it('draws the folds under the queue as footer lines with counts, and the offline line under the list', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    const pinned = ask(db, 'Name the kitchen release')
+    pinItem(db, pinned, true)
+    await home(db)
+    const footer = document.querySelector('#needsYouList .queue > .queue-footer')!
+    const later = footer.querySelector<HTMLDetailsElement>(':scope > details[data-deferred-fold]')!
+    expect(later.querySelector(':scope > summary')!.textContent).toMatch(/^(Later · 1|pinned \(1\))$/)
+    expect(later.querySelector(`.nrow[data-card-id="${pinned}"]`)!.getAttribute('role')).toBe('button')
+    expect([...document.querySelector('#needsYouList .queue')!.children].map((el) => el.className.split(' ')[0]))
+      .toEqual(['queue-head', 'queue-list', 'queue-footer'])
+  })
+
+  it('opens a fold line’s ask in front with no write, saying where it waits', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    const pinned = ask(db, 'Name the kitchen release')
+    pinItem(db, pinned, true)
+    const bridge = await home(db)
+    const fold = document.querySelector<HTMLDetailsElement>('#needsYouList .queue-footer > details[data-deferred-fold]')!
+    fold.open = true
+    fold.dispatchEvent(new window.Event('toggle'))
+    await settle()
+    const before = bridge.posts.length
+    click(row(pinned)); await settle()
+    expect(bridge.posts.length).toBe(before)
+    expect(frontId()).toBe(pinned)
+    expect(row(pinned)!.closest('.queue-footer')).not.toBeNull()
+    const c = row(pinned)!.querySelector('.nrow-card')!
+    expect(c.querySelector('.ask-pos')!.textContent).toBe('In Later · pinned')
+    expect(buttonLabelled('Back to inbox', c)).not.toBeNull()
+  })
+
+  it('ends a With the agent line in the pickup words, and opens its card there with Change answer (L6, L8)', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    const answered = ask(db, 'Name the kitchen release')
+    replyItem(db, answered, 'Call it Kitchen')
+    await home(db)
+    const fold = document.querySelector<HTMLDetailsElement>('#needsYouList .queue-footer > details[data-deferred-fold="with-agent"]')!
+    fold.open = true
+    fold.dispatchEvent(new window.Event('toggle'))
+    await settle()
+    expect(row(answered)!.querySelector('.nrow-l1 .nrow-asked')!.textContent).toBe('Answered')
+    click(row(answered)); await settle()
+    expect(frontId()).toBe(answered)
+    const c = row(answered)!.querySelector('.nrow-card')!
+    expect(c.querySelector('.ask-pos')!.textContent).toBe('With the agent')
+    expect(buttonLabelled('Change answer', c)).not.toBeNull()
+  })
+})
+
+describe('More (L14)', () => {
+  const more = () => card()!.querySelector<HTMLDetailsElement>('.ask-foot > details.disposition-menu.ask-more')!
+  const items = () => [...more().querySelectorAll<HTMLElement>('.disposition-actions > button, .disposition-actions > details > summary')]
+    .filter((el) => getComputedStyle(el).display !== 'none').map((el) => el.textContent!.trim())
+
+  it('holds the ways to set aside, answer, note, resolve, dismiss and show, in order', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path', { options: [{ label: 'North' }, { label: 'South' }], session: 'orchard-1' })
+    await home(db)
+    expect(more().querySelector(':scope > summary')!.textContent).toBe('More')
+    expect(more().querySelector<HTMLElement>(':scope > summary')!.dataset.shortcutId).toBe('more')
+    click(more().querySelector(':scope > summary')); await settle()
+    const shown = items()
+    const order = ['Not now · 4h', 'Tomorrow', 'Next week', 'Pin for later', 'Needs clarification', 'Decline', 'Add a note', 'I’ll take a while', 'Resolve', 'Dismiss', 'Show on Agents']
+    expect(shown.filter((label) => order.includes(label))).toEqual(order.filter((label) => shown.includes(label)))
+    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week', 'Needs clarification', 'Decline', 'Add a note', 'Resolve', 'Dismiss']) expect(shown, label).toContain(label)
+    expect(card()!.querySelector('.nrow-card-compose .options > .disposition-menu')).toBeNull()
+    expect(card()!.querySelector('.nrow-card-compose > .actions [data-press-control="resolve"]')).toBeNull()
+    expect(more().querySelector('[data-note-item]')!.textContent).toBe('Add a note')
+  })
+
+  it('makes a hand-off’s primary "I’ve done my part", keeping its press name', async () => {
+    db = freshDb()
+    // a hand-off is a done item with a next step (src/store.ts isHandoffInput)
+    insertItem(db, { ...AGENT, kind: 'done', title: 'Water the kitchen herbs', next_step: 'Water the kitchen herbs' })
+    await home(db)
+    const primary = card()!.querySelector<HTMLButtonElement>('.nrow-card-compose > .reply-row > button[data-press-control="acknowledge"]')!
+    expect(primary.textContent).toBe('I’ve done my part')
+    expect(buttonLabelled('Acknowledge', card()!)).toBeNull()
+    expect(buttonLabelled('Snooze or pin', card()!)).toBeNull()
+  })
+
+  it('sends Dismiss at once, with no undo window (U10)', async () => {
+    db = freshDb()
+    const id = ask(db, 'Pick the orchard path')
+    const bridge = await home(db)
+    click(more().querySelector(':scope > summary')); await settle()
+    click(buttonLabelled('Dismiss', more())); await settle()
+    expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/dismiss`)).toHaveLength(1)
+    expect(document.querySelector('.staged, .nrow-star')).toBeNull()
+  })
+})
+
+describe('Enter sends in Home’s reply field (K2)', () => {
+  const field = () => card()!.querySelector<HTMLTextAreaElement>('textarea.reply-input:not(.reply-context-input)')!
+  const replies = (bridge: { posts: { url: string }[] }, id: string) => bridge.posts.filter((p) => p.url === `/api/items/${id}/reply`).length
+
+  it('sends on Enter, keeps a new line on Shift-Enter, and ignores Enter while composing or with an empty field', async () => {
+    db = freshDb()
+    const id = ask(db, 'Name the kitchen release')
+    const bridge = await home(db)
+    expect(field().getAttribute('aria-keyshortcuts')).toBe('Enter')
+    const empty = key(field(), 'Enter')
+    expect(empty.defaultPrevented).toBe(true)
+    await settle()
+    expect(replies(bridge, id)).toBe(0)
+    type(field(), 'Call it Orchard')
+    const shift = key(field(), 'Enter', { shiftKey: true })
+    expect(shift.defaultPrevented).toBe(false)
+    const composing = key(field(), 'Enter', { isComposing: true })
+    expect(composing.defaultPrevented).toBe(false)
+    await settle()
+    expect(replies(bridge, id)).toBe(0)
+    key(field(), 'Enter')
+    await settle()
+    expect(replies(bridge, id)).toBe(1)
+  })
+
+  it('marks Home’s Send with the send key, and keeps ⌘Enter working', async () => {
+    db = freshDb()
+    const id = ask(db, 'Name the kitchen release')
+    const bridge = await home(db)
+    const send = [...card()!.querySelectorAll<HTMLButtonElement>('.reply-row button')].find((b) => b.textContent === 'Send')!
+    expect(send.dataset.shortcutId).toBe('send')
+    type(field(), 'Call it Orchard')
+    key(field(), 'Enter', { metaKey: true })
+    await settle()
+    expect(replies(bridge, id)).toBe(1)
+  })
+
+  it('leaves Enter a new line in the context editor', async () => {
+    db = freshDb()
+    ask(db, 'Name the kitchen release')
+    await home(db)
+    const context = card()!.querySelector<HTMLTextAreaElement>('textarea.reply-context-input')
+    expect(context).not.toBeNull()
+    expect(key(context!, 'Enter').defaultPrevented).toBe(false)
+  })
+})
+
+describe('Enter outside Home (K2)', () => {
+  it('keeps a new line in a plan step’s reply field on the Plans page, and sends there on Ctrl-Enter', async () => {
+    db = freshDb()
+    upsertBoard(db, { ...AGENT, title: 'Kitchen launch', rows: [{ label: 'Pick the region', status: 'blocked' }] })
+    const bridge = await home(db)
+    click(document.querySelector('.tab[data-tab="boards"]')); await settle()
+    expect(listBoards(db)[0]!.rows).toHaveLength(1)
+    click(document.querySelector('#boards .answer-btn')); await settle()
+    const field = document.querySelector<HTMLTextAreaElement>('#boards .row-panel .reply-input')
+    expect(field).not.toBeNull()
+    expect(key(field!, 'Enter').defaultPrevented).toBe(false)
+    type(field!, 'The north region')
+    key(field!, 'Enter', { ctrlKey: true })
+    await settle()
+    expect(bridge.posts.filter((p) => p.url.endsWith('/annotate'))).toHaveLength(1)
+  })
+})
+
+describe('row 1’s height (L2, L3) and the fold class (L4)', () => {
+  const height = () => document.getElementById('needsYouList')!.style.getPropertyValue('--home-ask-h')
+  function sizes(tall: Record<string, number>) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const title = this.closest('#askMeasure') && this.matches('.nrow-card') ? this.querySelector('.ask-title')?.textContent?.trim() ?? '' : ''
+      const h = tall[title] ?? 0
+      return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: h, width: 0, height: h, toJSON: () => ({}) } as DOMRect
+    })
+  }
+
+  it('is the tallest waiting ask’s card, capped by the room, and a poll never changes it', async () => {
+    db = freshDb()
+    ask(db, 'Short'); ask(db, 'Tall'); ask(db, 'Middle')
+    sizes({ Short: 120, Tall: 300, Middle: 200 })
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+    await home(db)
+    expect(height()).toBe('300px')
+    expect(document.getElementById('askMeasure')!.children).toHaveLength(0)
+    sizes({ Short: 120, Tall: 500, Middle: 200 })
+    await pollTick()
+    expect(height()).toBe('300px')
+    window.dispatchEvent(new window.Event('resize'))
+    await settle()
+    expect(height()).toBe('500px')
+    Object.defineProperty(window, 'innerHeight', { value: 400, configurable: true })
+    window.dispatchEvent(new window.Event('resize'))
+    await settle()
+    expect(height()).toBe('400px')
+    // useDomTest resets the width only; put jsdom's default height back for the tests after this one
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true })
+  })
+
+  it('sets body.home-one-line at 1180 and below, and not at 1181', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    await home(db, 1180)
+    expect(document.body.classList.contains('home-one-line')).toBe(true)
+    expect([...document.querySelectorAll('#needsYouList > .queue-compact > span')].map((s) => s.textContent)).toEqual(['1 in the queue', 'J next', 'K back'])
+    setViewport(1181)
+    window.dispatchEvent(new window.Event('resize'))
+    await settle()
+    expect(document.body.classList.contains('home-one-line')).toBe(false)
+  })
+})
+
+describe('the inspector’s width is retired (L15)', () => {
+  it('removes the stored width at boot and draws no resize handle', async () => {
+    localStorage.setItem('agent-inbox-inspector-width', '700')
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    await home(db)
+    expect(localStorage.getItem('agent-inbox-inspector-width')).toBeNull()
+    expect(document.documentElement.style.getPropertyValue('--inspector-width')).toBe('')
+  })
+})

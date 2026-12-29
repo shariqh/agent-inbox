@@ -131,22 +131,6 @@ export function rovingIndex(current, key, count) {
   }
 }
 
-// The star's accessible name must say what one tap sends.
-export function ariaAnswerLabel(option) {
-  return option && option.label ? `Answer: ${option.label}` : null
-}
-
-// Every colour-coded state also carries a glyph AND text.
-const LIVENESS = {
-  waiting: { glyph: '◉', text: 'waiting' },
-  parked: { glyph: '◌', text: 'parked' },
-  stale: { glyph: '·', text: 'stale' },
-}
-
-export function livenessGlyph(liveness) {
-  return LIVENESS[liveness] ?? { glyph: '·', text: String(liveness ?? '') }
-}
-
 // The triage deck's "current" entry. `index` is not always in range: the deck
 // can narrow to nothing ("all clear" — entries: []) while still open, or an
 // entry can age out from under a stale index. Centralizing the out-of-range

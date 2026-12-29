@@ -60,7 +60,7 @@ describe('the strip in All', () => {
     expect(strip()).not.toBeNull()
     expect(pressed()).toEqual(['back'])
     expect(document.body.classList.contains('hub-strip-bar')).toBe(true)
-    expect(document.querySelector('[inert]')).toBeNull()
+    expect(document.querySelector('[inert]:not(#askMeasure)')).toBeNull()
     expect(connect.show.mock.calls.map(([to]) => to)).toEqual(['all', HUB, null])
   })
 
@@ -69,7 +69,7 @@ describe('the strip in All', () => {
     await bootAll(laptop, studio)
     await settle()
     expect(strip()).not.toBeNull()
-    expect(document.querySelector('[inert]')).toBeNull()
+    expect(document.querySelector('[inert]:not(#askMeasure)')).toBeNull()
     const event = new KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true })
     document.dispatchEvent(event)
     await settle()
@@ -163,7 +163,7 @@ describe('the strip in All', () => {
       expect(word()).toBe('')
       expect(choice('all')?.disabled).toBe(false)
       expect(choice('all')?.hasAttribute('title')).toBe(false)
-      expect(document.querySelector('[inert]')).toBeNull()
+      expect(document.querySelector('[inert]:not(#askMeasure)')).toBeNull()
     })
 
     it('says offline since 9:42, as in All', async () => {
@@ -218,7 +218,7 @@ describe('the strip in All', () => {
       await settle()
       expect(strip()?.querySelector('.hub-strip-note')?.textContent).toBe('shared with you, garden')
       expect(choice('all')?.disabled).toBe(true)
-      expect(document.querySelector('[inert]')).toBeNull()
+      expect(document.querySelector('[inert]:not(#askMeasure)')).toBeNull()
     })
 
     it('draws no strip once studio has refused this Mac', async () => {
@@ -340,7 +340,9 @@ describe('the strip’s place on the page (style.css, which jsdom does not lay o
     expect(rule('body.hub-strip-bar')).toMatch(/--hub-strip-h: 36px;/)
     // release 2: the rail of marks scrolls inside the fixed rail and is no longer placed from the top (F17)
     // release 5 (S9): the session page is in flow, not sticky
-    for (const selector of ['#topbar', '.sidebar-shell', '.inspector-resizer', '.nrow-card', '.guide-sheet']) {
+    // release 6: the inspector's resizer is gone (L15), and the ask in front sits in row 1, never placed from the
+    // window's top (L2)
+    for (const selector of ['#topbar', '.sidebar-shell', '.guide-sheet']) {
       // every rule for it, at the top level, that places it from the top of the window
       const placing: string[] = []
       for (let at = css.indexOf(`\n${selector} {`); at >= 0; at = css.indexOf(`\n${selector} {`, at + 1)) {
@@ -354,18 +356,20 @@ describe('the strip’s place on the page (style.css, which jsdom does not lay o
 
   it('moves a nested full-window rule of those selectors down too (inside @media and @container)', () => {
     // release 5 (S9): the session page is in flow, not sticky
-    const listed = /(?:^|\s)(?:#topbar|\.sidebar-shell|\.inspector-resizer|\.nrow-card|\.guide-sheet)$/
+    const listed = /(?:^|\s)(?:#topbar|\.sidebar-shell|\.nrow-card|\.guide-sheet)$/
     const fromTheTop: string[] = []
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const name = selector!.replace(/\s+/g, ' ').trim()
       if (!name.split(',').some((part) => listed.test(part.trim()))) continue
       // placed from the window's top edge: inset or top of 0
       if (!/(?:^|[\s;])(?:inset|top):\s*0(?:px)?[\s;]/.test(body!)) continue
+      // release 6 (L2): the ask in front is placed inside row 1 (position: absolute), not from the window's top
+      if (/position:\s*absolute/.test(body!)) continue
       fromTheTop.push(name)
       expect(body, name).toMatch(/var\(--hub-strip-h/)
     }
-    // the narrow window's open card and guide sheet, at least
-    expect(fromTheTop).toEqual(expect.arrayContaining(['#needsYouList .nrow-card', '.guide-sheet']))
+    // the guide sheet, at least (release 6: the ask in front is in row 1 at every width, L2)
+    expect(fromTheTop).toEqual(expect.arrayContaining(['.guide-sheet']))
   })
 })
 

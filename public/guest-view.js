@@ -2,17 +2,19 @@
 // their asks, and nothing else (GUEST_ROUTES in src/viewer-remote.ts). This is the one place
 // the page follows that: the controls the hub would refuse are hidden by one style rule while
 // the page is a guest's, and a write the hub would refuse is never sent, whatever asked for it
-// (a key, a staged dismiss).
+// (a key or a press).
 
 /** Controls that make a write the hub refuses a guest, or open a file it does not serve one. */
 export const GUEST_HIDDEN = [
   // an ask's Resolve, Dismiss and Acknowledge; its pin and snoozes, in its menu and the panel
   '[data-press-control="resolve"]', '[data-press-control="dismiss"]', '[data-press-control="acknowledge"]',
   '[data-press-control="pin"]', '[data-press-control^="snooze:"]', '[data-ask-action="snooze"]', '[data-ask-action="pin"]',
+  // "I'll take a while" (release 6, V2): the menu and each choice
+  '.wait-menu', '[data-press-control^="wait:"]',
   // a menu holding nothing but those
   '.disposition-menu[data-dispositions="set-aside"]',
-  // the line's ✕ and a set-aside ask's way back (the one-tap star is an answer, and stays)
-  '.nrow-dismiss', '.nrow-wake',
+  // a set-aside ask's way back
+  '.nrow-wake',
   // taking back "I've done my part"
   '.handled-btn.undo-btn',
   // closing and reopening a project, archiving a plan and bringing one back

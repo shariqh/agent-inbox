@@ -19,7 +19,7 @@ function press(key: string, extra: KeyboardEventInit = {}) {
 
 it('reveals explicit Tab targets only in their scrolling owner and leaves passive restoration alone', async () => {
   db = freshDb()
-  // a live session: Show on Agents › is offered only where a session card can open the ask (lanes design §6)
+  // a live session: Show on Agents is offered only where a session card can open the ask (lanes design §6)
   upsertActivity(db, { project: 'alpha', stream: 'main', agent: 'copilot', session: 'live', doing: 'Releasing', idle: false })
   const id = insertItem(db, {
     project: 'alpha', stream: 'main', agent: 'copilot', kind: 'question', session: 'live',
@@ -49,26 +49,16 @@ it('reveals explicit Tab targets only in their scrolling owner and leaves passiv
   vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 375, 700))
   const send = buttonLabelled('Send', card)!
   const context = card.querySelector<HTMLTextAreaElement>('.reply-context-input')!
-  const more = [...card.querySelectorAll<HTMLElement>('summary')]
-    .find((summary) => summary.textContent === 'More')!
-  // #217: a Copilot ask also offers "I'll take a while" below More.
-  const wait = [...card.querySelectorAll<HTMLElement>('summary')]
-    .find((summary) => summary.textContent === 'I’ll take a while')!
-  const resolve = buttonLabelled('Resolve', card)!
-  const dismiss = buttonLabelled('Dismiss', card)!
-  const note = buttonLabelled('Note', card)!
-  const close = card.querySelector<HTMLButtonElement>('.nrow-card-close')!
-  // #454 A.2: the head's Show on Agents ›, before its close
-  const show = card.querySelector<HTMLButtonElement>('.nrow-show-agents')!
-  for (const [target, top, height] of [
-    [send, 642.5, 44], [context, 696.5, 49], [more, 761.5, 44], [wait, 813.5, 44],
-    [resolve, 865.5, 44], [dismiss, 865.5, 44], [note, 865.5, 44],
-  ] as const) {
+  // release 6 (L14): the card's foot holds Details and More (Resolve, Dismiss, Add a note, the wait and Show on
+  // Agents are inside More); nothing sits in a head
+  const details = card.querySelector<HTMLButtonElement>('.ask-foot > .ask-details')!
+  const more = card.querySelector<HTMLElement>('.ask-foot > .ask-more > summary')!
+  for (const [target, top, height] of [[send, 642.5, 44], [context, 696.5, 49]] as const) {
     vi.spyOn(target, 'getBoundingClientRect')
       .mockImplementation(() => new DOMRect(14, top - footer.scrollTop, 100, height))
   }
-  vi.spyOn(close, 'getBoundingClientRect').mockReturnValue(new DOMRect(317, 12, 44, 44))
-  vi.spyOn(show, 'getBoundingClientRect').mockReturnValue(new DOMRect(14, 40, 120, 30))
+  vi.spyOn(details, 'getBoundingClientRect').mockReturnValue(new DOMRect(14, 660, 120, 30))
+  vi.spyOn(more, 'getBoundingClientRect').mockReturnValue(new DOMRect(150, 660, 120, 30))
   const tabTo = (target: HTMLElement, shiftKey = false) => {
     const focus = vi.spyOn(target, 'focus')
     expect(press('Tab', { shiftKey }).defaultPrevented).toBe(true)
@@ -82,8 +72,8 @@ it('reveals explicit Tab targets only in their scrolling owner and leaves passiv
     focus.mockRestore()
   }
   send.focus({ preventScroll: true })
-  for (const target of [context, more, wait, resolve, dismiss, note, show, close]) tabTo(target)
-  for (const target of [show, note, dismiss, resolve, wait, more, context, send]) tabTo(target, true)
+  for (const target of [context, details, more]) tabTo(target)
+  for (const target of [details, context, send]) tabTo(target, true)
 
   expect(footer.scrollTop).toBeGreaterThan(0)
   footer.scrollTop = 100

@@ -136,16 +136,19 @@ describe('Needs-you roving tab stop', () => {
 
     const titles = (selector: string) => [...document.querySelectorAll(`${selector} .nrow-title`)]
       .map((title) => title.textContent)
-    const select = document.querySelector<HTMLSelectElement>('#needsYouList .queue-sort select')!
+    // release 6 (L11): the Priority menu's Order radios
+    const choose = (value: string) => {
+      const radio = document.querySelector<HTMLInputElement>(`#priorityPanel input[name="queueOrder"][value="${value}"]`)!
+      radio.checked = true
+      radio.dispatchEvent(new Event('change', { bubbles: true }))
+    }
 
-    select.value = 'newest'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+    choose('newest')
     await settle()
     expect(titles('.snoozed-fold')).toEqual(['Snoozed row new', 'Snoozed item old'])
     expect(titles('.stale-fold:not(.snoozed-fold)')).toEqual(['Stale new', 'Stale old'])
 
-    select.value = 'oldest'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+    choose('oldest')
     await settle()
     expect(titles('.snoozed-fold')).toEqual(['Snoozed item old', 'Snoozed row new'])
     expect(titles('.stale-fold:not(.snoozed-fold)')).toEqual(['Stale old', 'Stale new'])

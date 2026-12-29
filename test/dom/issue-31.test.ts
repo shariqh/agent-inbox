@@ -28,7 +28,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem, replyItem } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, collapseRow, expectConsoleError, freshDb, pollTick,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, pollTick,
   row, rowTitles, searchFor, settle, showInbox, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -78,7 +78,6 @@ describe('31.1 · an accepted "Change answer" must show the surface it staged a 
     await settle()
 
     type(answerInput(id), '')      // the human abandons the change
-    await collapseRow(id)          // nothing is suspending the poll now
 
     advanceClock()
     insertItem(d, { ...AGENT, kind: 'question', title: 'SECOND question' })
@@ -87,102 +86,6 @@ describe('31.1 · an accepted "Change answer" must show the surface it staged a 
     expect(rowTitles()).toContain('SECOND question')
   })
 
-  it('recovers a failed collapsed-row star, retries its exact intent, and opens the correct correction surface', async () => {
-    // A failed staged choice now becomes an exact-intent recovery, not a stale
-    // "Sent / Undo" control. Follow the supported recovery → retry → correction
-    // path, while a real unrelated draft (not mere expansion) holds the poll gate.
-    const d = open()
-    const starred = insertItem(d, {
-      ...AGENT, kind: 'question', title: 'deploy now?', detail: 'the canary is green',
-      options: [{ label: 'Deploy', recommended: true }, { label: 'Hold' }],
-    })
-    advanceClock()
-    const other = insertItem(d, { ...AGENT, kind: 'question', title: 'other question' })
-    const bridge = await bootApp(d)
-    await showInbox()
-    click(row(other))
-    await settle()
-    type(answerInput(other), 'Keep this unrelated answer.')
-
-    click(row(starred)!.querySelector('.star-btn'))
-    await settle()
-    expect(buttonLabelled('Undo', row(starred)!), 'the ★ should stage with an undo window').toBeTruthy()
-    expect(row(starred)?.querySelector('.nrow-card')).toBeNull()
-
-    bridge.failPostsWith(500)
-    expectConsoleError(new RegExp(`POST /api/items/${starred}/reply failed: HTTP 500`))
-    await vi.advanceTimersByTimeAsync(5000)
-    await settle()
-    bridge.failPostsWith(null)
-
-    const recovery = document.querySelector<HTMLDetailsElement>('.stale-drafts-fold')!
-    expect(recovery?.open).toBe(true)
-    expect(recovery?.textContent).toContain('deploy now?')
-    expect(recovery?.textContent).toContain('answer: Deploy')
-    expect(buttonLabelled('Undo', row(starred)!)).toBeNull()
-    expect(getItem(d, starred)?.reply).toBeNull()
-    expect(answerInput(other)?.value).toBe('Keep this unrelated answer.')
-    const failed = bridge.posts.filter((post) => post.url === `/api/items/${starred}/reply`)
-    expect(failed).toHaveLength(1)
-    const failedBody = JSON.parse(String(failed[0]!.init?.body))
-    expect(failedBody).toMatchObject({ text: 'Deploy', kind: 'answer' })
-
-    click(buttonLabelled('Retry', recovery))
-    await settle()
-    const retried = bridge.posts.filter((post) => post.url === `/api/items/${starred}/reply`)
-    expect(retried).toHaveLength(2)
-    // the exact intent, now also expecting the unanswered question its line showed (#321)
-    expect(JSON.parse(String(retried[1]!.init?.body))).toEqual({
-      ...failedBody,
-      expect_answer: { replied_at: null, reply_source: null, reply_kind: null, reply: null },
-    })
-    expect(getItem(d, starred)?.reply).toBe('Deploy')
-    expect(getItem(d, other)?.reply).toBeNull()
-    expect(document.querySelector('.stale-drafts-fold')).toBeNull()
-    expect(answerInput(other)?.value).toBe('Keep this unrelated answer.')
-
-    click(row(starred))
-    await settle()
-    expect(row(starred)?.dataset.open).toBe('1')
-    expect(row(starred)?.querySelector('.reply-block')?.textContent).toContain('Deploy')
-    click(buttonLabelled('Change answer', row(starred)!))
-    await settle()
-
-    expect(answerInput(starred), 'the recovered answer must remain reviewable and editable').toBeTruthy()
-    expect(answerInput(starred)?.value).toBe('Deploy')
-    click(row(other))
-    await settle()
-    expect(answerInput(other)?.value).toBe('Keep this unrelated answer.')
-    click(row(starred))
-    await settle()
-    expect(answerInput(starred)?.value).toBe('Deploy')
-    expect(bridge.posts.some((post) => post.url === `/api/items/${other}/reply`)).toBe(false)
-  })
-
-  // The working-network path likewise retires the staged affordance on its send.
-  it('a staged ★ that lands repaints itself away, even with another card expanded', async () => {
-    const d = open()
-    const starred = insertItem(d, {
-      // `detail` is load-bearing: rowStarOption refuses a row with no secondary line
-      ...AGENT, kind: 'question', title: 'deploy now?', detail: 'the canary is green',
-      options: [{ label: 'Deploy', recommended: true }, { label: 'Hold' }],
-    })
-    advanceClock()
-    const other = insertItem(d, { ...AGENT, kind: 'question', title: 'other question' })
-    await bootApp(d)
-
-    click(row(other))
-    await settle()
-    click(row(starred)!.querySelector('.star-btn'))
-    await settle()
-    expect(buttonLabelled('Undo', row(starred)!)).toBeTruthy()
-
-    await vi.advanceTimersByTimeAsync(5000) // REPLY_DELAY_MS — the staged reply sends
-    await settle()
-
-    expect(buttonLabelled('Undo', row(starred)!), 'a sent reply must stop offering an Undo it cannot honour').toBeNull()
-    expect(row(starred)?.className, 'and the row must say it is answered').toContain('answered')
-  })
 })
 
 // ── 31.2 ────────────────────────────────────────────────────────────────────

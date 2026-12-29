@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, replyItem, resolveItem, upsertActivity } from '../../src/store.js'
-import { advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, pollTick, row, rows, settle, setViewport, useDomTest } from './harness.js'
+import { advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, pollTick, queueLines, row, rows, settle, setViewport, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -86,7 +86,8 @@ describe('the ask in front leaves: the next one takes its place (wide)', () => {
     await bootApp(db)
     replyItem(db, ids[2]!, 'Yes')
     await pollTick()
-    expect(rows().map((el) => el.dataset.cardId), 'the answered row keeps its place').toEqual(ids)
+    // release 6 (L6): the answered ask waits under With the agent; the queue keeps the rest in order
+    expect(queueLines().map((el) => el.dataset.cardId)).toEqual([ids[0], ids[1], ids[3], ids[4]])
     click(row(ids[1]!))
     await settle()
     resolveItem(db, ids[1]!)
@@ -304,11 +305,11 @@ describe('the window stays put', () => {
     sendIn(ids[2]!).focus()
     // jsdom has no layout for the open row's own repair of the frames above to measure
     win.page.y = 1430
-    // the last waiting ask leaves: nothing comes forward, and focus goes to the row in its place
+    // the last waiting ask leaves: nothing comes forward (release 6: the answered asks wait in the closed With the
+    // agent fold, so no line takes its place)
     resolveItem(db, ids[2]!)
     await pollTick()
     expect(openIds()).toEqual([])
-    expect(document.activeElement).toBe(row(ids[1]!))
     expect(win.page.y).toBe(1430)
     // the agent's next ask arrives and comes forward in a frame that removed the focused row
     const [next] = asks(db, 1)
@@ -377,21 +378,6 @@ describe('what holds as before', () => {
     expect(openIds()).toEqual([ids[2]])
     expect(selectedIds()).toEqual([ids[2]])
     expect(win.scrollTo).not.toHaveBeenCalled()
-  })
-
-  it('an ask the person closed does not come back, and none comes forward when it leaves', async () => {
-    db = freshDb()
-    const ids = asks(db, 5)
-    await bootApp(db)
-    click(row(ids[2]!))
-    await settle()
-    click(row(ids[2]!)!.querySelector('.nrow-card-close'))
-    await settle()
-    expect(openIds()).toEqual([])
-    resolveItem(db, ids[2]!)
-    await pollTick()
-    expect(openIds()).toEqual([])
-    expect(front()).toBe(false)
   })
 
   it('while focus rests in the lanes, the next ask takes the place and focus stays there', async () => {

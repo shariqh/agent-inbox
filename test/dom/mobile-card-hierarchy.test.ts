@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, upsertBoard } from '../../src/store.js'
 import {
-  bootApp, click, freshDb, row, rows, setViewport, settle, useDomTest,
-} from './harness.js'
+  bootApp, click, freshDb, row, rows, setViewport, settle, useDomTest, frontId } from './harness.js'
 
 useDomTest()
 
@@ -33,16 +32,16 @@ describe('mobile expanded action hierarchy', () => {
     await settle()
 
     const card = row(id)?.querySelector('.nrow-card')
-    expect(card?.children[0]?.classList.contains('nrow-card-head')).toBe(true)
-    expect(card?.children[1]?.classList.contains('nrow-card-scroll')).toBe(true)
-    expect(card?.children[2]?.classList.contains('nrow-card-compose')).toBe(true)
+    // release 6: the head is the meta line and the title (the table's `.nrow-card-head` -> `.ask-meta`)
+    expect(card?.children[0]?.classList.contains('ask-meta')).toBe(true)
+    expect(card?.children[1]?.classList.contains('ask-title')).toBe(true)
+    expect(card?.children[2]?.classList.contains('nrow-card-scroll')).toBe(true)
+    expect(card?.children[3]?.classList.contains('nrow-card-compose')).toBe(true)
     expect(card?.querySelector('.nrow-card-scroll > .card')).not.toBeNull()
     expect(card?.querySelector('.nrow-card-compose > .options')).not.toBeNull()
 
-    click(card?.querySelector('button[aria-label="Close action"]'))
-    await settle()
-    expect(row(id)?.querySelector('.nrow-card')).toBeNull()
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('false')
+    // release 6 (L9): nothing closes the ask in front
+    expect(frontId()).toBe(id)
   })
 
   it('uses the same action footer hierarchy for a blocked plan row', async () => {

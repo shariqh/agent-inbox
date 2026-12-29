@@ -78,16 +78,14 @@ function seed(d: Database.Database) {
 }
 
 describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
-  it('hides Resolve, Dismiss, the ✕, snooze, pin and file links on an ask, and keeps every way to answer, the star too', async () => {
+  it('hides Resolve, Dismiss, the ✕, snooze, pin and file links on an ask, and keeps every way to answer', async () => {
     db = freshDb()
     const { question } = seed(db)
     await boot(db, ['garden'])
     const line = row(question)
     expect(line).not.toBeNull()
-    const star = line?.querySelector('.star-btn')
-    const cross = line?.querySelector('.nrow-dismiss')
-    expect(star).toBeTruthy()
-    expect(cross).toBeTruthy()
+    // release 6 (U10): the line has no ✕ for anyone
+    expect(line?.querySelector('.nrow-dismiss')).toBeNull()
     click(line)
     await settle()
     const card = document.querySelector('.nrow-card') as HTMLElement
@@ -98,28 +96,12 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
       expect(el, `${selector} is drawn`).toBeTruthy()
       expect(styledAway(el as Element), `${selector} is hidden`).toBe(true)
     }
-    expect(styledAway(star as Element)).toBe(false)
-    expect(styledAway(cross as Element)).toBe(true)
     for (const selector of ['.opt-pill', '.reply-input', '[data-press-control="send"]', '[data-note-item]',
       '[data-press-control="clarify"]', '[data-press-control="decline"]']) {
       const el = card.querySelector(selector)
       expect(el, `${selector} is drawn`).toBeTruthy()
       expect(styledAway(el as Element), `${selector} stays`).toBe(false)
     }
-  })
-
-  it('lets the star answer with the recommended option: the hub takes that reply from a guest', async () => {
-    db = freshDb()
-    const { question } = seed(db)
-    const requests = await boot(db, ['garden'])
-    const star = row(question)?.querySelector('.star-btn')
-    expect(star).toBeTruthy()
-    expect(styledAway(star as Element)).toBe(false)
-    click(star)
-    await vi.advanceTimersByTimeAsync(5000)
-    await settle()
-    expect(requests.filter((r) => r.method === 'POST').map((r) => r.url)).toEqual([`/api/items/${question}/reply`])
-    expect(getItem(db, question)?.reply).toBe('Front bed')
   })
 
   it('hides a hand-off\'s Acknowledge and its set-aside menu, a snoozed ask\'s wake, and the rail\'s Archive', async () => {
@@ -133,17 +115,43 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
     await settle()
     const card = document.querySelector('.nrow-card') as HTMLElement
     const ack = card.querySelector('[data-press-control="acknowledge"]')
-    const menu = card.querySelector('.disposition-menu')
     expect(ack).toBeTruthy()
-    expect(menu).toBeTruthy()
     expect(styledAway(ack as Element)).toBe(true)
-    expect(styledAway(menu as Element)).toBe(true)
-    for (const fold of document.querySelectorAll('#needsYouList details')) (fold as HTMLDetailsElement).open = true
+    click(card.querySelector('.ask-more > summary')); await settle()
+    const more = card.querySelector('.ask-foot > details.ask-more')
+    expect(more).toBeTruthy()
+    expect(styledAway(more as Element)).toBe(false)
+    const note = card.querySelector('.ask-more [data-note-item]')
+    expect(note).toBeTruthy()
+    expect(styledAway(note as Element)).toBe(false)
+    for (const hidden of card.querySelectorAll('.ask-more [data-press-control^="snooze:"], .ask-more [data-press-control="pin"], .ask-more .wait-menu')) {
+      expect(styledAway(hidden), hidden.textContent ?? '').toBe(true)
+    }
+    // release 6 (L8): a snoozed ask's way back is on its card, opened from its footer line
+    for (const fold of document.querySelectorAll('#needsYouList details[data-deferred-fold]')) (fold as HTMLDetailsElement).open = true
     await settle()
-    const wake = row(later)?.querySelector('.nrow-wake')
+    click(row(later)); await settle()
+    const wake = row(later)?.querySelector('.nrow-card .nrow-wake')
     expect(wake).toBeTruthy()
     expect(styledAway(wake as Element)).toBe(true)
   })
+
+  for (const [who, scope] of [['a guest', ['garden']], ['the owner’s own paired Mac', undefined]] as const) {
+    it(`${scope ? 'hides' : 'draws'} "I’ll take a while" in More for ${who} (release 6, V2)`, async () => {
+      db = freshDb()
+      const id = insertItem(db, { project: 'garden', stream: '', agent: 'copilot', kind: 'question', title: 'Which rake?',
+        action_owner: 'decision', options: [{ label: 'Steel' }, { label: 'Bamboo' }] })
+      await boot(db, scope ? [...scope] : undefined)
+      expect(row(id), 'the ask has a line').not.toBeNull()
+      click(row(id))
+      await settle()
+      const card = row(id)!.querySelector('.nrow-card') as HTMLElement
+      click(card.querySelector('.ask-more > summary')); await settle()
+      const wait = card.querySelector('.ask-more .wait-menu')
+      expect(wait, 'the wait menu is in More').toBeTruthy()
+      expect(styledAway(wait as Element)).toBe(Boolean(scope))
+    })
+  }
 
   it('hides the session message box and Message, and the panel\'s snooze and pin', async () => {
     db = freshDb()
@@ -239,7 +247,7 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
     await boot(db, undefined)
     click(row(question))
     await settle()
-    for (const selector of ['[data-press-control="resolve"]', '[data-press-control="dismiss"]', '.star-btn', '.nrow-dismiss', '[data-link-kind="file"]']) {
+    for (const selector of ['[data-press-control="resolve"]', '[data-press-control="dismiss"]', '[data-link-kind="file"]']) {
       const el = document.querySelector(selector)
       expect(el, `${selector} is drawn`).toBeTruthy()
       expect(styledAway(el as Element), `${selector} shows`).toBe(false)
@@ -337,11 +345,12 @@ describe('the friend\'s page names whose each thing is (task 4.1)', () => {
     const ask = insertItem(db, { project: 'garden', ...A, kind: 'question', title: 'Approve the prices?', action_owner: 'approval',
       options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }] })
     await boot(db, ['garden'])
-    expect(row(ask)?.querySelector('.nrow-who')?.textContent).toBe('the owner · Claude Code')
     expect(row(ask)?.querySelector('.star-btn')).toBeNull()
     click(row(ask))
     await settle()
     const card = row(ask)!
+    // release 6 (L6): whose ask it is is said on its card (Details), no longer on its line
+    expect(card.querySelector('.nrow-card .card-who')?.textContent).toBe('the owner · Claude Code')
     expect(card.querySelector('.option button, .opt-pill, .reply-input')).toBeNull()
     expect(card.querySelector('.not-yours')?.textContent).toContain('Waiting for the owner to approve')
   })
@@ -411,7 +420,10 @@ describe('the friend\'s page counts the friend\'s asks (task 4.3)', () => {
     await pollTick()
     await settle()
     expect(badgeCount()).toBe(2)
-    expect(row(ownersOk)?.querySelector('.nrow-who')?.textContent).toBe('the owner · Claude Code')
+    // release 6 (L6): whose ask it is is said on its card (Details), no longer on its line
+    click(row(ownersOk))
+    await settle()
+    expect(row(ownersOk)?.querySelector('.nrow-card .card-who')?.textContent).toBe('the owner · Claude Code')
     friend.agents = ['garden']
     await pollTick()
     await settle()
@@ -424,7 +436,7 @@ describe('the friend\'s page counts the friend\'s asks (task 4.3)', () => {
     await pollTick()
     await settle()
     await settle()
-    expect(row(ownersOk)?.querySelector('.nrow-who')?.textContent).toBe('Sam · Claude Code')
+    expect(row(ownersOk)?.querySelector('.nrow-card .card-who')?.textContent).toBe('Sam · Claude Code')
   })
 
   it('with its agents on, counts its own person\'s asks only', async () => {

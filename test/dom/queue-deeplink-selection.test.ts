@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listItems, snoozeItem } from '../../src/store.js'
 import {
-  advanceClock, bootApp, click, collapseRow, freshDb, navigateToHash, pollTick, row, settle, showInbox, useDomTest,
+  advanceClock, bootApp, click, freshDb, frontId, navigateToHash, pollTick, row, settle, showInbox, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -34,7 +34,6 @@ describe('Needs-you deep-link selection ownership', () => {
 
     click(row(first))
     await settle()
-    await collapseRow(first)
     expect(row(first)?.classList.contains('selected')).toBe(true)
 
     navigateToHash(`#item/${linked}`)
@@ -52,6 +51,11 @@ describe('Needs-you deep-link selection ownership', () => {
     await settle()
     await pollTick()
     expect(row(stale)?.closest<HTMLDetailsElement>('.stale-fold')?.open).toBe(true)
+    // release 6 (L8): the stale fold is a footer line that comes forward
+    expect(row(stale)!.closest('.queue-footer')).not.toBeNull()
+    expect(row(stale)!.getAttribute('role')).toBe('button')
+    expect(frontId()).toBe(stale)
+    expect(row(stale)!.querySelector('.nrow-card .ask-pos')!.textContent).toBe('stale — decide later')
     expect(row(stale)?.classList.contains('selected')).toBe(true)
     expect(row(stale)?.tabIndex).toBe(0)
 

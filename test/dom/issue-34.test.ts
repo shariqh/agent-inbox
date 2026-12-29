@@ -15,7 +15,6 @@ import {
   bootApp,
   buttonLabelled,
   click,
-  collapseRow,
   freshDb,
   pollTick,
   row,
@@ -97,9 +96,11 @@ describe('issue #34 · correcting a chat-recorded answer', () => {
     await bootApp(d)
     await showInbox()
 
+    // release 6 (L6): the answered ask waits under With the agent
+    click(document.querySelector('details[data-deferred-fold="with-agent"] > summary'))
+    await settle()
     click(row(id))
     await settle()
-    await collapseRow(id)
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: '2', bubbles: true }))
     await settle()
 

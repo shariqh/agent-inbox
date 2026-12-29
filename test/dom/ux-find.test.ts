@@ -560,7 +560,7 @@ describe('A9 · unread notes', () => {
     await findFor('staging')
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
-    click(document.querySelector('#needsYouList .notes-chip'))
+    click(document.querySelector('#needsYouList .queue-footer > .notes-chip'))
     await settle()
     expect(document.getElementById('find')!.hidden).toBe(false)
     expect(chip('notes')?.getAttribute('aria-pressed')).toBe('true')

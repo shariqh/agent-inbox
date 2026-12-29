@@ -81,10 +81,11 @@ describe('type', () => {
   })
 })
 
-type SmallKind = 'count' | 'count pill' | 'hint key' | 'mark'
+type SmallKind = 'count' | 'count pill' | 'hint key' | 'mark' | 'picture axis' | 'picture line'
 /**
  * The only rules whose text may be under 13 px (K19; design 5 "Below 13 only: the count, hint keys and count pills"), by what each holds.
  * Release 2 adds a fourth place (R19, the owner's answer): the rail mark that shows two characters, drawn at the count's size in its disc.
+ * Release 5 adds the live picture's small text (design 5: below 13 only the live picture's small text, 11 to 12.5): its axes and mark words at the count's size, its hover-card lines at 12 px.
  */
 const SMALL_TYPE: Record<string, SmallKind> = {
   '.board-table .row-num': 'count',
@@ -104,8 +105,15 @@ const SMALL_TYPE: Record<string, SmallKind> = {
   '.key-hint': 'hint key',
   // release 4: every key cap in the launcher (the field's esc, the foot's, a row's and a tile's) is this one rule
   '.launcher kbd': 'hint key',
+  // release 5: the live picture's helper count, axes and mark words at the count's size, the hover card's lines at 12 px
+  '.tl-helpers': 'count',
+  '.tl-ticks': 'picture axis',
+  '.tl-mark-words': 'picture axis',
+  '.stat-axis': 'picture axis',
+  '.tl-hover-line': 'picture line',
+  '.tl-hover-meta': 'picture line',
 }
-const SMALL_SIZE: Record<SmallKind, string> = { count: 'var(--fs-count)', 'count pill': 'var(--fs-small)', 'hint key': 'var(--fs-small)', mark: 'var(--fs-count)' }
+const SMALL_SIZE: Record<SmallKind, string> = { count: 'var(--fs-count)', 'count pill': 'var(--fs-small)', 'hint key': 'var(--fs-small)', mark: 'var(--fs-count)', 'picture axis': 'var(--fs-count)', 'picture line': 'var(--fs-small)' }
 
 describe('small type (K19)', () => {
   it('sizeOf reads the size a rule ends on', () => {

@@ -574,6 +574,7 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/badge.test.ts`: `#boards`
+- `test/home-ask-css.test.ts`: `.row-panel`
 - `test/hub-view.test.ts`: `#boards`
 - `test/look-controls.test.ts`: `#boards`, `.row-panel`
 - `test/look-corners.test.ts`: `#boards`

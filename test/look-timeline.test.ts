@@ -41,6 +41,30 @@ describe('a mark on the now line (C106 item 3)', () => {
 
   it('places a mark in the plot column of its row, so the track holds only what the readbacks measure', () => {
     expectRule('.tl-mark', ['position: absolute;', 'grid-column: 2;', 'grid-row: 1;'])
+    expectRule('.tl-mark-words', ['position: absolute;', 'grid-column: 2;', 'grid-row: 1;'])
     expect(css).not.toMatch(/\.tl-track:has\(\.tl-mark/)
+  })
+})
+
+describe("the answered ask's line and words (proof findings A and B)", () => {
+  it('draws the words beside the line, above it in the gap, never on its 1 px box', () => {
+    expectRule('.tl-mark-words', ['top: 4px;', 'margin-left: var(--sp-2);'])
+    expect(pxOf('.tl-mark[data-mark="answer"]', 'top') - 13).toBe(4)
+    expect(rule(flat, '.tl-mark:hover .tl-mark-words')).toBe('')
+    expectRule('.tl-mark:hover + .tl-mark-words, .tl-mark-words:hover', ['color: var(--app-muted);'])
+  })
+
+})
+    const agents = reach(pxOf('.tl-mark[data-mark="answer"][data-place="under"]', 'top'))
+    const agentsTrack = pxOf('.tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track', 'height')
+    expect(agents.below).toBeLessThanOrEqual(agentsTrack)
+    expect(agents.above).toBeGreaterThanOrEqual(pxOf('.tl-pill', 'top') + pxOf('.tl-pill', 'height'))
+    const session = reach(pxOf('.tl[data-view="session"] .tl-mark[data-mark="answer"][data-place="under"]', 'top'))
+    const sessionTrack = pxOf('.tl[data-view="session"] .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track', 'height')
+    expect(session.below).toBeLessThanOrEqual(sessionTrack)
+    expect(session.above).toBeGreaterThanOrEqual(pxOf('.tl[data-view="session"] .tl-pill', 'top') + pxOf('.tl-pill', 'height'))
+    // design: a lane with an answer under its pill is 6 px taller, as one with a rail is
+    expect(agentsTrack - pxOf('.tl-track', 'height')).toBe(6)
+    expect(sessionTrack - pxOf('.tl[data-view="session"] .tl-track', 'height')).toBe(6)
   })
 })

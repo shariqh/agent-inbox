@@ -279,19 +279,34 @@ describe('the parts the width decides, and the rest of the hover (release 5, L-C
     expect([host.querySelector('.tl-live'), live.style.paddingLeft]).toEqual([live, '0%'])
   })
 
-  it("gives an answer its words only while the gap leaves 22 px to spare", () => {
+  it("gives an answer in the gap its words beside its line only while the gap leaves 22 px to spare", () => {
     const answered = { id: 'q2', kind: 'question', title: 'Water the pears?', session: 'g1', agent: 'claude-code', created_at: iso('14:35'), status: 'resolved', reply: 'Yes', replied_at: iso('14:45') }
-    paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [answered], spans: [sp('g1', '14:34', '14:59')] }), deps)
+    paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [answered], spans: [sp('g1', '14:30', '14:36', '14:36'), sp('g1', '14:50', '14:59')] }), deps)
     const mark = host.querySelector<HTMLElement>('.tl-mark[data-mark="answer"]')!
-    const words = mark.querySelector<HTMLElement>('.tl-mark-words')!
+    // proof finding A: the words are no child of the 1 px line, they follow it in the row and start where it starts
+    expect(mark.children).toHaveLength(0)
+    const words = mark.nextElementSibling as HTMLElement
+    expect([words.className, words.dataset.for, words.style.left]).toEqual(['tl-mark-words', `answer@${at('14:45')}`, '16.667%'])
     expect([mark.dataset.from, mark.dataset.at, mark.dataset.place, mark.style.left, words.hidden, words.textContent])
-      .toEqual([String(at('14:35')), String(at('14:45')), 'under', '16.667%', false, 'asked you · 10m'])
+      .toEqual([String(at('14:35')), String(at('14:45')), 'gap', '16.667%', false, 'asked you · 10m'])
     width = 300
     for (const cb of resized) cb()
     expect([words.hidden, words.textContent]).toEqual([false, 'asked you'])
     width = 270
     for (const cb of resized) cb()
     expect(words.hidden).toBe(true)
+  })
+
+  it("opens the answer's card from its words too", () => {
+    const answered = { id: 'q2', kind: 'question', title: 'Water the pears?', session: 'g1', agent: 'claude-code', created_at: iso('14:35'), status: 'resolved', reply: 'Yes', replied_at: iso('14:45') }
+    paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [answered], spans: [sp('g1', '14:30', '14:36', '14:36'), sp('g1', '14:50', '14:59')] }), deps)
+    installTimelineHover(host, { avoid: () => 0, floor: () => 1000 })
+    const words = host.querySelector<HTMLElement>('.tl-mark-words')!
+    const event = new MouseEvent('pointerover', { bubbles: true })
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+    words.dispatchEvent(event)
+    const card = document.querySelector<HTMLElement>('.tl-hover')!
+    expect([card.hidden, card.querySelector('.tl-hover-kind')!.textContent, card.querySelector('.tl-hover-title')!.textContent]).toEqual([false, 'Answered', 'Water the pears?'])
   })
 
   it("shows a tail's own card and rings its pill", () => {

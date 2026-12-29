@@ -752,7 +752,7 @@ function buildHost(host, view) {
 // K6: a lane's parts are hidden from the reader; the role="img" description speaks for them.
 function buildRow(doc, view) {
   const row = make(doc, 'div', { class: 'tl-row' })
-  const parts = { row, pills: new Map(), rails: new Map(), marks: new Map(), live: null, wait: null }
+  const parts = { row, pills: new Map(), rails: new Map(), marks: new Map(), words: new Map(), live: null, wait: null }
   if (view === 'agents') {
     parts.who = make(doc, 'span', { class: 'tl-who', 'aria-hidden': 'true' }, row)
     parts.whoText = doc.createTextNode('')
@@ -825,9 +825,8 @@ function paintMark(doc, el, mark, model) {
   let node = el
   if (!node) {
     node = make(doc, 'span', { class: 'tl-mark', 'data-mark': mark.mark })
-    // LP Marks: a tick for a done note, a bubble for a message; an answer is drawn by its styles and has words.
-    if (mark.mark === 'answer') make(doc, 'span', { class: 'tl-mark-words' }, node).hidden = true
-    else {
+    // LP Marks: a tick for a done note, a bubble for a message; an answer is drawn by its styles, its words beside it.
+    if (mark.mark !== 'answer') {
       const svg = makeSvg(doc, '0 0 15 15', { fill: 'none', stroke: 'currentColor', 'stroke-width': mark.mark === 'done' ? '1.5' : '1.3' }, node)
       const path = doc.createElementNS(SVG_NS, 'path')
       path.setAttribute('d', mark.mark === 'done' ? TICK : BUBBLE)
@@ -846,6 +845,22 @@ function paintMark(doc, el, mark, model) {
   } else setStyle(node, 'left', pct(((at - model.startMs) / WINDOW_MS) * 100))
   return node
 }
+
+// An answer's words: their own node after the answer's 1 px line, from where it starts (proof finding A: inside the
+// line they had its colour for their ground and spilled out of its box).
+function paintWords(doc, el, mark, model) {
+  let node = el
+  if (!node) {
+    node = make(doc, 'span', { class: 'tl-mark-words' })
+    node.hidden = true
+  }
+  setAttr(node, 'data-for', markKey(mark))
+  const from = Math.min(Math.max(mark.from, model.startMs), model.endMs)
+  setStyle(node, 'left', pct(((from - model.startMs) / WINDOW_MS) * 100))
+  return node
+}
+
+const markKey = (mark) => `${mark.mark}@${mark.at}`
 
 // Patches one keyed group of a track: creates what is new, removes what left, keeps the rest (L1).
 function patchGroup(map, list, keyOf, paint) {
@@ -878,10 +893,15 @@ function paintRow(doc, parts, lane, model, state) {
   const slot = String(state.deps.slotOf(lane.project))
   const pills = patchGroup(parts.pills, lane.pills, (p) => p.key, (el, pill) => paintPill(doc, el, pill, model, slot, lane))
   const rails = patchGroup(parts.rails, lane.rails, (r) => r.ask, (el, rail) => paintRail(doc, el, rail, model))
-  const marks = patchGroup(parts.marks, lane.marks, (m) => `${m.mark}@${m.at}`, (el, mark) => paintMark(doc, el, mark, model))
+  const marks = patchGroup(parts.marks, lane.marks, markKey, (el, mark) => paintMark(doc, el, mark, model))
+  patchGroup(parts.words, lane.marks.filter((m) => m.mark === 'answer'), markKey, (el, mark) => paintWords(doc, el, mark, model))
   // C106 item 3: the track holds what the readbacks measure against its box; the marks sit in the row's plot column
   // beside it, so a mark on the now line reaches into the row's room past now and never widens the track.
   order(track, [...pills, ...rails])
+  const marked = marks.flatMap((node) => {
+    const words = parts.words.get(`${node.getAttribute('data-mark')}@${node.getAttribute('data-at')}`)
+    return words ? [node, words] : [node]
+  })
 
   // Design 5: the live line under the first working lane (Agents only).
   const wantLive = model.view === 'agents' && lane.live != null
@@ -909,7 +929,7 @@ function paintRow(doc, parts, lane, model, state) {
     setText(parts.waitText, lane.wait.text)
     setText(parts.waitSince, ` · ${lane.wait.since}`)
   }
-  order(row, [parts.who, track, ...marks, parts.live, parts.wait].filter(Boolean))
+  order(row, [parts.who, track, ...marked, parts.live, parts.wait].filter(Boolean))
 }
 
 function paintLog(doc, log, lane, model, state) {
@@ -971,8 +991,7 @@ function fit(state) {
     }
     for (const mark of lane.marks) {
       if (mark.mark !== 'answer') continue
-      const node = rowParts.marks.get(`${mark.mark}@${mark.at}`)
-      const wordsEl = node?.querySelector('.tl-mark-words')
+      const wordsEl = rowParts.words.get(markKey(mark))
       if (!wordsEl) continue
       const gap = pxOf(Math.max(0, Math.min(mark.at, model.endMs) - Math.min(Math.max(mark.from, model.startMs), model.endMs)))
       // LP Answered ask: the words show only when the gap leaves 22 px to spare after them and the two 7 px ends.
@@ -1124,7 +1143,7 @@ export function installTimelineHover(host, deps) {
 
   host.addEventListener('pointerover', (event) => {
     if (event.pointerType !== 'mouse') return
-    const target = event.target instanceof Element ? event.target.closest('.tl-tail, .tl-pill, .tl-rail, .tl-mark') : null
+    const target = event.target instanceof Element ? event.target.closest('.tl-tail, .tl-pill, .tl-rail, .tl-mark, .tl-mark-words') : null
     if (!target || !host.contains(target)) return
     if (target === hover.current) return
     const state = painted.get(host)
@@ -1135,6 +1154,7 @@ export function installTimelineHover(host, deps) {
     if (target.classList.contains('tl-tail')) ref = { kind: 'tail', key: pill?.getAttribute('data-span') ?? '' }
     else if (target.classList.contains('tl-pill')) ref = { kind: 'pill', key: target.getAttribute('data-span') ?? '' }
     else if (target.classList.contains('tl-rail')) ref = { kind: 'rail', key: target.getAttribute('data-ask') ?? '' }
+    else if (target.classList.contains('tl-mark-words')) ref = { kind: 'mark', key: target.getAttribute('data-for') ?? '' }
     else ref = { kind: 'mark', key: `${target.getAttribute('data-mark')}@${target.getAttribute('data-at')}` }
     const info = lane ? hoverCard(ref, lane, { nowMs: state.model.endMs, guest: state.guest, macLabel: state.macLabel }) : null
     hover.hide()

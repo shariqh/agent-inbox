@@ -2306,6 +2306,7 @@ body.home-one-line .home-timeline { max-width: 760px; margin-top: var(--sp-3); }
 /* the box is counted as 20 px for the live line (HOME_ROWS.live): 16 less 4 above plus 6 below; under an answer drawn under the bar it
    starts 1 px up, so it gives 2 px of the room below back (19 px) */
 .tl[data-view="home"] .tl-row:has(> .tl-mark[data-place="under"]) > .tl-live { margin-bottom: var(--sp-1); }
+.home-timeline .tl-head h3 { color: var(--app-muted); font-weight: 500; }
 .tl[data-view="home"] { --tl-name-w: 150px; }
 .tl[data-view="home"][data-all="true"] { --tl-name-w: 194px; }
 .tl[data-view="home"] .tl-who { line-height: 26px; }

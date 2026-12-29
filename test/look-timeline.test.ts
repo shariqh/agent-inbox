@@ -331,3 +331,10 @@ describe('Home\u2019s drawn heights are the heights the stage counts (H2, H3, H4
     expect(len('body.home-one-line .home-timeline', 'margin-top')).toBe(HOME_GAP.narrow)
   })
 })
+
+describe('Home\u2019s title (spec 4.1)', () => {
+  it('is ink2 at weight 500 on Home, where Agents keeps ink at 600', () => {
+    expectRule('.home-timeline .tl-head h3', ['color: var(--app-muted);', 'font-weight: 500;'])
+    expectRule('.tl-head h3', ['color: var(--app-text);', 'font-weight: 600;'])
+  })
+})

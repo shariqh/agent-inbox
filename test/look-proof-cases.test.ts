@@ -2051,6 +2051,21 @@ describe('look-home-ask.json', () => {
     expect(steps(BIG).filter((s) => s.do === 'press')).toHaveLength(4)
   })
 
+  it('pictures the card with keyboard focus on an answer and the context editor in, at both sizes', () => {
+    const card = '#needsYouList .nrow[data-open="1"] .nrow-card'
+    for (const size of [BIG, SMALL] as const) {
+      const list = steps(size)
+      const at = list.findIndex((s) => s.do === 'picture' && s.name === 'answer')
+      expect(list.slice(at - 3, at + 2), size).toEqual([
+        { do: 'key', key: 'Tab' },
+        { do: 'see', selector: `${card} .opt-pill:focus` },
+        { do: 'see', selector: `${card} .reply-context-row.shown` },
+        { do: 'picture', name: 'answer' },
+        { do: 'key', key: 'Space' },
+      ])
+    }
+  })
+
   it('moves the front ask with J, K and T, each time with focus on its title', () => {
     const list = steps(SMALL)
     const keys = list.filter((s) => s.do === 'key').map((s) => s.key)

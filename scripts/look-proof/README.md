@@ -380,7 +380,10 @@ footer fold opens, is 1440x900 only, since an open fold pushes the page down at 
 
 `writes` runs four times, each expecting 0: on load, before any key or press (a page that writes by
 itself fails here), after Enter on the card, after Space on an answer, and after a footer line brings
-the answered ask forward. Space on the first answer's focus opens Details and Escape closes it. At
+the answered ask forward. Tab puts focus on the first answer, which brings the context editor in (the
+step sees `.reply-context-row.shown`); the picture `answer`, at both sizes, shows the card that way: the
+card keeps its height (L2), the detail keeps three of its lines, or all of it when shorter, and the answer
+area scrolls for the rest. Space on the first answer's focus opens Details and Escape closes it. At
 1440x900 only, Shift-Tab goes back from the answer to the front line and to Priority, Priority opens,
 a press on the words of the Oldest choice (a real press on a label, which the browser blurs the radio
 for) leaves the panel open on the same choice, the panel is measured alone and Escape closes it with

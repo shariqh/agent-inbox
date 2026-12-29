@@ -37,7 +37,7 @@ import {
 import {
   USED_METHODS, aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts,
   contrastFailures, cvdColour, installRecorder, isHovered, markFailures, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
-  pressResult,
+  pressResult, takeWrites, timeWrites, writesProblems, fitProblems,
 } from './measure.mjs'
 import { readback } from './readback.mjs'
 import { createSeeder } from './seed.mjs'
@@ -63,6 +63,8 @@ const POLL_STEP_MS = 100
 const AFTER_PRESS_MS = 150
 // how long a wheel's scroll may take to settle before the step reads where it ended
 const SCROLL_SETTLE_MS = 1_000
+// the hub strip the app draws above a remote page (electron/hub-view.cjs HUB_STRIP_HEIGHT); the tool gives the page the whole window
+export const HUB_INSET = 36
 const ITEMS_TIMEOUT_MS = 10_000
 // how long studio's remote entry may take to answer through the proxy once its viewer is ready
 const HUB_READY_MS = 10_000
@@ -443,6 +445,10 @@ const textOf = (win, selector) => {
   return String(el.innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 const countOf = (win, selector) => win.document.querySelectorAll(selector).length
+const pageFit = (win) => {
+  const el = win.document.scrollingElement ?? win.document.documentElement
+  return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
+}
 // ruling C106, a boxed mark: the matches of `selector` the page draws (not under display: none, as the browser's own
 // checkVisibility says), and the width of each, to a tenth of a px
 const drawnOf = (win, selector) => [...win.document.querySelectorAll(selector)].filter((el) => typeof el.checkVisibility !== 'function' || el.checkVisibility())
@@ -793,6 +799,30 @@ export const STEPS = {
     const selector = fill(step.selector, ctx.refs)
     const count = await ctx.page.evaluate(countOf, selector)
     return { problems: count === step.equals ? [] : [`${count} match ${selector}, not ${step.equals}`], selector, count }
+  },
+  async writes(step, ctx) {
+    // hands over what the page sent since the last writes step, and starts the record again
+    const { writes, inputs } = await ctx.page.evaluate(takeWrites)
+    const timed = timeWrites(writes, inputs)
+    return { problems: writesProblems(timed, step.equals), count: timed.length, inputs: inputs.length, writes: timed }
+  },
+  async fit(_step, ctx) {
+    const { page, combo } = ctx
+    const inset = combo.view === 'this-mac' ? 0 : HUB_INSET
+    const read = async () => {
+      const r = await page.evaluate(pageFit)
+      return { problems: fitProblems({ ...r, inset }), ...r, inset }
+    }
+    if (inset === 0) return read()
+    // the app shows a remote page under its hub strip: the window is that much shorter, then given back whatever the read does
+    await page.size(combo.width, combo.height - inset)
+    try {
+      await page.evaluate(twoFrames)
+      return await read()
+    } finally {
+      await page.size(combo.width, combo.height)
+      await page.evaluate(twoFrames)
+    }
   },
   // the strip's items, count and "+N working" against the page's own routes (release 5, P2); a problem is not a
   // finding, so otherProblems reports it

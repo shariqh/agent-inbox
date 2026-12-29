@@ -12,7 +12,7 @@ import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.
 import { expandCase, loadCase } from '../scripts/look-proof/cases.mjs'
 import { armPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
 import {
-  STEPS, clipAndOverlap, confirmSeeded, emptyMeasure, emulateMedia, firstPaint, forcedTwin, hubVersion, outDirOf, pageReadyIn, pageSource, paletteReader,
+  HUB_INSET, STEPS, clipAndOverlap, confirmSeeded, emptyMeasure, emulateMedia, firstPaint, forcedTwin, hubVersion, outDirOf, pageReadyIn, pageSource, paletteReader,
   parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, surfacesCommand, unseenItems,
   type ComboResult,
 } from '../scripts/look-proof/proof.mjs'
@@ -607,6 +607,65 @@ describe('pressStep', () => {
   })
 })
 
+describe('STEPS writes and fit', () => {
+  const noHover = (page: unknown, combo?: unknown) => ({ page, combo, refs: {}, hovering: null }) as never
+
+  it('writes takes the record, times each write from its press, and passes the count it expects', async () => {
+    const f = fakePage({ takeWrites: () => ({
+      writes: [{ method: 'POST', path: '/api/items/k1/resolve', at: 6_200, keepalive: true }],
+      inputs: [{ at: 1_000, control: 'resolve' }],
+    }) })
+    expect(await STEPS.writes!({ do: 'writes', equals: 1 }, noHover(f.page))).toEqual({
+      problems: [], count: 1, inputs: 1,
+      writes: [{ method: 'POST', path: '/api/items/k1/resolve', keepalive: true, from: 'resolve', afterMs: 5_200 }],
+    })
+    expect(f.calls).toEqual(['takeWrites'])
+  })
+
+  it('writes names every write when the count is off', async () => {
+    const f = fakePage({ takeWrites: () => ({
+      writes: [{ method: 'POST', path: '/api/items/k1/resolve', at: 2, keepalive: true }, { method: 'POST', path: '/api/boards/rows/handled', at: 3, keepalive: true }],
+      inputs: [],
+    }) })
+    expect((await STEPS.writes!({ do: 'writes', equals: 0 }, noHover(f.page))).problems)
+      .toEqual(['the page sent 2 writes, not 0: POST /api/items/k1/resolve, POST /api/boards/rows/handled'])
+  })
+
+  const fitIn = async (view: string, read: () => unknown) => {
+    const f = fakePage({ pageFit: read, twoFrames: () => true })
+    const run = STEPS.fit!({ do: 'fit' }, noHover(f.page, { view, width: 1000, height: 700 }))
+    return { run, f }
+  }
+
+  it('fit reads the page at its window in this-mac, and changes no size', async () => {
+    const { run, f } = await fitIn('this-mac', () => ({ scrollHeight: 700, clientHeight: 700 }))
+    expect(await run).toEqual({ problems: [], scrollHeight: 700, clientHeight: 700, inset: 0 })
+    expect(f.sizes).toEqual([])
+    expect(f.calls).toEqual(['pageFit'])
+  })
+
+  it('fit makes the window shorter by the hub strip in a remote view, and gives it back', async () => {
+    const { run, f } = await fitIn('other-mac', () => ({ scrollHeight: 680, clientHeight: 664 }))
+    expect(await run).toEqual({
+      problems: ['the page scrolls by 16 px: 680 px of content in 664 px, the window less the 36 px hub strip'],
+      scrollHeight: 680, clientHeight: 664, inset: 36,
+    })
+    expect(f.sizes).toEqual([[1000, 664], [1000, 700]])
+    expect(f.calls).toEqual(['twoFrames', 'pageFit', 'twoFrames'])
+  })
+
+  it('fit gives the window back when its read throws', async () => {
+    const { run, f } = await fitIn('guest', () => { throw new Error('Runtime.evaluate: the document went away') })
+    await expect(run).rejects.toThrow('the document went away')
+    expect(f.sizes).toEqual([[1000, 664], [1000, 700]])
+  })
+
+  it('HUB_INSET is the hub strip the app draws above a remote page', () => {
+    expect(HUB_INSET).toBe(36)
+    expect(readFileSync(join(REPO, 'electron', 'hub-view.cjs'), 'utf8')).toContain(`const HUB_STRIP_HEIGHT = ${HUB_INSET}`)
+  })
+})
+
 /** A page whose page functions answer by name: `calls` lists each one asked, and the real input is recorded. */
 function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
   const calls: string[] = []
@@ -614,6 +673,7 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
   const mice: Array<[number, number]> = []
   // a wheel is input, not a page function: it goes to `wheels`, never to `calls`
   const wheels: Array<[number, number, number]> = []
+  const sizes: Array<[number, number]> = []
   const page = {
     evaluate: async (fn: { name: string }, ...args: unknown[]) => {
       calls.push(fn.name)
@@ -622,10 +682,11 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
     hover: async (x: number, y: number) => { hovers.push([x, y]) },
     mouse: async (x: number, y: number) => { mice.push([x, y]) },
     wheel: async (x: number, y: number, dy: number) => { wheels.push([x, y, dy]) },
+    size: async (w: number, h: number) => { sizes.push([w, h]) },
     picture: async () => {},
     vision: async () => {},
   } as unknown as Page
-  return { page, calls, hovers, mice, wheels }
+  return { page, calls, hovers, mice, wheels, sizes }
 }
 
 // what pollsIn answers on each ask: a count, or 'gone' for the old document going away under the ask

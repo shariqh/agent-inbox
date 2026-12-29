@@ -1,6 +1,6 @@
 {
   "name": "look-agents",
-  "about": "Home and Agents with seven projects at work across three tools, three of them a while, three done notes that landed with an outcome and two answered asks. Wait one poll, count the session cards on Home, see Just landed and the stone disc there, measure, measure the project colours as colour-blind eyes see them, go to Agents with G L, count the cards there, see the activity total and the ribbon, measure, then open the first session as a page, measure it and go back with Esc.",
+  "about": "Home and Agents with seven projects at work across three tools, three of them a while, three done notes that landed with an outcome and two answered asks. Wait one poll, count the session cards on Home, see Just landed and the stone disc there, measure, go to Agents with G L, count the cards there, see the activity total and the ribbon, measure, measure the project colours as colour-blind eyes see them there, beside the ribbon's outcome mark, then open the first session as a page, measure it and go back with Esc.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
@@ -95,7 +95,6 @@
     { "do": "see", "selector": ".project-disc[data-slot=\"stone\"]", "views": ["this-mac", "other-mac"] },
     { "do": "picture", "name": "home" },
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
-    { "do": "measure", "scope": "body", "checks": ["cvd"], "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
     { "do": "key", "key": "g" },
     { "do": "key", "key": "l" },
     { "do": "see", "selector": "#agentsTitle:focus" },
@@ -106,6 +105,7 @@
     { "do": "see", "selector": ".dash-ribbon-mark.outcome" },
     { "do": "picture", "name": "agents" },
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
+    { "do": "measure", "scope": "body", "checks": ["cvd"], "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
     { "do": "press", "selector": "#agents [data-session-card]" },
     { "do": "see", "selector": "#dashFocus:not([hidden])" },
     { "do": "picture", "name": "session" },

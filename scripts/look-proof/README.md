@@ -223,8 +223,9 @@ The live test lists each finding exactly, by combination (`TODAY` and `KEPT_DIMS
 finding, and on any line in neither list. When a release fixes one, take it off its list. No check is
 loosened for them. A case may list an exception only for a pair of colours the owner approved, or a
 kept dim (see "Dims kept on purpose"); each has its reason in the case file. No pull request may add
-a line to `TODAY`: every `TODAY` list is empty since the step that named the kept dims, and a test
-holds it.
+a line to `TODAY` for a surface it builds: every `TODAY` list is empty since the step that named the
+kept dims, but look-strip's, which hold Home's Quiet rows as the app draws them today (see its part),
+and a test holds it.
 
 Each case has its part below, ending with the number of lines it has in `TODAY`: over every
 combination of the case, in every view, the number of different findings in each list. The live
@@ -391,10 +392,11 @@ the three states (`home`, `agents`, `session`) is measured over the whole page.
 In the owner's views it also sees a stone disc before the `home` picture: on a fresh profile the
 seven projects take the six colour slots and stone, whatever order they are first painted in. The
 project discs are marks, measured at 3 to 1 on their ground (`.project-disc:not(.nrow.answered *)`).
-After the `home` measure, in the owner's views at 1440x900, a `cvd` step measures 35 pairs: every
+After the `agents` measure, in the owner's views at 1440x900, a `cvd` step measures 35 pairs: every
 two of the seven slots' discs (10 apart in normal vision, 6 under each simulation), and each disc
-with the pink brand mark and with the ribbon's green outcome mark (12 and 6). A guest sees one
-project, so one disc, and the colours are the same at both sizes.
+with the pink brand mark and with the ribbon's green outcome mark (12 and 6). It runs on Agents,
+since the ribbon is drawn there and no longer on Home, so both marks of every pair are on the page.
+A guest sees one project, so one disc, and the colours are the same at both sizes.
 
 Its exceptions, each with its reason in the case file:
 
@@ -472,12 +474,19 @@ The dots of working items are marks, measured at 3 to 1 on their ground
 (`.ag[data-working="true"] .ag-dot`). A quiet item's dot is a ring drawn by a box shadow, which
 has no fill the tool can measure, so a person checks it in the pictures.
 
+- **Clipping, Home's Quiet rows**, in `strip`, in the owner's views, both themes and both sizes:
+  in each quiet row, the last caption (`span.sc-doing.was`), the place beside it (`span.sc-place`)
+  and the time since (`span.sc-when`). These are Home's Quiet rows as the app draws them today,
+  older than this release (issue 856, item 6, tracks the cut place). look-strip is the first case
+  with quiet sessions, so it is the first to measure them; `strip` is measured over the whole page.
+  When the rows are fixed these lines go. A guest is given garden's session alone and has no Quiet
+  row.
 - **Contrast, the session page**, in `session`, light theme, in the owner's views: the message box's
   send button, disabled while the box is empty, 3.54 to 1. A kept dim (disabled control), listed in
   `KEPT_DIMS`, as in `look-agents`. A guest's page has no message box.
 - **Contrast, clipping and overlaps**: nothing else, in every view.
 
-Lines in `TODAY`: 0.
+Lines in `TODAY`: 24.
 
 ### look-cards
 

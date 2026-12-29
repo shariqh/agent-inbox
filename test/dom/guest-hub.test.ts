@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
-import { answerInput, bootApp, click, freshDb, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
+import { answerInput, bootApp, click, freshDb, holdPast, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
 
 useDomTest()
@@ -117,7 +117,7 @@ describe('a hub that shares some projects with this Mac (#701)', () => {
     guest.share(['garden'])
     click(sendButton(id))
     await settle()
-    await settle()
+    await holdPast()
     expect(getItem(db, id)).toMatchObject({ status: 'open', reply: null })
     const fold = document.querySelector('.stale-drafts-fold')?.textContent ?? ''
     expect(fold).toContain('This project is no longer shared with you')
@@ -138,7 +138,7 @@ describe('a hub that shares some projects with this Mac (#701)', () => {
     guest.share(['garden'])
     click(sendButton(id))
     await settle()
-    await settle()
+    await holdPast()
     const buttons = () => [...document.querySelectorAll('.stale-drafts-fold .stale-draft-line button')].map((b) => b.textContent)
     expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('The iron one.')
     expect(buttons()).toEqual(['Copy', 'Discard'])

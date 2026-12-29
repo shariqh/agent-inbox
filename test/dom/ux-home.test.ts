@@ -9,7 +9,7 @@ import { resolve } from 'node:path'
 import { getItem, insertItem, listBoards, recordActivityCall, replyItem, resolveItem, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { installAgentsHome } from '../../public/agents-home.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, changedPollTick, choosePriority, click, freshDb, navigateToHash, openOnFind, pollTick, row, rows,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, changedPollTick, choosePriority, click, freshDb, holdPast, navigateToHash, openOnFind, pollTick, row, rows,
   searchFor, sendButton, settle, setViewport, showInbox, T0, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -58,7 +58,7 @@ const key = (target: Element, name: string) => {
 }
 
 describe('the ask and the session panel (moved from the Needs you lane tests)', () => {
-  it('an answered ask keeps its row and its open card, and closing it stays on Home', async () => {
+  it('an answered ask keeps its row, its line opens its card, and closing it stays on Home', async () => {
     db = freshDb()
     const id = question(db, 'Answer me')
     question(db, 'Keep the list open')
@@ -68,7 +68,15 @@ describe('the ask and the session panel (moved from the Needs you lane tests)', 
     type(answerInput(id), 'Done')
     click(sendButton(id))
     await settle()
+    // release 6 (U3, U6, L8): the answer waits 5 s under the Undo line, then the ask waits in With the agent,
+    // whose line opens it in front
+    await holdPast()
     expect(getItem(db, id)?.reply).toBe('Done')
+    expect(row(id)?.closest('[data-deferred-fold="with-agent"]')).not.toBeNull()
+    click(document.querySelector('details[data-deferred-fold="with-agent"] > summary'))
+    await settle()
+    click(row(id)!.querySelector('.nrow-title'))
+    await settle()
     expect(row(id)?.dataset.open).toBe('1')
     expect(row(id)?.querySelector('.nrow-card')).not.toBeNull()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
@@ -640,7 +648,7 @@ describe('whose asks count (task 4.3)', () => {
     type(answerInput(theirs)!, 'Tomatoes')
     click(sendButton(theirs))
     await settle()
-    await settle()
+    await holdPast()
     expect(getItem(db, theirs)?.reply).toBe('Tomatoes')
     // answering it changes no count of the owner's
     expect(badgeCount()).toBe(1)
@@ -725,7 +733,7 @@ describe('whose asks count (task 4.3)', () => {
     type(answerInput(theirs)!, 'Tomatoes')
     click(sendButton(theirs))
     await settle()
-    await settle()
+    await holdPast()
     expect(getItem(db, theirs)?.reply).toBe('Tomatoes')
     await pollTick()
     await settle()

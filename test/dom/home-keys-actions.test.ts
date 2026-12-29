@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, upsertBoard } from '../../src/store.js'
-import { bootApp, click, freshDb, frontId, pollTick, queueLines, settle, setViewport, showInbox, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, frontId, holdPast, pollTick, queueLines, settle, setViewport, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -54,6 +54,7 @@ describe('N, P, S, 1 and Enter on the ask in front (K1, K5, K6)', () => {
     // pin is offered: the Later section is on by default and the ask is neither answered nor pinned (pinOffered)
     expect(card()!.querySelector('[data-press-control="pin"]')).not.toBeNull()
     key(title()!, 'p'); await settle()
+    await holdPast()
     const pins = bridge.posts.filter((p) => p.url === `/api/items/${first}/later`)
     expect(pins).toHaveLength(1)
     expect(JSON.parse(String(pins[0]!.init?.body))).toMatchObject({ pinned: true })
@@ -61,6 +62,7 @@ describe('N, P, S, 1 and Enter on the ask in front (K1, K5, K6)', () => {
     const second = frontId()!
     title()!.focus()
     key(title()!, 's'); await settle()
+    await holdPast()
     expect(bridge.posts.filter((p) => p.url === `/api/items/${second}/snooze`)).toHaveLength(1)
     await pollTick(); await settle()
     const line = (label: string) => queueLines().find((el) => el.querySelector('.nrow-title')!.textContent === label)!
@@ -68,6 +70,7 @@ describe('N, P, S, 1 and Enter on the ask in front (K1, K5, K6)', () => {
     click(tiller.querySelector('.nrow-title')); await settle()
     expect(frontId()).toBe(tiller.dataset.cardId)
     key(title()!, 's'); await settle()
+    await holdPast()
     expect(bridge.posts.filter((p) => p.url.includes('/rows/') && p.url.endsWith('/snooze'))).toHaveLength(1) // S acts on a plan row (K6)
     await pollTick(); await settle()
     const seeds = line('Order seeds')
@@ -78,6 +81,7 @@ describe('N, P, S, 1 and Enter on the ask in front (K1, K5, K6)', () => {
     await settle()
     expect(bridge.posts.filter((p) => /\/(resolve|dismiss)$/.test(p.url))).toEqual([]) // E and X do nothing on a plan row (K6)
     key(title()!, '1'); await settle()
+    await holdPast()
     expect(bridge.posts.filter((p) => p.url.includes('/rows/') && p.url.endsWith('/annotate'))).toHaveLength(1) // 1 answers the row's first tile, once (K6)
   })
 })

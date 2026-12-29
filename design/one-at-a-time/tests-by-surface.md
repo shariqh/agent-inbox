@@ -124,6 +124,7 @@ DOM tests (`test/dom`):
 - `test/dom/guide-entry.test.ts`: `.tab[data-tab=`
 - `test/dom/guide-sheet.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/handoff-dismiss.test.ts`: `showInbox(`
+- `test/dom/harness-holds.test.ts`: `showInbox(`
 - `test/dom/harness-strict.test.ts`: `.tab[data-tab=`, `tabCount(`
 - `test/dom/history-ledger.test.ts`: `.tab[data-tab=`
 - `test/dom/home-ask.test.ts`: `.tab[data-tab=`, `showInbox(`
@@ -261,7 +262,7 @@ Helpers: `rows`, `row`, `rowTitles`, `frontId`, `queueLines`
 
 DOM tests (`test/dom`):
 
-- `test/dom/action-dispositions.test.ts`: `row(`, `rowTitles(`
+- `test/dom/action-dispositions.test.ts`: `.nrow-title`, `row(`, `rowTitles(`
 - `test/dom/action-lifecycle-view.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
 - `test/dom/actionability.test.ts`: `.nrow-card`, `.nrow-title`, `.ask-title`, `row(`
 - `test/dom/activity-keeps-home.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
@@ -306,6 +307,7 @@ DOM tests (`test/dom`):
 - `test/dom/guest-controls.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`
 - `test/dom/guest-hub.test.ts`: `row(`
 - `test/dom/handoff-dismiss.test.ts`: `row(`
+- `test/dom/harness-holds.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`
 - `test/dom/harness.test.ts`: `row(`, `rowTitles(`, `frontId(`
 - `test/dom/home-ask.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.calm-panel`, `.queue-list`, `.ask-title`, `.queue-footer`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/home-fold-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.queue-list`, `row(`, `frontId(`, `queueLines(`
@@ -339,7 +341,7 @@ DOM tests (`test/dom`):
 - `test/dom/mission-map.test.ts`: `data-card-id`
 - `test/dom/mobile-card-hierarchy.test.ts`: `.nrow-card`, `rows(`, `row(`, `frontId(`
 - `test/dom/motion.test.ts`: `row(`, `rowTitles(`
-- `test/dom/multiline-responses.test.ts`: `row(`
+- `test/dom/multiline-responses.test.ts`: `.nrow-title`, `row(`
 - `test/dom/note-editor.test.ts`: `#needsYouList`, `.nrow-card`, `row(`
 - `test/dom/open-card-keeps-scroll.test.ts`: `.nrow-card`, `row(`
 - `test/dom/option-details.test.ts`: `row(`
@@ -384,7 +386,7 @@ DOM tests (`test/dom`):
 - `test/dom/session-page-keys.test.ts`: `#needsYouList`, `.nrow`
 - `test/dom/set-aside-draft.test.ts`: `#needsYouList`, `row(`
 - `test/dom/settings-remote.test.ts`: `.nrow-card`, `row(`
-- `test/dom/silent-send.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
+- `test/dom/silent-send.test.ts`: `.nrow-card`, `.nrow-title`, `row(`, `rowTitles(`
 - `test/dom/slow-link.test.ts`: `row(`
 - `test/dom/stranded-answers.test.ts`: `#needsYouList`, `row(`
 - `test/dom/structured-text.test.ts`: `.nrow-card`, `data-card-id`, `.ask-title`, `row(`
@@ -392,7 +394,7 @@ DOM tests (`test/dom`):
 - `test/dom/text-selection.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.ask-title`, `row(`
 - `test/dom/theme.test.ts`: `row(`
 - `test/dom/toggle-row-2.test.ts`: `.nrow-title`, `row(`, `frontId(`
-- `test/dom/toggle-row.test.ts`: `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`, `rowTitles(`
+- `test/dom/toggle-row.test.ts`: `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`, `rowTitles(`, `frontId(`
 - `test/dom/undo-guest.test.ts`: `.nrow-card`, `row(`, `frontId(`
 - `test/dom/undo-hold.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `frontId(`, `queueLines(`
 - `test/dom/undo-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `frontId(`, `queueLines(`
@@ -404,7 +406,7 @@ DOM tests (`test/dom`):
 - `test/dom/ux-home-2.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/ux-home-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `frontId(`, `queueLines(`
 - `test/dom/ux-home-panel-keys.test.ts`: `#needsYouList`, `.nrow`, `row(`
-- `test/dom/ux-home.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-figure`, `.queue-footer`, `rows(`, `row(`
+- `test/dom/ux-home.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.queue-figure`, `.queue-footer`, `rows(`, `row(`
 - `test/dom/ux-plans-followups.test.ts`: `data-card-id`
 - `test/dom/ux-plans.test.ts`: `#needsYouList`, `.nrow-card`, `data-card-id`, `row(`
 - `test/dom/viewer-restart.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `row(`

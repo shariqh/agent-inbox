@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { advanceBoardRow, getBoard, upsertBoard } from '../../src/store.js'
 import {
-  bootApp, buttonLabelled, click, freshDb, settle, type, useDomTest, reach,
+  bootApp, buttonLabelled, click, freshDb, holdPast, settle, type, useDomTest, reach,
 } from './harness.js'
 
 useDomTest()
@@ -55,6 +55,7 @@ describe('draft recovery visibility from Plan flow', () => {
 
     click(buttonLabelled('Send', detail))
     await settle()
+    await holdPast()
 
     // #636: the row asks again, so the text is kept beside it in the Inbox
     const kept = document.querySelector<HTMLElement>('#needsYouList .row-recovery')!

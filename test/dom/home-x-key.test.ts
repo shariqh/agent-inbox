@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Release 6, pull request 2 (U10): X sends a dismiss at once on the ask in front; there is no staged dismiss and no
-// star. A key test that reaches initKeys is its file's only one (W47).
+// Release 6 (U10, U3): X dismisses the ask in front after its 5 s hold under the Undo line; there is no staged
+// dismiss and no star. A key test that reaches initKeys is its file's only one (W47).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
-import { bootApp, freshDb, settle, setViewport, showInbox, useDomTest } from './harness.js'
+import { bootApp, freshDb, holdPast, settle, setViewport, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -28,12 +28,15 @@ const key = (target: Element, k: string, init: KeyboardEventInit = {}) => {
 }
 
 describe('no star and no staged dismiss (U10)', () => {
-  it('sends X at once on the ask in front', async () => {
+  it('sends X on the ask in front after its 5 s hold', async () => {
     db = freshDb()
     const id = ask(db, 'Pick the orchard path')
     const bridge = await home(db)
     key(document.body, 'x')
     await settle()
+    expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/dismiss`)).toEqual([])
+    expect(document.getElementById('undoLine')!.hidden).toBe(false)
+    await holdPast()
     expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/dismiss`)).toHaveLength(1)
     expect(document.querySelector('.staged')).toBeNull()
   })

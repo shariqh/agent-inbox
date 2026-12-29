@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Release 6, pull request 2 (U10): the launcher's Dismiss (act-02) sends at once, as X does. ⌘K reaches initKeys,
+// Release 6 (U10, U3): the launcher's Dismiss (act-02) is held 5 s under the Undo line, as X is. ⌘K reaches initKeys,
 // so this is its file's only key test (W47).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
-import { bootApp, click, freshDb, searchFor, settle, setViewport, showInbox, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, holdPast, searchFor, settle, setViewport, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -22,7 +22,7 @@ async function home(d: Database.Database, width: number | 'wide' = 'wide') {
   return bridge
 }
 
-describe('the launcher’s Dismiss sends at once (U10, RE-CHECK 1)', () => {
+describe('the launcher’s Dismiss sends after its 5 s hold (U10, U3, RE-CHECK 1)', () => {
   it('posts one dismiss for the ask in front and stages nothing', async () => {
     db = freshDb()
     const id = ask(db, 'Pick the orchard path')
@@ -30,6 +30,9 @@ describe('the launcher’s Dismiss sends at once (U10, RE-CHECK 1)', () => {
     await searchFor('Dismiss')
     click(document.querySelector('#searchResults [data-entry="action:act-02"]'))
     await settle()
+    expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/dismiss`)).toEqual([])
+    expect(document.getElementById('undoLine')!.hidden).toBe(false)
+    await holdPast()
     expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/dismiss`)).toHaveLength(1)
     expect(document.querySelector('.staged')).toBeNull()
   })

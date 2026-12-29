@@ -15,7 +15,7 @@ import {
   advanceBoardRow, annotateBoardRow, closeProject, getBoard, markRowHandled, updateBoardRow, upsertActivity, upsertBoard,
 } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, pollTick, repaint, row,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, holdPast, pollTick, repaint, row,
   sendButton, settle, showInbox, type, useDomTest, reach,
 } from './harness.js'
 
@@ -137,6 +137,7 @@ describe('case 1: the same ask, nothing the person reads changed', () => {
     agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBe('Half an answer')
     const current = getBoard(d, 'alpha', TITLE)!
@@ -156,6 +157,7 @@ describe('case 1: the same ask, nothing the person reads changed', () => {
     agentWrite(d, { note: 'Drafting, page two.' }, 'Notes')
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBe('Half an answer')
     expect(fold()).toBeNull()
@@ -170,6 +172,7 @@ describe('case 1: the same ask, nothing the person reads changed', () => {
     agentWrite(d, { waits_on: ['Notes'] })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBe('Hold')
     expect(fold()).toBeNull()
@@ -187,6 +190,7 @@ describe('case 1: the same ask, nothing the person reads changed', () => {
     await draftOn(rowId)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(annotatePosts(bridge)).toHaveLength(2)
@@ -210,6 +214,7 @@ describe('case 1: the same ask, nothing the person reads changed', () => {
     expect(editedNotice(rowId)).toBeNull()
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer')
     expect(annotatePosts(bridge)).toHaveLength(1)
   })
@@ -223,6 +228,7 @@ describe('case 2: the same ask, its words edited', () => {
     agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(answerInput(rowId)?.value).toBe('Half an answer')
@@ -233,6 +239,7 @@ describe('case 2: the same ask, its words edited', () => {
 
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer')
     expect(editedNotice(rowId)).toBeNull()
     expect(fold()).toBeNull()
@@ -248,6 +255,7 @@ describe('case 2: the same ask, its words edited', () => {
     agentWrite(d, { options: [{ label: 'Ship it', recommended: true }, { label: 'Hold', detail: 'Wait for 1.4.1.' }] })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(editedNotice(rowId)).toBe(EDITED_CHOOSE)
@@ -256,6 +264,7 @@ describe('case 2: the same ask, its words edited', () => {
 
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Hold')
   })
 
@@ -272,6 +281,7 @@ describe('case 2: the same ask, its words edited', () => {
     expect(fold()).toBeNull()
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer')
     expect(annotatePosts(bridge)).toHaveLength(1)
   })
@@ -295,6 +305,7 @@ describe('what the person reads', () => {
     agentWrite(d, edit as RowEdit)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(editedNotice(rowId)).toBe(EDITED)
@@ -310,6 +321,7 @@ describe('what the person reads', () => {
     expect(markRowHandled(d, rowId, board.rows.find((r) => r.id === rowId)!.revision, board.revision)).toBe(true)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(editedNotice(rowId)).toBe(ANSWERED)
@@ -327,6 +339,7 @@ describe('what the person reads', () => {
     expect(annotateBoardRow(d, rowId, 'Same words', 'answer', moved.rows.find((r) => r.id === rowId)!.revision, moved.revision)).toBe(true)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBe('Same words')
     expect(editedNotice(rowId)).toBe(ANSWERED)
@@ -354,6 +367,7 @@ describe('text the row already holds', () => {
     await draftOn(rowId)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer')
     await pollTick()
     await repaint()
@@ -373,6 +387,7 @@ describe('text the row already holds', () => {
     expect(annotateBoardRow(d, rowId, 'Half an answer', 'answer', board.rows.find((r) => r.id === rowId)!.revision, board.revision)).toBe(true)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotatePosts(bridge)).toHaveLength(1)
     expect(answerInput(rowId)?.value).toBe('')
@@ -392,6 +407,7 @@ describe('a note on a step that is not waiting on the person', () => {
     agentWrite(d, { issue: { repo: 'example/repo', number: 9 } }, 'Notes')
     click(panelSend(id))
     await settle()
+    await holdPast()
 
     expect(notesRow(d).annotation).toBe('A note on this step')
     expect(annotatePosts(bridge)).toHaveLength(2)
@@ -407,6 +423,7 @@ describe('a note on a step that is not waiting on the person', () => {
     agentWrite(d, { note: 'Drafting, page two.' }, 'Notes')
     click(panelSend(id))
     await settle()
+    await holdPast()
 
     expect(notesRow(d).annotation).toBeNull()
     expect(panelInput(id)?.value).toBe('A note on this step')
@@ -416,6 +433,7 @@ describe('a note on a step that is not waiting on the person', () => {
 
     click(panelSend(id))
     await settle()
+    await holdPast()
     expect(notesRow(d).annotation).toBe('A note on this step')
     expect(noticeIn(panel(id))).toBeNull()
   })
@@ -433,6 +451,7 @@ describe('a note on a step that is not waiting on the person', () => {
     expect(noticeIn(panel(id))).toBe(UPDATED)
     click(panelSend(id))
     await settle()
+    await holdPast()
     expect(notesRow(d).annotation).toBe('A note on this step')
     expect(annotatePosts(bridge)).toHaveLength(1)
   })
@@ -447,6 +466,7 @@ describe('a note on a step that is not waiting on the person', () => {
     }, 'Notes')
     click(panelSend(id))
     await settle()
+    await holdPast()
 
     expect(notesRow(d).annotation).toBeNull()
     const block = beside(id)!
@@ -504,6 +524,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     const slot = row(rowId)!.querySelector<HTMLElement>('.write-error:not(.stale-draft)')!
     expect(slot.getAttribute('role')).toBe('status')
@@ -545,6 +566,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     // the first send was refused and the re-read is in flight
     type(answerInput(rowId), 'Newer words')
     release()
@@ -571,6 +593,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     type(answerInput(rowId), 'Newer words')
     release()
     await settle()
@@ -593,6 +616,7 @@ describe('what a Send or a click says and leaves', () => {
     expectConsoleError(/annotate failed/)
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(answerInput(rowId)?.value).toBe('Typed first')
     expect(row(rowId)?.querySelector('.write-error')?.textContent)
@@ -600,6 +624,7 @@ describe('what a Send or a click says and leaves', () => {
     bridge.failPostsWith(null)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Typed first')
   })
 
@@ -619,6 +644,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotatePosts(bridge)).toHaveLength(1)
     expect(answerInput(rowId)?.value).toBe('Half an answer')
@@ -632,6 +658,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(editedNotice(rowId)).toBe(EDITED)
 
     type(answerInput(rowId), '')
@@ -651,9 +678,11 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     type(answerInput(rowId), 'Half an answer, more')
     click(buttonLabelled('Send', row(rowId)!))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer, more')
     expect(editedNotice(rowId)).toBeNull()
   })
@@ -667,6 +696,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { options: [{ label: 'Ship it', recommended: true }, { label: 'Hold', detail: 'Wait for 1.4.1.' }] })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
     expect(editedNotice(rowId)).toBe(EDITED_CHOOSE)
 
     // a new ask: the old sentence is not left against it
@@ -685,6 +715,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { options: [{ label: 'Ship it', recommended: true }, { label: 'Hold', detail: 'Wait for 1.4.1.' }] })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
     expect(editedNotice(rowId)).toBe(EDITED_CHOOSE)
 
     agentWrite(d, { status: 'partial' })
@@ -707,6 +738,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { status: 'done', outcome: 'Tested by hand.' })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(annotatePosts(bridge)).toHaveLength(1)
@@ -731,6 +763,7 @@ describe('what a Send or a click says and leaves', () => {
     expect(closeProject(d, 'alpha')).toBe(true)
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(annotatePosts(bridge)).toHaveLength(1)
@@ -750,6 +783,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { status: 'done', outcome: 'Tested by hand.' })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
     await pollTick()
     await settle()
 
@@ -820,6 +854,7 @@ describe('case 3: a different ask, or none', () => {
     agentAdvance(d)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     const block = beside(rowId)!
@@ -838,6 +873,7 @@ describe('case 3: a different ask, or none', () => {
 
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer')
   })
 
@@ -861,6 +897,7 @@ describe('case 3: a different ask, or none', () => {
     agentAdvance(d)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(document.activeElement, 'a refused Send leaves the keyboard on the kept text').toBe(beside(rowId))
 
     const discard = buttonLabelled('Discard', beside(rowId)!)!
@@ -881,6 +918,7 @@ describe('case 3: a different ask, or none', () => {
     agentAdvance(d)
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(annotatePosts(bridge)).toHaveLength(1)
@@ -897,6 +935,7 @@ describe('case 3: a different ask, or none', () => {
     agentAdvance(d)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     type(answerInput(rowId), 'New words')
     click(buttonLabelled('Use this text', beside(rowId)!))
     await settle()
@@ -910,6 +949,7 @@ describe('case 3: a different ask, or none', () => {
     agentWrite(d, { status: 'done', outcome: 'Tested by hand.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(row(rowId)).toBeNull()
     const line = fold()!.querySelector<HTMLElement>('.stale-draft-line')!
@@ -938,6 +978,7 @@ describe('case 3: a different ask, or none', () => {
     agentWrite(d, { status: 'done', outcome: 'Tested by hand.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     click(buttonLabelled('Use this text', fold()!))
     await settle()
 

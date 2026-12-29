@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, insertItem, resolveItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, holdPast,
   pollTick, repaint, row, rowTitles, sendButton, settle, type, useDomTest,
 } from './harness.js'
 
@@ -106,6 +106,7 @@ describe('draft owner removal recovery', () => {
     expect(answerInput(rowId)?.value).toBe('Preserve row answer')
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(recoveryFold().open).toBe(true)
     expect(recoveryFold().textContent).toContain('Removed plan')
     expect(recoveryFold().textContent).toContain('Removed row')

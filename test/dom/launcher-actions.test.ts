@@ -18,7 +18,7 @@ import { scratchDir } from '../scratch.js'
 import { bootAll, useAllBridges } from './all-page.js'
 import type { AllPage } from './all-page.js'
 import {
-  advanceClock, answerInput, bootApp, changedPollTick, click, freshDb, openChatRow, openFindChats, pollTick, row, searchFor, settle, showInbox, T0, type, useDomTest,
+  advanceClock, answerInput, bootApp, changedPollTick, click, freshDb, holdPast, openChatRow, openFindChats, pollTick, row, searchFor, settle, showInbox, T0, type, useDomTest,
 } from './harness.js'
 import type { BootOptions, ViewerBridge } from './harness.js'
 import { agent, fakeMesh } from './agent-cards-fake.js'
@@ -236,6 +236,8 @@ describe('an action and its target (C11)', () => {
     await searchFor('Resolve')
     await choose('action:act-01')
     await settle()
+    expect(apiPosts(bridge)).toEqual([])
+    await holdPast()
     sent['resolve'] = apiPosts(bridge).map((p) => shape(p, soil))
     expect(sent['resolve'].map((p) => p.url)).toEqual(['/api/items/:id/resolve'])
   })
@@ -245,6 +247,7 @@ describe('an action and its target (C11)', () => {
     await openAsk(soil)
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'e', bubbles: true }))
     await settle()
+    await holdPast()
     expect(apiPosts(bridge).map((p) => shape(p, soil))).toEqual(sent['resolve'])
   })
 
@@ -257,6 +260,8 @@ describe('an action and its target (C11)', () => {
     expect(keysOf('action:act-15:0')).toBe('1')
     await choose('action:act-15:0')
     await settle()
+    expect(apiPosts(bridge)).toEqual([])
+    await holdPast()
     sent['option'] = apiPosts(bridge).map((p) => shape(p, soil))
     expect(sent['option'].map((p) => p.url)).toEqual(['/api/items/:id/reply'])
   })
@@ -267,6 +272,7 @@ describe('an action and its target (C11)', () => {
     row(soil)!.focus()
     key(row(soil), { key: '1' })
     await settle()
+    await holdPast()
     expect(apiPosts(bridge).map((p) => shape(p, soil))).toEqual(sent['option'])
   })
 
@@ -278,6 +284,7 @@ describe('an action and its target (C11)', () => {
     await searchFor('Not now')
     await choose('action:act-05')
     await settle()
+    await holdPast()
     expect(posts(bridge).filter((url) => url.startsWith('/api/'))).toEqual([`/api/items/${soil}/snooze`])
   })
 
@@ -299,6 +306,7 @@ describe('an action and its target (C11)', () => {
     expect(subOf('action:act-01')).toBe(`Action · ${SOIL}`)
     await choose('action:act-01')
     await settle()
+    await holdPast()
     expect(posts(bridge).filter((url) => url.startsWith('/api/'))).toEqual([`/api/items/${soil}/resolve`])
   })
 
@@ -1216,6 +1224,8 @@ describe('the views (decisions part 4, V1)', () => {
         tried.push(fresh[0]!)
         await choose(fresh[0]!)
         await settle()
+        // a held way's write goes 5 s later (release 6, U3); it is among the posts checked below
+        await holdPast()
       }
       await escape()
       if (!row(soil)?.querySelector('.nrow-card')) await openAsk(soil)

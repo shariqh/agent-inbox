@@ -19,7 +19,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { annotateBoardRow, listBoards, markAnnotationDelivered, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, click, freshDb, pollTick, row, rowTitles,
+  advanceClock, answerInput, badgeCount, bootApp, click, freshDb, holdPast, pollTick, row, rowTitles,
   sendButton, settle, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -76,6 +76,10 @@ describe('#36 · the human can clear a blocked row without any agent round-trip'
 
     // NO agent has run. The badge must still come down.
     expect(badgeCount(), 'the only lever the viewer offers must move the badge').toBe(0)
+    expect(tabCount('dashboard')).toBe('')
+    // the answer waits 5 s under the Undo line (release 6, U3); the badge came down with the hold
+    await holdPast()
+    expect(badgeCount()).toBe(0)
     expect(tabCount('dashboard')).toBe('')
     // …and the row must NOT vanish: an answer nobody collected is still a fact
     // the human needs to see, just no longer as their own to-do.

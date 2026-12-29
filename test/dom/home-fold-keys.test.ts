@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, pinItem, replyItem } from '../../src/store.js'
 import {
-  bootApp, changedPollTick, click, freshDb, frontId, queueLines, row, settle, setViewport, showInbox, useDomTest,
+  bootApp, changedPollTick, click, freshDb, frontId, holdPast, queueLines, row, settle, setViewport, showInbox, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -63,16 +63,23 @@ async function bringForward(id: string, from: 'title' | 'card') {
   return document.activeElement!
 }
 
-/** Answers the ask in front by a mouse press on its recommended pill (a press focuses a button, as a browser does). */
+/**
+ * Answers the ask in front by a mouse press on its recommended pill (a press focuses a button, as a browser does). The
+ * answer waits 5 s under the Undo line (release 6, U3): the ask leaves the front at once and the next comes forward;
+ * once its write lands it shows in With the agent (U6), and only its line there brings it forward again (L8).
+ */
 async function answerFront(): Promise<string> {
   const id = frontId()!
   const pill = card()!.querySelector<HTMLButtonElement>('.opt-pill.rec')!
   pill.focus()
   click(pill)
   await settle(); await settle()
-  // the answered ask stays in front, drawn inside the With the agent fold
-  expect(frontId()).toBe(id)
+  expect(document.getElementById('undoLine')!.hidden).toBe(false)
+  expect(frontId()).not.toBe(id)
+  expect(row(id), 'a held ask is in no list').toBeNull()
+  await holdPast()
   expect(foldOf(id)?.dataset.deferredFold).toBe('with-agent')
+  expect(frontId()).not.toBe(id)
   expect(queueIds()).not.toContain(id)
   return id
 }
@@ -157,20 +164,11 @@ describe('an ask in front from a footer fold takes Home’s keys from its card (
     key(title()!, 't'); await settle()
     expect(frontId()).toBe(ids[0])
 
-    // An ask answered by a click stays in front inside With the agent, focus left on its card
-    const fromAnswer = async (prepare: 'left' | 'title') => {
-      await answerFront()
-      expectLineRoles()
-      if (prepare === 'left') {
-        // where the app leaves focus after an answer: the answered card itself, not a control in it
-        expect(document.activeElement).toBe(card())
-      } else {
-        title()!.focus()
-      }
-      return document.activeElement!
-    }
+    // An ask answered by a click, its write landed, brought forward again from its With the agent line: focus on
+    // its card or on its title
+    const fromAnswer = async (prepare: 'card' | 'title') => bringForward(await answerFront(), prepare)
     // T brings the queue's first waiting ask forward, focus on its title, with the fade of a person's change (L17)
-    for (const prepare of ['left', 'title'] as const) {
+    for (const prepare of ['card', 'title'] as const) {
       const at = await fromAnswer(prepare)
       const first = queueIds()[0]
       key(at, 't'); await settle()
@@ -180,7 +178,7 @@ describe('an ask in front from a footer fold takes Home’s keys from its card (
       expectLineRoles()
     }
     // J goes to the queue's first line and K to its last
-    for (const [k, prepare] of [['j', 'left'], ['j', 'title'], ['k', 'left'], ['k', 'title']] as const) {
+    for (const [k, prepare] of [['j', 'card'], ['j', 'title'], ['k', 'card'], ['k', 'title']] as const) {
       const at = await fromAnswer(prepare)
       const now = queueIds()
       key(at, k); await settle()
@@ -191,7 +189,7 @@ describe('an ask in front from a footer fold takes Home’s keys from its card (
       key(title()!, 't'); await settle()
     }
     // M opens More on the answered ask, focus on its first item
-    for (const prepare of ['left', 'title'] as const) {
+    for (const prepare of ['card', 'title'] as const) {
       const at = await fromAnswer(prepare)
       const front = frontId()
       key(at, 'm'); await settle()
@@ -205,6 +203,7 @@ describe('an ask in front from a footer fold takes Home’s keys from its card (
     }
     // a poll's repaint keeps the rule while the answered ask is in front
     const last = await answerFront()
+    await bringForward(last, 'title')
     await changedPollTick(db); await settle()
     expect(frontId()).toBe(last)
     expectLineRoles()

@@ -851,10 +851,21 @@ function bringAskToFront({ steady = false, place = null, frontHadFocus = false }
   setOpenRow(id, { resume: false })
   first.dataset.open = '1'
   first.appendChild(readingListClock(() => rowCardBodyEl(build.entry, build.m, build.nowMs, { place: build.place, fold: build.fold })))
+  redrawOrphanedDrafts()
   syncLineRole(first)
   markSelectedRow(id)
   if (frontHadFocus) document.getElementById('askTitle')?.focus({ preventScroll: true })
   syncAskFront()
+}
+
+// #636: the unsent responses were drawn earlier in this frame, before the card brought forward showed its
+// step's kept text beside its editor; drawn again, they leave out what that card now shows
+function redrawOrphanedDrafts() {
+  const shown = document.querySelector('#needsYouList .queue-footer > .stale-drafts-fold')
+  if (!shown || shown.contains(document.activeElement)) return
+  const drawn = document.createDocumentFragment()
+  renderOrphanedDrafts(drawn)
+  shown.replaceWith(drawn)
 }
 
 // Existing rows keep their relative order for the session; genuinely new work
@@ -5820,6 +5831,8 @@ function recoverMismatchedRenderedRowDraft(b, r) {
   const text = rowDrafts[r.id]
   const meta = rowDraftMeta[r.id]
   if (!String(text ?? '').trim() || !meta || meta.revision === r.revision) return false
+  // U6: a held step's text stays with it until its held write answers (reconcileDraftOwners)
+  if (askHolds.ids().includes(r.id)) return false
   const fate = followRowAsk(r.id, { board: b, row: r }, meta, { text, kind: rowDraftKinds[r.id] ?? 'answer' })
   if (rowDraftStays(fate)) return false
   const revision = meta.revision ?? -1
@@ -6272,8 +6285,18 @@ async function deferAskNow(entry, url, body, { refusal = '', onSaved = null } = 
   // move to the unsent responses).
   let leftPage = false
   if (res.ok) {
-    if (holdsDraft(ask.id)) leftPage = keepDraftInView(entry)
-    else if (openRowId === ask.id) {
+    if (holdsDraft(ask.id)) {
+      leftPage = keepDraftInView(entry)
+      // U6: a held deferral's drafted card opens once the hold lets go, focus in its draft as below
+      const moved = leftPage
+      if (askHolds.ids().includes(ask.id)) {
+        afterRelease.set(ask.id, () => {
+          keepDraftInView(entry)
+          forceRender()
+          if (moved) focusMovedDraft(ask.id)
+        })
+      }
+    } else if (openRowId === ask.id) {
       // release 6 (L9): on Home the ask in its place comes forward once it has left the queue (render)
       frontLeftId = ask.id
       setOpenRow(null, { resume: false })
@@ -9536,12 +9559,20 @@ function initStagedFlush() {
 // Every way of handling an ask waits HOLD_MS here before its write is sent; Undo, Z or ⌘Z cancels
 // it with no request. While held, the ask is marked onHold in lastData after every load, so every
 // list, count and rail leaves it out (attention.js); its draft stays where it was.
+// What a held write's run left for its ask once its hold lets go: until then the ask is marked held and is in
+// no list, so a card it opens (keepDraftInView) would be closed again by the frame
+const afterRelease = new Map()
 const askHolds = createHolds({
   delayMs: HOLD_MS,
   onChange: () => {
     applyHeldAsks()
     paintUndoLine()
     forceRender()
+    for (const [id, run] of afterRelease) {
+      if (askHolds.ids().includes(id)) continue
+      afterRelease.delete(id)
+      run()
+    }
   },
 })
 
@@ -12917,9 +12948,13 @@ function reconcileDraftOwners() {
     recovered = true
   }
 
+  const held = new Set(askHolds.ids())
   for (const [id, text] of Object.entries(rowDrafts)) {
     const meta = rowDraftMeta[id]
     if (!String(text).trim()) continue
+    // U6: a held step's text stays with it until its held write answers, as a pressed write's does; that
+    // write then says what became of it (refused, not confirmed), and Undo finds it where it was
+    if (held.has(id)) continue
     const owner = currentRow(id)
     const fate = meta ? followRowAsk(id, owner, meta, { text, kind: rowDraftKinds[id] ?? 'answer' }) : 'changed'
     if (meta && rowDraftStays(fate)) continue

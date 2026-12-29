@@ -12,7 +12,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { advanceBoardRow, insertItem, listBoards, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, click, freshDb, pollTick, row, sendButton, settle, showInbox, type, useDomTest,
+  advanceClock, answerInput, bootApp, click, freshDb, holdPast, pollTick, row, sendButton, settle, showInbox, type, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -53,10 +53,12 @@ async function openAndType(id: string, text: string): Promise<void> {
   type(answerInput(id), text)
 }
 
+// the answer waits 5 s under the Undo line (release 6, U3), then is sent
 async function answer(id: string, text: string): Promise<void> {
   await openAndType(id, text)
   click(sendButton(id))
   await settle()
+  await holdPast()
 }
 
 // release 6 (L6): a With the agent line draws its state where a waiting line draws its age
@@ -191,6 +193,10 @@ describe('#563 · the session panel', () => {
     click([...block(rowId)!.querySelectorAll('button')].find((b) => b.textContent === 'Send'))
     await settle()
     // the answered row became a dimmed line, and focus moved to the next ask
+    expect(block(rowId)).toBeNull()
+    expect(block(other)?.contains(document.activeElement)).toBe(true)
+    // the answer waits 5 s under the Undo line (release 6, U3), then lands
+    await holdPast()
     expect(block(rowId)).toBeNull()
     expect(block(other)?.contains(document.activeElement)).toBe(true)
 

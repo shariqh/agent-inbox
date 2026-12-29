@@ -14,7 +14,7 @@ import {
   parkLaunch, recordActivityCall, recordLaunchProgress, resolveItem, settleLaunchAsk, upsertActivity, forgetLaunch, getLaunch,
 } from '../../src/store.js'
 import type { ViewerBridge } from './harness.js'
-import { advanceClock, bootApp, buttonLabelled, changedPollTick, click, expectConsoleError, freshDb, pollTick, row, settle, type, useDomTest } from './harness.js'
+import { advanceClock, bootApp, buttonLabelled, changedPollTick, click, expectConsoleError, freshDb, holdPast, pollTick, row, settle, type, useDomTest } from './harness.js'
 import { pressOf, pressedControls, slowLink } from './press-link.js'
 
 useDomTest()
@@ -1291,6 +1291,9 @@ describe('Approve on an @sessions ask (§4.3)', () => {
     await settle()
     click(buttonLabelled('Deny', row(id)!))
     await settle()
+    // the answer waits 5 s under the Undo line (release 6, U4), then goes to main
+    expect(api.approve).not.toHaveBeenCalled()
+    await holdPast()
     expect(api.approve).toHaveBeenCalledWith({ item: id, revision: 0, optionId: 'reject_once' })
     expect(bridge.posts.filter((p) => p.url.includes(`/api/items/${id}`))).toEqual([])
   })
@@ -1314,6 +1317,8 @@ describe('Approve on an @sessions ask (§4.3)', () => {
     await settle()
     click(buttonLabelled('Allow once', row(id)!))
     await settle()
+    expect(api.approve).not.toHaveBeenCalled()
+    await holdPast()
     expect(api.approve).toHaveBeenCalledWith({ item: id, revision: 0, optionId: 'allow_once' })
     for (let i = 0; i < 3; i++) await changedPollTick(db)
     expect(document.getElementById('pauseHint')?.textContent ?? '').toBe('')
@@ -1334,6 +1339,7 @@ describe('Approve on an @sessions ask (§4.3)', () => {
     await settle()
     click(buttonLabelled('Allow once', row(id)!))
     await settle()
+    await holdPast()
     expect(api.approve).not.toHaveBeenCalled()
     expect(row(id)!.querySelector('.write-error')?.textContent).toBe('Not sent — approve this from Agent Inbox’s own window.')
     expect(getItem(db, id)!.reply).toBeNull()
@@ -1701,7 +1707,8 @@ describe('session cards for launches (#454, #412)', () => {
     expect(document.activeElement?.closest('.sp-option')).toBeNull()
     click([...appr.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Deny'))
     await settle()
-    await settle()
+    expect(api.approve).not.toHaveBeenCalled()
+    await holdPast()
     expect(api.approve).toHaveBeenCalledWith({ item: ask.itemId, revision: ask.revision, optionId: 'reject_once' })
     // Stop in the bar is the drawer's own handler
     click(panelAction('stop'))
@@ -1735,6 +1742,8 @@ describe('session cards for launches (#454, #412)', () => {
     option(first.itemId, 'Allow once')!.focus()
     click(option(first.itemId, 'Allow once'))
     await settle()
+    expect(api.approve).not.toHaveBeenCalled()
+    await holdPast()
     // in flight: the other approval's options are held, and focus stays in the panel
     expect(option(second.itemId, 'Allow once')?.getAttribute('aria-disabled')).toBe('true')
     expect(panel().contains(document.activeElement)).toBe(true)
@@ -1783,7 +1792,8 @@ describe('session cards for launches (#454, #412)', () => {
     allow.focus()
     click(allow)
     await settle()
-    await settle()
+    expect(api.approve).not.toHaveBeenCalled()
+    await holdPast()
     expect(panel().querySelector(`[data-focus-approval="${ask.itemId}"] .write-error`)?.textContent).toBe('Not sent.')
     expect(panel().contains(document.activeElement)).toBe(true)
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))

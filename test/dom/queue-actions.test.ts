@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { acknowledgeHandoff, insertItem, listItems } from '../../src/store.js'
-import { advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, frontId, queueLines, row, sendButton, settle, showInbox, useDomTest } from './harness.js'
+import { advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, frontId, holdPast, queueLines, row, sendButton, settle, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -34,12 +34,16 @@ describe('Needs-you inspector keyboard ownership', () => {
     const ids = queueLines().map((line) => line.dataset.cardId!)
     expect(ids).toHaveLength(4)
 
-    // release 6 (L9): the second line's ask comes forward; E resolves it at once and the third takes its place
+    // release 6 (L9, U3): the second line's ask comes forward; E holds its resolve 5 s under the Undo line, and the
+    // third takes its place at once
     click(row(ids[1]!)!.querySelector('.nrow-title'))
     await settle()
     expect(frontId()).toBe(ids[1])
     press('e', document.activeElement!)
     await settle()
+    expect(frontId()).toBe(ids[2])
+    expect(listItems(d).find((item) => item.id === ids[1])?.status).toBe('open')
+    await holdPast()
     expect(listItems(d).find((item) => item.id === ids[1])?.status).toBe('resolved')
     expect(listItems(d).find((item) => item.id === ids[0])?.status).toBe('open')
     expect(frontId()).toBe(ids[2])
@@ -55,6 +59,7 @@ describe('Needs-you inspector keyboard ownership', () => {
     expect(bridge.posts).toHaveLength(posted)
     press('1', document.getElementById('askTitle')!)
     await settle()
+    await holdPast()
 
     expect(bridge.posts.filter((p) => p.url === `/api/items/${ids[3]}/reply`)).toHaveLength(1)
     expect(listItems(d).find((item) => item.id === ids[3])?.reply).toBe('Approve')
@@ -159,6 +164,10 @@ describe('hand-offs in the Inbox', () => {
     await settle()
     click(buttonLabelled('I’ve done my part', row(h)!))
     await settle()
+    // out of the list and the count at once; the write waits 5 s under the Undo line
+    expect(row(h)).toBeNull()
+    expect(badgeCount()).toBe(1)
+    await holdPast()
     expect(listItems(d).find((item) => item.id === h)).toMatchObject({ status: 'resolved', outcome: 'Acknowledged' })
     expect(listItems(d).find((item) => item.id === other)?.status).toBe('open')
     expect(row(h)).toBeNull()
@@ -175,6 +184,7 @@ describe('hand-offs in the Inbox', () => {
     click(row(h)!.querySelector('.disposition-menu > summary'))
     click(buttonLabelled('Pin for later', row(h)!))
     await settle()
+    await holdPast()
     expect(listItems(d).find((item) => item.id === h)?.pinned_at).not.toBeNull()
     expect(badgeCount()).toBe(0)
     // release 6 (L8): the Later line's way back is on its card
@@ -235,6 +245,7 @@ describe('hand-offs in the Inbox', () => {
     expect(acknowledgeHandoff(d, h)).toEqual({ ok: true })
     click(buttonLabelled('I’ve done my part', row(h)!))
     await settle()
+    await holdPast()
     expect(listItems(d).find((item) => item.id === h)).toMatchObject({ status: 'resolved', outcome: 'Acknowledged' })
     expect(row(h)).toBeNull()
     expect(badgeCount()).toBe(0)

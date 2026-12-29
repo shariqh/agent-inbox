@@ -13,7 +13,7 @@ import {
   advanceBoardRow, answerItem, getBoard, getItem, insertItem, pinBoardRow, pinItem, snoozeItem, updateBoardRow, upsertBoard,
 } from '../../src/store.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, navigateToHash, pollTick, row,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, navigateToHash, pollTick, row,
   rows, sendButton, settle, showInbox, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -86,6 +86,7 @@ describe('Pin for later (#247)', () => {
     advanceClock(60_000)
     click(buttonLabelled('Pin for later', row(id)!))
     await settle()
+    await holdPast()
 
     expect(getItem(d, id)).toMatchObject({ pinned_at: expect.any(String), updated_at: before.updated_at })
     expect(badgeCount()).toBe(0)
@@ -119,6 +120,7 @@ describe('Pin for later (#247)', () => {
     await settle()
     click(buttonLabelled('Pin for later', row(rowId)!))
     await settle()
+    await holdPast()
 
     const posted = bridge.posts.filter((post) => post.url.endsWith('/later'))
     expect(posted.map((post) => [post.url, JSON.parse(String(post.init?.body))])).toEqual([[
@@ -264,6 +266,7 @@ describe('Pin for later (#247)', () => {
     type(answerInput(id), 'Merge it')
     click(sendButton(id))
     await settle()
+    await holdPast()
 
     expect(getItem(d, id)).toMatchObject({ reply: 'Merge it', pinned_at: null })
     expect(fold('pinned')).toBeNull()
@@ -326,6 +329,7 @@ describe('Pin for later (#247)', () => {
 
     click(buttonLabelled('Pin for later', row(rowId)!))
     await settle()
+    await holdPast()
     expect(getBoard(d, 'alpha', 'Release')!.rows[0]!.pinned_at).toBeNull()
     expect(row(rowId)?.closest('details')).toBeNull()
     expect(row(rowId)?.querySelector('.write-error')?.textContent)
@@ -413,6 +417,7 @@ describe('a draft on a deferred ask stays in view (#247)', () => {
     type(answerInput(id), 'Half an answer')
     click(buttonLabelled(choice, row(id)!))
     await settle()
+    await holdPast()
     expect(badgeCount()).toBe(0)
 
     const next = await arriveWhilePaused(d)
@@ -445,6 +450,7 @@ describe('a draft on a deferred ask stays in view (#247)', () => {
 
     click(buttonLabelled('Pin for later', row(id)!))
     await settle()
+    await holdPast()
     expect(getBoard(d, 'alpha', 'Release')!.rows[0]!.pinned_at).toBeNull()
     expect(later()?.open).toBe(false)
     expect(row(id)?.closest('details')).toBeNull()

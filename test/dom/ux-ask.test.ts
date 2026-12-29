@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { advanceBoardRow, annotateBoardRow, getBoard, getItem, insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
 import {
-  answerInput, attachStylesheet, bootApp, buttonLabelled, click, freshDb, pollTick, repaint, row, settle, showInbox,
+  answerInput, attachStylesheet, bootApp, buttonLabelled, click, freshDb, holdPast, pollTick, repaint, row, settle, showInbox,
   type, useDomTest,
 } from './harness.js'
 
@@ -174,9 +174,14 @@ describe('the answer area (UX ask, point 3)', () => {
     await settle()
     // a press that sends: the row would grow by the editor and shrink again once the answered look drew
     const pill = row(id)!.querySelector<HTMLElement>('.nrow-card-compose .opt-pill')!
-    click(pill.firstElementChild ?? pill)
     expect(shown(contextRow(id))).toBe(false)
+    click(pill.firstElementChild ?? pill)
+    // release 6 (U3): the answer waits 5 s under the Undo line and its ask leaves the front on the press, so no
+    // editor grows in it
+    expect(row(id)).toBeNull()
     await settle()
+    expect(getItem(db, id)?.reply).toBeNull()
+    await holdPast()
     expect(getItem(db, id)?.reply).toBe('Canary')
     const after = row(id)?.querySelector<HTMLElement>('.nrow-card-compose > .options > .reply-context-row')
     if (after) expect(shown(after)).toBe(false)

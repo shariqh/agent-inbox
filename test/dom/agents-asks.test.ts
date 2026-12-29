@@ -12,7 +12,7 @@ import {
 } from '../../src/store.js'
 import type { ViewerBridge } from './harness.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, navigateToHash, pollTick, row,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, navigateToHash, pollTick, row,
   sendButton, settle, showInbox, type, useDomTest, frontId } from './harness.js'
 
 useDomTest()
@@ -133,10 +133,12 @@ describe('the session panel answers (#454 A.2)', () => {
     type(editor(fromPanel), 'From the panel')
     click(buttonLabelled('Send', block(fromPanel)!))
     await settle()
+    await holdPast()
     expect(getItem(db, fromPanel)?.reply).toBe('From the panel')
     expect(block(fromPanel)).toBeNull()
     click([...block(choice)!.querySelectorAll('.opt-pill')].find((el) => el.textContent?.includes('Ship')))
     await settle()
+    await holdPast()
     expect(getItem(db, choice)?.reply).toBe('Ship')
 
     await showInbox()
@@ -145,6 +147,7 @@ describe('the session panel answers (#454 A.2)', () => {
     type(answerInput(fromInbox), 'From the Inbox')
     click(sendButton(fromInbox))
     await settle()
+    await holdPast()
     const panelBody = body(bridge, `/api/items/${fromPanel}/reply`)
     const inboxBody = body(bridge, `/api/items/${fromInbox}/reply`)
     expect(Object.keys(panelBody).sort()).toEqual(Object.keys(inboxBody).sort())
@@ -161,11 +164,13 @@ describe('the session panel answers (#454 A.2)', () => {
     const board = listBoards(db).find((b) => b.rows[0]!.id === approve)!
     click([...block(approve)!.querySelectorAll('.opt-pill')].find((el) => el.textContent?.includes('Approve')))
     await settle()
+    await holdPast()
     expect(body(bridge, `/rows/${approve}/annotate`)).toMatchObject({
       text: 'Approve', kind: 'answer', expected_revision: board.rows[0]!.revision, expected_board_version: board.revision,
     })
     click(block(task)!.querySelector('.handled-btn'))
     await settle()
+    await holdPast()
     expect(listBoards(db).find((b) => b.rows[0]!.id === task)!.rows[0]!.handled_at).toBeTruthy()
     // answered, not yet picked up: dimmed below, and never counted
     expect([...panel().querySelectorAll<HTMLElement>('.sp-answered')].map((el) => el.dataset.panelAnswered).sort()).toEqual([approve, task].sort())
@@ -187,23 +192,30 @@ describe('the session panel answers (#454 A.2)', () => {
     click(more(clarify))
     click(buttonLabelled('Needs clarification', block(clarify)!))
     await settle()
+    await holdPast()
     expect(getItem(db, clarify)?.reply_kind).toBe('clarify')
     click(more(decline))
     click(buttonLabelled('Decline', block(decline)!))
     await settle()
+    await holdPast()
     expect(getItem(db, decline)?.reply_kind).toBe('decline')
     click(more(wait))
     expect([...block(wait)!.querySelectorAll('summary')].map((el) => el.textContent)).toContain('I’ll take a while')
     click(buttonLabelled('Stop waiting', block(wait)!))
     await settle()
+    await holdPast()
     expect(getItem(db, wait)?.watch_stopped_at).toBeTruthy()
 
     click(askAction(snooze, 'snooze'))
     await settle()
+    expect(block(snooze)).toBeNull()
+    await holdPast()
     expect(getItem(db, snooze)?.snoozed_until).toBeTruthy()
     expect(block(snooze)).toBeNull()
     click(askAction(pin, 'pin'))
     await settle()
+    expect(block(pin)).toBeNull()
+    await holdPast()
     expect(getItem(db, pin)?.pinned_at).toBeTruthy()
     expect(block(pin)).toBeNull()
   })
@@ -227,6 +239,8 @@ describe('a hand-off in the session panel (#612)', () => {
     expect(askAction(id, 'pin')).not.toBeNull()
     click(buttonLabelled('Acknowledge', block(id)!))
     await settle()
+    expect(block(id)).toBeNull()
+    await holdPast()
     expect(getItem(db, id)).toMatchObject({ status: 'resolved', outcome: 'Acknowledged' })
     expect(block(id)).toBeNull()
   })
@@ -429,6 +443,7 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     type(editor(id), 'keep this')
     click(askAction(id, 'snooze'))
     await settle()
+    await holdPast()
     expect(getItem(db, id)?.snoozed_until).toBeTruthy()
     expect(document.getElementById('needsYou')?.hidden).toBe(false)
     expect(answerInput(id)?.value).toBe('keep this')
@@ -447,6 +462,7 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
     click(snooze)
     await settle()
+    await holdPast()
     expect(document.getElementById('agents')?.hidden).toBe(true)
     const input = answerInput(id)
     expect(input?.value).toBe('keep this')
@@ -522,12 +538,15 @@ describe('the Dashboard without the rail (#454 PR 6)', () => {
     expect(getItem(db, choose)?.reply).toBeNull()
     key(block(choose)!, '2')
     await settle()
+    await holdPast()
     expect(getItem(db, choose)?.reply).toBe('Beta')
     key(block(snooze)!, 's')
     await settle()
+    await holdPast()
     expect(getItem(db, snooze)?.snoozed_until).toBeTruthy()
     key(block(pin)!, 'p')
     await settle()
+    await holdPast()
     expect(getItem(db, pin)?.pinned_at).toBeTruthy()
   })
 

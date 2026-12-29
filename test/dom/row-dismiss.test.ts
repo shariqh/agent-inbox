@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, listItems, upsertBoard } from '../../src/store.js'
-import { advanceClock, bootApp, buttonLabelled, freshDb, openMore, row, rowTitles, settle, showInbox, useDomTest } from './harness.js'
+import { advanceClock, bootApp, buttonLabelled, freshDb, holdPast, openMore, row, rowTitles, settle, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -54,11 +54,13 @@ describe('the ✕ on a Needs-you row (issue #36, the half that is in scope)', ()
     expect(rowTitles(), 'the row must survive a key it was never told about').toEqual(['Merge', 'which storage?'])
 
     // …and this is a deliberate no-op, not a dead handler: the very next 'x',
-    // on the item below it, dismisses it at once (U10).
+    // on the item below it, dismisses it after its 5 s hold under the Undo line (U10, U3).
     press('j')
     expect(row(itemId)?.classList.contains('selected')).toBe(true)
     press('x')
     await settle()
+    expect(document.getElementById('undoLine')!.hidden).toBe(false)
+    await holdPast()
     expect(listItems(d).find((item) => item.id === itemId)?.status).toBe('dismissed')
   })
 })

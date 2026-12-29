@@ -363,6 +363,7 @@ export function useDomTest(): void {
   })
 
   afterEach(async () => {
+    undoLeftHolds()
     // let anything already in flight settle against THIS test's fetch bridge rather
     // than resolving into the next test's DOM
     await vi.advanceTimersByTimeAsync(0)
@@ -374,6 +375,22 @@ export function useDomTest(): void {
       expect(consoleErrors.some((e) => re.test(e)), `expected a console.error matching ${re}, got: ${JSON.stringify(consoleErrors)}`).toBe(true)
     }
   })
+}
+
+/**
+ * Undo every hold this test's page still has (release 6, U2), sending nothing. jsdom's window lives
+ * for the whole file and so do each booted page's hide and close listeners, so a hold left by a
+ * test that ended or failed inside the 5 s would be sent by a later test's hide or close, through
+ * that test's fetch. The Undo line names the newest hold; its button undoes it, so it is pressed
+ * until the line hides.
+ */
+function undoLeftHolds(): void {
+  for (let i = 0; i < 100; i += 1) {
+    const line = document.getElementById('undoLine')
+    const undo = line?.querySelector<HTMLButtonElement>('.undo-line-btn')
+    if (!line || line.hidden || !undo) return
+    undo.click()
+  }
 }
 
 /** Flush microtasks first, then timers and one jsdom rAF frame within 20ms. */

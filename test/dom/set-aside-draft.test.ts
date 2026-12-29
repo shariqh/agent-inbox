@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, updateBoardRow, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, freshDb, pollTick, repaint, row,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, freshDb, holdPast, pollTick, repaint, row,
   sendButton, settle, showInbox, type, useDomTest,
 } from './harness.js'
 
@@ -75,6 +75,7 @@ describe('a drafted plan row the human set aside (#272, #636)', () => {
     await draftOn(rowId)
     click(buttonLabelled('Not now · 4h', row(rowId)!))
     await settle()
+    await holdPast()
 
     expect(getBoard(d, 'alpha', 'Release')!.rows[0]!.snoozed_until).not.toBeNull()
     kept(rowId)
@@ -88,6 +89,7 @@ describe('a drafted plan row the human set aside (#272, #636)', () => {
     await draftOn(rowId)
     click(waitChoice(rowId, 'Back in ~1 h'))
     await settle()
+    await holdPast()
 
     expect(getBoard(d, 'alpha', 'Release')!.rows[0]!.snoozed_until).not.toBeNull()
     kept(rowId)
@@ -112,6 +114,7 @@ describe('a drafted plan row the human set aside (#272, #636)', () => {
     agentEdit(d, AGENT, 'The 1.4.1 build is ready.')
     click(buttonLabelled('Not now · 4h', row(rowId)!))
     await settle()
+    await holdPast()
 
     expect(getBoard(d, 'alpha', 'Release')!.rows[0]!.snoozed_until, 'the stale click is refused').toBeNull()
     kept(rowId)
@@ -124,6 +127,7 @@ describe('a drafted plan row the human set aside (#272, #636)', () => {
     await draftOn(rowId)
     click(buttonLabelled('Not now · 4h', row(rowId)!))
     await settle()
+    await holdPast()
     expect(notice(rowId)).toBeNull()
 
     agentEdit(d, AGENT, 'The 1.4.1 build is ready.')
@@ -139,6 +143,7 @@ describe('a drafted plan row the human set aside (#272, #636)', () => {
     await draftOn(rowId)
     click(buttonLabelled('Pin for later', row(rowId)!))
     await settle()
+    await holdPast()
     expect(getBoard(d, 'alpha', 'Release')!.rows[0]!.pinned_at).not.toBeNull()
     kept(rowId)
 
@@ -155,6 +160,7 @@ describe('a drafted plan row the human set aside (#272, #636)', () => {
     await draftOn(rowId)
     click(buttonLabelled('Not now · 4h', row(rowId)!))
     await settle()
+    await holdPast()
     await pollTick()
     await repaint()
     expect(bridge.posts.filter((post) => post.url.includes('/annotate'))).toHaveLength(0)
@@ -162,6 +168,7 @@ describe('a drafted plan row the human set aside (#272, #636)', () => {
     const current = getBoard(d, 'alpha', 'Release')!
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     const sent = bridge.posts.filter((post) => post.url.includes('/annotate'))
       .map((post) => JSON.parse(String(post.init?.body)))

@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem } from '../../src/store.js'
-import { bootApp, click, freshDb, row, settle, showInbox, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, holdPast, row, settle, showInbox, useDomTest } from './harness.js'
 
 const ID = '0123abcd'
 const hub = { id: ID, label: 'MBP', origin: 'https://mbp.example.ts.net', machine: 'MBP', state: 'online', reason: null }
@@ -84,6 +84,7 @@ describe('this Mac’s hidden page while the other Mac’s Inbox is on top', () 
     expect(row(id)?.classList.contains('selected')).toBe(true)
     pressKey('e')
     await settle()
+    await holdPast()
     expect(getItem(db, id)?.status).not.toBe('open')
   })
 })

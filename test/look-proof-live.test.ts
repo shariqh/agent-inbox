@@ -57,7 +57,7 @@ const MIN_IDLE_MS = 2000
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
   'home-today', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
-  'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher',
+  'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
@@ -230,6 +230,11 @@ const KEYS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [
 // and asking before it leaves New session, each measured alone) finds nothing. A finding the launcher causes is fixed
 // in the page, never listed here
 const LAUNCHER: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// release 5: look-timeline (the live picture on Agents (agents), a pill's hover card (hover) and the asking session's
+// page (session), its lane measured alone) and look-agent-time (the tiles and the panel at seven days (seven-days) and
+// at 24 hours (agents)) find nothing. A finding the live picture causes is fixed in the page, never listed here (P5)
+const TIMELINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+const AGENT_TIME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', () => HOME),
@@ -247,6 +252,8 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('look-rail-many', () => RAIL_MANY),
   ...listsOf('look-keys', () => KEYS),
   ...listsOf('look-launcher', () => LAUNCHER),
+  ...listsOf('look-timeline', () => TIMELINE),
+  ...listsOf('look-agent-time', () => AGENT_TIME),
 }
 
 /** Each combination's list in TODAY; a combination with none fails here, before its run starts. */

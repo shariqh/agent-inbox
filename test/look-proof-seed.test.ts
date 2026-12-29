@@ -425,4 +425,77 @@ describe('createSeeder', () => {
       expect(active).toBe(call)
     } finally { db.close() }
   }, SLOW)
+  it('writes a closed span in the past by SQL, with no status before it (release 5, P1)', async () => {
+    const s = setup()
+    // the store a viewer would have made first: past opens it and never makes one
+    openDb(s.env.AGENT_INBOX_DB!).close()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'past', session: 'attic-old', project: 'attic', agent: 'copilot', doing: 'Boxing the books', ago: 2880, minutes: 90 })
+    await seeder.apply({ op: 'past', session: 'cellar-old', project: 'cellar', doing: 'Stacking the jars', ago: 30, minutes: 5 })
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const rows = db.prepare(`SELECT session, project, stream, agent, doing, started_at, last_active_at, ended_at FROM activity_spans ORDER BY id`).all() as Array<Record<string, string>>
+      expect(rows.map(({ session, project, stream, agent, doing }) => ({ session, project, stream, agent, doing }))).toEqual([
+        { session: 'attic-old', project: 'attic', stream: '', agent: 'copilot', doing: 'Boxing the books' },
+        { session: 'cellar-old', project: 'cellar', stream: '', agent: 'claude-code', doing: 'Stacking the jars' },
+      ])
+      const now = Date.now()
+      const [attic, cellar] = rows as [Record<string, string>, Record<string, string>]
+      expect(Math.abs(Date.parse(attic.ended_at!) - (now - 2880 * 60_000))).toBeLessThan(5_000)
+      expect(Date.parse(attic.ended_at!) - Date.parse(attic.started_at!)).toBe(90 * 60_000)
+      expect(attic.last_active_at).toBe(attic.ended_at)
+      expect(Math.abs(Date.parse(cellar.ended_at!) - (now - 30 * 60_000))).toBeLessThan(5_000)
+      expect(Date.parse(cellar.ended_at!) - Date.parse(cellar.started_at!)).toBe(5 * 60_000)
+      // ISO strings, as the store writes them
+      expect(attic.started_at).toBe(new Date(Date.parse(attic.started_at!)).toISOString())
+    } finally {
+      db.close()
+    }
+    expect(seeder.pids).toEqual([])
+  }, SLOW)
+
+  it('refuses past when the database is outside the run folder', async () => {
+    const root = realpathSync(scratchDir('look-proof-seed-outside-'))
+    const s = setup({ AGENT_INBOX_DB: join(root, 'inbox.db') })
+    const seeder = seederFor(s)
+    await expect(seeder.apply({ op: 'past', session: 'attic-old', project: 'attic', doing: 'Boxing the books', ago: 60, minutes: 10 })).rejects.toThrow(UnsafeRunError)
+    expect(existsSync(join(root, 'inbox.db'))).toBe(false)
+  }, SLOW)
+
+  it('sends a message to the seeded session through the viewer\'s route, with the viewer\'s origin (release 5, P1)', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ ok: true }))
+    const seeder = seederFor(s, s.guard, viewer.port)
+    await seeder.apply({ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' })
+    await seeder.apply({ op: 'message', session: 'g1', text: 'Check the hose' })
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    let server: string
+    try {
+      server = db.prepare(`SELECT session FROM activity WHERE project = 'garden' AND ended_at IS NULL`).pluck().get() as string
+    } finally {
+      db.close()
+    }
+    expect(viewer.seen).toHaveLength(1)
+    expect(viewer.seen[0]).toMatchObject({ method: 'POST', url: `/api/sessions/${encodeURIComponent(server)}/messages`, origin: `http://127.0.0.1:${viewer.port}`, type: 'application/json' })
+    const body = JSON.parse(viewer.seen[0]!.body) as { id: string; text: string }
+    expect(Object.keys(body).sort()).toEqual(['id', 'text'])
+    expect(body.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(body.text).toBe('Check the hose')
+  }, SLOW)
+
+  it('a message the viewer refuses throws its reason', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ ok: false, reason: 'session_cannot_receive' }))
+    const seeder = seederFor(s, s.guard, viewer.port)
+    await seeder.apply({ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' })
+    await expect(seeder.apply({ op: 'message', session: 'g1', text: 'Check the hose' })).rejects.toThrow('message to g1 was refused: session_cannot_receive')
+  }, SLOW)
+
+  it('message refuses without a viewer port, and before a status', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await expect(seeder.apply({ op: 'message', session: 'g1', text: 'Check the hose' })).rejects.toThrow('session g1 has no status yet')
+    await seeder.apply({ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' })
+    await expect(seeder.apply({ op: 'message', session: 'g1', text: 'Check the hose' })).rejects.toThrow(UnsafeRunError)
+  }, SLOW)
 })

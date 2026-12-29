@@ -642,12 +642,32 @@ describe('validateCase', () => {
 
   it('checks a readback step (release 5, P2)', () => {
     const c = base()
+    c.steps[1] = { do: 'readback', mode: 'tiles' }
+    expect(validateCase(c)).toEqual(['step 2: readback mode must be strip, pills, rails or figures'])
     c.steps[1] = { do: 'readback', mode: 'pills' }
-    expect(validateCase(c)).toEqual(['step 2: readback mode must be strip'])
+    expect(validateCase(c)).toEqual([])
     c.steps[1] = { do: 'readback', mode: 'strip', selector: '' }
     expect(validateCase(c)).toEqual(['step 2: readback selector must be text'])
     c.steps[1] = { do: 'readback', mode: 'strip' }
     expect(validateCase(c)).toEqual([])
+  })
+
+  it('checks past and message (release 5, P1)', () => {
+    const c = base()
+    c.seed.push({ op: 'past', session: 'attic-old', project: 'attic', doing: 'Boxing the books', ago: 43_201, minutes: 90 })
+    expect(validateCase(c)).toEqual(['seed 3: past ago must be 1 to 43200'])
+    c.seed[2] = { op: 'past', session: 'attic-old', project: 'attic', doing: 'Boxing the books', ago: 2880, minutes: 601 }
+    expect(validateCase(c)).toEqual(['seed 3: past minutes must be 1 to 600'])
+    c.seed[2] = { op: 'past', session: 'g1', project: 'attic', doing: 'Boxing the books', ago: 2880, minutes: 90 }
+    expect(validateCase(c)).toEqual(['seed 3: past session "g1" is a seeded session'])
+    c.seed[2] = { op: 'past', session: 'attic-old', project: 'attic', doing: 'Boxing the books', ago: 2880, minutes: 90, agent: 'other' }
+    expect(validateCase(c)).toEqual(['seed 3: past agent must be claude-code or copilot or opencode'])
+    c.seed[2] = { op: 'past', session: 'attic-old', project: 'attic', doing: 'Boxing the books', ago: 2880, minutes: 90 }
+    expect(validateCase(c)).toEqual([])
+    c.seed.push({ op: 'message', session: 'zz', text: 'Check the hose' })
+    expect(validateCase(c)).toEqual(['seed 4: session "zz" has no status before it'])
+    c.seed[3] = { op: 'message', session: 'g1', text: '' }
+    expect(validateCase(c)).toEqual(['seed 4: message needs text'])
   })
 })
 
@@ -1249,8 +1269,8 @@ describe('look-agents.json', () => {
       { do: 'see', selector: '#agentsTitle:focus' },
       { do: 'count', selector: '#agents [data-session-card]', equals: 7, views: ['this-mac', 'other-mac'] },
       { do: 'count', selector: '#agents [data-session-card]', equals: 1, views: ['guest'] },
-      // Today is on Agents now (A4)
-      { do: 'see', selector: '#agents .dashboard-activity-total:not([hidden])' },
+      // Today is on Agents now (A4); its total left for the agent time tile (release 5, A5)
+      { do: 'see', selector: '#agentsStats .stat[data-figure="time"]' },
       { do: 'see', selector: '#agents .dash-ribbon:not([hidden])' },
       { do: 'see', selector: '.dash-ribbon-mark.outcome' },
       { do: 'picture', name: 'agents' },
@@ -1831,6 +1851,10 @@ describe('look-empty.json', () => {
       { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet on This Mac', exact: true, views: ['this-mac'] },
       { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet on studio', exact: true, views: ['other-mac'] },
       { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet in shared projects', exact: true, views: ['guest'] },
+      // release 5: the live picture with no agent work (L8, F6), on the Agents page G L opened, before its picture
+      { do: 'see', selector: '#agentsTimeline .tl-empty', text: 'No agent work in the last 30 minutes' },
+      { do: 'see', selector: '#agentsStats .stat[data-figure="time"] .stat-figure', text: '0m' },
+      { do: 'count', selector: '[data-span]', equals: 0 },
       { do: 'picture', name: 'agents' },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
@@ -1995,6 +2019,91 @@ describe('the rail and keys cases (release 2)', () => {
   })
 })
 
+describe('the live picture cases (release 5, P1, P2, P7)', () => {
+  const dir = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases')
+  const at = (name: string) => loadCase(join(dir, `${name}.json`))
+  type Loose = { do: string; selector?: string; mode?: string; views?: string[]; op?: string; session?: string; minutes?: number; silent?: boolean }
+  const DESIGN_9 = 'Design 9: under 3:1, a known exception to section 3: '
+
+  it('look-timeline validates, runs in every view, and starts on Agents with the pills and rails read back', () => {
+    const c = at('look-timeline')
+    expect(validateCase(c)).toEqual([])
+    expect(expandCase(c).map((x) => x.id)).toEqual(idsOf('look-timeline'))
+    expect((c.steps as Loose[]).slice(0, 6)).toEqual([
+      { do: 'wait', polls: 1 },
+      { do: 'press', selector: 'button.tab[data-tab="agents"]' },
+      { do: 'see', selector: '#agentsTimeline .tl:not([hidden])' },
+      { do: 'readback', mode: 'pills' },
+      { do: 'readback', mode: 'rails' },
+      { do: 'count', selector: '#agentsTimeline .tl [tabindex], #agentsTimeline .tl button, #agentsTimeline .tl a, #agentsTimeline .tl input', equals: 0 },
+    ])
+    expect(c.exceptions).toEqual({
+      contrast: [
+        { selector: '.tl-tail', reason: `${DESIGN_9}the quiet tail's hatch, which is decoration.` },
+        { selector: '.tl-pill', reason: `${DESIGN_9}a quiet bar's band (carried by its ring and cap).` },
+      ],
+    })
+  })
+
+  it('look-timeline ages every claim it reads, after its last call, the one that ends before it ends (C103)', () => {
+    const seed = at('look-timeline').seed as Loose[]
+    const ages = seed.filter((op) => op.op === 'age')
+    expect(ages).toEqual([
+      { op: 'age', session: 'c1', minutes: 5 },
+      { op: 'age', session: 'g1', minutes: 14 },
+      { op: 'age', session: 'k1', minutes: 9 },
+      { op: 'age', session: 'o1', minutes: 20, silent: true },
+    ])
+    // each age comes after every MCP call of its session but c1's done, which would leave no open claim to move
+    const lastCall = (session: string) => seed.findLastIndex((op) => op.session === session && (op.op === 'status' || op.op === 'flag' || op.op === 'row'))
+    for (const age of ages.filter((op) => op.session !== 'c1')) expect(seed.indexOf(age), age.session).toBeGreaterThan(lastCall(age.session!))
+    const c1Done = seed.findIndex((op) => op.session === 'c1' && (op as { done?: boolean }).done === true)
+    expect(seed.indexOf(ages[0]!)).toBe(c1Done - 1)
+    // the working, the asking and the ending claims are moved back by different spans of at least three minutes
+    const minutes = ages.slice(0, 3).map((op) => op.minutes!).sort((a, b) => a - b)
+    expect(minutes[0]).toBeGreaterThanOrEqual(3)
+    expect(minutes[1]! - minutes[0]!).toBeGreaterThanOrEqual(3)
+    expect(minutes[2]! - minutes[1]!).toBeGreaterThanOrEqual(3)
+  })
+
+  it('look-timeline proves a guest\'s own view and the owner\'s session page by its rails', () => {
+    const c = at('look-timeline')
+    const guest = (stepsFor(c, 'guest') as Loose[]).filter((s) => s.views?.join() === 'guest')
+    expect(guest.map((s) => s.selector)).toEqual([
+      '#agentsTimeline .tl-mark[data-mark="message"]', '#agentsTimeline .tl-row', '#agentsTimeline .tl-rail',
+    ])
+    expect((stepsFor(c, 'this-mac') as Loose[]).filter((s) => s.do === 'readback').map((s) => [s.mode, s.selector])).toEqual([
+      ['pills', undefined], ['rails', undefined], ['rails', '#dashFocus .sp-lane'], ['rails', '#dashFocus .sp-lane'],
+    ])
+    expect((stepsFor(c, 'guest') as Loose[]).filter((s) => s.do === 'readback').map((s) => s.mode)).toEqual(['pills', 'rails'])
+  })
+
+  it('look-agent-time validates, runs in every view, and reads the figures back at each range', () => {
+    const c = at('look-agent-time')
+    expect(validateCase(c)).toEqual([])
+    expect(expandCase(c).map((x) => x.id)).toEqual(idsOf('look-agent-time'))
+    const steps = c.steps as Loose[]
+    expect(steps.slice(0, 5)).toEqual([
+      { do: 'wait', polls: 1 },
+      { do: 'press', selector: 'button.tab[data-tab="agents"]' },
+      { do: 'count', selector: '#agentsStats .stat', equals: 3, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: '#agentsStats .stat', equals: 2, views: ['guest'] },
+      { do: 'readback', mode: 'figures' },
+    ])
+    expect(steps.filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
+      'button.tab[data-tab="agents"]', '#agentsRange [data-range="30d"]', '#agentsRange [data-range="7d"]', '#agentsRange [data-range="24h"]',
+    ])
+    expect(steps.filter((s) => s.do === 'readback').map((s) => s.mode)).toEqual(['figures', 'figures', 'figures', 'figures'])
+    expect(c.exceptions).toEqual({ contrast: [{ selector: '.stat-chart', reason: `${DESIGN_9}the chart fills, which are decoration.` }] })
+    expect(c.seed).toEqual([
+      { op: 'status', session: 'g1', project: 'garden', agent: 'claude-code', doing: 'Weeding the beds' },
+      { op: 'age', session: 'g1', minutes: 6 },
+      { op: 'past', session: 'attic-old', project: 'attic', agent: 'copilot', doing: 'Boxing the books', ago: 2880, minutes: 90 },
+      { op: 'past', session: 'cellar-old', project: 'cellar', agent: 'opencode', doing: 'Stacking the jars', ago: 28800, minutes: 120 },
+    ])
+  })
+})
+
 describe('every case', () => {
   const dir = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases')
   type Loose = { do: string; checks?: string[]; during?: Loose[] }
@@ -2002,7 +2111,7 @@ describe('every case', () => {
 
   it('turns colours on in every case and cvd in look-agents only (P14)', () => {
     const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
-    expect(names).toHaveLength(15)
+    expect(names).toHaveLength(17)
     for (const name of names) {
       const c = loadCase(join(dir, `${name}.json`))
       const measures = all(c.steps as Loose[]).filter((s) => s.do === 'measure')

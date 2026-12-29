@@ -52,6 +52,14 @@ export type SeedOp =
   | { op: 'close'; project: string }
   /** Turns the mesh on once: writes mesh.json with one agent into the Mac's mesh folder and waits for the viewer to read it. */
   | { op: 'mesh' }
+  /**
+   * Release 5, P1: one closed span by direct SQL, as `age` writes, since real calls cannot make old history. It ended
+   * `ago` minutes before now (1 to 43 200) and ran `minutes` (1 to 600); its session is not a seeded one and needs no
+   * status before it.
+   */
+  | { op: 'past'; session: string; project: string; agent?: 'claude-code' | 'copilot' | 'opencode'; doing: string; ago: number; minutes: number }
+  /** Release 5, P1: a message to a seeded session through the viewer's own route, as the owner's page sends it. */
+  | { op: 'message'; session: string; text: string }
 
 export type Check = 'overlap' | 'clip' | 'contrast' | 'colours' | 'cvd'
 
@@ -75,8 +83,11 @@ export type Step = Limited &
     | { do: 'see'; selector: string; text?: string; exact?: boolean }
     | { do: 'gone'; selector: string }
     | { do: 'count'; selector: string; equals: number }
-    /** Reads the strip in the page against its own routes (readback.mjs); `selector` defaults to `#agentSlot`. */
-    | { do: 'readback'; mode: 'strip'; selector?: string }
+    /**
+     * Reads what the page drew against its own routes (readback.mjs): the strip (`selector` defaults to `#agentSlot`),
+     * the timeline's pills or rails (`#agentsTimeline`) or the Agents figures (`#agentsStats`).
+     */
+    | { do: 'readback'; mode: 'strip' | 'pills' | 'rails' | 'figures'; selector?: string }
     | ({ do: 'seed' } & SeedOp)
   )
 

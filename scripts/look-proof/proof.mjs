@@ -777,7 +777,8 @@ export const STEPS = {
   // the strip's items, count and "+N working" against the page's own routes (release 5, P2); a problem is not a
   // finding, so otherProblems reports it
   async readback(step, ctx) {
-    return readback(ctx.page, step.mode, fill(step.selector ?? '#agentSlot', ctx.refs))
+    // each mode has its own default selector (readback.mjs)
+    return readback(ctx.page, step.mode, step.selector === undefined ? undefined : fill(step.selector, ctx.refs))
   },
   async seed(step, ctx) {
     const { do: _do, views: _views, sizes: _sizes, ...op } = step

@@ -1,0 +1,68 @@
+{
+  "name": "look-timeline",
+  "about": "The live picture on Agents: a working session with a sentence and a helper, a quiet one with an open ask, a claim gone quiet, a done note, an answered ask and a message not picked up. The timeline's now is the minute, so each claim is moved back: the working one 14 minutes, the asking one 9, the one that ends 5 (before it ends) and the one gone quiet 20, with its last activity. Read the pills and rails back against history, hover a pill, count no tab stop in the picture, hold still through an answer, then open the asking session's page and answer from it.",
+  "views": ["this-mac", "other-mac", "guest"],
+  "allow": {
+    "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
+    "green": [".bar-fill", ".board.complete .bar-fill", ".dash-ribbon-key-outcome", ".dash-ribbon-mark.outcome", ".landed-count", ".mission-result.outcome > span:first-child::before", ".ok-tick", ".outcome-label::before", ".pickup.picked::before", ".relay-dot.outcome", ".step-mark[data-state=\"done\"]", ".step-mark[data-state=\"progress\"]", ".structured-code-status[data-state=\"success\"]::before", ".tile-pic-steps > i[data-state=\"done\"]", ".tile-pic-steps > i[data-state=\"progress\"]", ".tl-hover-dot[data-dot=\"done\"]", ".tl-mark[data-mark=\"done\"]", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"done\"]", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"progress\"]"],
+    "red": ["#status", ".actions button.confirm", ".actions button.confirm:hover", ".agents-result.failure", ".archive-stalled.confirm", ".archive-stalled.confirm:hover", ".board-table.matrix tr.needs-answer td", ".chip-blocked", ".chip-hot", ".connect-message", ".connect-settings button.connect-danger", ".connect-settings button.connect-danger:hover", ".disposition-btn.decline", ".disposition-btn.decline:hover", ".find-row-problem", ".hub-strip-state[data-state=\"offline\"]::before", ".hub-strip-state[data-state=\"retrying\"]::before", ".link-open-status[data-state=\"error\"]", ".link-settings-message", ".relay-settings button.connect-danger", ".relay-settings button.connect-danger:hover", ".remote-flag", ".remote-flag-message", ".remote-flag-title", ".remote-guest-message", ".remote-share-message", ".runtimes-actions .runtimes-remove-btn", ".runtimes-result.failure", ".selection-copy-status[data-state=\"error\"]", ".shared-settings .shared-problem", ".sp-actions .launch-action.danger", ".sp-actions .launch-action.danger:hover", ".sp-state.tone-failed", ".sp-state.tone-lost", ".src-chip.tone-bad", ".stale-draft-line", ".step-mark[data-state=\"missing\"]", ".step-missing-word", ".structured-code-status[data-state=\"error\"]", ".tile-pic-steps > i[data-state=\"missing\"]", ".write-error", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"missing\"]", ":is(.sc, .qt-row).tone-failed", ":is(.sc, .qt-row).tone-lost", "span.hub-reconnecting::before"],
+    "project": [".ag[data-working=\"false\"] .ag-dot", ".ap-name::before", ".ap-seg", ".dash-ribbon-bar", ".dash-ribbon-bar:hover", ".project-disc", ".tile-disc", ".tile-lane > i", ".tl-hover-dot", ".tl-log-row > i", ".tl-pill", ".tl-swatches i", "[data-slot=\"1\"]", "[data-slot=\"2\"]", "[data-slot=\"3\"]", "[data-slot=\"4\"]", "[data-slot=\"5\"]", "[data-slot=\"6\"]", "[data-slot=\"stone\"]"]
+  },
+  "marks": [".tl-mark[data-mark=\"done\"] svg", ".tl-mark[data-mark=\"answer\"]", ".tl-rail", ".ag[data-working=\"true\"] .ag-dot"],
+  "exceptions": {
+    "contrast": [
+      { "selector": ".tl-tail", "reason": "Design 9: under 3:1, a known exception to section 3: the quiet tail's hatch, which is decoration." },
+      { "selector": ".tl-pill", "reason": "Design 9: under 3:1, a known exception to section 3: a quiet bar's band (carried by its ring and cap)." }
+    ]
+  },
+  "seed": [
+    { "op": "status", "session": "g1", "project": "garden", "agent": "claude-code", "doing": "Weeding the beds", "detail": "Two beds left.", "children": [{ "name": "edger", "doing": "Edging the paths", "state": "working" }] },
+    { "op": "status", "session": "k1", "project": "kitchen", "agent": "copilot", "doing": "Sorting the jars" },
+    { "op": "flag", "session": "k1", "kind": "question", "title": "Which shelf for the jars?", "ref": "q1", "options": ["Top shelf", "Bottom shelf"] },
+    { "op": "flag", "session": "k1", "kind": "question", "title": "Keep the old lids?", "ref": "q2", "options": ["Yes", "No"] },
+    { "op": "reply", "ref": "q2", "text": "Yes" },
+    { "op": "status", "session": "o1", "project": "orchard", "agent": "opencode", "doing": "Pick pears" },
+    { "op": "row", "session": "o1", "board": "Orchard plan", "label": "Choose the ladder", "status": "blocked", "options": ["Wooden", "Metal"] },
+    { "op": "status", "session": "c1", "project": "cellar", "agent": "claude-code", "doing": "Label the bottles" },
+    { "op": "flag", "session": "c1", "kind": "done", "title": "Bottles labelled", "outcome": "Every bottle has a label." },
+    { "op": "age", "session": "c1", "minutes": 5 },
+    { "op": "status", "session": "c1", "project": "cellar", "done": true },
+    { "op": "message", "session": "g1", "text": "Check the hose" },
+    { "op": "flag", "session": "o1", "kind": "question", "title": "Which ladder?", "ref": "q3", "options": ["The tall one", "The short one"] },
+    { "op": "age", "session": "g1", "minutes": 14 },
+    { "op": "age", "session": "k1", "minutes": 9 },
+    { "op": "age", "session": "o1", "minutes": 20, "silent": true }
+  ],
+  "steps": [
+    { "do": "wait", "polls": 1 },
+    { "do": "press", "selector": "button.tab[data-tab=\"agents\"]" },
+    { "do": "see", "selector": "#agentsTimeline .tl:not([hidden])" },
+    { "do": "readback", "mode": "pills" },
+    { "do": "readback", "mode": "rails" },
+    { "do": "count", "selector": "#agentsTimeline .tl [tabindex], #agentsTimeline .tl button, #agentsTimeline .tl a, #agentsTimeline .tl input", "equals": 0 },
+    { "do": "see", "selector": "#agentsTimeline .tl-live", "text": "Two beds left.", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#agentsTimeline .tl-wait", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#agentsTimeline .tl-mark[data-mark=\"done\"]", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#agentsTimeline .tl-mark[data-mark=\"answer\"]", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#agentsTimeline .tl-mark[data-mark=\"message\"]", "views": ["this-mac", "other-mac"] },
+    { "do": "count", "selector": "#agentsTimeline .tl-mark[data-mark=\"message\"]", "equals": 0, "views": ["guest"] },
+    { "do": "count", "selector": "#agentsTimeline .tl-row", "equals": 1, "views": ["guest"] },
+    { "do": "count", "selector": "#agentsTimeline .tl-rail", "equals": 0, "views": ["guest"] },
+    { "do": "picture", "name": "agents" },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
+    { "do": "still", "selectors": ["#agentsTimeline .tl-row", "#agentsTimeline .tl-row .tl-who", "#agentsTimeline .tl-axis"], "polls": 3, "during": [{ "do": "seed", "op": "reply", "ref": "q3", "text": "The tall one" }] },
+    { "do": "hover", "selector": "#agentsTimeline .tl-row[data-state=\"working\"] .tl-pill" },
+    { "do": "see", "selector": ".tl-hover:not([hidden])", "text": "Working" },
+    { "do": "picture", "name": "hover" },
+    { "do": "press", "selector": "#agentSlot .ag[aria-label^=\"Sorting the jars,\"]", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#dashFocusTitle", "text": "Sorting the jars", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#dashFocus .sp-lane-head", "text": "Working", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#dashFocus .tl-wait", "views": ["this-mac", "other-mac"] },
+    { "do": "readback", "mode": "rails", "selector": "#dashFocus .sp-lane", "views": ["this-mac", "other-mac"] },
+    { "do": "key", "key": "1", "views": ["this-mac", "other-mac"] },
+    { "do": "wait", "polls": 1 },
+    { "do": "readback", "mode": "rails", "selector": "#dashFocus .sp-lane", "views": ["this-mac", "other-mac"] },
+    { "do": "picture", "name": "session", "views": ["this-mac", "other-mac"] },
+    { "do": "measure", "scope": "#dashFocus .sp-lane", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac", "other-mac"] }
+  ]
+}

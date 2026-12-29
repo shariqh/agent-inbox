@@ -384,8 +384,8 @@ their cards read `last call 25m ago`, `20m ago` and `15m ago`.
 The case waits one poll, for the history that Just landed and the ribbon read. It counts seven
 session cards on Home for the owner and one for a guest, given garden only, and sees `Beds dug` in
 Just landed shown, not only built, before the `home` picture. Then `G L` goes to Agents, with its
-heading focused: the case counts the cards there again, sees the activity total and the ribbon of
-Today, which is on Agents now, before the `agents` picture, presses the first session card and sees
+heading focused: the case counts the cards there again, sees the agent time tile (release 5 took
+the activity total's place with it) and the ribbon of Today, which is on Agents now, before the `agents` picture, presses the first session card and sees
 its page (`#dashFocus`) shown before the `session` picture, and goes back to Agents with Esc. Each of
 the three states (`home`, `agents`, `session`) is measured over the whole page.
 
@@ -661,8 +661,9 @@ The case takes the `home` picture, counts no ask in Needs you and no session car
 (`#dashboard [data-session-card]`), then measures the whole page. Then it sees the strip's counts at
 0 (`0` working and `0 quiet`) with no item, goes to Agents with `G L` and sees its lead in each
 view's words: `0 working, 0 quiet on This Mac`, `on studio` in the other Mac's view, and `in shared
-projects` for a guest, before the `agents` picture, measured over the whole page. The three views
-find the same.
+projects` for a guest. Since release 5 it also sees the live picture there say `No agent work in the
+last 30 minutes`, the agent time tile read `0m` and no pill on the page (`[data-span]`), before the
+`agents` picture, measured over the whole page. The three views find the same.
 
 - **Clipping**: nothing.
 - **Contrast**: nothing. With no project the rail holds no name, and with no outcome the ribbon has
@@ -821,6 +822,55 @@ which the top layer covers; a real New session dialog under it, its text kept an
 Stay; a landing that moves focus straight to its place, with no ring drawn first on what had it
 before; and Escape after the menu's Settings item (Command-comma) opens Settings under the open
 launcher, landing on the top bar's "Go to or do anything" button (`#search`).
+
+### look-timeline
+
+The live picture on Agents (release 5), in all three views. Garden's session works with a sentence
+(`Two beds left.`) and a helper, and a message to it waits, not yet picked up. Kitchen's asks, with
+one open ask and one answered. Orchard's has a blocked plan row and an open ask, and is quiet: its
+last activity is 20 minutes back. Cellar's wrote a done note and ended. The timeline's now is the
+minute, so a claim that started this minute draws no bar: each claim is moved back after its
+session's last call, garden's 14 minutes, kitchen's 9 and orchard's 20 with its last activity, and
+cellar's 5 before it ends, since a moved claim must be open. States: `agents`, `hover` and
+`session`.
+
+Two readbacks check each pill against `/api/activity/history` (its claim, its ends, the window, its
+place on the track, no two in a row over each other) and each rail against the open asks of
+`/api/items` and, while a plan row's rail is drawn, the blocked rows of `/api/boards`. The picture
+holds no tab stop, counted. The owner sees the live sentence, the wait line, the done mark, the
+answered ask's mark and the message mark; a guest, given garden only, sees one row, no message mark
+and no rail. The `still` holds the rows, the names and the axis through an answer to orchard's ask,
+over three polls. A hover over the working pill shows its card (`hover`). Then, in the owner's views,
+kitchen's strip item opens its page: its lane says how long it worked, its wait line shows, the rails
+are read back, the `1` key answers the first open ask, and the rails are read back again. The lane
+is measured alone (`session`): the page's message box holds the kept dim of `look-agents`, which no
+other case lists again.
+
+The done mark's tick, the answered ask's line and the open ask's rail are marks, measured at 3 to 1
+on their ground. The tool measures a dot drawn by a pseudo-element on its own host, so the rail and
+the answer line stand for their dots, which share their colour. Its two contrast exceptions, with
+their reasons in the case file, are the quiet tail's hatch and a quiet bar's band, decoration
+carried by the bar's ring and cap.
+
+- **Contrast, clipping and overlaps**: nothing, in every view.
+
+Lines in `TODAY`: 0.
+
+### look-agent-time
+
+The Agents tiles and panel (release 5), in all three views. Garden's session works now, moved back
+6 minutes; attic's claim ended two days ago after 90 minutes and cellar's twenty days ago after two
+hours, both written by `past`. It counts three tiles for the owner and two for a guest, then reads
+the figures back at 24 hours, then 30 days, 7 days and 24 hours again, each pressed with real input:
+the time tile's range is the checked one, its words match its time, its time matches history over
+its range, the project blocks and shares and the tool segments add up to it, and its chart never sums
+more. Cellar shows at 30 days only and attic at 7 days, not at 24 hours. States: `seven-days` and
+`agents`. Its one contrast exception, with its reason in the case file, is the charts' fills,
+decoration.
+
+- **Contrast, clipping and overlaps**: nothing, in every view.
+
+Lines in `TODAY`: 0.
 
 ## Dims kept on purpose
 
@@ -1129,7 +1179,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `partial`, `missing`, `tracked`, `na` or `blocked`, which is the default; `waits_on` lists labels
   of earlier rows of the same plan; a blocked row takes 2 to 4 `options` and an `action_owner` of
   `decision` or `approval`, and no other row takes either), `archive` (archives a plan an earlier
-  row made, so nothing may add a row to it after), `reply`, `age`, `close` (closes a `project` an
+  row made, so nothing may add a row to it after), `reply`, `age`, `past` (release 5: one closed span
+  written by SQL, as `age` writes, since real calls cannot make old history: it ended `ago` minutes
+  before now, 1 to 43200, and ran `minutes`, 1 to 600; its `session` is not a seeded one and needs no
+  status), `message` (release 5: a message to a seeded session through the viewer's own route, as
+  the owner's page sends one; it stays waiting, since no session picks it up), `close` (closes a `project` an
   earlier session worked in, through the viewer's own route with the viewer's origin, as the
   owner's page does; no `flag` or `row` may follow in that project, as one would reopen it) and
   `mesh` (turns the mesh on, once per case: it writes `mesh.json` naming one agent with no
@@ -1141,7 +1195,10 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
   `readback` (mode `strip`): reads the strip's items, count and "+N working" against the page's own
   `/api/activity` and `/api/launches` and reports any item that is not a listed session, shows
-  twice, lies outside the strip or wears the wrong mark.
+  twice, lies outside the strip or wears the wrong mark. Mode `pills` (release 5) reads the
+  timeline's pills against `/api/activity/history` (`#agentsTimeline` by default), mode `rails` its
+  rails against the open asks of `/api/items` and the blocked rows of `/api/boards`, and mode
+  `figures` the Agents tiles and panel against history over the time tile's range (`#agentsStats`).
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
   outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes,
   and the `accent-color` of a checkbox, radio, range or progress bar whose accent is not `auto`,

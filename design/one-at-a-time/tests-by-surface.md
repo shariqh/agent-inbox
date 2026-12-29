@@ -77,6 +77,7 @@ DOM tests (`test/dom`):
 - `test/dom/agents-asks.test.ts`: `.tab[data-tab=`, `#projectChip`, `showInbox(`
 - `test/dom/agents-home.test.ts`: `showInbox(`
 - `test/dom/agents-page.test.ts`: `.tab[data-tab=`, `showInbox(`
+- `test/dom/agents-picture.test.ts`: `.tab[data-tab=`
 - `test/dom/all-chats.test.ts`: `.tab[data-tab=`
 - `test/dom/all-chips.test.ts`: `.tab[data-tab=`
 - `test/dom/all-counts.test.ts`: `.tab[data-tab=`, `tabCount(`
@@ -85,6 +86,7 @@ DOM tests (`test/dom`):
 - `test/dom/all-joins.test.ts`: `.tab[data-tab=`, `#sessionsIndicator`, `#agentSlot`
 - `test/dom/all-offline.test.ts`: `.tab[data-tab=`
 - `test/dom/all-strip.test.ts`: `#topbar`
+- `test/dom/all-timeline.test.ts`: `#agentSlot`
 - `test/dom/all-usage.test.ts`: `.tab[data-tab=`
 - `test/dom/annotation-pickup.test.ts`: `tabCount(`
 - `test/dom/archived-plans-deeplink.test.ts`: `.tab[data-tab=`
@@ -567,7 +569,7 @@ Other tests:
 
 Releases: 5
 
-Selectors: `.sc-doing`, `.dash-ribbon`, `.dash-ribbon-bar`, `.dash-focus-close`, `.agents-result`, `.dashboard-outcome-list`, `.dashboard-activity-total`, `#dashFocus`, `data-session-card`, `#agents`, `data-tab="agents"`, `#agentsRange`, `.lanes-slot`, `.sp-back`, `.sp-facts`, `#dashFocusMore`, `data-strip-session`, `.strip-more`, `.strip-quiet`
+Selectors: `.sc-doing`, `.dash-ribbon`, `.dash-ribbon-bar`, `.dash-focus-close`, `.agents-result`, `.dashboard-outcome-list`, `#agentsStats .stat`, `#dashFocus`, `data-session-card`, `#agents`, `data-tab="agents"`, `#agentsRange`, `.lanes-slot`, `.sp-back`, `.sp-facts`, `#dashFocusMore`, `data-strip-session`, `.strip-more`, `.strip-quiet`, `.tl-pill`, `.tl-rail`, `.tl-mark`, `.ap-block`, `.at-legend`, `.sp-lane`
 
 Helpers: `showAgents`
 
@@ -575,20 +577,23 @@ DOM tests (`test/dom`):
 
 - `test/dom/activity-keeps-home.test.ts`: `.sc-doing`, `data-session-card`
 - `test/dom/advanced-row-repaint.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
+- `test/dom/agent-figures.test.ts`: `.ap-block`, `.at-legend`
 - `test/dom/agent-strip.test.ts`: `#dashFocus`, `data-tab="agents"`, `.sp-back`, `data-strip-session`, `.strip-more`, `.strip-quiet`
 - `test/dom/agents-asks.test.ts`: `.sc-doing`, `.dash-focus-close`, `#dashFocus`, `data-session-card`, `data-tab="agents"`, `#agentsRange`
 - `test/dom/agents-home.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `.sp-back`
 - `test/dom/agents-opencode.test.ts`: `.agents-result`
 - `test/dom/agents-page.test.ts`: `data-session-card`, `#agents`, `data-tab="agents"`, `#agentsRange`, `.lanes-slot`, `showAgents(`
+- `test/dom/agents-picture.test.ts`: `#agentsStats .stat`, `#dashFocus`, `data-tab="agents"`, `#agentsRange`, `.tl-pill`, `.tl-rail`, `.tl-mark`, `.ap-block`, `.sp-lane`
 - `test/dom/agents-setup.test.ts`: `.sc-doing`, `.agents-result`, `#dashFocus`, `data-session-card`
 - `test/dom/all-chats.test.ts`: `data-tab="agents"`
 - `test/dom/all-chips.test.ts`: `data-session-card`
-- `test/dom/all-counts.test.ts`: `.dashboard-activity-total`, `data-session-card`, `#agents`, `data-tab="agents"`, `showAgents(`
+- `test/dom/all-counts.test.ts`: `#agentsStats .stat`, `data-session-card`, `data-tab="agents"`, `showAgents(`
 - `test/dom/all-files-desk.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `.sp-back`, `#dashFocusMore`
-- `test/dom/all-hub-only.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `showAgents(`
+- `test/dom/all-hub-only.test.ts`: `.sc-doing`, `#agentsStats .stat`, `#dashFocus`, `data-session-card`, `.at-legend`, `showAgents(`
 - `test/dom/all-joins.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/all-offline.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
-- `test/dom/all-usage.test.ts`: `showAgents(`
+- `test/dom/all-timeline.test.ts`: `.strip-quiet`, `showAgents(`
+- `test/dom/all-usage.test.ts`: `#agentsStats .stat`, `.at-legend`, `showAgents(`
 - `test/dom/all-writes.test.ts`: `#dashFocus`, `data-session-card`
 - `test/dom/archived-plans.test.ts`: `.dashboard-outcome-list`
 - `test/dom/card-links.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
@@ -596,13 +601,13 @@ DOM tests (`test/dom`):
 - `test/dom/chats-jump.test.ts`: `data-session-card`
 - `test/dom/closed-history.test.ts`: `.dashboard-outcome-list`, `#agentsRange`
 - `test/dom/closed-projects.test.ts`: `data-strip-session`
-- `test/dom/conditional-history.test.ts`: `.dash-ribbon-bar`, `.dashboard-activity-total`, `#agentsRange`, `showAgents(`
+- `test/dom/conditional-history.test.ts`: `.dash-ribbon-bar`, `#agentsStats .stat`, `#agentsRange`, `showAgents(`
 - `test/dom/conditional-poll.test.ts`: `.strip-quiet`
 - `test/dom/dashboard-cards.test.ts`: `.sc-doing`, `data-session-card`
 - `test/dom/dashboard-focus.test.ts`: `.sc-doing`, `.dash-focus-close`, `#dashFocus`, `data-session-card`, `#agents`, `.sp-back`
-- `test/dom/dashboard-hours-tokens.test.ts`: `.dash-ribbon-bar`, `.dashboard-activity-total`, `data-tab="agents"`, `#agentsRange`, `showAgents(`
-- `test/dom/dashboard-ribbon.test.ts`: `.dash-ribbon-bar`, `.dashboard-outcome-list`, `.dashboard-activity-total`, `data-session-card`, `#agents`, `#agentsRange`, `showAgents(`
-- `test/dom/dashboard.test.ts`: `.sc-doing`, `.dash-ribbon-bar`, `.dashboard-activity-total`, `data-session-card`, `#agents`, `#agentsRange`, `.strip-quiet`, `showAgents(`
+- `test/dom/dashboard-hours-tokens.test.ts`: `.dash-ribbon-bar`, `#agentsStats .stat`, `data-tab="agents"`, `#agentsRange`, `.at-legend`, `showAgents(`
+- `test/dom/dashboard-ribbon.test.ts`: `.dash-ribbon-bar`, `.dashboard-outcome-list`, `#agentsStats .stat`, `data-session-card`, `#agents`, `#agentsRange`, `showAgents(`
+- `test/dom/dashboard.test.ts`: `.sc-doing`, `.dash-ribbon-bar`, `#agentsStats .stat`, `data-session-card`, `#agents`, `#agentsRange`, `.strip-quiet`, `showAgents(`
 - `test/dom/driven-sessions.test.ts`: `.sc-doing`, `.dash-focus-close`, `#dashFocus`, `data-session-card`, `.sp-back`, `#dashFocusMore`
 - `test/dom/guest-controls.test.ts`: `#dashFocus`, `showAgents(`
 - `test/dom/home-keeps-place.test.ts`: `data-session-card`
@@ -623,6 +628,7 @@ DOM tests (`test/dom`):
 - `test/dom/session-presence.test.ts`: `.sc-doing`, `data-session-card`, `.strip-quiet`
 - `test/dom/setup-install.test.ts`: `.agents-result`
 - `test/dom/stranded-answers.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
+- `test/dom/timeline.test.ts`: `.tl-pill`, `.tl-rail`, `.tl-mark`, `.sp-lane`
 - `test/dom/toggle-row.test.ts`: `#dashFocus`
 - `test/dom/ux-home-panel-keys.test.ts`: `#dashFocus`, `data-session-card`, `.sp-back`
 - `test/dom/ux-home.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
@@ -635,11 +641,11 @@ Other tests:
 - `test/editorial-shell.test.ts`: `.sc-doing`, `.dashboard-outcome-list`
 - `test/keys.test.ts`: `data-tab="agents"`, `.sp-back`
 - `test/look-controls.test.ts`: `.dash-focus-close`
-- `test/look-corners.test.ts`: `.agents-result`
-- `test/look-green.test.ts`: `.agents-result`
+- `test/look-corners.test.ts`: `.agents-result`, `.tl-pill`, `.tl-rail`, `.sp-lane`
+- `test/look-green.test.ts`: `.agents-result`, `.tl-rail`, `.tl-mark`
 - `test/look-ink.test.ts`: `.dash-ribbon-bar`
 - `test/look-marks.test.ts`: `.dash-ribbon-bar`
-- `test/look-type.test.ts`: `.dashboard-outcome-list`, `.dashboard-activity-total`
+- `test/look-type.test.ts`: `.dashboard-outcome-list`
 - `test/motion-css.test.ts`: `.dash-ribbon-bar`
 - `test/shell.test.ts`: `data-tab="agents"`
 

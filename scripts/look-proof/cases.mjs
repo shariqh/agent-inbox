@@ -31,8 +31,12 @@ const FLAG_KINDS = ['question', 'done', 'note']
 const ROW_STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
 const ACTION_OWNERS = ['decision', 'approval']
 const STEP_DOS = ['press', 'hover', 'scroll', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'readback', 'seed']
-// what a readback step reads: the strip in pull request 1 (readback.mjs)
-const READBACK_MODES = ['strip']
+// what a readback step reads: the strip in pull request 1, the timeline's pills and rails and the Agents figures in
+// pull request 2 (readback.mjs)
+const READBACK_MODES = ['strip', 'pills', 'rails', 'figures']
+// `past`: how long ago a closed span ended (30 days, the longest range a tile shows) and how long it ran, in minutes
+const PAST_AGO_MAX = 43_200
+const PAST_MINUTES_MAX = 600
 // the MCP status tool takes at most 32 helpers (src/mcp.ts)
 const MAX_CHILDREN = 32
 
@@ -182,6 +186,19 @@ function seedProblems(op, state) {
       if (op.silent !== undefined && typeof op.silent !== 'boolean') out.push('age silent must be true or false')
       needSession()
       break
+    // release 5, P1: a closed span in the past, written by SQL; its session is not a seeded one
+    case 'past':
+      needText('session', 'project', 'doing')
+      if (!isWhole(op.ago, 1) || op.ago > PAST_AGO_MAX) out.push(`past ago must be 1 to ${PAST_AGO_MAX}`)
+      if (!isWhole(op.minutes, 1) || op.minutes > PAST_MINUTES_MAX) out.push(`past minutes must be 1 to ${PAST_MINUTES_MAX}`)
+      if (op.agent !== undefined && !AGENTS.includes(op.agent)) out.push(`past agent must be ${AGENTS.join(' or ')}`)
+      if (isText(op.session) && state.sessions.has(op.session)) out.push(`past session "${op.session}" is a seeded session`)
+      break
+    // release 5, P1: a message to a seeded session, through the viewer's route
+    case 'message':
+      needText('session', 'text')
+      needSession()
+      break
     case 'close':
       needText('project')
       if (isText(op.project)) {
@@ -272,9 +289,9 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
       needSelector()
       if (!isWhole(step.equals, 0)) bad('count needs a whole number in equals')
       break
-    // the selector is optional (the strip's slot by default), so this does not call needSelector
+    // the selector is optional (each mode has its own, readback.mjs), so this does not call needSelector
     case 'readback':
-      if (!READBACK_MODES.includes(step.mode)) bad(`readback mode must be ${READBACK_MODES.join(' or ')}`)
+      if (!READBACK_MODES.includes(step.mode)) bad(`readback mode must be ${READBACK_MODES.slice(0, -1).join(', ')} or ${READBACK_MODES.at(-1)}`)
       if (step.selector !== undefined && !isText(step.selector)) bad('readback selector must be text')
       break
     case 'still': {

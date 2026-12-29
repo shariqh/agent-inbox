@@ -3,7 +3,7 @@
 // as a pure check on what the page read, the step's call into the page, and the in-page reader on a small strip.
 // Fast: no Chrome, so it runs without AGENT_INBOX_LOOK_PROOF.
 import { describe, expect, it, vi } from 'vitest'
-import { readStrip, readback, stripProblems } from '../scripts/look-proof/readback.mjs'
+import { figureProblems, pillProblems, railProblems, readFigures, readPills, readRails, readStrip, readback, stripProblems } from '../scripts/look-proof/readback.mjs'
 
 const box = (x: number) => ({ x, y: 860, width: 200, height: 32 })
 const clean = () => ({
@@ -83,5 +83,170 @@ describe('readback', () => {
     expect(String(fetch.mock.calls[1]![0])).toBe('/api/launches')
     expect(read?.launches).toEqual(['launch:x'])
     expect(stripProblems(read!)).toEqual([])
+  })
+})
+
+describe('pillProblems, railProblems and figureProblems (release 5, P2)', () => {
+  const now = Date.parse('2026-03-04T15:00:00Z')
+  const win = 1_800_000
+  const track = { x: 200, y: 100, width: 600, height: 34 }
+  const iso = (ms: number) => new Date(ms).toISOString()
+  const at = (min: number) => now - (30 - min) * 60_000   // minute min of the window
+  const pill = (key: string, from: number, to: number, solidTo = to) => ({ key, row: 'session:g1', from, solidTo, to, track,
+    box: { x: track.x + (from - (now - win)) / win * track.width, y: 105, width: (to - from) / win * track.width, height: 24 } })
+  const spans = [{ session: 'g1', started_at: iso(at(4)), ended_at: iso(at(18)), effective_ended_at: null }, { session: 'g1', started_at: iso(at(22)), ended_at: null, effective_ended_at: null }]
+
+  it('passes pills that match their spans', () => {
+    expect(pillProblems({ now, win, spans, pills: [pill(`g1@${iso(at(4))}:0`, at(4), at(18)), pill(`g1@${iso(at(22))}:0`, at(22), now)] })).toEqual([])
+  })
+  it('names a pill with no span, past its end, misplaced or overlapping', () => {
+    const late = pill(`g1@${iso(at(4))}:0`, at(4), at(21))
+    const moved = { ...pill(`g1@${iso(at(22))}:0`, at(22), now), box: { ...pill('x', at(22), now).box, x: 600 } }
+    expect(pillProblems({ now, win, spans, pills: [late, moved, pill('k1@2026-03-04T14:40:00.000Z:0', at(10), at(12))] })).toEqual([
+      `pill g1@${iso(at(4))}:0 runs past its claim's end`,
+      `pill g1@${iso(at(22))}:0 is drawn 40 px from its time`,
+      'pill k1@2026-03-04T14:40:00.000Z:0 names no span in history',
+      `pills g1@${iso(at(4))}:0 and k1@2026-03-04T14:40:00.000Z:0 overlap`,
+      `pills g1@${iso(at(4))}:0 and g1@${iso(at(22))}:0 overlap`,
+    ])
+  })
+  it('names a pill that starts before its claim, lies outside the window or has its solid end outside it, and leaves a "Task not reported" pill out of the span checks', () => {
+    const early = pill(`g1@${iso(at(22))}:0`, at(20), now)
+    const outside = pill(`g1@${iso(at(4))}:0`, at(4), at(18), at(19))
+    const unreported = pill('unreported:g1', at(25), now + 120_000)
+    expect(pillProblems({ now, win, spans, pills: [early, outside, unreported] })).toEqual([
+      `pill g1@${iso(at(22))}:0 starts before its claim`,
+      `pill g1@${iso(at(4))}:0 has its solid end outside the pill`,
+      'pill unreported:g1 lies outside the window',
+      `pills g1@${iso(at(22))}:0 and unreported:g1 overlap`,
+    ])
+  })
+  it('names a rail for no open ask and an ask with a lane and no rail', () => {
+    const rail = (ask: string, from: number) => ({ ask, row: 'session:k1', from, track, box: { x: track.x + (from - (now - win)) / win * 600, y: 131, width: 600 - (from - (now - win)) / win * 600, height: 2 } })
+    const asks = [{ id: 'q1', session: 'k1', created_at: iso(now - 49 * 60_000) }, { id: 'q2', session: 'g1', created_at: iso(at(10)) }]
+    expect(railProblems({ now, win, lanes: ['session:k1', 'session:g1'], asks, rails: [rail('q1', now - win)] })).toEqual(['ask q2 has a lane and no rail'])
+    expect(railProblems({ now, win, lanes: ['session:k1'], asks: [], rails: [rail('q1', now - win)] })).toEqual(['rail q1 is not an open ask'])
+  })
+  it('names a rail that starts at the wrong time or stops short of now', () => {
+    const asks = [{ id: 'q2', session: 'g1', created_at: iso(at(10)) }]
+    const from = at(13)
+    const box = { x: track.x + 13 / 30 * 600, y: 131, width: 17 / 30 * 600 - 5, height: 2 }
+    expect(railProblems({ now, win, lanes: ['session:g1'], asks, rails: [{ ask: 'q2', row: 'session:g1', from, track, box }] })).toEqual([
+      'rail q2 starts at the wrong time',
+      'rail q2 does not reach now',
+    ])
+  })
+  it('checks the time tile against its words, history and its parts', () => {
+    const read = { checked: '24h', tiles: [{ figure: 'time', range: '24h', endMs: now, ms: 9_000_000, said: '2h 30m', word: '', sum: 7_800_000 }], history: 9_000_000, blocks: [{ share: 80, ms: 7_200_000 }, { share: 20, ms: 1_800_000 }], tools: [{ ms: 9_000_000 }] }
+    expect(figureProblems(read)).toEqual([])
+    expect(figureProblems({ ...read, checked: '7d', tiles: [{ ...read.tiles[0]!, said: '2h 20m', sum: 9_500_000 }], blocks: [{ share: 80, ms: 7_200_000 }] })).toEqual([
+      'the time tile reads 24h while the page shows 7d',
+      'the time tile says "2h 20m" for 9000000 ms',
+      'project shares add to 80, not 100',
+      'project blocks add to 7200000 ms, the tile 9000000',
+      'the time chart sums 9500000 ms, more than the tile\'s 9000000',
+    ])
+  })
+  it('names a time tile far from history, tool segments that do not add up, and a tokens tile with no figure', () => {
+    const tiles = [
+      { figure: 'time', range: '7d', endMs: now, ms: 300_000, said: '5m', word: '', sum: null },
+      { figure: 'tokens', range: '7d', endMs: now, ms: null, said: '', word: '', sum: null, tokensIn: '120' },
+    ]
+    expect(figureProblems({ checked: '7d', tiles, history: 5_700_000, blocks: [{ share: 100, ms: 300_000 }], tools: [{ ms: 200_000 }] })).toEqual([
+      'the time tile counts 300000 ms, history gives 5700000 ms',
+      'tool segments add to 200000 ms, the tile 300000',
+      'the tokens tile shows no figure',
+    ])
+  })
+})
+
+describe('the live picture readers (release 5, P2)', () => {
+  it('readback picks each mode\'s reader, with its own default selector', async () => {
+    const calls: unknown[][] = []
+    const page = { evaluate: async (...args: unknown[]) => { calls.push(args); return null } }
+    for (const mode of ['pills', 'rails', 'figures'] as const) {
+      expect(await readback(page as never, mode)).toEqual({ problems: [`nothing matches ${mode === 'figures' ? '#agentsStats' : '#agentsTimeline'}`], mode, selector: mode === 'figures' ? '#agentsStats' : '#agentsTimeline', items: 0 })
+    }
+    expect(await readback(page as never, 'strip')).toMatchObject({ selector: '#agentSlot' })
+    expect(calls).toEqual([[readPills, '#agentsTimeline'], [readRails, '#agentsTimeline'], [readFigures, '#agentsStats'], [readStrip, '#agentSlot']])
+    await expect(readback(page as never, 'tiles' as never)).rejects.toThrow('unknown readback mode tiles')
+  })
+
+  const timeline = (rows: string) => `<section id="agentsTimeline"><div class="tl" data-now="1772636400000" data-win="1800000">${rows}</div></section>`
+  const json = (body: unknown) => new Response(JSON.stringify(body))
+
+  it('readPills reads each pill with its row and track, and the spans of the window from history', async () => {
+    document.body.innerHTML = timeline('<div class="tl-row" data-lane="session:g1"><div class="tl-track">'
+      + '<div class="tl-pill" data-span="g1@2026-03-04T14:45:00.000Z:0" data-from="1772635500000" data-solid-to="1772636400000" data-to="1772636400000"></div></div></div>')
+    const fetch = vi.fn(async (_url: string) => json([{ session: 'g1', started_at: '2026-03-04T14:45:00.000Z', ended_at: null, effective_ended_at: null, doing: 'x' }]))
+    const read = await readPills({ document, fetch } as never, '#agentsTimeline')
+    expect(String(fetch.mock.calls[0]![0])).toBe('/api/activity/history?since_ms=1772634600000')
+    expect(read).toMatchObject({
+      now: 1772636400000, win: 1800000,
+      spans: [{ session: 'g1', started_at: '2026-03-04T14:45:00.000Z', ended_at: null, effective_ended_at: null }],
+      pills: [{ key: 'g1@2026-03-04T14:45:00.000Z:0', row: 'session:g1', from: 1772635500000, solidTo: 1772636400000, to: 1772636400000 }],
+    })
+    expect(Object.keys(read!.spans[0]!).sort()).toEqual(['effective_ended_at', 'ended_at', 'session', 'started_at'])
+    expect(await readPills({ document, fetch } as never, '#nothing')).toBeNull()
+  })
+
+  it('readRails keeps open asks only, and reads the boards only when a row rail is drawn', async () => {
+    document.body.innerHTML = timeline('<div class="tl-row" data-lane="session:k1"><div class="tl-track">'
+      + '<div class="tl-rail" data-ask="q1" data-from="1772635000000"></div><div class="tl-rail" data-ask="row:r1" data-from="1772635100000"></div></div></div>')
+    const items = {
+      needsYou: [
+        { id: 'q1', kind: 'question', status: 'open', reply: null, agent: 'copilot', session: 'k1', created_at: '2026-03-04T14:30:00.000Z' },
+        { id: 'h1', kind: 'question', status: 'open', reply: null, agent: 'hook', session: 'k1', created_at: '2026-03-04T14:31:00.000Z' },
+      ],
+      done: [{ id: 'q2', kind: 'question', status: 'open', reply: 'Yes', agent: 'copilot', session: 'k1', created_at: '2026-03-04T14:32:00.000Z' }],
+      history: 3,
+    }
+    const boards = [{ session: 'k1', rows: [
+      { id: 'r1', status: 'blocked', created_at: '2026-03-04T14:20:00.000Z', action_started_at: '2026-03-04T14:33:00.000Z', updated_at: '2026-03-04T14:59:00.000Z' },
+      { id: 'r2', status: 'done', created_at: '2026-03-04T14:21:00.000Z' },
+    ] }]
+    const fetch = vi.fn(async (url: string) => json(url === '/api/boards' ? boards : items))
+    const read = await readRails({ document, fetch } as never, '#agentsTimeline')
+    expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual(['/api/items', '/api/boards'])
+    expect(read).toMatchObject({
+      now: 1772636400000, win: 1800000, lanes: ['session:k1'],
+      asks: [
+        { id: 'q1', session: 'k1', created_at: '2026-03-04T14:30:00.000Z' },
+        { id: 'row:r1', session: 'k1', created_at: '2026-03-04T14:33:00.000Z' },
+      ],
+      rails: [{ ask: 'q1', row: 'session:k1', from: 1772635000000 }, { ask: 'row:r1', row: 'session:k1', from: 1772635100000 }],
+    })
+    document.querySelector('[data-ask="row:r1"]')!.remove()
+    fetch.mockClear()
+    expect((await readRails({ document, fetch } as never, '#agentsTimeline'))?.asks).toEqual([{ id: 'q1', session: 'k1', created_at: '2026-03-04T14:30:00.000Z' }])
+    expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual(['/api/items'])
+  })
+
+  it('readFigures reads each tile, the checked range and the panel, and sums history over the time tile\'s range', async () => {
+    const end = 1772636400000
+    document.body.innerHTML = '<div id="agentsRange"><button data-range="24h" aria-checked="false"></button><button data-range="7d" aria-checked="true"></button></div>'
+      + `<section id="agentsStats"><div class="stat" data-figure="time" data-range="7d" data-end-ms="${end}" data-ms="5400000"><svg class="stat-chart" data-sum="5000000"></svg>`
+      + '<div class="stat-figure"><span class="visually-hidden">1h 30m</span></div></div>'
+      + '<div class="stat" data-figure="sessions" data-range="7d" data-end-ms="1772636400000" data-working="1"><svg class="stat-chart" data-sum="4" hidden></svg>'
+      + '<div class="stat-figure"><span class="visually-hidden">1 working</span></div></div></section>'
+      + '<section id="agentsUsage"><div class="ap-block" data-project="attic" data-share="100" data-ms="5400000"></div><i class="at-seg" data-ms="5400000"></i></section>'
+    const fetch = vi.fn(async (_url: string) => json([
+      { project: 'attic', session: 'a', started_at: new Date(end - 2 * 86_400_000).toISOString(), ended_at: new Date(end - 2 * 86_400_000 + 3_600_000).toISOString(), effective_ended_at: null },
+      { project: 'garden', session: 'g', started_at: new Date(end - 1_800_000).toISOString(), ended_at: null, effective_ended_at: null },
+      { project: 'cellar', session: 'c', started_at: new Date(end - 8 * 86_400_000).toISOString(), ended_at: new Date(end - 8 * 86_400_000 + 600_000).toISOString(), effective_ended_at: null },
+    ]))
+    const read = await readFigures({ document, fetch } as never, '#agentsStats')
+    expect(String(fetch.mock.calls[0]![0])).toBe(`/api/activity/history?since_ms=${end - 604_800_000}`)
+    expect(read).toEqual({
+      checked: '7d',
+      tiles: [
+        { figure: 'time', range: '7d', endMs: end, ms: 5_400_000, said: '1h 30m', word: '', sum: 5_000_000, tokensIn: null },
+        { figure: 'sessions', range: '7d', endMs: end, ms: null, said: '1 working', word: '', sum: null, tokensIn: null },
+      ],
+      history: 3_600_000 + 1_800_000,
+      blocks: [{ share: 100, ms: 5_400_000 }],
+      tools: [{ ms: 5_400_000 }],
+    })
+    expect(figureProblems(read!)).toEqual([])
   })
 })

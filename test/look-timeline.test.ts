@@ -132,7 +132,7 @@ describe("a pill's two greys come from the family (proof finding D)", () => {
   })
 })
 
-describe('a bar never draws past the now line (picture fix X1)', () => {
+describe('a bar never draws past the now line', () => {
   it('drops the padding of a bar narrower than it, so the bar is as wide as its time, and hides its helpers', () => {
     // timeline.js marks a pill narrower than 20 px: the pill's 12 px left and 8 px right padding
     expectRule('.tl-pill', ['padding: 0 var(--sp-2) 0 var(--sp-3);'])
@@ -143,7 +143,7 @@ describe('a bar never draws past the now line (picture fix X1)', () => {
   })
 })
 
-describe('words drawn in the plot (picture fix X2)', () => {
+describe('words drawn in the plot', () => {
   const WORDS = '.tl-live, .tl-wait, .tl-mark-words'
   it('gives the live line, the waiting line and the answers\' words one rule: the surface behind the letters, above the lines', () => {
     // both hosts stand the picture on the same surface, so one colour serves Agents and a session page
@@ -163,7 +163,7 @@ describe('words drawn in the plot (picture fix X2)', () => {
   })
 })
 
-describe("a lane's caption sits with its own lane (picture fix X3)", () => {
+describe("a lane's caption sits with its own lane", () => {
   /** A length the stylesheet writes as px, a spacing step, or a step times -1, in px; 0 when it is not set. */
   const lengthOf = (selector: string, property: string): number => {
     const found = new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`).exec(rule(flat, selector))
@@ -218,7 +218,7 @@ describe("a lane's caption sits with its own lane (picture fix X3)", () => {
   })
 })
 
-describe('a mark on the now line is drawn over it (picture fix X4)', () => {
+describe('a mark on the now line is drawn over it', () => {
   it('lifts the marks over the now line, which comes later in the picture, and keeps the words over the marks', () => {
     const z = (selector: string) => Number(/(?:^|[;\s])z-index:\s*(-?\d+);/.exec(rule(flat, selector))?.[1] ?? 0)
     expectRule('.tl-mark', ['z-index: 1;'])

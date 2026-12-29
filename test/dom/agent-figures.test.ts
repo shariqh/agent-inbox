@@ -166,7 +166,7 @@ describe('installAgentFigures (release 5)', () => {
     expect([tile('time')!.querySelector('.stat-sub')!.textContent, usage.querySelector('.ap-empty')!.textContent]).toEqual(['This Mac, last 30 days', 'No agent time in the last 30 days'])
   })
 
-  it('draws a tile\'s axis only when it draws a chart (Y5)', () => {
+  it('draws a tile\'s axis only when it draws a chart', () => {
     const figures = installAgentFigures({ stats, usage, deps })
     const axisShown = (f: string) => !tile(f)!.querySelector<HTMLElement>('.stat-axis')!.hidden
     const chartShown = (f: string) => !tile(f)!.querySelector<SVGElement>('svg.stat-chart')!.hasAttribute('hidden')

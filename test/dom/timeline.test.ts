@@ -306,7 +306,7 @@ describe('the parts the width decides, and the rest of the hover (release 5, L-C
     width = 1200
     paintTimeline(host, model({ cards: [g], rows: [g.row], spans: [sp('g1', '14:34', '14:48', '14:48'), sp('g1', '14:52', '14:59')] }), deps)
     const live = host.querySelector<HTMLElement>('.tl-live')!
-    // a margin, not a padding, so the line's box and its ground hold only the letters (picture fix X2)
+    // a margin, not a padding, so the line's box and its ground hold only the letters
     expect([live.textContent, live.querySelector('.tl-live-words')!.textContent, live.style.marginLeft, live.style.maxWidth, live.style.paddingLeft])
       .toEqual(['Two beds left. · turn running 15m · last tool use just now', ' · turn running 15m · last tool use just now', '40%', '60%', ''])
     width = 600

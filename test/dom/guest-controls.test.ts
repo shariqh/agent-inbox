@@ -165,7 +165,7 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
     expect(styledAway(open as Element)).toBe(false)
   })
 
-  it('leaves the panel\'s message part hidden for a guest, whose composer is hidden: no empty band (Y3)', async () => {
+  it('leaves the panel\'s message part hidden for a guest, whose composer is hidden: no empty band', async () => {
     db = freshDb()
     seed(db)
     await boot(db, ['garden'])

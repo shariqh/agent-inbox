@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// Release 5: the strip in the bottom slot (T1 to T11).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, recordActivityCall, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
@@ -131,7 +130,6 @@ describe('the strip (release 5)', () => {
     expect(indicator().dataset.tone).not.toBe('connected')
     click(document.querySelector('#rail button.rail-tab[data-project="beta"]')?.parentElement?.querySelector('.rail-close'))
     await settle()
-    // alpha alone: nothing working, one session connected, none on an older build
     expect(text('#sessionsIndicator .si-k')).toBe('0')
     expect(older().hidden).toBe(true)
     expect(indicator().dataset.tone).toBe('connected')

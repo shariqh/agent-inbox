@@ -170,7 +170,6 @@ describe('the Agents home (#454)', () => {
     // a terminal session's panel has no action bar or transcript (§3.3)
     expect(aside.querySelector<HTMLElement>('.sp-actions')?.hidden).toBe(true)
     expect(aside.querySelector<HTMLElement>('.sp-transcript')?.hidden).toBe(true)
-    // release 5 (S10): a card only opens its page; back closes it
     click(aside.querySelector('.sp-back'))
     expect(aside.hidden).toBe(true)
   })

@@ -3935,16 +3935,21 @@ function dashFocusEl() {
     }
     event.preventDefault()
     event.stopPropagation()
-    // S8: Esc closes an open "…" first, back on its button; else the page goes back (K2)
-    const more = aside.querySelector('.sp-more')
-    if (more?.getAttribute('aria-expanded') === 'true') {
-      setMore(false)
-      more.focus({ preventScroll: true })
-      return
-    }
-    closeSessionFocus()
+    escapeSessionPage()
   })
   return aside
+}
+
+// S8, K2: Esc closes an open "…" first, back on its button; else the page goes back. From inside the page
+// (its own keydown) and from outside it (initKeys) alike
+function escapeSessionPage() {
+  const more = focusPanelEl?.querySelector('.sp-more')
+  if (more?.getAttribute('aria-expanded') === 'true') {
+    setMore(false)
+    more.focus({ preventScroll: true })
+    return
+  }
+  closeSessionFocus()
 }
 
 // S8: the page's "…": shows or hides its actions and Open desk. Closed on every open and every close.
@@ -4535,7 +4540,8 @@ function closeSessionFocus() {
   if (!document.hasFocus()) return
   const opener = findOpener(from.focusKey)
   if (opener) { opener.focus({ preventScroll: true }); return }
-  const heading = document.getElementById(from.tab === 'agents' ? 'agentsTitle' : from.tab)
+  // the page's heading, never its panel: a panel holding focus keeps Home's list keys from it (lanesHoldFocus)
+  const heading = document.getElementById(from.tab === 'agents' ? 'agentsTitle' : 'pageTitle')
   if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1
   heading?.focus({ preventScroll: true })
 }
@@ -14570,7 +14576,7 @@ function initKeys() {
     // K2: Esc on the session page goes back to where it was opened (release 9 owns one Esc order)
     if (e.key === 'Escape' && !typing && activeTab === 'agents' && focusSession && activeScope === document) {
       e.preventDefault()
-      closeSessionFocus()
+      escapeSessionPage()
       return
     }
     // optionCount must come from the SAME target runIntent will answer — the

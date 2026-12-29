@@ -473,6 +473,13 @@ The dots of working items are marks, measured at 3 to 1 on their ground
 (`.ag[data-working="true"] .ag-dot`). A quiet item's dot is a ring drawn by a box shadow, which
 has no fill the tool can measure, so a person checks it in the pictures.
 
+Its one exception, with its reason in the case file, is a `clip` one: a Quiet row's last caption
+(`.qt-row .qt-caption > .sc-doing`) and its time since (`.qt-row .qt-since > .sc-when`), which end
+in an ellipsis by design (DESIGN.md: Quiet is a compact table, each row one line ending in an
+ellipsis). Attic's and porch's quiet sessions put two rows on Home, beside the ask in front at
+1440x900 and in the six-column table at 1000x700, and `strip` is measured over the whole page. The
+place beside the caption (`laptop`) keeps its width, so it is measured whole and is not excepted.
+
 - **Contrast, the session page**, in `session`, light theme, in the owner's views: the message box's
   send button, disabled while the box is empty, 3.54 to 1. A kept dim (disabled control), listed in
   `KEPT_DIMS`, as in `look-agents`. A guest's page has no message box.

@@ -1904,6 +1904,13 @@ describe('the rail and keys cases (release 2)', () => {
     expect(at('look-strip').seed.filter((op) => op.op === 'age' && op.session === 'g1')).toEqual([{ op: 'age', session: 'g1', minutes: 1 }])
   })
 
+  it('look-strip lists a Quiet row\'s last caption and time since as clip exceptions, by the design\'s ellipsis, and not its place', () => {
+    const clip = (at('look-strip').exceptions?.clip ?? []) as Array<{ selector: string; reason: string }>
+    expect(clip.map((e) => e.selector)).toEqual(['.qt-row .qt-caption > .sc-doing', '.qt-row .qt-since > .sc-when'])
+    for (const e of clip) expect(e.reason, e.selector).toMatch(/^By design: .*ending in an ellipsis/)
+    expect(Object.keys(at('look-strip').exceptions ?? {})).toEqual(['clip'])
+  })
+
   it('look-rail-few and look-keys run in every view, look-rail-many in the owner\'s two', () => {
     expect(expandCase(at('look-rail-few')).map((x) => x.id)).toEqual(idsOf('look-rail-few'))
     expect(expandCase(at('look-keys')).map((x) => x.id)).toEqual(idsOf('look-keys'))

@@ -141,6 +141,15 @@ describe('the 1180 fold (L4, L5, W4)', () => {
     expect(body('body.ask-front.home-one-line .queue-footer')).toMatch(/margin-top: var\(--home-ask-h\)/)
     expect(body('body.ask-front.home-one-line #needsYouList')).toMatch(/min-height: calc\(var\(--home-ask-h\) \+ var\(--q-compact-h\) \+ var\(--q-foot-h\)\)/)
   })
+  it('draws row 1 as the room counts it: the compact line, the card, and a footer row with no gap or margin of its own (L2, L3)', () => {
+    // the card sits right under the compact line (top: var(--q-compact-h)), and the footer under the card by the
+    // queue's start; the list's .rows gap and a fold's own margin would put 16 px under the card that homeAskRoom
+    // does not keep, and Home would scroll by 8 px once the card reaches the free height
+    expect(body('.rows')).toMatch(/gap:/)
+    expect(body('body.ask-front.home-one-line #needsYouList')).toMatch(/gap: 0/)
+    expect(body('.stale-fold')).toMatch(/margin-top: var\(--sp-2\)/)
+    expect(body('body.home-one-line .queue-footer > details')).toMatch(/margin-top: 0/)
+  })
   it('puts the offline line under the footer lines, below the card, and lines it up with the queue’s lines', () => {
     expect(body('.queue > .mac-gone')).toMatch(/padding: 0 var\(--sp-3\)/)
     // narrow, the 0-high list leaves the line where the card is: it takes the card's room (no CSS order: the page reads as it is drawn)

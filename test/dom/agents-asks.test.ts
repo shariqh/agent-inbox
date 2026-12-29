@@ -12,7 +12,7 @@ import {
 } from '../../src/store.js'
 import type { ViewerBridge } from './harness.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, navigateToHash, pollTick, row,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, navigateToHash, pollTick, reach, row,
   sendButton, settle, showInbox, type, useDomTest, frontId } from './harness.js'
 
 useDomTest()
@@ -434,7 +434,10 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     expect(document.querySelector('#needsYouList .stale-drafts-fold')?.textContent).toContain('Approve after the backup')
   })
 
-  it('a deferral with a draft takes it to the Inbox card (keepDraftInView)', async () => {
+  // a held deferral's write lands 5 s after the press, when the person may be somewhere else: it leaves
+  // at the press, and when it lands it switches no page, opens no card and takes no focus. The draft
+  // stays with its ask, beside its card when the person opens it from its fold.
+  it('a held deferral with a draft leaves at the press; when it lands the page stays and the draft waits with its ask', async () => {
     db = freshDb()
     live(db, 'here')
     const id = question(db, 'Snooze with a draft', { session: 'here' })
@@ -443,13 +446,19 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     type(editor(id), 'keep this')
     click(askAction(id, 'snooze'))
     await settle()
+    expect(block(id), 'the ask leaves at the press').toBeNull()
+    expect(document.getElementById('agents')?.hidden).toBe(false)
     await holdPast()
     expect(getItem(db, id)?.snoozed_until).toBeTruthy()
-    expect(document.getElementById('needsYou')?.hidden).toBe(false)
+    expect(document.getElementById('agents')?.hidden, 'the page stays').toBe(false)
+    expect(document.getElementById('needsYou')?.hidden).toBe(true)
+    await showInbox()
+    click(await reach(() => row(id)))
+    await settle()
     expect(answerInput(id)?.value).toBe('keep this')
   })
 
-  it('a deferral with a draft from the session page lands focus in the Inbox card’s answer, brought into view', async () => {
+  it('a held deferral with a draft from the session page takes no focus when it lands', async () => {
     db = freshDb()
     live(db, 'here')
     const id = question(db, 'Pin with a draft', { session: 'here' })
@@ -462,12 +471,14 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
     click(snooze)
     await settle()
+    const focused = document.activeElement
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     await holdPast()
-    expect(document.getElementById('agents')?.hidden).toBe(true)
-    const input = answerInput(id)
-    expect(input?.value).toBe('keep this')
-    expect(document.activeElement).toBe(input)
-    expect(scrolled.mock.contexts).toContain(input)
+    expect(getItem(db, id)?.snoozed_until).toBeTruthy()
+    expect(document.getElementById('agents')?.hidden).toBe(false)
+    expect(focus, 'nothing took focus').not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(focused)
+    expect(scrolled.mock.contexts.some((el) => (el as Element).closest?.('#needsYou'))).toBe(false)
   })
 
   it('a notification hash still lands on the Inbox card, not the panel', async () => {

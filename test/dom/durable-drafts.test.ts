@@ -1468,7 +1468,7 @@ describe('a replay the server answered from its record (#322)', () => {
   async function replayEditorSend(
     opts: (id: string) => BootOptions,
     change?: (d: Database.Database, id: string) => void,
-  ): Promise<{ id: string; bridge: ViewerBridge }> {
+  ): Promise<{ id: string; bridge: ViewerBridge; focused: Element | null }> {
     db = freshDb()
     const id = question(db)
     const bridge = await bootApp(db, opts(id))
@@ -1483,22 +1483,26 @@ describe('a replay the server answered from its record (#322)', () => {
     const before = getItem(db, id)
     click(sendButton(id))
     await settle()
+    const focused = document.activeElement
     await holdPast()
     expect(body(bridge.posts.at(-1))['intent_action_id'], 'the exact replay').toBe(lost['intent_action_id'])
     expect(getItem(db, id), 'which wrote nothing').toEqual(before)
-    return { id, bridge }
+    return { id, bridge, focused }
   }
 
   it.each([
     ['a reply from another window', answerInWindowB],
     ['a chat answer', (d: Database.Database, id: string) => agentAnswers(d, id, 'Thursday, said in chat')],
   ] as const)('keeps an editor\'s text as an unsent response when its replay finds %s', async (_label, change) => {
-    const { id } = await replayEditorSend(loseFirstReply, change)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    const { id, focused } = await replayEditorSend(loseFirstReply, change)
     const fold = recovery()!
     expect(fold.textContent).toContain(REPLACED)
     expect(fold.textContent).toContain('answer: Ship Tuesday.')
     expect(answerInput(id)?.value ?? '').not.toBe('Ship Tuesday.')
-    expect(document.activeElement, 'focus follows the text out of the editor').toBe(fold.querySelector('summary'))
+    // the replay is a held Send's write, 5 s after the press: the text leaves the editor, and the
+    // keyboard stays where the person is
+    expect(document.activeElement, 'a held write\'s result takes no focus').toBe(focused)
     await saved()
     expect(storedTexts()).toEqual(['Ship Tuesday.'])
 

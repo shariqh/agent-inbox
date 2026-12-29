@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, insertItem, replyItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, click, freshDb, frontId, holdPast, pollTick, queueLines, reach,
+  advanceClock, bootApp, buttonLabelled, click, expectConsoleError, freshDb, frontId, holdPast, pollTick, queueLines, reach,
   settle, showInbox, useDomTest,
 } from './harness.js'
 
@@ -140,6 +140,33 @@ describe('the hold under the Undo line', () => {
     await pollTick()
     await settle()
     expect(writes(bridge)).toEqual([`/api/items/${a}/dismiss`])
+  })
+
+  it('a held answer that fails after another window answered switches no page and takes no focus (U6)', async () => {
+    const { d, bridge, order } = await boot(['Which soil?'])
+    const id = order[0]!
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    const card = document.querySelector<HTMLElement>('#needsYouList .queue-list > .nrow[data-open="1"] .nrow-card')!
+    const editor = card.querySelector<HTMLTextAreaElement>('.reply-input:not(.reply-context-input)')!
+    editor.value = 'Loam please'
+    editor.dispatchEvent(new Event('input', { bubbles: true }))
+    click(buttonLabelled('Send', card))
+    await settle()
+    expect(words()).toBe('Sent “Loam please” · Which soil?')
+    // the person goes to Plans; meanwhile another window answers, and the held write fails
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    const focused = document.activeElement
+    expect(replyFromElsewhere(d, id, 'Compost').ok).toBe(true)
+    bridge.failPostsWith(503)
+    expectConsoleError(/reply failed/)
+    await holdPast()
+    await pollTick()
+    expect(document.getElementById('boards')!.hidden, 'the person stays on Plans').toBe(false)
+    expect(document.activeElement, 'and keeps the keyboard').toBe(focused)
+    // the text waits in the unsent responses on Home
+    await showInbox()
+    expect(document.querySelector('#needsYouList .stale-drafts-fold')?.textContent).toContain('Loam please')
   })
 
   it('a write that is not held, on a held step from Plans, sends the held write first (U5)', async () => {

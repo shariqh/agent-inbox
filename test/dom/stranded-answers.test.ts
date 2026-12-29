@@ -902,12 +902,17 @@ describe('case 3: a different ask, or none', () => {
   it('returns the keyboard to the row’s editor after Discard beside it', async () => {
     const { d, rowId } = seed()
     await bootApp(d)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     await draftOn(rowId)
     agentAdvance(d)
     click(sendButton(rowId))
     await settle()
+    const focused = document.activeElement
     await holdPast()
-    expect(document.activeElement, 'a refused Send leaves the keyboard on the kept text').toBe(beside(rowId))
+    // the refusal comes 5 s after the press, when the person may be elsewhere: it takes no focus, and the
+    // text waits beside the step, back in its place
+    expect(document.activeElement, 'a refused held Send takes no focus').toBe(focused)
+    expect(beside(rowId)?.textContent).toContain('Half an answer')
 
     const discard = buttonLabelled('Discard', beside(rowId)!)!
     discard.focus()
@@ -916,6 +921,24 @@ describe('case 3: a different ask, or none', () => {
     expect(beside(rowId)).toBeNull()
     expect(fold()).toBeNull()
     expect(document.activeElement).toBe(answerInput(rowId))
+  })
+
+  it('switches no page when a held Send is refused after the person went to Plans: the text waits beside the step', async () => {
+    const { d, rowId } = seed()
+    await bootApp(d)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    await draftOn(rowId)
+    agentAdvance(d)
+    click(sendButton(rowId))
+    await settle()
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    const focused = document.activeElement
+    await holdPast()
+    expect(document.getElementById('boards')?.hidden, 'the person stays on Plans').toBe(false)
+    expect(document.activeElement, 'and keeps the keyboard').toBe(focused)
+    await showInbox()
+    expect(beside(rowId)?.textContent).toContain('Half an answer')
   })
 
   it('does not keep an option clicked for an ask that was replaced', async () => {

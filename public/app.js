@@ -500,6 +500,9 @@ let humanInputAt = null // the human's last pointerdown, click, key or input in 
 // True while the poll paints (renderIfIdle): a draft whose target moved is then
 // set aside without navigating, and the navigation waits for a human frame (#563).
 let pollPaint = false
+// True while the frame a held write's settling asked for paints (U6): it comes 5 s after the press, so a
+// draft it sets aside waits in the unsent responses, and no navigation waits for it either
+let settlePaint = false
 let recoveryNavPending = false
 let launchUi = null     // driven sessions (#412 step 3), made at boot; inert unless the app's switch is on
 
@@ -6276,6 +6279,7 @@ const SNOOZE_HOLDS = { 'Not now · 4h': 'snoozed', Tomorrow: 'tomorrow', 'Next w
 async function deferAskNow(entry, url, body, { refusal = '', onSaved = null } = {}) {
   const ask = entryEntity(entry)
   const forPress = pressing // the press this write is made for, if any (#669, review P3)
+  const quiet = settlingHold(ask.id)
   // rowHold: the project closed under the hold, refused here as the server refuses a moved step
   const res = entry.closed ? { ok: false } : await postJSON(url, body)
   if (res === null) return
@@ -6287,17 +6291,9 @@ async function deferAskNow(entry, url, body, { refusal = '', onSaved = null } = 
   // move to the unsent responses).
   let leftPage = false
   if (res.ok) {
+    // a held deferral's draft stays with its ask, found beside its card when the person opens it
     if (holdsDraft(ask.id)) {
-      leftPage = keepDraftInView(entry)
-      // U6: a held deferral's drafted card opens once the hold lets go, focus in its draft as below
-      const moved = leftPage
-      if (askHolds.ids().includes(ask.id)) {
-        afterRelease.set(ask.id, () => {
-          keepDraftInView(entry)
-          forceRender()
-          if (moved) focusMovedDraft(ask.id)
-        })
-      }
+      if (!quiet) leftPage = keepDraftInView(entry)
     } else if (openRowId === ask.id) {
       // release 6 (L9): on Home the ask in its place comes forward once it has left the queue (render)
       frontLeftId = ask.id
@@ -6702,6 +6698,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
   const saveNow = (choice = null, typed = choice ? choice.text : input.value, pins = { board: b, row: r }) => withPendingResponse(async () => {
     // the press this save is part of (#669), so its resend after the re-read below is too
     const forPress = pressing
+    const quiet = settlingHold(r.id)
     if (!typed.trim()) return
     // #787: nothing is sent to a Mac that can't be reached (Cmd+Enter and an option key too); the draft stays
     const grey = macGrey(b)
@@ -6822,7 +6819,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
             context: r.context ?? '',
             reason: `Your choice "${choice.text}" was not applied: this ${fate === 'projectClosed' ? 'project' : 'step'} was closed first.`,
           }
-          requestDraftRecovery(null)
+          if (!quiet) requestDraftRecovery(null)
           showWriteError(r.id, '')
         } else {
           showRefusal(r.id, ROW_CHANGED_REFUSAL, forPress)
@@ -6841,7 +6838,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
         context: r.context ?? '',
         reason: rowRecoveryReason(fate),
       }
-      requestDraftRecovery({ rowId: r.id, revision: r.revision, project: b.project })
+      if (!quiet) requestDraftRecovery({ rowId: r.id, revision: r.revision, project: b.project })
       bumpDraftGeneration(rowDraftGenerations, r.id)
       delete rowDrafts[r.id]
       delete rowDraftKinds[r.id]
@@ -9566,23 +9563,27 @@ function initStagedFlush() {
 // Every way of handling an ask waits HOLD_MS here before its write is sent; Undo, Z or ⌘Z cancels
 // it with no request. While held, the ask is marked onHold in lastData after every load, so every
 // list, count and rail leaves it out (attention.js); its draft stays where it was.
-// What a held write's run left for its ask once its hold lets go: until then the ask is marked held and is in
-// no list, so a card it opens (keepDraftInView) would be closed again by the frame
-const afterRelease = new Map()
 // each held ask's record as the page had it at the press, until its hold lets go: a load that no longer
 // lists it (a project no longer shared) leaves its refusal what it needs to say why
 const heldAtPress = new Map()
+// U6: the ids held at the last change, and the one Undo is taking: a change that lets a hold go without
+// Undo is a held write settling, and its frame navigates nowhere (reconcileDraftOwners)
+let holdIdsSeen = []
+let undoingHold = null
 const askHolds = createHolds({
   delayMs: HOLD_MS,
   onChange: () => {
-    for (const id of heldAtPress.keys()) if (!askHolds.ids().includes(id)) heldAtPress.delete(id)
+    const ids = askHolds.ids()
+    const settled = holdIdsSeen.some((id) => !ids.includes(id) && id !== undoingHold)
+    holdIdsSeen = ids
+    for (const id of heldAtPress.keys()) if (!ids.includes(id)) heldAtPress.delete(id)
     applyHeldAsks()
     paintUndoLine()
-    forceRender()
-    for (const [id, run] of afterRelease) {
-      if (askHolds.ids().includes(id)) continue
-      afterRelease.delete(id)
-      run()
+    settlePaint = settled
+    try {
+      forceRender()
+    } finally {
+      settlePaint = false
     }
   },
 })
@@ -9674,6 +9675,13 @@ function holdAsk(id, how, { label = '', text = '', title = '' }, run) {
   askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => unpressed(run) })
 }
 
+// U6: a held write runs with no press (unpressed) while its ask is still in askHolds, and its result comes
+// 5 s after the press, when the person is somewhere else: it opens no page or card and takes no focus.
+// Read at the write's start, before its first await.
+function settlingHold(id) {
+  return pressing === null && askHolds.ids().includes(id)
+}
+
 function unpressed(run) {
   const outer = pressing
   pressing = null
@@ -9749,7 +9757,13 @@ function paintUndoLine() {
 // K9's Z and ⌘Z).
 function undoHold() {
   const last = askHolds.newest()
-  if (last === null || !askHolds.undo(last.id)) return false
+  if (last === null) return false
+  undoingHold = last.id
+  try {
+    if (!askHolds.undo(last.id)) return false
+  } finally {
+    undoingHold = null
+  }
   if (activeTab === 'dashboard' && !settingsOpen()) showFront(last.id, { focus: true })
   return true
 }
@@ -13012,12 +13026,12 @@ function reconcileDraftOwners() {
     itemNoteDrafts[id] = { title: editor.title, text: editor.text, pending: false, error: NOTE_REFUSED }
     recovered = true
   }
-  if (recovered && pollPaint) {
-    recoveryNavPending = true
+  if (recovered && (pollPaint || settlePaint)) {
+    if (pollPaint) recoveryNavPending = true
     scheduleDraftSave()
     return false
   }
-  if (!recovered && !recoveryNavPending) return false
+  if (settlePaint || (!recovered && !recoveryNavPending)) return false
   recoveryNavPending = false
   requestDraftRecovery()
   return true
@@ -13844,6 +13858,7 @@ async function submitItemReply(
 ) {
   const reply = text.trim()
   if (!reply) return
+  const quiet = settlingHold(id)
   const hadDraft = draftReplies[id] !== undefined || draftReplyContexts[id] !== undefined
   // A Retry of an entry already taken by an earlier click does nothing.
   if (recoveryKey && !sameItemDraftRecoveryOwner(staleItemDrafts[recoveryKey]?.owner, recoveryOwner)) {
@@ -13928,7 +13943,7 @@ async function submitItemReply(
           expectedOwner: submittedRecoveryOwner,
           generation: submittedGeneration,
         })
-        requestDraftRecovery()
+        if (!quiet) requestDraftRecovery()
         showWriteError(id, '')
         await reloadAndPaint()
       } else {
@@ -13971,7 +13986,7 @@ async function submitItemReply(
         expectedOwner: submittedRecoveryOwner,
         generation: submittedGeneration,
       })
-      requestDraftRecovery()
+      if (!quiet) requestDraftRecovery()
       showWriteError(id, WRITE_FAILED)
       await reloadAndPaint()
       return
@@ -14000,7 +14015,7 @@ async function submitItemReply(
       key: recoveryKey, title: recoveryTitle, text, context, kind, reason: NO_LONGER_SHARED,
       expectedOwner: recoveryKey ? submittedRecoveryOwner : null, generation: submittedGeneration,
     })
-    requestDraftRecovery()
+    if (!quiet) requestDraftRecovery()
     showWriteError(id, `${NO_LONGER_SHARED}.`)
     await reloadAndPaint()
     return
@@ -14033,7 +14048,7 @@ async function submitItemReply(
       generation: submittedGeneration,
     })
     if (recoveryKey) retireItemDraftSubmissionIntent(id, intent)
-    requestDraftRecovery()
+    if (!quiet) requestDraftRecovery()
     showWriteError(id, '')
     await reloadAndPaint()
     return
@@ -14069,7 +14084,7 @@ async function submitItemReply(
           expectedOwner: submittedRecoveryOwner,
           generation: submittedGeneration,
         })
-        requestDraftRecovery()
+        if (!quiet) requestDraftRecovery()
         showWriteError(id, '')
         await reloadAndPaint()
       } else {
@@ -14106,7 +14121,7 @@ async function submitItemReply(
       generation: submittedGeneration,
     })
     retireItemDraftSubmission(id, submittedGeneration, intent)
-    requestDraftRecovery()
+    if (!quiet) requestDraftRecovery()
     bumpDraftGeneration(itemDraftGenerations, id)
     delete draftReplies[id]
     delete draftReplyContexts[id]
@@ -14128,7 +14143,7 @@ async function submitItemReply(
       submission: trackedSubmission,
       ownsDraft: hadDraft && submissionUsesDraft && ownsSubmission,
     })
-    if (kept) requestDraftRecovery()
+    if (kept && !quiet) requestDraftRecovery()
     showWriteError(id, '')
     await reloadAndPaint()
     return

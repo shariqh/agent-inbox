@@ -2320,6 +2320,7 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 /* a caption sits with its own lane: up to 4 px under its bar or pink line, 11 px over the next lane's bar (6 px over
    the axis); under an answer drawn under the bar it starts at the answer's dots */
 .tl-row:has(> .tl-mark[data-place="under"]) > :is(.tl-live, .tl-wait) { margin-top: -1px; }
+.tl[data-view="session"] .tl-row:not(:has(> .tl-mark[data-place="under"])) > .tl-wait { margin-top: -1px; }
 .tl-live-words, .tl-wait-since { color: var(--app-text-soft); }
 /* the words drawn in the plot stand on the card's surface, 4 px wider than the letters, above grid lines, hatching and
    marks; the picture is its own stack, so they stay under the sticky header and the hover card */

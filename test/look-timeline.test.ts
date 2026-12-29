@@ -180,13 +180,14 @@ describe("a lane's caption sits with its own lane", () => {
   const SESSION = '.tl[data-view="session"]'
   const TALL = '.tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track'
   // the caption's line box: its top under the track, the room its lane keeps under it
-  const box = (track: number, answerUnder: boolean) => {
-    const top = track + (answerUnder && rule(flat, UNDER) ? lengthOf(UNDER, 'margin-top') : lengthOf(CAPTION, 'margin-top'))
+  const box = (track: number, answerUnder: boolean, own?: string) => {
+    const top = track + (own && rule(flat, own) ? lengthOf(own, 'margin-top') : answerUnder && rule(flat, UNDER) ? lengthOf(UNDER, 'margin-top') : lengthOf(CAPTION, 'margin-top'))
     const bottom = top + pxOf(CAPTION, 'height')
     return { top, bottom, end: bottom + lengthOf(CAPTION, 'margin-bottom') }
   }
   const pillBottom = pxOf('.tl-pill', 'top') + pxOf('.tl-pill', 'height')
-  const railBottom = (selector: string) => pxOf(selector, 'top') + pxOf(selector, 'height')
+  // a pink line's lowest point is its start dot: centred on the 2 px line, so it reaches half its size under the line's middle
+  const railBottom = (selector: string) => pxOf(selector, 'top') + pxOf('.tl-rail', 'height') / 2 + pxOf('.tl-rail::before', 'height') / 2
   const dotsBottom = (selector: string) => pxOf(selector, 'top') + 4
 
   it('puts each caption at most 4 px under the lowest thing of its lane and at least 10 px over the next lane\'s bar', () => {
@@ -205,11 +206,11 @@ describe("a lane's caption sits with its own lane", () => {
 
   it("puts a session lane's waiting line at most 4 px under its pink line or answer, and at least 6 px over the axis words", () => {
     const cases = [
-      { name: 'under the pink line', track: pxOf(`${SESSION} .tl-track:has(.tl-rail)`, 'height'), lowest: pxOf(`${SESSION} .tl-rail`, 'top') + pxOf('.tl-rail', 'height'), under: false },
+      { name: 'under the pink line', track: pxOf(`${SESSION} .tl-track:has(.tl-rail)`, 'height'), lowest: railBottom(`${SESSION} .tl-rail`), under: false, own: `${SESSION} .tl-row:not(:has(> .tl-mark[data-place="under"])) > .tl-wait` },
       { name: 'under an answer under the bar', track: pxOf(`${SESSION} .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track`, 'height'), lowest: dotsBottom(`${SESSION} .tl-mark[data-mark="answer"][data-place="under"]`), under: true },
     ]
     for (const c of cases) {
-      const b = box(c.track, c.under)
+      const b = box(c.track, c.under, c.own)
       expect(b.top - c.lowest, c.name).toBeGreaterThanOrEqual(0)
       expect(b.top - c.lowest, c.name).toBeLessThanOrEqual(4)
       // the axis follows the last row with no gap; its words' box starts at its top

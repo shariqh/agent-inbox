@@ -215,9 +215,10 @@ describe('the allow tables (P14)', () => {
     expect(marks('look-plans')).toEqual(['.plan-seg:not([data-state="na"])', '.pl-bar > i:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
     // a quiet item's dot is a ring drawn by a box shadow, which has no fill to measure, so only a working item's dot is a mark
     expect(marks('look-strip')).toEqual(['.ag[data-working="true"] .ag-dot'])
-    // P7: the done mark (its tick, drawn by the svg's stroke on a surface disc), the answered ask (its line and dots, the
-    // line measured, since the tool reads a dot drawn on the line over the line), the open ask's rail (its dot is the
-    // rail's own colour, read the same way) and a working strip item's dot
+    // P7: the done mark (its tick, drawn by the svg's stroke on a surface disc), the answered ask (its line, which is the
+    // soft text colour under its muted dots, so it bounds them), the open ask's rail (its dot is the rail's own colour)
+    // and a working strip item's dot. The asks are seeded at real time, so the rail and the line have a width of 0 to
+    // about 20 px and 0 to 1 px and are measured only when they have one (the tool skips a mark with no box)
     expect(marks('look-timeline')).toEqual(['.tl-mark[data-mark="done"] svg', '.tl-mark[data-mark="answer"]', '.tl-rail', '.ag[data-working="true"] .ag-dot'])
     for (const name of CASE_NAMES.filter((n) => !['look-agents', 'look-plans', 'look-strip', 'look-timeline'].includes(n))) expect(marks(name), name).toBeUndefined()
   })

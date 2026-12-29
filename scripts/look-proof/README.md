@@ -836,21 +836,32 @@ cellar's 5 before it ends, since a moved claim must be open. States: `agents`, `
 
 Two readbacks check each pill against `/api/activity/history` (its claim, its ends, the window, its
 place on the track, no two in a row over each other) and each rail against the open asks of
-`/api/items` and, while a plan row's rail is drawn, the blocked rows of `/api/boards`. The picture
-holds no tab stop, counted. The owner sees the live sentence, the wait line, the done mark, the
+`/api/items` and, while a plan row's rail is drawn, the blocked rows of `/api/boards`. A readback
+passes when nothing is drawn, so the pills are counted before it (four in the owner's views, one for
+a guest) and so is the plan row's rail (one, owner only): the reader would otherwise never ask
+`/api/boards` once that rail was gone. The picture holds no tab stop, counted. The owner sees the live sentence, the wait line, the done mark, the
 answered ask's mark and the message mark; a guest, given garden only, sees one row, no message mark
 and no rail. The `still` holds the rows, the names and the axis through an answer to orchard's ask,
 over three polls. A hover over the working pill shows its card (`hover`). Then, in the owner's views,
 kitchen's strip item opens its page: its lane says how long it worked, its wait line shows, the rails
-are read back, the `1` key answers the first open ask, and the rails are read back again. The lane,
+are read back, the `1` key answers the first open ask, and the lane is counted to hold no rail then
+(an answer that never landed would leave the ask's rail, which the reader would match to the open
+ask), before the rails are read back again. The lane,
 which holds no control, is measured alone for clipping, contrast and colours (`session`): the page's
 message box holds the kept dim of `look-agents`, which no other case lists again.
 
-The done mark's tick, the answered ask's line and the open ask's rail are marks, measured at 3 to 1
-on their ground. The tool measures a dot drawn by a pseudo-element on its own host, so the rail and
-the answer line stand for their dots, which share their colour. Its two contrast exceptions, with
-their reasons in the case file, are the quiet tail's hatch and a quiet bar's band, decoration
-carried by the bar's ring and cap.
+The done mark's tick, the answered ask's line and the open ask's rail are listed as marks, to be
+measured at 3 to 1 on their ground, but the rail and the line are measured only on a run where they
+have a width. The asks, the answer and the message are written at the time of the run (the seed has
+no way to back-date them), and the timeline's now is the minute, so a rail is 0 to about 20 px long
+and the answered ask's line 0 to 1 px wide; the tool skips a mark with no box without saying so. The
+done mark's tick is always measured. For the rail and the line, a person checking the pictures is the
+check, and the readback of the rails cannot say a rail "does not reach now" for one that starts at
+now. The tool measures a dot drawn by a pseudo-element on its own host, so the rail and the answer
+line stand for their dots. The rail's dot is the rail's own colour; the answer line is the page's soft
+text colour and its dots the muted one, the stronger of the two, so the line bounds them. Its two
+contrast exceptions, with their reasons in the case file, are the quiet tail's hatch and a quiet bar's
+band, decoration carried by the bar's ring and cap.
 
 - **Contrast, clipping and overlaps**: nothing, in every view.
 
@@ -1198,7 +1209,9 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   twice, lies outside the strip or wears the wrong mark. Mode `pills` (release 5) reads the
   timeline's pills against `/api/activity/history` (`#agentsTimeline` by default), mode `rails` its
   rails against the open asks of `/api/items` and the blocked rows of `/api/boards`, and mode
-  `figures` the Agents tiles and panel against history over the time tile's range (`#agentsStats`).
+  `figures` the Agents tiles and panel against history over the time tile's range (`#agentsStats`); a
+  time tile with no time, or whose history could not be read, is a problem unless it says "History
+  unavailable".
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
   outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes,
   and the `accent-color` of a checkbox, radio, range or progress bar whose accent is not `auto`,

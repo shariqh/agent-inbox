@@ -199,14 +199,14 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   2h`). N follows the lens and the action filters, like every list surface, and never
   reaches the badge, a tab or a session card. It sits at the foot of Home's list of asks
   (UX pass, slice 2, which retired the Needs you lane's "Later N ›" entry to it, `openLater`;
-  the Agents header's before it, #454 A.2, and the rail's "N in Later" before that), and the
-  calm line names it when nothing else waits ("Nothing needs you · N in Later"). Its order is `sortLaterEntries` (snoozed soonest back
+  the Agents header's before it, #454 A.2, and the rail's "N in Later" before that), and when
+  nothing else waits, calm Home's title says "Nothing needs you" and this fold's own "Later · N" carries the count. Its order is `sortLaterEntries` (snoozed soonest back
   first, then pinned oldest first, ties by a stable key), never the Sort menu. Rows are
   ordinary `.nrow`s whose way back is always "Back to inbox"; only their lines are dimmed,
   never the section (nor the snoozed, pinned or stale fold, which dim their summary and row
   lines instead), because the desktop inspector is fixed inside its row and an ancestor's
   opacity would fade it and trap it in the fold's stacking context. Only the unsent-responses
-  fold, which holds no rows, is dimmed whole. The empty state says `Nothing needs you now · N in Later`; search
+  fold, which holds no rows, is dimmed whole. The empty state's title says `Nothing needs you`, and this fold's `Later · N` carries the count; search
   marks an Open items question in Later with a `Later` label (`markLaterResults`, with the
   closed set the section uses, beside the
   clock, so a snooze ending changes the result signature). Off: slice 2's snoozed and pinned

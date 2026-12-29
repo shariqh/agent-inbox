@@ -116,7 +116,7 @@ describe('DESIGN.md rules of the new look', () => {
     expect(home).toMatch(/There is no ✕, and Esc never closes it/)
     expect(home).toMatch(/\*\*Priority\*\*, at the head's right/)
     expect(home).toMatch(/Space on an answer opens Details/)
-    expect(home).toMatch(/Home is calm: "Nothing needs you", one lead line, the folds, the timeline at full size with the last 24 hours under it/)
+    expect(home).toMatch(/Home is calm: "Nothing needs you", one lead line, the folds, the timeline at full size with the last 24 hours on This Mac under it/)
     expect(home).toMatch(/In the reply field Enter sends and Shift-Enter makes a new line/)
     expect(home).toMatch(/Esc closes Priority, then More, then Details, never the ask/)
     expect(home).toMatch(/While anything waits the lanes are hidden/)

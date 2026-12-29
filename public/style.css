@@ -2377,8 +2377,9 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .stat-word { color: var(--app-muted); font-size: var(--fs-lead); font-weight: 500; }
 .stat-sub { position: relative; margin-top: var(--sp-1); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .stat-action { padding: 0; border: 0; background: none; color: var(--app-text); font: inherit; text-decoration: underline; cursor: pointer; }
-.stat-chart { position: absolute; right: 0; bottom: 0; left: 0; width: 100%; height: 58%; pointer-events: none; }
-.stat[data-figure="sessions"] .stat-chart { left: 50%; right: 12px; width: calc(50% - 12px); height: 66%; }
+/* the chart takes the insets the axis sits inside (the tile's padding), so its edges and the axis words line up */
+.stat-chart { position: absolute; right: var(--sp-22px); bottom: 0; left: var(--sp-22px); width: calc(100% - 2 * var(--sp-22px)); height: 58%; pointer-events: none; }
+.stat[data-figure="sessions"] .stat-chart { left: calc(50% + 12px); width: calc(50% - 12px - var(--sp-22px)); height: 66%; }
 .stat-area { fill: color-mix(in srgb, var(--app-text) 4%, transparent); }
 :root[data-theme="dark"] .stat-area { fill: color-mix(in srgb, var(--app-text) 4.5%, transparent); }
 .stat-line { fill: none; stroke: color-mix(in srgb, var(--app-text) 26%, transparent); stroke-width: 1.25px; vector-effect: non-scaling-stroke; }

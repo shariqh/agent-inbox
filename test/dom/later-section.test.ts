@@ -801,6 +801,10 @@ describe('"I’ll take a while" with the Later section on (#247)', () => {
     expect(getItem(d, id)).toMatchObject({ watch_stopped_at: expect.any(String), watch_stopped_until: null, pinned_at: expect.any(String) })
     expect(badgeCount()).toBe(0)
     expect(inLater(id)).toBe(true)
+    // the held write lands 5 s after the press and opens nothing (U6): the person opens the ask in Later
+    expect(laterSection()?.open).toBe(false)
+    click(await reach(() => row(id)))
+    await settle()
     expect(laterSection()?.open).toBe(true)
     expect(row(id)?.dataset.open).toBe('1')
     expect(answerInput(id)?.value).toBe('Half an answer')

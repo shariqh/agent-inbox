@@ -315,7 +315,7 @@ describe('a held step whose world changed under the hold never lands (H20)', () 
     const page = await bootWith((db) => {
       upsertBoard(db, { ...AGENT, title: 'Spring plan', rows: [
         { label: 'Order seeds', status: 'blocked', next_step: 'Decide on the seeds.', action_owner: 'decision', options: [{ label: 'Order now', recommended: true }, { label: 'Wait' }] },
-        { label: 'Dig the beds', status: 'doing', note: 'Digging.' },
+        { label: 'Dig the beds', status: 'partial', note: 'Half dug.' },
       ] })
       return { db, id: getBoard(db, 'garden', 'Spring plan')!.rows[0]!.id }
     })
@@ -324,7 +324,7 @@ describe('a held step whose world changed under the hold never lands (H20)', () 
     const plan = getBoard(page.db, 'garden', 'Spring plan')!
     updateBoardRow(page.db, {
       ...AGENT, title: 'Spring plan', label: 'Dig the beds', expectedBoardVersion: plan.revision,
-      expectedRevision: plan.rows[1]!.revision, status: 'doing', note: 'Digging the second bed.',
+      expectedRevision: plan.rows[1]!.revision, status: 'partial', note: 'Half dug, the second bed too.',
     })
     expect(closeProject(page.db, 'garden')).toBe(true)
     await pollTick()

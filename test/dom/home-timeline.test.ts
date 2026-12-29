@@ -9,7 +9,7 @@ import { endActivity, insertItem, listActivitySpans, recordActivityCall, touchAc
 import { createViewer } from '../../src/viewer.js'
 import { scratchDir } from '../scratch.js'
 import { freshDb as allDb, session } from '../all-fixtures.js'
-import { advanceClock, bootApp, click, freshDb, pollTick, settle, setViewport, T0, useDomTest } from './harness.js'
+import { advanceClock, bootApp, click, freshDb, pollTick, settle, setViewport, showAgents, T0, useDomTest } from './harness.js'
 import { bootAll, useAllBridges } from './all-page.js'
 
 useDomTest()
@@ -271,5 +271,73 @@ describe('the lens (H5)', () => {
     click(document.querySelector('#rail button.rail-tab[data-project="kitchen"]'))
     await settle()
     expect(rowsOf().map((row) => row.dataset.state)).toEqual(['waiting'])
+  })
+})
+
+describe('the stage under the ask (H2, U9, L4)', () => {
+  const stage = () => section().dataset.stage
+  const tall = (px: number) => Object.defineProperty(window, 'innerHeight', { value: px, configurable: true })
+  const resize = async () => { window.dispatchEvent(new Event('resize')); await settle() }
+  afterEach(() => tall(768))
+
+  // In jsdom every part measured reads 0 and the ask's height is 0, so the timeline's room is the window less 60
+  // (the undo line) less the gap (32 wide, 12 narrow).
+  it('picks the stage from the room, tightens on a resize and never loosens on a poll', async () => {
+    setViewport(1440)
+    tall(400)
+    await homeWithWork()
+    await resize()
+    expect([stage(), section().dataset.band]).toEqual(['full', 'true'])
+    tall(220)
+    await resize()
+    expect(stage()).toBe('tight')
+    tall(400)
+    await pollTick()
+    expect(stage(), 'a poll never loosens').toBe('tight')
+    await resize()
+    expect(stage(), 'a resize may loosen').toBe('full')
+  })
+
+  it('loosens on a forced frame: coming back to Home', async () => {
+    setViewport(1440)
+    tall(220)
+    await homeWithWork()
+    await resize()
+    expect(stage()).toBe('tight')
+    tall(400)
+    await showAgents()
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    expect(stage()).toBe('full')
+  })
+
+  it('starts at one line at 1180 or narrower', async () => {
+    setViewport(1180)
+    tall(400)
+    await homeWithWork()
+    await resize()
+    expect(stage()).toBe('line')
+    expect(section().dataset.band).toBe('false')
+  })
+
+  it('keeps an answered lane its height, so nothing jumps on an answer (H3)', async () => {
+    setViewport(1440)
+    tall(400)
+    const { soil } = await homeWithWork()
+    const garden = () => section().querySelector<HTMLElement>('.tl-row[data-lane="session:g1"]')
+    expect(garden()?.dataset.tall).toBe('true')
+    click(document.querySelector(`#needsYouList .nrow[data-card-id="${soil}"] .opt-pill`))
+    await settle()
+    await pollTick()
+    expect(garden()?.dataset.tall).toBe('true')
+  })
+
+  it('counts the undo line whatever --undo-room reads, and its gap is the CSS’s', () => {
+    const app = readRepo('public/app.js')
+    expect(app).toMatch(/undo: px\('--undo-room'\),/)
+    expect(app).toMatch(/undo: homeRoomParts\.undo \|\| 60/)
+    const css = readRepo('public/style.css')
+    expect(css).toMatch(/\n\.home-timeline \{ margin-top: var\(--sp-6\); \}/)
+    expect(css).toMatch(/\nbody\.home-one-line \.home-timeline \{ margin-top: var\(--sp-3\); \}/)
   })
 })

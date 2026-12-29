@@ -5,7 +5,7 @@ import {
 } from '/launcher.js'
 import { createLauncherPanel } from '/launcher-panel.js'
 import { cardForAsk, cardForKey, laneOf, sessionCards, stripModel } from '/sessions.js'
-import { buildTimeline, fitLabel, hourBand, installHomeTimeline, installTimelineHover, paintTimeline } from '/timeline.js'
+import { HOME_GAP, buildTimeline, fitLabel, homeTimelineRoom, hourBand, installHomeTimeline, installTimelineHover, paintTimeline } from '/timeline.js'
 import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
 } from '/rail.js'
@@ -3727,7 +3727,7 @@ const homeTimeline = installHomeTimeline({
     return card ? (model.lanes.find((lane) => lane.session === card.session)?.key ?? null) : null
   },
   onQuiet: () => showAgents(),
-  room: () => Number.POSITIVE_INFINITY, // the room under the ask is not known yet
+  room: () => homeTimelineRoomNow(),
   width: () => window.innerWidth,
   calm: () => !document.body.classList.contains('home-waits'),
   // H5: the band on This Mac only, never in All, a guest's or the other Mac's view
@@ -9798,16 +9798,32 @@ function homeAskHeight() {
   }
   measure.replaceChildren()
   const px = (name) => parseFloat(getComputedStyle(list).getPropertyValue(name)) || 0
-  const room = homeAskRoom(window.innerHeight, {
+  const parts = {
     listTop: list.getBoundingClientRect().top + window.scrollY,
     slot: px('--slot-h'),
     undo: px('--undo-room'),
     compact: narrow ? px('--q-compact-h') : 0,
     foot: narrow ? px('--q-foot-h') : 0,
     endPad: parseFloat(getComputedStyle(section).paddingBottom) || 0,
-  })
+  }
+  const room = homeAskRoom(window.innerHeight, parts)
   list.style.setProperty('--home-ask-h', `${Math.round(Math.min(tallest, room))}px`)
+  // Release 6 (H2, L2): the timeline fits in what row 1 leaves; this runs only when homeAskHeight does, never on a poll
+  homeRoomParts = parts
+  homeAskPx = Math.round(Math.min(tallest, room)) // the value just written to --home-ask-h
+  homeTimeline.refit()
   homeAskStale = false
+}
+
+// Release 6 (H2, U9): the room under the ask for Home's timeline, from what homeAskHeight() last read (so a poll
+// never changes it) and the window's height now. The undo line's 60 px always come off (U9: "line shown or not"),
+// whichever pull request declares --undo-room and even where it reads 0 (jsdom)
+let homeRoomParts = null
+let homeAskPx = 0
+function homeTimelineRoomNow() {
+  if (!homeRoomParts) return 0
+  const gap = homeNarrow(window.innerWidth) ? HOME_GAP.narrow : HOME_GAP.wide
+  return homeTimelineRoom(window.innerHeight, { ...homeRoomParts, undo: homeRoomParts.undo || 60, askHeight: homeAskPx, gap })
 }
 
 // Release 6 (L4, W4): Home folds to one line at 1180 px and below, through one body class the CSS reads. The guide's

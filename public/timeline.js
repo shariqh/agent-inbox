@@ -4,7 +4,7 @@
 // Release 5: the one solid rule (`claimEnds`) behind pills, the session header and charts, and the sweep that makes a lane's pills.
 // Release 5: the timeline painter and its hover card follow the model's words; they touch only the host they are given (L1, K6).
 import { agentTimeSeries, formatDuration, toolOf } from './dash-tokens.js'
-import { HOME_ONE_LINE_MAX } from './layout.js'
+import { HOME_ONE_LINE_MAX, homeAskRoom } from './layout.js'
 import { pinLaneOrder } from './lanes.js'
 import { sessionMessages } from './messages.js'
 import { displayProject } from './project-label.js'
@@ -1280,6 +1280,8 @@ export function fitLabel(text, widthPx, measure, { minWords = 2 } = {}) {
 // The stage under the ask is arithmetic on these heights (px), never a measurement of the drawn box.
 export const BAND_H = 74
 export const HOME_ROWS = Object.freeze({ full: 26, tight: 24, tall: 6, live: 20, head: 36, headTight: 30, line: 24, empty: 26, axis: 20, lineNarrow: 36 })
+// the gap above #homeTimeline: --sp-6 beside the queue, --sp-3 at 1180 or narrower
+export const HOME_GAP = Object.freeze({ wide: 32, narrow: 12 })
 const HOUR_MS = 3_600_000
 const DAY_MS = 86_400_000
 
@@ -1366,6 +1368,11 @@ export function hourBand(spans, nowMs, project = null, ctx = {}) {
   })
   const sum = hours.reduce((total, hour) => total + hour.ms, 0)
   return { startMs, endMs: nowMs, hours, sum, max: Math.max(0, ...hours.map((hour) => hour.ms)) }
+}
+
+/** H2, U9: the room under the ask for the timeline: Home's room (homeAskRoom) less row 1 and the gap. */
+export function homeTimelineRoom(viewportHeight, { askHeight, gap, ...parts }) {
+  return Math.max(0, homeAskRoom(viewportHeight, parts) - askHeight - gap)
 }
 
 const HOME_TITLE = 'Agents, last 30 minutes'

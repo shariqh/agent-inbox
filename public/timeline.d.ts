@@ -352,6 +352,9 @@ export declare function lineForm<L extends HomeLane>(lanes: L[], budget: number)
 export interface HourBand { startMs: number; endMs: number; hours: { ms: number; parts: { project: string | null; ms: number }[] }[]; sum: number; max: number }
 /** LP: the last 24 hours, one column an hour, each project's share stacked; `sum` is the band's figure (P5). */
 export declare function hourBand(spans: readonly Span[] | null, nowMs: number, project?: string | null, ctx?: { rows?: readonly ActivityRow[]; listed?: Set<string> | null }): HourBand
+export declare const HOME_GAP: Readonly<{ wide: 32; narrow: 12 }>
+/** H2, U9: the room under the ask for the timeline: Home's room less row 1 and the gap. */
+export declare function homeTimelineRoom(viewportHeight: number, parts: { listTop: number; slot: number; undo: number; compact: number; foot: number; endPad: number; askHeight: number; gap: number }): number
 /** T18: the lanes the one-line form has room for, from the window's width. */
 export declare function homeLineBudget(windowWidth: number): number
 export interface HomeTimelineDeps {

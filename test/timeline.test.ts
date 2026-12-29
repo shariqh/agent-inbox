@@ -2,7 +2,7 @@
 // spans, the sessions, the activity row and now go in; solid and quiet stretches in epoch ms come out.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { BAND_H, HOME_ROWS, WINDOW_MS, buildLane, buildTimeline, childIsRunning, claimEnds, clockTime, describeTimeline, foldTight, graceMs, homeLineBudget, homeTimelineHeight, hourBand, hoverCard, laneStretches, lineForm, liveWords, pickHomeStage, sessionLog, solidMs, solidSegments } from '../public/timeline.js'
+import { BAND_H, HOME_GAP, HOME_ROWS, WINDOW_MS, buildLane, buildTimeline, childIsRunning, claimEnds, clockTime, describeTimeline, foldTight, graceMs, homeLineBudget, homeTimelineHeight, homeTimelineRoom, hourBand, hoverCard, laneStretches, lineForm, liveWords, pickHomeStage, sessionLog, solidMs, solidSegments } from '../public/timeline.js'
 import { agentTimeSeries } from '../public/dash-tokens.js'
 
 const DAY = '2026-03-04'
@@ -659,6 +659,13 @@ describe('Home’s timeline: heights and stages (release 6)', () => {
   it('pins the rows and the band', () => {
     expect(HOME_ROWS).toEqual({ full: 26, tight: 24, tall: 6, live: 20, head: 36, headTight: 30, line: 24, empty: 26, axis: 20, lineNarrow: 36 })
     expect(BAND_H).toBe(74)
+  })
+
+  it('takes row 1 and the gap off Home’s room (H2, U9)', () => {
+    expect(HOME_GAP).toEqual({ wide: 32, narrow: 12 })
+    const parts = { listTop: 120, slot: 40, undo: 60, compact: 0, foot: 0, endPad: 40, gap: 32 }
+    expect(homeTimelineRoom(900, { ...parts, askHeight: 400 })).toBe(208)
+    expect(homeTimelineRoom(900, { ...parts, askHeight: 640 })).toBe(0)
   })
 
   it('gives the mockup’s heights: Full 192 and Tight 128 for five lanes, one tall (H3)', () => {

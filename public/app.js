@@ -2857,6 +2857,17 @@ const canStartSession = () => {
   return Boolean(control && !control.disabled)
 }
 
+// D3: the launcher's With the agent and Priority rows reach Home's fold and menu from any page. Home paints its
+// queue whatever the tab, so each is probed where it is drawn: the fold while something is with the agent, the menu
+// while the queue head is not hidden in true calm (W39); a narrow window's CSS hides the head, not its `hidden` (W79)
+function queueActionControl(what) {
+  if (what === 'priority') {
+    const menu = document.getElementById('priorityMenu')
+    return menu && !menu.closest('.queue-head[hidden]') ? menu : null
+  }
+  return document.querySelector('#needsYouList .queue-footer > details[data-deferred-fold="with-agent"]')
+}
+
 // whether a probed row's control is drawn now (palette.js PROBED)
 function actionDrawn(row, t, groups) {
   const run = row.run
@@ -2872,6 +2883,8 @@ function actionDrawn(row, t, groups) {
     }
     case 'updates':
       return groups.includes('updates') && document.getElementById('updates-settings') !== null
+    case 'queue':
+      return queueActionControl(run.what) !== null
     default:
       return false
   }
@@ -2933,7 +2946,7 @@ function actionStillThere(action) {
   if (askLeft(row, t)) return false
   if (row.id === 'act-61') return railDrawn.open.some((e) => e.key === action.name)
   if (row.target !== null && t[row.target] !== undefined && !(t[row.target] && actionScopes(row.target, t).length)) return false
-  if (['press', 'focus', 'pref', 'setting', 'updates'].includes(row.run.type)) return actionDrawn(row, t, viewGroups())
+  if (['press', 'focus', 'pref', 'setting', 'updates', 'queue'].includes(row.run.type)) return actionDrawn(row, t, viewGroups())
   if (row.id === 'act-34') return canStartSession()
   return true
 }
@@ -2999,6 +3012,24 @@ function runAction(action, { from = null } = {}) {
     case 'updates':
       openUpdates()
       return
+    case 'queue': {
+      // Settings covers Home without changing activeTab, so it is left too: the launcher's choose closes the
+      // dialogs under it but not Settings, and a panel opened under Settings is seen by nobody
+      if (activeTab !== 'dashboard' || settingsOpen()) selectTab('dashboard')
+      const control = queueActionControl(run.what)
+      if (!control) break
+      if (run.what === 'priority') {
+        openPriorityPanel({ focus: true })
+        break
+      }
+      // the fold's own summary opens it, so its open state is kept as a person's click keeps it
+      if (!control.open) control.querySelector(':scope > summary')?.click()
+      // a render may have replaced the fold: focus the one drawn now
+      const drawn = queueActionControl('with-agent')
+      drawn?.querySelector(':scope > summary')?.focus({ preventScroll: true })
+      drawn?.scrollIntoView?.({ block: 'nearest' })
+      break
+    }
     case 'new-session':
       launchUi?.openNewSession()
       return

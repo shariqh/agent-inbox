@@ -829,9 +829,7 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .notes-chip:hover { color: var(--app-text); }
 
 
-/* ── tab headers: shared by Needs-you's Triage button and the Boards hide-completed
-   toggle (Task 13 is the sole owner — reconciled here, not duplicated with Task 14's
-   incident-fix placeholder, which is deleted). ── */
+/* ── tab headers: the Boards hide-completed toggle's row ── */
 .tab-header { display: flex; justify-content: flex-end; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
 .header-toggle { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-pill); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; opacity: .6; }
 .header-toggle:hover { opacity: 1; }

@@ -35,7 +35,7 @@ import {
   portIsFree, releasePorts, reportToStderr, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
-  USED_METHODS, aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts,
+  USED_METHODS, aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, drawnOf,
   contrastFailures, cvdColour, installRecorder, isHovered, markFailures, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
   pressResult,
 } from './measure.mjs'
@@ -443,10 +443,6 @@ const textOf = (win, selector) => {
   return String(el.innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 const countOf = (win, selector) => win.document.querySelectorAll(selector).length
-// ruling C106, a boxed mark: the matches of `selector` the page draws (not under display: none, as the browser's own
-// checkVisibility says), and the width of each, to a tenth of a px
-const drawnOf = (win, selector) => [...win.document.querySelectorAll(selector)].filter((el) => typeof el.checkVisibility !== 'function' || el.checkVisibility())
-  .map((el) => Math.round(el.getBoundingClientRect().width * 10) / 10)
 // The scroller of the first match of `selector`: the element or its nearest ancestor below body whose computed
 // overflow-y is auto or scroll and that has more to scroll, else the page. It marks the scroller (clearing older
 // marks; the page is marked on its scrolling element), names it as pathOf names a control, or `document`, and aims

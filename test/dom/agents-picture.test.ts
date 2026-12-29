@@ -119,6 +119,40 @@ describe('the live picture on Agents (release 5)', () => {
     expect(document.querySelector('#agentsUsage .ap-block[data-project="garden"] .ap-share')!.textContent).toBe('100%')
   })
 
+  it('follows the Period control on the tiles, and the lens on the tiles and the timeline (A8, F4)', async () => {
+    const d = open()
+    // a claim two days old, which only the 7-day range holds
+    claim(d, 'o1', T0 - 2 * 24 * 60 * MIN)
+    vi.setSystemTime(T0 - 2 * 24 * 60 * MIN + 20 * MIN)
+    endActivity(d, 'o1')
+    claim(d, 'g1', T0 - 10 * MIN)
+    call(d, 'g1', T0 - MIN)
+    claim(d, 'k1', T0 - 20 * MIN, 'Stacking the plates', { project: 'kitchen' })
+    call(d, 'k1', T0 - MIN)
+    // the project rail lists what the open items name
+    insertItem(d, { ...G, session: 'g1', kind: 'question', title: 'Which bed first?' })
+    insertItem(d, { ...G, project: 'kitchen', session: 'k1', kind: 'question', title: 'Which shelf first?' })
+    vi.setSystemTime(T0)
+    await bootApp(d)
+    await agents()
+    const time = () => document.querySelector<HTMLElement>('#agentsStats .stat[data-figure="time"]')!
+    const sub = () => time().querySelector('.stat-sub')!.textContent
+    expect([time().dataset.range, sub()]).toEqual(['24h', 'This Mac, last 24 hours'])
+    const day = Number(time().dataset.ms)
+    click(document.querySelector('#agentsRange [data-range="7d"]'))
+    await settle()
+    expect([time().dataset.range, sub()]).toEqual(['7d', 'This Mac, last 7 days'])
+    expect(Number(time().dataset.ms) - day).toBeGreaterThanOrEqual(20 * MIN)
+    expect(Number(time().dataset.ms) - day).toBeLessThan(21 * MIN)
+    expect(document.querySelectorAll('#agentsTimeline .tl-row')).toHaveLength(2)
+    click(document.querySelector('#rail .rail-tab[data-project="kitchen"]'))
+    await settle()
+    expect(sub()).toBe('kitchen, last 7 days')
+    expect([...document.querySelectorAll<HTMLElement>('#agentsTimeline .tl-pill')].map((p) => p.dataset.span!.split('@')[0])).toEqual(['k1'])
+    expect([...document.querySelectorAll<HTMLElement>('#agentsTimeline .tl-row')].map((row) => row.dataset.lane)).toEqual(['session:k1'])
+    expect(document.querySelector<HTMLElement>('#agentsStats .stat[data-figure="sessions"]')!.dataset.working).toBe('1')
+  })
+
   it("moves Today's legend into its head and keeps no total, sum or tools line (A5)", async () => {
     const d = open()
     claim(d, 'g1', T0 - 20 * MIN)

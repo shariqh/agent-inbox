@@ -62,9 +62,9 @@ function present(d: Database.Database, s: Session): void {
 }
 
 // #454: the session panel holds the one composer; a session card's Message opens it
-const panel = (): HTMLElement => document.querySelector('#dashboard .dash-focus') as HTMLElement
+const panel = (): HTMLElement => document.querySelector('#dashFocus') as HTMLElement
 const card = (session: string): HTMLElement | undefined =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`)
+  [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`)
 const messageButton = (session: string): HTMLButtonElement | null =>
   card(session)?.querySelector<HTMLButtonElement>('[data-ah-action="message"]') ?? null
 const composer = (session: string, scope: ParentNode = panel()): HTMLElement | undefined =>
@@ -196,6 +196,8 @@ describe('the session panel’s composer (#411, #454)', () => {
     present(db, { session: 'mcp-a' })
     for (let n = 1; n <= 20; n++) sendSessionMessage(db, { id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, session: 'mcp-a', text: `m${n}` })
     await bootApp(db)
+    // a press on Message focuses it, as in the app
+    messageButton('mcp-a')!.focus()
     const box = await openComposer('mcp-a')
     type(box, 'One more.')
     click(composer('mcp-a')!.querySelector('.msg-send'))
@@ -210,8 +212,8 @@ describe('the session panel’s composer (#411, #454)', () => {
     input('mcp-a')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await settle()
     expect(panel().hidden).toBe(true)
-    // focus goes back to the card it came from, on its first action: Open (dashboard lanes design §3.3, §3.4)
-    expect(document.activeElement).toBe(messageButton('mcp-a')?.parentElement?.querySelector('[data-ah-action="open"]'))
+    // release 5 (S2): focus goes back to the control that opened the page, on its card
+    expect(document.activeElement).toBe(messageButton('mcp-a'))
     vi.mocked(document.hasFocus).mockRestore()
     // a closed composer that holds text says so on its button, from the next frame on
     await pollTick()
@@ -285,9 +287,9 @@ describe('the panel under an unrelated draft (#420 review)', () => {
     await settle()
     const button = messageButton('mcp-a')!
     button.focus()
-    const cards = document.querySelectorAll('#dashboard [data-session-card]').length
+    const cards = document.querySelectorAll('[data-session-card]').length
     await changedPollTick(db) // a new idle session: a new card is drawn
-    expect(document.querySelectorAll('#dashboard [data-session-card]').length).toBe(cards + 1)
+    expect(document.querySelectorAll('[data-session-card]').length).toBe(cards + 1)
     expect(document.activeElement).toBe(button)
     expect(document.activeElement?.isConnected).toBe(true)
   })
@@ -618,7 +620,7 @@ describe('an older viewer and attention parity (#411)', () => {
       const boards = await fetch('/api/boards?scope=attention')
       const dashboard = {
         // the cards are presence: their doing lines say nothing of messages
-        cards: [...document.querySelectorAll('#dashboard [data-session-card] .sc-doing')].map((el) => el.textContent),
+        cards: [...document.querySelectorAll('[data-session-card] .sc-doing')].map((el) => el.textContent),
       }
       const view = {
         title: document.title, badge: badgeCount(), tabs: ['dashboard', 'find', 'boards'].map(tabCount), ...dashboard,

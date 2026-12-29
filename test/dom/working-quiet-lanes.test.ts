@@ -10,15 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { closeProject, insertItem, recordActivityCall, touchActivity, upsertActivity } from '../../src/store.js'
 import { QUIET_EMPTY, READING, SESSIONS_EMPTY, WORKING_EMPTY, installAgentsHome } from '../../public/agents-home.js'
-import { advanceClock, attachStylesheet, bootApp, click, freshDb, pollTick, settle, setViewport, type, useDomTest } from './harness.js'
-
-// jsdom dispatches only untrusted events, and an outside click closes the panel
-// only on trusted input: stub that one seam, as dashboard-focus.test.ts does.
-const trust = vi.hoisted(() => ({ on: false }))
-vi.mock('../../public/ribbon.js', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../public/ribbon.js')>(),
-  trustedInput: () => trust.on,
-}))
+import { advanceClock, bootApp, click, freshDb, pollTick, settle, setViewport, type, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -27,7 +19,6 @@ beforeEach(() => { vi.stubGlobal('location', { hash: '', reload: vi.fn() }) })
 afterEach(() => {
   db?.close()
   db = null
-  trust.on = false
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -57,7 +48,7 @@ const item = (id: string) => [...document.querySelectorAll<HTMLElement>('[data-s
 // the lane chips are gone (UX slice 2): a lane's size is its cards or rows
 const chipCount = (key: string) => String(document.querySelectorAll(key === 'working'
   ? '.working-lane .ah-cards [data-session-card]' : '.quiet-lane .qt-rows [data-session-card]').length)
-const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+const panel = () => document.querySelector<HTMLElement>('#dashFocus')!
 const labels = (el: Element | null) => [...(el?.querySelectorAll('[data-ah-action]') ?? [])].map((b) => b.textContent)
 const key = (target: Element, name: string) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
@@ -80,14 +71,12 @@ describe('the Working and Quiet lanes (§3.3, §3.4)', () => {
     ])
     // no lane above the grid: only the "Since you last looked" line precedes it
     expect(document.querySelector('#dashboard .dashboard-grid')?.previousElementSibling?.classList.contains('dash-since')).toBe(true)
-    // release 5 (A3): the lanes sit in Home's .lanes-slot, which shares the split with the session panel (§3.6),
-    // and the split is the grid's
+    // release 5 (A3, S1): the lanes sit in Home's .lanes-slot, the grid's; the session page is in Agents
     expect(home().parentElement?.matches('.lanes-slot[data-tab="dashboard"]')).toBe(true)
-    expect(home().parentElement?.parentElement?.classList.contains('dash-split')).toBe(true)
-    expect(home().parentElement?.parentElement?.parentElement?.classList.contains('dashboard-grid')).toBe(true)
+    expect(home().parentElement?.parentElement?.classList.contains('dashboard-grid')).toBe(true)
     // Just landed stays after the lanes
-    const grid = [...home().parentElement!.parentElement!.parentElement!.children].map((el) => el.classList[1] ?? el.classList[0])
-    expect(grid.indexOf('dash-split')).toBeLessThan(grid.indexOf('dashboard-outcomes'))
+    const grid = [...home().parentElement!.parentElement!.children].map((el) => el.classList[1] ?? el.classList[0])
+    expect(grid.indexOf('lanes-slot')).toBeLessThan(grid.indexOf('dashboard-outcomes'))
     expect(document.querySelector('[data-ah-filter], .ah-group-by, .ah-count, .ah-none, #agentsHomeTitle')).toBeNull()
     expect([chipCount('working'), chipCount('quiet')]).toEqual(['1', '1'])
   })
@@ -497,71 +486,7 @@ describe('keys (§3.1)', () => {
 describe('the session panel from both lanes (§3.6)', () => {
   afterEach(() => setViewport('wide'))
 
-  it('opens beside the lanes in the split at 1280px and wider, from a Working card and from a Quiet row', async () => {
-    db = freshDb()
-    work(db, 'w', 'Working')
-    rest(db, 'q')
-    await bootApp(db)
-    click(item('session:w')?.querySelector('.sc-doing'))
-    await settle()
-    expect([panel().hidden, panel().dataset.session, panel().parentElement?.className]).toEqual([false, 'w', 'dash-split open'])
-    // release 5 (A3): the lanes sit in Home's .lanes-slot, the panel after it
-    expect(panel().previousElementSibling).toBe(home().parentElement)
-    expect(item('session:w')?.classList.contains('sel')).toBe(true)
-    click(item('session:q')?.querySelector('.sc-doing'))
-    await settle()
-    expect([panel().hidden, panel().dataset.session, panel().parentElement?.className]).toEqual([false, 'q', 'dash-split open'])
-    expect(item('session:q')?.classList.contains('sel')).toBe(true)
-    // a second click on the row closes it
-    click(item('session:q')?.querySelector('.sc-doing'))
-    await settle()
-    expect(panel().hidden).toBe(true)
-    // and the lanes have the full width again
-    expect(panel().parentElement?.className).toBe('dash-split')
-  })
-
-  it('opens inline under its card or its row below 1280px, and goes home on close', async () => {
-    db = freshDb()
-    work(db, 'w', 'Working')
-    rest(db, 'q')
-    setViewport(760)
-    await bootApp(db)
-    click(item('session:w')?.querySelector('.sc-doing'))
-    await settle()
-    expect(panel().parentElement).toBe(item('session:w')!.parentElement)
-    expect(panel().previousElementSibling).toBe(item('session:w'))
-    click(item('session:q')?.querySelector('.sc-doing'))
-    await settle()
-    expect(panel().parentElement?.classList.contains('qt-rows')).toBe(true)
-    expect(panel().previousElementSibling).toBe(item('session:q'))
-    click(panel().querySelector('.dash-focus-close'))
-    await settle()
-    expect(panel().hidden).toBe(true)
-    expect(panel().parentElement?.classList.contains('dash-split')).toBe(true)
-  })
-
-  it('a trusted click on a Quiet row toggles its panel, never closing and reopening it', async () => {
-    db = freshDb()
-    rest(db, 'q')
-    await bootApp(db)
-    // release 5 (S9): the panel is in flow at every width, so an outside click no longer closes it
-    attachStylesheet()
-    trust.on = true
-    click(item('session:q')?.querySelector('.sc-doing'))
-    await settle()
-    expect([panel().hidden, panel().dataset.session]).toEqual([false, 'q'])
-    // release 5 (S9): the split and the sticky panel have no CSS any more
-    // on the row itself: neither closed by the outside click nor reopened by the row
-    click(item('session:q')?.querySelector('.qt-since'))
-    await settle()
-    expect(panel().hidden).toBe(true)
-    // a trusted click elsewhere leaves it open (release 5, S9)
-    click(item('session:q')?.querySelector('.sc-doing'))
-    await settle()
-    click(document.getElementById('dashLandedTitle'))
-    await settle()
-    expect(panel().hidden).toBe(false)
-  })
+  // release 5 (S9): a session is a page in Agents; the split, its placement and the panel-ask swap are gone
 
   it('keeps the panel, its draft, caret and focus when its session changes lane (narrow)', async () => {
     db = freshDb()
@@ -571,7 +496,7 @@ describe('the session panel from both lanes (§3.6)', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     click(item('session:q')?.querySelector('[data-ah-action="message"]'))
     await settle()
-    expect(panel().parentElement?.classList.contains('qt-rows')).toBe(true)
+    expect(panel().parentElement).toBe(document.getElementById('agents'))
     const input = panel().querySelector<HTMLTextAreaElement>('.dash-focus-message textarea')!
     expect(document.activeElement).toBe(input)
     type(input, 'hello there')

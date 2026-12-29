@@ -178,9 +178,9 @@ describe('the compact surface (the session panel’s asks) is unchanged', () => 
     })
     attachStylesheet()
     await bootApp(db)
-    click([...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === 'session:here')?.querySelector('.sc-doing'))
+    click([...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === 'session:here')?.querySelector('.sc-doing'))
     await settle()
-    const ask = () => document.querySelector<HTMLElement>(`#dashboard .dash-focus [data-panel-ask="${id}"]`)!
+    const ask = () => document.querySelector<HTMLElement>(`#dashFocus [data-panel-ask="${id}"]`)!
     const options = () => ask().querySelector<HTMLElement>('.options')!
     expect(options().classList.contains('comparing')).toBe(false)
     const details = () => [...ask().querySelectorAll<HTMLElement>('.opt-detail')]

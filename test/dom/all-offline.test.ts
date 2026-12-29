@@ -20,7 +20,7 @@ const TEN_MINUTES = 10 * 60_000
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const WAIT_LINE = 'studio can\'t be reached, so answers wait. Your draft is kept; send it when studio is back.'
 const sessionCard = (id: string) =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === `session:${id}`) ?? null
+  [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === `session:${id}`) ?? null
 const goneLine = () => {
   const el = document.querySelector<HTMLElement>('#needsYouList .mac-gone')
   return el && !el.hidden ? el.textContent : null
@@ -236,7 +236,7 @@ describe('no write reaches a greyed studio', () => {
     const { channel } = await bootAll(laptop, studio)
     press(sessionCard(`${HUB}_frost-1`)!.querySelector('.sc-doing'))
     await settle()
-    const block = () => document.querySelector<HTMLElement>('#dashboard .dash-focus [data-panel-ask]')!
+    const block = () => document.querySelector<HTMLElement>('#dashFocus [data-panel-ask]')!
     expect([...block().querySelectorAll<HTMLButtonElement>('button')].some((el) => el.disabled)).toBe(false)
     channel.set({ state: 'offline', since: new Date().toISOString() })
     await pollTick()

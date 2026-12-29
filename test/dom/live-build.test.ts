@@ -58,7 +58,7 @@ const cardOf = (project: string): HTMLElement | undefined =>
 function hint(project: string): string | null {
   const card = cardOf(project)
   if (!card) return null
-  const aside = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+  const aside = document.querySelector<HTMLElement>('#dashFocus')!
   const opened = aside.hidden || aside.dataset.card !== card.dataset.sessionCard
   if (opened) click(card.querySelector('.sc-doing'))
   const text = panelHint()
@@ -72,10 +72,11 @@ const chip = (project: string): { textContent: string } | null => {
 // the session panel's meta line, which names the build
 function meta(project: string): string {
   click(cardOf(project)?.querySelector('.sc-doing'))
-  return document.querySelector('#dashboard .dash-focus .dash-focus-meta')?.textContent ?? ''
+  // release 5 (S8): the facts are rows; joined, they read as the one line did
+  return [...document.querySelectorAll('#dashFocus .sp-fact dd')].map((el) => el.textContent).join(' · ')
 }
 const panelHint = (): string | null => {
-  const el = document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-hint')
+  const el = document.querySelector<HTMLElement>('#dashFocus .sp-hint')
   return el && !el.hidden ? el.textContent : null
 }
 const older = (): string | null => {

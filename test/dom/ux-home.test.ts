@@ -47,8 +47,8 @@ const live = (d: Database.Database, session: string, extra: Record<string, unkno
 const idle = (d: Database.Database, session: string, extra: Record<string, unknown> = {}) =>
   upsertActivity(d, { ...AGENT, session, doing: 'open', idle: true, ...extra })
 
-const sessionCard = (key: string) => [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
-const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+const sessionCard = (key: string) => [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
+const panel = () => document.querySelector<HTMLElement>('#dashFocus')!
 const shown = (id: string) => !document.getElementById(id)?.hidden
 const openIds = () => [...document.querySelectorAll<HTMLElement>('#needsYouList .nrow[data-open="1"]')].map((el) => el.dataset.cardId)
 const key = (target: Element, name: string) => {
@@ -95,10 +95,10 @@ describe('the ask and the session panel (moved from the Needs you lane tests)', 
     expect(row(gone)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
     expect(await show(joined)).not.toBeNull()
     expect(await show(own)).not.toBeNull()
-    expect(row(own)?.querySelector('.nrow-show-agents')?.getAttribute('title')).toBe('Open this ask in its session’s panel')
+    expect(row(own)?.querySelector('.nrow-show-agents')?.getAttribute('title')).toBe('Open this ask in its session’s page')
     click(row(own)!.querySelector('.nrow-show-agents'))
     await settle()
-    expect(shown('dashboard')).toBe(true)
+    expect(shown('agents')).toBe(true)
     expect(panel().dataset.session).toBe('here')
     expect(panel().querySelector(`[data-panel-ask="${own}"]`)).not.toBeNull()
   })
@@ -586,22 +586,7 @@ describe('the ask in front (step 4)', () => {
     expect(document.activeElement).toBe(control)
   })
 
-  it('brings the ask back to the front as soon as the session panel is closed, focus on that session’s card', async () => {
-    db = freshDb()
-    live(db, 'here')
-    const id = question(db, 'Ask in front')
-    await bootApp(db)
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    click(sessionCard('session:here')!.querySelector('[data-ah-action]'))
-    await settle()
-    expect(panel().hidden).toBe(false)
-    expect(openIds()).toEqual([])
-    click(panel().querySelector('.dash-focus-close'))
-    expect(panel().hidden).toBe(true)
-    expect(openIds(), 'no poll was needed').toEqual([id])
-    expect(front()).toBe(true)
-    expect(document.activeElement?.closest('[data-session-card]')).toBe(sessionCard('session:here'))
-  })
+  // release 5 (S9): a session is a page in Agents; the split, its placement and the panel-ask swap are gone
 
   it('closes an ask that came forward by itself when the window turns narrow, and keeps one the person opened', async () => {
     db = freshDb()
@@ -664,25 +649,7 @@ describe('the ask in front (step 4)', () => {
     expect(openIds()).toEqual([id])
   })
 
-  it('keeps one thing in front on a wide window: a session panel closes the ask, an ask closes the panel', async () => {
-    db = freshDb()
-    live(db, 'here')
-    const id = question(db, 'Ask in front')
-    await bootApp(db)
-    expect(openIds()).toEqual([id])
-    click(sessionCard('session:here')!.querySelector('.sc-doing'))
-    await settle()
-    expect(panel().hidden).toBe(false)
-    expect(openIds()).toEqual([])
-    expect(front()).toBe(false)
-    await changedPollTick(db)
-    expect(openIds(), 'nothing comes to the front while the panel is open').toEqual([])
-    click(row(id))
-    await settle()
-    expect(openIds()).toEqual([id])
-    expect(panel().hidden).toBe(true)
-    expect(front()).toBe(true)
-  })
+  // release 5 (S9): a session is a page in Agents; the split, its placement and the panel-ask swap are gone
 
   it('keeps both inline on a narrow window', async () => {
     setViewport('narrow')

@@ -12,7 +12,7 @@ useDomTest()
 useAllBridges()
 
 const sessionCard = (session: string) =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`) ?? null
+  [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`) ?? null
 const planCard = (id: string) => document.querySelector<HTMLElement>(`#boards [data-card-id="${id}"]`)
 
 async function showPlans(): Promise<void> {
@@ -66,12 +66,12 @@ describe('joins stay on one Mac in All', () => {
     const hintFor = async (name: string) => {
       press(sessionCard(name)?.querySelector('.sc-doing'))
       await settle()
-      const el = document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-hint')
+      const el = document.querySelector<HTMLElement>('#dashFocus .sp-hint')
       return el && !el.hidden ? el.textContent : null
     }
     expect(await hintFor('old-here')).toMatch(/^older build \(v0\.0\.1\)/)
     expect(await hintFor(`${HUB}_old-there`)).toBeNull()
-    expect(document.querySelector('#dashboard .dash-focus .dash-focus-meta')?.textContent).not.toContain('v0.0.1')
+    expect([...document.querySelectorAll('#dashFocus .sp-fact dd')].map((el) => el.textContent).join(' · ')).not.toContain('v0.0.1')
   })
 
   it('studio sessions show as ordinary cards with no park, stop or interrupt', async () => {
@@ -84,7 +84,7 @@ describe('joins stay on one Mac in All', () => {
     expect(card).not.toBeNull()
     press(card!.querySelector('.sc-doing'))
     await settle()
-    const panel = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+    const panel = document.querySelector<HTMLElement>('#dashFocus')!
     expect(panel.hidden).toBe(false)
     // the panel's only launch control is Resume and send, hidden: a studio session is no launch of this Mac's
     const shown = [...panel.querySelectorAll<HTMLElement>('[data-launch-action]')].filter((el) => !el.closest('[hidden]'))

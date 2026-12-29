@@ -166,7 +166,7 @@ describe('studio\'s paths are text naming studio', () => {
     const card = [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === `session:${HUB}_dig-1`)!
     press(card.querySelector('.sc-doing'))
     await settle()
-    const place = document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-place')!
+    const place = document.querySelector<HTMLElement>('#dashFocus .sp-place')!
     expect(place.textContent).toContain("tmux attach -t '=api' (on studio)")
     expect(place.querySelector('button')).toBeNull()
     expect(place.querySelector('a')!.textContent).toBe('Open in claude.ai')
@@ -256,7 +256,7 @@ describe('outside All, ids that look prefixed are This Mac\'s', () => {
     const card = [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === 'session:1a2b3c4d_work')!
     press(card.querySelector('.sc-doing'))
     await settle()
-    const place = document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-place')!
+    const place = document.querySelector<HTMLElement>('#dashFocus .sp-place')!
     expect([...place.querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Copy attach command'])
     expect(place.textContent).not.toContain('(on ')
   })

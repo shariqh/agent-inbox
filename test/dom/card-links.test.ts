@@ -803,9 +803,9 @@ describe('a card’s files in another Mac’s Inbox (issue #634)', () => {
     await bootApp(db)
     await pollTick()
     await settle()
-    click(document.querySelector(`#dashboard [data-session-card="session:${session}"] .sc-doing`))
+    click(document.querySelector(`[data-session-card="session:${session}"] .sc-doing`))
     await settle()
-    const strip = document.querySelector<HTMLElement>('#dashboard .dash-focus .dash-focus-links')!
+    const strip = document.querySelector<HTMLElement>('#dashFocus .dash-focus-links')!
     const plan = strip.querySelector<HTMLButtonElement>('button[data-link-kind="file"][data-link-path="/Users/s/notes/plan.md"]')!
     expect(plan.classList.contains('hub-file-plain')).toBe(true)
     expect(plan.hasAttribute('data-hub-file-kind')).toBe(false)
@@ -925,9 +925,9 @@ describe('the shared copy of a card’s file', () => {
     await bootApp(db)
     await pollTick()
     await settle()
-    click(document.querySelector(`#dashboard [data-session-card="session:${session}"] .sc-doing`))
+    click(document.querySelector(`[data-session-card="session:${session}"] .sc-doing`))
     await settle()
-    const strip = document.querySelector<HTMLElement>('#dashboard .dash-focus .dash-focus-links')!
+    const strip = document.querySelector<HTMLElement>('#dashFocus .dash-focus-links')!
     const actions = shared(strip)
     expect(actions.map((a) => [a.getAttribute('href'), a.target, a.rel, a.dataset.linkKind, a.title])).toEqual([[LINK, '_blank', 'noopener noreferrer', 'web', 'Open the shared copy']])
     expect(actions[0]!.parentElement!.className).toBe('link-file')

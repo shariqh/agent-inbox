@@ -270,7 +270,7 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     })
     const card = () => document.querySelector<HTMLElement>('[data-session-card="session:stale"]')
     // #454 A.3: the build advice is the session panel's
-    const hint = () => document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-hint')
+    const hint = () => document.querySelector<HTMLElement>('#dashFocus .sp-hint')
     await pollTick()
     expect(card()).not.toBeNull()
     click(card()!.querySelector('.sc-doing'))

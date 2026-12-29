@@ -164,6 +164,22 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
     expect(styledAway(open as Element)).toBe(false)
   })
 
+  it('S and P on a guest’s session page send nothing (K4)', async () => {
+    db = freshDb()
+    seed(db)
+    const requests = await boot(db, ['garden'])
+    // the landing moves focus only in a window that has it
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    click(document.querySelector('.sc-action[data-ah-action="open"]'))
+    await settle()
+    // it lands on the first ask's block (K3)
+    expect(document.activeElement?.closest('#dashFocus [data-panel-ask]')).not.toBeNull()
+    for (const key of ['s', 'p']) document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    await settle()
+    // no snooze and no pin (a pin is the /later route) went out
+    expect(requests.filter((r) => /\/(snooze|later)\b/.test(r.url))).toEqual([])
+  })
+
   it('hides a plan\'s Archive and an archived plan\'s Un-archive, and keeps "I\'ve done my part" but not its undo', async () => {
     db = freshDb()
     seed(db)

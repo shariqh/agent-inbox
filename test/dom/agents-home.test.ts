@@ -145,13 +145,13 @@ describe('the Agents home (#454)', () => {
     expect(document.querySelector('.agents-home .ah-none, .agents-home .ah-show-all, .agents-home select')).toBeNull()
   })
 
-  it('a card’s click opens the session panel listing the card’s asks, which agree with its chip; a click toggles the panel', async () => {
+  it('a card’s click opens the session page listing the card’s asks, which agree with its chip; back closes it', async () => {
     db = freshDb()
     seed(db)
     await bootApp(db)
     await pollTick()
     await settle()
-    const aside = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+    const aside = document.querySelector<HTMLElement>('#dashFocus')!
     click(card('session:k1')?.querySelector('.sc-doing'))
     expect(aside.hidden).toBe(false)
     expect(aside.dataset.session).toBe('k1')
@@ -159,18 +159,19 @@ describe('the Agents home (#454)', () => {
     const asks = [...aside.querySelectorAll('.dash-focus-asks .sp-ask-title')].map((el) => el.textContent)
     expect(asks).toEqual(['Approve it.'])
     expect(card('session:k1')?.querySelector('.sc-asking')?.textContent).toBe(`Asking you · ${asks.length}`)
-    expect(card('session:k1')?.classList.contains('sel')).toBe(true)
+    expect(aside.dataset.card).toBe('session:k1')
     expect([...aside.querySelectorAll('.dash-focus-asks .opt-pill')].map((el) => el.textContent)).toEqual(['Approverecommended', 'Hold'])
+    click(aside.querySelector('.sp-back'))
     click(card('session:c1')?.querySelector('.sc-doing'))
     expect(aside.hidden).toBe(false)
     expect(aside.dataset.session).toBe('c1')
     expect(aside.querySelector('.sp-state')?.textContent).toBe('Working')
-    expect(aside.querySelector('#dashFocusTitle')?.textContent).toBe('agent-inbox · feat/412')
+    expect(aside.querySelector('.sp-where-text')?.textContent).toBe('agent-inbox · feat/412')
     // a terminal session's panel has no action bar or transcript (§3.3)
     expect(aside.querySelector<HTMLElement>('.sp-actions')?.hidden).toBe(true)
     expect(aside.querySelector<HTMLElement>('.sp-transcript')?.hidden).toBe(true)
-    // a second click on the same card closes it, as a lane's does
-    click(card('session:c1')?.querySelector('.sc-doing'))
+    // release 5 (S10): a card only opens its page; back closes it
+    click(aside.querySelector('.sp-back'))
     expect(aside.hidden).toBe(true)
   })
 
@@ -228,7 +229,7 @@ describe('the Agents home (#454)', () => {
     expect(card('session:k2')?.querySelector<HTMLElement>('[data-ah-action="message"]')?.title).toBe('Message this session. It sees a message when it next checks')
     click(card('session:k2')?.querySelector('[data-ah-action="message"]'))
     await settle()
-    const aside = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+    const aside = document.querySelector<HTMLElement>('#dashFocus')!
     expect(aside.hidden).toBe(false)
     const composer = aside.querySelector<HTMLElement>('.dash-focus-message .msg-composer')
     expect(composer?.dataset.msgSession).toBe('k2')
@@ -394,7 +395,7 @@ describe('Open desk on a card (#617 PR 4b)', () => {
     upsertActivity(d, { session, agent: 'claude-code', project: 'alpha', stream: 'main', doing: 'open', idle: true, claim: false, ...place })
   }
   const deskButton = (id: string) => card(id)?.querySelector<HTMLButtonElement>('.desk-open-button') ?? null
-  const panelOpen = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')?.dataset.session ?? null
+  const panelOpen = () => document.querySelector<HTMLElement>('#dashFocus')?.dataset.session ?? null
 
   it('shows Open desk beside the place for a session with a desk, and not for one without', async () => {
     db = freshDb()

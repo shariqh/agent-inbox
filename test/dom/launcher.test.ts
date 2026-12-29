@@ -327,7 +327,7 @@ describe('the launcher on the page', () => {
     const option = group('Session')?.querySelector('[role="option"]')
     expect(option?.querySelector('.search-result-context')?.textContent).toMatch(/quiet$/)
     await choose('Mulching the roses')
-    expect(document.querySelector<HTMLElement>('#dashboard .dash-focus')?.hidden).toBe(false)
+    expect(document.querySelector<HTMLElement>('#dashFocus')?.hidden).toBe(false)
   })
 
   it('a plan matched by a step opens at that step, and shows that step', async () => {

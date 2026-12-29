@@ -611,11 +611,12 @@ describe('release 6: the Handoffs and Review queue dialogs are gone (D1)', () =>
       'triageRemoveEntry', 'triageEntryKey', 'captureTriageFocus', 'restoreTriageFocus', 'captureTriageReturnFocus',
       'restoreTriageReturnFocus', 'triageActionMix', 'triageHeld', 'triageHoldText', 'paintTriageHold', 'holdTriage',
       'revealHeldDraft', 'heldDraftRecoveries', 'deckEntryAt', 'deckOpen', 'deckNext', 'deckPrev', 'closeDeck', 'triageOwnsKey',
+      'classifyLiveness',
     ]) expect(app, name).not.toMatch(new RegExp(`\\b${name}\\b`))
     expect(app).not.toMatch(/lightbox|triage-btn|triage-hold|lb-(?!row-card)[a-z]|Review queue|Handoffs/)
     expect(css.match(/#lightbox|\.triage-[\w-]+|\.lb-(?!row-card)[\w-]+/g) ?? []).toEqual([])
     expect(page('keys.js')).not.toMatch(/deck|lb-close|relay-close/i)
-    // D1 keeps these: Home's plan-row card and the keyboard's front plan row (X1)
+    // D1 keeps these: Home's plan-row card and the keyboard's front plan row
     expect(app).toMatch(/\bfunction rowCardEl\(b, r, \{/)
     expect(app).toMatch(/\bfunction findEntryData\(e\)/)
     expect(css).toMatch(/\.lb-row-card/)

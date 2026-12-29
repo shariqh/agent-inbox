@@ -11,7 +11,7 @@ import {
 } from '/rail.js'
 import { installRailTip } from '/rail-tip.js'
 import {
-  attentionCount, attentionEntries, awaitingAgentRows, classifyLiveness, countsByProject,
+  attentionCount, attentionEntries, awaitingAgentRows, countsByProject,
   countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
 } from '/attention.js'
 import { DEFAULT_TAB, TAB_IDS, tabCounts } from '/tabs.js'

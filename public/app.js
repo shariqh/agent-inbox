@@ -6150,12 +6150,25 @@ async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {})
   // A row snooze moves the revision but leaves the ask's words alone, so a draft
   // on it stays in its editor and follows the row (#636, which replaced #272's
   // move to the unsent responses).
+  let leftPage = false
   if (res.ok) {
-    if (holdsDraft(ask.id)) keepDraftInView(entry)
+    if (holdsDraft(ask.id)) leftPage = keepDraftInView(entry)
     else if (openRowId === ask.id) setOpenRow(null, { resume: false })
     onSaved?.()
   }
   await reloadAndPaint()
+  if (leftPage) focusMovedDraft(ask.id)
+}
+
+// The press that set the ask aside was on a session page, now hidden: focus goes to the
+// draft in its Inbox card, brought into view, so a keyboard user is not left on the body.
+function focusMovedDraft(id) {
+  if (!document.hasFocus()) return
+  const editor = needsYouRowEl(id)?.querySelector('.reply-input:not(.reply-context-input)')
+  if (!editor) return
+  editor.focus({ preventScroll: true })
+  editor.setSelectionRange(editor.value.length, editor.value.length)
+  editor.scrollIntoView({ block: 'nearest' })
 }
 
 // #247 §2.3: with the Later section on, "I'll take a while" also defers the ask
@@ -6208,6 +6221,7 @@ function holdsDraft(id) {
 // A Review queue opened with `t` on another tab would return there when it
 // closes, so Home becomes the visible page and the queue returns to its
 // Review queue button instead; nothing is focused now.
+// Returns whether it left a session page, so the caller can focus the draft once Home is painted.
 function keepDraftInView(entry) {
   if (triageDeck && activeTab !== 'dashboard') {
     selectTab('dashboard', { paint: false })
@@ -6215,9 +6229,10 @@ function keepDraftInView(entry) {
     showQueueTools()
   }
   // release 5 (S1): an ask set aside from the session page goes to its Inbox card on Home, the page closed (S3)
-  if (focusSession && activeTab === 'agents') selectTab('dashboard', { paint: false })
+  const leftPage = Boolean(focusSession && activeTab === 'agents')
+  if (leftPage) selectTab('dashboard', { paint: false })
   const ask = entryEntity(entry)
-  if (openRowId === ask.id) return
+  if (openRowId === ask.id) return leftPage
   const owner = entry.kind === 'row' ? entry.board : entry.item
   if (projectFilter && projectFilter !== owner.project) projectFilter = owner.project
   if (agentFilter && agentFilter !== owner.agent) agentFilter = null
@@ -6227,6 +6242,7 @@ function keepDraftInView(entry) {
   }
   selectedId = ask.id
   setOpenRow(ask.id, { resume: false })
+  return leftPage
 }
 
 // Issue #217 — "I'll take a while". Only a Copilot or opencode session (#704) runs the answer

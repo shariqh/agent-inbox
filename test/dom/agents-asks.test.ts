@@ -438,6 +438,26 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     expect(answerInput(id)?.value).toBe('keep this')
   })
 
+  it('a deferral with a draft from the session page lands focus in the Inbox card’s answer, brought into view', async () => {
+    db = freshDb()
+    live(db, 'here')
+    const id = question(db, 'Pin with a draft', { session: 'here' })
+    await bootApp(db)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    await answerOn('session:here')
+    type(editor(id), 'keep this')
+    const snooze = askAction(id, 'snooze')!
+    snooze.focus()
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+    click(snooze)
+    await settle()
+    expect(document.getElementById('agents')?.hidden).toBe(true)
+    const input = answerInput(id)
+    expect(input?.value).toBe('keep this')
+    expect(document.activeElement).toBe(input)
+    expect(scrolled.mock.contexts).toContain(input)
+  })
+
   it('a notification hash still lands on the Inbox card, not the panel', async () => {
     db = freshDb()
     live(db, 'here')

@@ -9660,14 +9660,15 @@ function needsYouHeader() {
       menu.focus({ preventScroll: true })
     }
   })
-  // a press outside, or Tab out of it, closes it
+  // a press outside, or Tab out of it, closes it. Focus leaving for no element is a press (on a choice's words, the
+  // browser blurs the radio at mousedown): the pointerdown listener judges presses, so the click still picks the choice
   document.addEventListener('pointerdown', (event) => {
     if (panel.hidden || panel.contains(event.target) || menu.contains(event.target)) return
     closePriorityPanel()
   }, true)
   panel.addEventListener('focusout', (event) => {
     const to = event.relatedTarget
-    if (to && (panel.contains(to) || menu.contains(to))) return
+    if (!to || panel.contains(to) || menu.contains(to)) return
     closePriorityPanel()
   })
   head.append(figure, menu, panel)

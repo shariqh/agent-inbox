@@ -190,6 +190,10 @@ describe('the queue head: the figure and Priority (L11, L12)', () => {
     await settle()
     expect(document.getElementById('priorityPanel')!.hidden).toBe(true)
     click(priority()); await settle()
+    // a press on a choice's words moves focus to no element in a browser (relatedTarget null): the panel stays for the click
+    radio('queueOrder', 'priority').dispatchEvent(new window.FocusEvent('focusout', { bubbles: true, relatedTarget: null }))
+    await settle()
+    expect(document.getElementById('priorityPanel')!.hidden).toBe(false)
     radio('queueOrder', 'priority').dispatchEvent(new window.FocusEvent('focusout', { bubbles: true, relatedTarget: figure() }))
     await settle()
     expect(document.getElementById('priorityPanel')!.hidden).toBe(true)

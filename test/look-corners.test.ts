@@ -1,11 +1,10 @@
 // The corner scale as the stylesheet applies it: which corner each kind of surface takes.
 import { readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { allRules, blockBody, readLookFile, readRepo, rule, stripComments, topLevel } from './look-css.js'
+import { allRules, readLookFile, readRepo, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
-const narrow = blockBody(css, '@media (max-width: 1279px)')
 
 const PANEL = 'var(--radius-panel)'
 const TILE = 'var(--radius-tile)'
@@ -52,9 +51,6 @@ describe('cards, panels and lists at 26 (K20, K21)', () => {
   })
   it('keeps the flattened layouts and the guide sheet square', () => {
     for (const selector of ['.dashboard .dashboard-card', '#boards .board', '#needsYouList > .calm-panel']) expect(rule(flat, selector), selector).toMatch(/border-radius: 0;/)
-    expect(rule(narrow, '#needsYouList .nrow-card')).toMatch(/border-radius: 0;/)
-    expect(rule(blockBody(narrow, '@container needs-queue (max-width: 440px)'), '#needsYouList .nrow-card')).toMatch(/border-radius: 0;/)
-    expect(rule(flat, ':where(body:has(#guideSheet:not([hidden]))) #needsYouList .nrow-card')).toMatch(/border-radius: 0;/)
     expect(rule(flat, '.guide-sheet')).toMatch(/border-radius: 0;/)
   })
 })
@@ -98,7 +94,7 @@ describe('menus, tips and the two search fields (K20, K21, S23)', () => {
 
 describe('rows and controls at 12, hint keys at 7 (K20, K21, S27)', () => {
   it.each([
-    ['.closed-banner', [CONTROL]], ['.nrow', [CONTROL, CONTROL]], ['.sessions-indicator', [CONTROL]],
+    ['.closed-banner', [CONTROL]], ['.nrow', [CONTROL]], ['.sessions-indicator', [CONTROL]],
     ['.find-row', [CONTROL]], ['.find-row-main', [CONTROL]],
   ] as const)('%s stays on the row corner', (selector, want) => {
     expect(cornersOf(selector)).toEqual(want)

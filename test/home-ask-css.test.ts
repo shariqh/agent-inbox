@@ -1,0 +1,134 @@
+// Release 6, pull request 2: Home, one ask at a time. The rules that place the ask in front and its queue.
+import { describe, expect, it } from 'vitest'
+import { allRules, readRepo, stripComments } from './look-css.js'
+
+const css = stripComments(readRepo('public/style.css'))
+const html = readRepo('public/index.html')
+const body = (selector: string): string => allRules(css).filter((r) => r.selector === selector).map((r) => r.body).join(' ')
+
+describe('row 1 and the ask in front (L1, L2, L3)', () => {
+  it('declares Home’s sizes once, in :root', () => {
+    for (const [name, value] of [['--ask-w', '720px'], ['--queue-w', '280px'], ['--home-gap', '48px'], ['--undo-room', '60px'], ['--q-compact-h', '32px'], ['--q-foot-h', '28px']]) {
+      expect(css).toMatch(new RegExp(`${name}: ${value};`))
+    }
+    expect(css).not.toMatch(/--inspector-width/)
+  })
+  it('makes #needsYouList the one positioned box and row 1 the ask’s height', () => {
+    expect(body('#needsYouList')).toMatch(/position: relative/)
+    expect(body('#needsYouList')).toMatch(/--home-side: max\(0px, \(100% - var\(--ask-w\) - var\(--home-gap\) - var\(--queue-w\)\) \/ 2\)/)
+    expect(body('body.ask-front #needsYouList')).toMatch(/height: var\(--home-ask-h\)/)
+    for (const selector of ['.queue', '.queue-list', '.queue-list .nrow', '.queue-footer', '.queue-footer .nrow', '.queue-footer > details']) {
+      expect(body(selector), selector).not.toMatch(/position: (?:relative|absolute|sticky|fixed)/)
+    }
+  })
+  it('places the card against #needsYouList, left of the queue, at row 1’s height, from a queue line or a footer line', () => {
+    const card = body('body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card')
+    expect(card).toMatch(/position: absolute/)
+    expect(card).toMatch(/top: 0/)
+    expect(card).toMatch(/left: var\(--home-side\)/)
+    expect(card).toMatch(/width: min\(var\(--ask-w\), 100% - var\(--home-gap\) - var\(--queue-w\)\)/)
+    expect(card).toMatch(/height: var\(--home-ask-h\)/)
+    // an answered line opened from With the agent keeps its card unfaded (W80; `.nrow.answered` keeps its 0.7)
+    expect(body('#needsYouList .nrow[data-open="1"]')).toMatch(/opacity: 1/)
+    expect(body('.nrow-card')).toMatch(/padding: var\(--sp-5\) var\(--sp-6\) var\(--sp-4\)/)
+    expect(body('.nrow-card')).toMatch(/flex-direction: column/)
+    expect(body('.nrow-card-scroll')).toMatch(/flex: 1/)
+    expect(body('.nrow-card-scroll')).toMatch(/overflow-y: auto/)
+  })
+  it('leaves one rule each for the card, its parts and the head, so no older rule later in the file wins (BF-1)', () => {
+    for (const selector of ['.nrow-card', '.nrow-card-scroll', '.nrow-card-compose', '.nrow-card:focus', '.queue-head', '.queue-count']) {
+      expect(allRules(css).filter((r) => r.selector === selector), selector).toHaveLength(1)
+    }
+    expect(body('.queue-head')).toMatch(/position: relative/)
+    expect(body('.nrow-card-compose')).toMatch(/margin-top: var\(--sp-4\)/)
+    expect(body('.nrow-card-compose')).toMatch(/border: 0/)
+  })
+  it('measures out of sight', () => {
+    expect(html).toMatch(/<div id="askMeasure" inert aria-hidden="true"><\/div>/)
+    expect(body('#askMeasure')).toMatch(/visibility: hidden/)
+    expect(body('#askMeasure .nrow-card')).toMatch(/position: static/)
+    expect(body('#askMeasure .nrow-card')).toMatch(/height: auto/)
+  })
+})
+
+describe('the queue (L7, L12, L19)', () => {
+  it('is a flex column exactly row 1 high at the right', () => {
+    expect(body('.queue')).toMatch(/display: flex/)
+    expect(body('.queue')).toMatch(/flex-direction: column/)
+    expect(body('body.ask-front .queue')).toMatch(/width: var\(--queue-w\)/)
+    expect(body('body.ask-front .queue')).toMatch(/height: 100%/)
+    expect(body('body.ask-front .queue')).toMatch(/margin-right: var\(--home-side\)/)
+    expect(body('.queue-list')).toMatch(/flex: 1/)
+    expect(body('.queue-list')).toMatch(/min-height: 0/)
+    expect(body('.queue-list')).toMatch(/overflow: auto/)
+    expect(body('.queue-footer')).toMatch(/max-height: 40%/)
+    expect(body('.queue-footer')).toMatch(/overflow: auto/)
+  })
+  it('draws the figure: the count at the queue size, tabular, and a pink dot before the words', () => {
+    expect(body('.queue-count')).toMatch(/font-size: var\(--fs-queue\)/)
+    expect(body('.queue-count')).toMatch(/font-weight: 500/)
+    expect(body('.queue-count')).toMatch(/font-variant-numeric: tabular-nums/)
+    expect(body('.queue-words')).toMatch(/font-size: var\(--fs-body\)/)
+    expect(body('.queue-words::before')).toMatch(/background: var\(--app-accent-mark\)/)
+    expect(body('.queue-words::before')).toMatch(/width: 6px/)
+    expect(body('.queue-count')).toMatch(/min-width: 2ch/)
+    expect(body('#priorityMenu.on')).toMatch(/background: var\(--app-raise\)/)
+  })
+  it('draws a line 36 px high, its title one line, the chosen line raised', () => {
+    expect(body('.queue-list .nrow > .nrow-l1')).toMatch(/height: 36px/)
+    expect(body('.queue-list .nrow-title')).toMatch(/white-space: nowrap/)
+    expect(body('.queue-list .nrow.selected, .queue-list .nrow[data-open="1"]')).toMatch(/background: var\(--app-row-selected\)/)
+  })
+  it('leaves no rule for the removed parts', () => {
+    for (const name of ['.queue-title', '.queue-tools', '.queue-filter-group', '.queue-tool-group', '.queue-sort', '.nrow-glyph', '.nrow-change', '.nrow-src', '.nrow-star', '.star-btn', '.nrow-dismiss', '.nrow-caret', '.nrow-l2', '.nrow.staged', '.nrow-card-close', '.nrow-card-head', '.inspector-resizer', '.pane-resizer', 'needs-queue']) {
+      expect(css.includes(name), name).toBe(false)
+    }
+  })
+})
+
+describe('the 1180 fold (L4, L5, W4)', () => {
+  it('writes no second width @media', () => {
+    expect(css.match(/@media \(max-width: \d+px\)/g)).toHaveLength(1)
+  })
+  it('folds the queue to one line above the ask', () => {
+    expect(body('body.home-one-line .queue-head')).toMatch(/display: none/)
+    expect(body('.queue-compact')).toMatch(/display: none/)
+    expect(body('body.home-one-line .queue-compact')).toMatch(/display: flex/)
+    expect(body('body.home-one-line .queue-compact')).toMatch(/height: var\(--q-compact-h\)/)
+    expect(body('body.home-one-line .queue-list')).toMatch(/height: 0/)
+    expect(body('body.home-one-line .queue-list')).toMatch(/visibility: hidden/)
+    const card = body('body.ask-front.home-one-line #needsYouList .nrow[data-open="1"] > .nrow-card')
+    expect(card).toMatch(/visibility: visible/)
+    expect(card).toMatch(/top: var\(--q-compact-h\)/)
+    expect(card).toMatch(/width: min\(760px, 100%\)/)
+    expect(body('body.home-one-line .queue-footer')).toMatch(/margin-top: var\(--home-ask-h\)/)
+    expect(body('body.ask-front.home-one-line #needsYouList')).toMatch(/min-height: calc\(var\(--home-ask-h\) \+ var\(--q-compact-h\) \+ var\(--q-foot-h\)\)/)
+  })
+  it('shows the hidden head while its Priority panel is open, for pull request 3’s launcher (W79)', () => {
+    expect(body('body.home-one-line .queue-head:has(> .priority-panel:not([hidden]))')).toMatch(/display: flex/)
+  })
+})
+
+describe('the card’s parts (L13, L14, L17) and the lanes (L16)', () => {
+  it('sizes the title from the type tokens', () => {
+    expect(body('.ask-title')).toMatch(/font-size: var\(--fs-ask-title\)/)
+    expect(body('.ask-title')).toMatch(/font-weight: 500/)
+    expect(body('.ask-title.long')).toMatch(/font-size: var\(--fs-field\)/)
+  })
+  it('shows a tile’s rest and the ↵ only when asked', () => {
+    expect(body('.nrow-card .opt-rest')).toMatch(/display: none/)
+    expect(body('.nrow-card:has(.card-context[open]) .opt-rest')).toMatch(/display: inline/)
+    expect(body('.opt-enter')).toMatch(/display: none/)
+    expect(body('.opt-pill:focus-visible .opt-enter')).toMatch(/display: inline-grid/)
+    expect(body('.opt-enter::before')).toMatch(/content: "↵"/)
+  })
+  it('draws the foot under a hairline, and fades the next ask in', () => {
+    expect(body('.ask-foot')).toMatch(/border-top: 1px solid var\(--app-border\)/)
+    expect(body('.nrow-card.enter')).toMatch(/animation: ask-enter var\(--motion-base\) var\(--motion-ease-out\) 1/)
+    expect(css).toMatch(/@keyframes ask-enter \{\s*from \{ opacity: 0; transform: translateY\(6px\); \}/)
+  })
+  it('hides the lanes while anything waits, whatever Show hides (L16, W73)', () => {
+    expect(body('body.home-waits #dashboard')).toMatch(/display: none/)
+    expect(body('body.ask-front #dashboard')).toBe('')
+  })
+})

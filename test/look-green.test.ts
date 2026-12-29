@@ -51,7 +51,6 @@ describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
   })
   it('draws a live session in ink in the row and the card head', () => {
     expect(rule(flat, '.nrow-session.live')).toBe('border-color: var(--app-border); color: var(--app-text);')
-    expect(rule(flat, '.nrow-card-head .nrow-session:not(.live)')).toBe('color: var(--app-text-soft);')
   })
   it.each([
     ['.msg-delivery[data-state="now"]', 'color: var(--app-text);'],
@@ -66,12 +65,6 @@ describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
     const bodies = allRules(css).filter((r) => r.selector === selector).map((r) => r.body).join(' ')
     expect(bodies).toContain(now)
     expect(bodies).not.toMatch(/app-success|app-outcome/)
-  })
-  it('.nrow-change is an ink word on the raise fill, with no hairline, in both its rules', () => {
-    const bodies = allRules(css).filter((r) => r.selector === '.nrow-change').map((r) => r.body)
-    expect(bodies.length).toBeGreaterThanOrEqual(2)
-    for (const body of bodies) expect(body).not.toMatch(/app-success|app-border/)
-    expect(rule(flat, '.nrow-change')).toMatch(/background: var\(--app-raise\);[^}]*color: var\(--app-text\);/)
   })
 })
 

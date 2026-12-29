@@ -35,29 +35,9 @@ describe('the guide sheet in the stylesheet', () => {
     expect(css.indexOf('padding-right: 454px')).toBeLessThan(css.indexOf(START))
   })
 
-  it('lays Home out beside the open sheet as it does below 1280px: the ask inline in the list, nothing fixed under the sheet', () => {
-    const OPEN = ':where(body:has(#guideSheet:not([hidden])))'
-    const media = css.indexOf(START)
-    const card = css.indexOf(`${OPEN} #needsYouList .nrow-card {`)
-    expect(card, 'inline ask card rule').toBeGreaterThan(-1)
-    expect(card).toBeLessThan(media)
-    expect(blockAt(card)).toMatch(/position:\s*static;[^}]*width:\s*100%;[^}]*max-height:\s*none;[^}]*overflow:\s*visible;/)
-    const inner = css.indexOf(`@container needs-queue (width > 440px) {`, card)
-    expect(inner).toBeGreaterThan(card)
-    expect(inner).toBeLessThan(media)
-    expect(blockAt(inner)).toMatch(/\.nrow-card-head\s*\{[^}]*position:\s*static;[^}]*max-height:\s*none;[^}]*overflow:\s*visible;/)
-    // main's content box already stops at the sheet, so the list and the lanes keep no second gutter for a fixed card
-    expect(css).toMatch(/body\.ask-front:where\(:has\(#guideSheet:not\(\[hidden\]\)\)\) #needsYouList\s*\{\s*padding-right:\s*0;?\s*\}/)
-    expect(css).toMatch(/body\.ask-front:where\(:has\(#guideSheet:not\(\[hidden\]\)\)\) #dashboard\s*\{\s*padding-right:\s*0;?\s*\}/)
-    expect(css).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) \.inspector-resizer\s*\{\s*display:\s*none;?\s*\}/)
-  })
-
   it('draws the covering sheet above the phone ask card, and under the dialogs and notices that must stay over it', () => {
     const narrow = blockAt(css.indexOf(START))
     expect(narrow).toMatch(/\.guide-sheet\s*\{[^}]*z-index:\s*90;/)
-    const phone = narrow.slice(narrow.indexOf('@container needs-queue (max-width: 440px)'))
-    const card = Number(/#needsYouList \.nrow-card\s*\{[^}]*z-index:\s*(\d+)/.exec(phone)?.[1])
-    expect(card).toBeLessThan(90)
     for (const id of ['lightbox', 'relaybox', 'missionbox']) {
       expect(Number(new RegExp(`#${id}\\s*\\{[^}]*z-index:\\s*(\\d+)`).exec(css)?.[1]), id).toBeGreaterThan(90)
     }

@@ -859,9 +859,13 @@ function bringAskToFront({ steady = false, place = null, frontHadFocus = false }
 
 // Existing rows keep their relative order for the session; genuinely new work
 // appends at the foot. The press guard, not hover state, protects active clicks.
+// U6: a held ask keeps its place in that order while it is out of the list, so Undo, or a held write
+// that fails, puts it back where it was, not at the foot.
 function orderedIds(ids) {
-  pinnedIds = pinOrder(pinnedIds, ids)
-  return pinnedIds
+  const shown = new Set(ids)
+  const held = new Set(askHolds.ids())
+  pinnedIds = pinOrder(pinnedIds, [...ids, ...pinnedIds.filter((id) => held.has(id) && !shown.has(id))])
+  return pinnedIds.filter((id) => shown.has(id))
 }
 
 // Promise.allSettled keeps every concurrent read's rejection observed; the tick
@@ -9689,10 +9693,14 @@ function paintUndoLine() {
   line.hidden = !last
 }
 
-// U6: cancels the newest hold; true when one was cancelled (the button and K9's Z and ⌘Z)
+// U6: cancels the newest hold, with no request; on Home its ask comes back in front with focus on
+// its title. Elsewhere the page and the focus stay. True when a hold was cancelled (the button and
+// K9's Z and ⌘Z).
 function undoHold() {
   const last = askHolds.newest()
-  return last !== null && askHolds.undo(last.id)
+  if (last === null || !askHolds.undo(last.id)) return false
+  if (activeTab === 'dashboard' && !settingsOpen()) showFront(last.id, { focus: true })
+  return true
 }
 
 function initUndoLine() {
@@ -14761,6 +14769,7 @@ function runIntent(intent) {
     case 'closeDeck':
       closeTriage()
       return
+    case 'undo': break // K9: initKeys's branch above takes Z and ⌘Z
   }
 }
 
@@ -14859,6 +14868,17 @@ function initKeys() {
     if (e.repeat && e.key === ',' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
       e.preventDefault()
       return
+    }
+    // K9: Z and ⌘Z undo the newest hold before a focused control or the modifier return takes the
+    // key; preventDefault only when one was undone, so otherwise ⌘Z reaches the Edit menu or field
+    if (e.key === 'z' && !e.repeat && !e.altKey && !e.shiftKey && !e.defaultPrevented) {
+      const target = e.target
+      const typingHere = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
+        || target.tagName === 'SELECT' || target.isContentEditable)
+      if (keyAction('z', { typing: typingHere })?.type === 'undo') {
+        if (keyboardScope() === document && undoHold()) e.preventDefault()
+        return
+      }
     }
     if (e.repeat && !['j', 'k', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
     const t = e.target

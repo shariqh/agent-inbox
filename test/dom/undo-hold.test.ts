@@ -3,10 +3,10 @@
 // Fixtures: project garden, session g1; times from the harness's fixed clock.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem, replyItem } from '../../src/store.js'
+import { getBoard, insertItem, replyItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, click, findRowFor, freshDb, frontId, holdPast, openOnFind, pollTick, queueLines,
-  settle, showInbox, useDomTest, writeItemNote,
+  advanceClock, bootApp, buttonLabelled, click, freshDb, frontId, holdPast, pollTick, queueLines, reach,
+  settle, showInbox, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -142,17 +142,38 @@ describe('the hold under the Undo line', () => {
     expect(writes(bridge)).toEqual([`/api/items/${a}/dismiss`])
   })
 
-  it('a note on a held ask, from Find, sends the held write first (U5)', async () => {
-    const { order: [a], bridge } = await boot(['Which soil for the raised beds?'])
+  it('a write that is not held, on a held step from Plans, sends the held write first (U5)', async () => {
+    // "I'll take a while" with the Later section off goes at once (U3); it is drawn only for an asker that runs the
+    // answer watcher (rowview.js's runsAnswerWatcher), so the plan is a Copilot session's
+    localStorage.setItem('agent-inbox-later-section', 'false')
+    const d = open()
+    upsertBoard(d, { project: 'garden', stream: 'main', agent: 'copilot', title: 'Spring plan', rows: [{
+      label: 'Order seeds', status: 'blocked', next_step: 'Decide on the seeds.', action_owner: 'decision',
+      options: [{ label: 'Order now', recommended: true }, { label: 'Wait' }],
+    }] })
+    const board = getBoard(d, 'garden', 'Spring plan')!
+    const r = board.rows[0]!.id
+    const bridge = await bootApp(d)
+    await showInbox()
+    await pollTick()
     click(document.querySelector('#needsYouList .queue-list > .nrow[data-open="1"] .nrow-card .opt-pill.rec'))
     await settle()
-    expect(words()).toBe('Answered “Loam” · Which soil for the raised beds?')
-    // Find still lists the held ask, and its note is not held (U3)
-    await openOnFind(a!)
-    await writeItemNote(() => findRowFor(a!), 'The far bin is ready')
-    expect(writes(bridge)).toEqual([`/api/items/${a}/reply`, `/api/items/${a}/annotate`])
+    expect(words()).toBe('Answered “Order now” · Order seeds')
+    // Plans still draws the held step, as a person opens it (test/dom/row-handled.test.ts)
+    click(document.querySelector('#tabs [data-tab="boards"]'))
+    await settle()
+    click(await reach(() => document.querySelector('#boards .board-row .row-expand')))
+    await settle()
+    const plans = document.getElementById('boards')!
+    click(plans.querySelector('details.wait-menu > summary'))
+    click(buttonLabelled('Back in ~1 h', plans))
+    await settle()
+    expect(writes(bridge)).toEqual([
+      `/api/boards/${board.id}/rows/${r}/annotate`,
+      `/api/boards/${board.id}/rows/${r}/stop-waiting`,
+    ])
     expect(line().hidden).toBe(true)
     await holdPast()
-    expect(writes(bridge).filter((u) => u.endsWith('/reply'))).toHaveLength(1)
+    expect(writes(bridge).filter((u) => u.endsWith('/annotate'))).toHaveLength(1)
   })
 })

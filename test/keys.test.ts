@@ -184,7 +184,8 @@ describe('app.js wiring — deck-open keyboard options target the deck entry, no
     expect(keys).toContain('guestHub()')
     const init = js.slice(js.indexOf('function initKeys'))
     expect(init.indexOf('HOME_ONLY_INTENTS.has(')).toBeGreaterThan(-1)
-    expect(init.indexOf('homeKeyInert(')).toBeLessThan(init.indexOf('e.preventDefault()', init.indexOf('keyAction(')))
+    // the keys' own keyAction call, not K9's Z branch above it
+    expect(init.indexOf('homeKeyInert(')).toBeLessThan(init.indexOf('e.preventDefault()', init.indexOf('keyAction(e.key')))
   })
 })
 

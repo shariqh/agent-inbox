@@ -167,7 +167,7 @@ export function pillProblems(read) {
 /**
  * The in-page reader of the rails under `selector` (its first `.tl`): its now and window, each rail with its row,
  * time, box and track's box, the lanes drawn, and the open asks: every item of `/api/items` (an array, or the arrays
- * among its object's values) that is an open question with no reply and not a hook's, and, only while a row rail
+ * among its object's values, a project group's items taken out of it) that is an open question with no reply and not a hook's, and, only while a row rail
  * (`row:<id>`) is drawn, each blocked row of `/api/boards` under its board's session, from the time the page draws its
  * rail from (its action's start, else its creation). Null when nothing matches.
  */
@@ -182,8 +182,9 @@ export async function readRails(win, selector) {
     const res = await win.fetch(path)
     if (!res.ok) throw new Error(`${path} answered ${res.status}`)
     const body = await res.json()
-    if (Array.isArray(body)) return body
-    return body && typeof body === 'object' ? Object.values(body).filter(Array.isArray).flat() : []
+    const lists = Array.isArray(body) ? [body] : body && typeof body === 'object' ? Object.values(body).filter(Array.isArray) : []
+    // `/api/items` groups needsYou and notes by project (`{ project, items }`) and lists done flat
+    return lists.flat().flatMap((entry) => (Array.isArray(entry?.items) ? entry.items : [entry]))
   }
   const rails = [...tl.querySelectorAll('.tl-rail')].map((el) => {
     const track = el.closest('.tl-track')

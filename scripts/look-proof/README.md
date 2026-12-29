@@ -842,9 +842,9 @@ answered ask's mark and the message mark; a guest, given garden only, sees one r
 and no rail. The `still` holds the rows, the names and the axis through an answer to orchard's ask,
 over three polls. A hover over the working pill shows its card (`hover`). Then, in the owner's views,
 kitchen's strip item opens its page: its lane says how long it worked, its wait line shows, the rails
-are read back, the `1` key answers the first open ask, and the rails are read back again. The lane
-is measured alone (`session`): the page's message box holds the kept dim of `look-agents`, which no
-other case lists again.
+are read back, the `1` key answers the first open ask, and the rails are read back again. The lane,
+which holds no control, is measured alone for clipping, contrast and colours (`session`): the page's
+message box holds the kept dim of `look-agents`, which no other case lists again.
 
 The done mark's tick, the answered ask's line and the open ask's rail are marks, measured at 3 to 1
 on their ground. The tool measures a dot drawn by a pseudo-element on its own host, so the rail and

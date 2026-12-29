@@ -63,6 +63,6 @@
     { "do": "wait", "polls": 1 },
     { "do": "readback", "mode": "rails", "selector": "#dashFocus .sp-lane", "views": ["this-mac", "other-mac"] },
     { "do": "picture", "name": "session", "views": ["this-mac", "other-mac"] },
-    { "do": "measure", "scope": "#dashFocus .sp-lane", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac", "other-mac"] }
+    { "do": "measure", "scope": "#dashFocus .sp-lane", "checks": ["clip", "contrast", "colours"], "views": ["this-mac", "other-mac"] }
   ]
 }

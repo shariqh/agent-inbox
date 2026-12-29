@@ -194,10 +194,12 @@ describe('the live picture readers (release 5, P2)', () => {
     document.body.innerHTML = timeline('<div class="tl-row" data-lane="session:k1"><div class="tl-track">'
       + '<div class="tl-rail" data-ask="q1" data-from="1772635000000"></div><div class="tl-rail" data-ask="row:r1" data-from="1772635100000"></div></div></div>')
     const items = {
-      needsYou: [
+      // grouped by project, as src/group.ts groups them
+      needsYou: [{ project: 'kitchen', items: [
         { id: 'q1', kind: 'question', status: 'open', reply: null, agent: 'copilot', session: 'k1', created_at: '2026-03-04T14:30:00.000Z' },
         { id: 'h1', kind: 'question', status: 'open', reply: null, agent: 'hook', session: 'k1', created_at: '2026-03-04T14:31:00.000Z' },
-      ],
+      ] }],
+      notes: [],
       done: [{ id: 'q2', kind: 'question', status: 'open', reply: 'Yes', agent: 'copilot', session: 'k1', created_at: '2026-03-04T14:32:00.000Z' }],
       history: 3,
     }

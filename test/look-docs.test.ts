@@ -107,7 +107,7 @@ describe('DESIGN.md rules of the new look', () => {
     expect(design).toMatch(/then the last 30 minutes as a timeline \(one lane per session/)
     expect(design).toMatch(/three tiles \(Agent time, Tokens and Sessions now\) with charts over the Period, and agent time by project and by tool/)
     expect(design).toMatch(/Under the facts, the session's last 30 minutes: its lane, a waiting line while it asks you, and a log/)
-    expect(readRepo('PRODUCT.md')).toMatch(/Agents shows each session's claimed work over the last 30 minutes\./)
+    expect(readRepo('PRODUCT.md')).toMatch(/Home and Agents show each session's claimed work over the last 30 minutes\./)
   })
 
   it('describes the ask in front and its queue (release 6)', () => {
@@ -116,7 +116,7 @@ describe('DESIGN.md rules of the new look', () => {
     expect(home).toMatch(/There is no ✕, and Esc never closes it/)
     expect(home).toMatch(/\*\*Priority\*\*, at the head's right/)
     expect(home).toMatch(/Space on an answer opens Details/)
-    expect(home).toMatch(/Home is calm: no ask in front, no queue head, one line, "Nothing needs you"/)
+    expect(home).toMatch(/Home is calm: "Nothing needs you", one lead line, the folds, the timeline at full size with the last 24 hours under it/)
     expect(home).toMatch(/In the reply field Enter sends and Shift-Enter makes a new line/)
     expect(home).toMatch(/Esc closes Priority, then More, then Details, never the ask/)
     expect(home).toMatch(/While anything waits the lanes are hidden/)
@@ -139,6 +139,17 @@ describe('DESIGN.md rules of the new look', () => {
     expect(dev).toContain('| `E` / `X` | Resolve / dismiss the ask in front |')
     expect(dev).toContain('| `Enter` / `Shift Enter` | On Home: send the ask’s answer / make a new line. Elsewhere `Cmd/Ctrl Enter` sends and plain Enter adds a line |')
     expect(dev).not.toMatch(/Open the review queue|undo window for dismiss|desktop inspector|Move through the queue and expand/)
+  })
+
+  it('describes Home’s timeline and calm Home, and no Plans in progress (release 6)', () => {
+    const design = readRepo('DESIGN.md')
+    expect(design).not.toMatch(/Plans in progress/)
+    expect(design).toMatch(/\*\*Agents, last 30 minutes\*\*/)
+    expect(design).toMatch(/calm Home may scroll/)
+    expect(readRepo('PRODUCT.md')).toMatch(/Home and Agents show each session's claimed work over the last 30 minutes\./)
+    expect(readRepo('docs/architecture/viewer-dashboard-and-shell.md')).not.toMatch(/plans-lane|Plans in progress/)
+    expect(readRepo('docs/dev/README.md')).not.toMatch(/Plans in progress/)
+    expect(readRepo('docs/guide/get-started.md')).toMatch(/Under the ask, a picture shows what your agents did in the last 30 minutes\./)
   })
 })
 

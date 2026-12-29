@@ -6,13 +6,14 @@ paths:
   - "public/motion.js"
   - "public/style.css"
   - "public/layout.js"
+  - "public/timeline.js"
   - "public/tabs.js"
   - "public/search.js"
   - "public/search-index.js"
   - "public/index.html"
   - "public/theme.js"
   - "public/theme-bootstrap.js"
-applyTo: "public/dashboard.js,public/ribbon.js,public/lanes.js,public/motion.js,public/style.css,public/layout.js,public/tabs.js,public/search.js,public/search-index.js,public/index.html,public/theme.js,public/theme-bootstrap.js"
+applyTo: "public/dashboard.js,public/ribbon.js,public/lanes.js,public/motion.js,public/style.css,public/layout.js,public/timeline.js,public/tabs.js,public/search.js,public/search-index.js,public/index.html,public/theme.js,public/theme-bootstrap.js"
 ---
 
 # Viewer dashboard, Agents home and shell
@@ -62,10 +63,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   control is never a focus target: every path that focuses `.triage-btn`
   (`restoreTriageReturnFocus`, the hold line's fallbacks, a discarded recovery line) goes
   through `focusQueueControl`, and `holdTriage` and `keepDraftInView` call
-  `showQueueTools()`. The calm line reads "Nothing needs you" (or "Nothing needs you · N in
-  Later") and is one line on the page: it carries no count chips (`ambientChips` is gone; the
-  plans, milestones and answered asks it counted are on the page under it or on Find).
-- **Home's sections look alike** (slice 2). Needs you, Working, Quiet, Plans in progress,
+  `showQueueTools()`. The calm head reads "Nothing needs you", with a lead line under it (the Later count is in the Later fold only), and it carries no count chips (`ambientChips` is gone; the
+  plans, milestones and answered asks it counted are on Plans, the page under it or on Find).
+- **Home's sections look alike** (slice 2). Needs you, Working, Quiet,
   Just landed and Today share one quiet heading (`--fs-body`, soft text) and sit on the page
   itself, edge to edge with the list: `.dashboard .dashboard-card` has no border, padding or
   background, and `#dashboard` has no side padding. A project's sessions keep one small label
@@ -130,21 +130,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   does. When the window turns narrow, such an ask closes if the person has not touched it
   (no focus in its row, no unsent answer), so nobody gets an inline card or a phone sheet
   they did not open. `test/dom/ux-home.test.ts` and `test/dom/ux-home-keys.test.ts` pin Home.
-- The Plans in progress lane (dashboard lanes PR 6, §3.5; `public/plans-lane.js`) follows Working
-  and Quiet in the grid, then Just landed and the Today ribbon, each a full-width lane
-  (`grid-column: 1 / -1` in one rule), the ribbon last. DOM order is page order, so Tab follows
-  it; `test/dom/plans-lane.test.ts` pins the six regions' order. Its rows are
-  `buildDashboard().plansInProgress`: `plansInProgress(visibleBoards)`, the lens's active plans
-  (closed projects left out) with an open row (`isOpenRow`: neither done nor na). It reads
-  nothing new. The numbers are `planBar`'s, the Working card's: done and countable are the
-  server's `progress`, and "N need you" counts `isBlockedRowAttention` rows, so an answered ask
-  is never pink. Plans with a waiting row come first, then the newest `updated_at`, then the
-  id; while the pointer or keyboard focus is in the lane `pinLaneOrder` holds the order over
-  every qualifying plan before `capPlans` shows six, as Needs you's does. A row is one
-  `role="listitem"` with a roving tab stop and no control: a click or Enter calls `focusItem`
-  (the plan's project as the lens, Plans, the card focused), and "All plans ›" calls
-  `selectTab('boards')`, keeping the lens. It is painted from `renderDashboardAmbient`, so
-  from both render entries; agent text is set with `textContent`, and only when it changed.
+- Home's timeline (release 6; `installHomeTimeline` in `public/timeline.js`) is `section#homeTimeline` after `#needsYouList` in `#needsYou`, built once and painted in `renderDashboardAmbient` in the home view of release 5's `buildTimeline` and `paintTimeline`; `renderNeedsYou` never touches it. `pickHomeStage` chooses its stage from the room `homeAskHeight()` leaves (`homeTimelineRoom`), and `setFront` moves one class. `test/dom/home-timeline.test.ts` pins it.
 - Motion (#302, Dashboard 2.0 proposal §10) is CSS-only: keyframes animate only
   `transform` and `opacity`, transitions take `--motion-*` tokens, at most 12
   infinite animations are on screen (none for activity, which is one-shot per event, #304), and motion never moves focus, scrolls or
@@ -181,7 +167,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   since the dashboard lanes PR 4 (§3.3, §3.4) the **Working and Quiet lanes**, is the
   Dashboard's one home for sessions: `public/agents-home.js` paints both lanes into one
   `.agents-home` wrapper mounted once in the grid (`agentsHome.element()`), first in it
-  and before Plans in progress, Just landed and the ribbon; the session panel sits after the
+  and before Just landed and the ribbon; the session panel sits after the
   wrapper, both inside `.dash-split` (dashboard lanes design §3.6).
   `laneOf`/`splitLanes` (`sessions.js`) put every main card in exactly one lane: Working when
   its base state is working (`isWorking`, or a running host turn, `isBusy`), Quiet otherwise;
@@ -704,8 +690,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   elements against the 1,500 budget).
 - **Command-center polish reads nothing new (#307, Dashboard 2.0 phase 5, D2).** Three parts (#307's lane quick filters retired with the lanes, #454). (2) **Keyboard help** lists the
   lanes' keys as help-only (`legacy`) commands in `public/keys.js`, group "Home":
-  J/K and Enter on a session card or a plan row (`onKey` in `agents-home.js` and
-  `plans-lane.js`, only on a card or row), the panel's 1–4, S, P and R, and Esc for the
+  J/K and Enter on a session card or row (`onKey` in `agents-home.js`,
+  only on a card or row), the panel's 1–4, S, P and R, and Esc for the
   panel. Never make them non-legacy: the global handler would then take
   S and P everywhere. (3) **The session focus panel** (`.dash-focus`, mounted once in the
   Dashboard grid (#454), inside `.dash-split` with the lanes (dashboard lanes design §3.6):

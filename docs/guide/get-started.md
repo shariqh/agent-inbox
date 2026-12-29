@@ -24,7 +24,7 @@ Agent Inbox is where your coding agents ask you questions and you answer them.
 
 ## What you should see
 
-Each agent in the Agents list shows a tick once it is set up. Home shows one ask at a time, in front, with a queue of the others beside it. When nothing needs you, Home shows two lanes instead. **Working** has a card for each busy session, grouped by project. **Quiet** has one row for each idle session.
+Each agent in the Agents list shows a tick once it is set up. Home shows one ask at a time, in front, with a queue of the others beside it. Under the ask, a picture shows what your agents did in the last 30 minutes. When nothing needs you, Home shows that picture with the last 24 hours under it, then two lanes. **Working** has a card for each busy session, grouped by project. **Quiet** has one row for each idle session.
 
 **Agents** shows the same lanes with Today below them, and opens a session as its own page.
 

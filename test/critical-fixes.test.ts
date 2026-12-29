@@ -57,10 +57,11 @@ const fn = (name: string, endMarker: string) => {
 describe('C1 · focusItem only claims the accordion for a row that exists (layer 1)', () => {
   const body = fn('function focusItem(', '\nlet bootFocusDone')
 
-  it('guards setOpenRow behind a rendered Needs-you row lookup', () => {
-    expect(body).toMatch(/needsYouRowEl\(id\)[\s\S]*setOpenRow\(id\)/)
-    // the old unconditional statement must be gone
+  it('guards showFront behind a rendered Needs-you row lookup', () => {
+    expect(body).toMatch(/needsYouRowEl\(id\)[\s\S]*showFront\(id\)/)
+    // the old unconditional statement must be gone, and the front is only ever set through showFront
     expect(body).not.toMatch(/^\s*setOpenRow\(id\)\s*(\/\/.*)?$/m)
+    expect(body).not.toMatch(/^ {0,2}showFront\(id\)\s*(\/\/.*)?$/m)
   })
 
   it('looks the row up in the Needs-you list specifically, not any [data-card-id]', () => {

@@ -177,25 +177,21 @@ describe('app.js wiring (source-level pins)', () => {
     expect(setOpenRowFn).toMatch(/openRowId\s*=(?!=)/)
   })
 
-  it('separates idempotent activation from explicit collapse', () => {
+  it('activates an ask idempotently, and nothing collapses the ask in front', () => {
     const activateStart = js.indexOf('function activateRow(')
     expect(activateStart, 'activateRow is missing').toBeGreaterThan(-1)
     const activate = js.slice(activateStart, js.indexOf('\nfunction ', activateStart))
-    expect(activate).toContain('if (openRowId === m.id)')
-    expect(activate).toContain("if (layout !== 'wide')")
-    expect(activate).toContain('collapseRow(m.id)')
-    expect(activate).toContain('if (selectedId !== m.id)')
-    expect(activate).toContain('setOpenRow(m.id, { resume: false })')
-    expect(activate).toContain('resumeRender()')
+    // the ask already in front only takes focus again; it is not opened a second time
+    expect(activate).toContain('if (m.id === openRowId)')
+    expect(activate).toContain("document.getElementById('askTitle')?.focus(")
+    // any other ask is brought to the front through showFront, the one way an ask comes forward
+    expect(activate).toContain('showFront(m.id)')
     expect(activate).not.toContain('renderIfIdle()')
     expect(activate).not.toContain('render()')
 
-    const collapseStart = js.indexOf('function collapseRow(')
-    expect(collapseStart, 'collapseRow is missing').toBeGreaterThan(-1)
-    const collapse = js.slice(collapseStart, js.indexOf('\nfunction ', collapseStart))
-    expect(collapse).toContain('setOpenRow(null)')
-    expect(collapse).toContain('renderIfIdle()')
-    expect(collapse).not.toContain('render()')
+    // there is no explicit collapse: an ask in front is never closed by a press or Esc
+    expect(js).not.toMatch(/function collapseRow\(/)
+    expect(js).not.toMatch(/\bcollapseRow\(/)
   })
 
   it('the inline expanded body is rowCardBodyEl, tagged .nrow-card', () => {

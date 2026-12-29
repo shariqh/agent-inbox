@@ -3,7 +3,7 @@
 // Fixtures: project garden, session g1; times from the harness's fixed clock.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { getBoard, insertItem, replyItem, upsertBoard } from '../../src/store.js'
+import { getBoard, getItem, insertItem, replyItem, upsertBoard } from '../../src/store.js'
 import {
   advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, frontId, holdPast, pollTick, queueLines, reach,
   settle, showInbox, type, useDomTest,
@@ -241,5 +241,24 @@ describe('the hold under the Undo line', () => {
     // a redraw may swap the element for its twin, as it does with no press: the same title of the same ask
     expect(document.activeElement?.id, 'and keeps the keyboard').toBe(focused?.id)
     expect(document.activeElement?.closest('[data-card-id]')?.getAttribute('data-card-id')).toBe(focused?.closest('[data-card-id]')?.getAttribute('data-card-id'))
+  })
+
+  it('an option held while another window answers keeps the other answer and keeps the choice with its notice', async () => {
+    const { d, order: [id], bridge } = await boot(['Which soil?'])
+    const card = document.querySelector<HTMLElement>('#needsYouList .queue-list > .nrow[data-open="1"] .nrow-card')!
+    click(card.querySelector('.opt-pill.rec'))
+    await settle()
+    expect(words()).toBe('Answered “Loam” · Which soil?')
+    expect(replyFromElsewhere(d, id!, 'Compost mix').ok).toBe(true)
+    // the poll shows the other answer and sends the hold at once: the server refuses the choice
+    await pollTick()
+    await settle()
+    await holdPast()
+    await pollTick()
+    expect(getItem(d, id!)?.reply, 'the other window answer stands').toBe('Compost mix')
+    const fold = document.querySelector('#needsYouList .stale-drafts-fold')?.textContent ?? ''
+    expect(fold, 'the choice waits in the unsent responses').toContain('Loam')
+    expect(fold).toMatch(/newer reply/i)
+    expect(writes(bridge).filter((u) => u.endsWith('/reply'))).toHaveLength(1)
   })
 })

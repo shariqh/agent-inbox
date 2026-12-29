@@ -13941,7 +13941,7 @@ async function submitItemReply(
     text: reply,
     context: context.trim() || undefined,
     kind,
-    expect_answer: known ? expectedAnswerOf(known) : undefined,
+    expect_answer: known ? expectedAnswerOf(known) : pressAnswers.get(id) ? expectedAnswerOf(pressAnswers.get(id)) : undefined,
   }, intent)
   const latestIntent = sameItemIntent(itemLatestIntents[id], intent)
   const ownsSubmission = latestIntent

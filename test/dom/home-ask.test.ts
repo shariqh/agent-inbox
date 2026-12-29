@@ -425,6 +425,28 @@ describe('More (L14)', () => {
     expect(more().querySelector('[data-note-item]')!.textContent).toBe('Add a note')
   })
 
+  it('stays closed when a frame lands between the press that closes it and its toggle event (L10, L14)', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?')
+    await home(db)
+    click(more().querySelector(':scope > summary')); await settle()
+    expect(more().open).toBe(true)
+    // the pointer over the queue through a poll that brings an ask: the list waits, and draws when the pointer leaves (L10)
+    queueLines()[1]!.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true }))
+    ask(db, 'Sweep the kitchen floor?')
+    await pollTick(); await settle()
+    expect(more().open).toBe(true)
+    // the press that closes More, then, a task later, the pointer leaving the list: its frame lands before the browser's
+    // toggle event, which comes a task after the press
+    click(more().querySelector(':scope > summary'))
+    await Promise.resolve()
+    document.getElementById('needsYouList')!.dispatchEvent(new window.PointerEvent('pointerleave'))
+    expect(queueLines().map((line) => line.querySelector('.nrow-title')!.textContent)).toContain('Sweep the kitchen floor?')
+    expect(card()!.querySelector('details.ask-more[open]')).toBeNull()
+    await settle()
+    expect(card()!.querySelector('details.ask-more[open]')).toBeNull()
+  })
+
   it('makes a hand-off’s primary "I’ve done my part", keeping its press name', async () => {
     db = freshDb()
     // a hand-off is a done item with a next step (src/store.ts isHandoffInput)

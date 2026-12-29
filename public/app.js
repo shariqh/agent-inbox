@@ -6182,10 +6182,7 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
   // one that only sets the ask aside holds nothing a guest may use (public/guest-view.js)
   menu.dataset.dispositions = onResponse ? 'respond' : 'set-aside'
   menu.open = openDispositionMenus.has(key)
-  menu.addEventListener('toggle', () => {
-    if (menu.open) openDispositionMenus.add(key)
-    else openDispositionMenus.delete(key)
-  })
+  trackMenuOpen(menu, key)
   const summary = document.createElement('summary')
   summary.textContent = label
   const wrap = document.createElement('div')
@@ -6375,10 +6372,7 @@ function waitStopEl(ask, { answered = false, pickedUp = false, key = '', onStop 
   const menu = document.createElement('details')
   menu.className = 'disposition-menu wait-menu'
   menu.open = openDispositionMenus.has(key)
-  menu.addEventListener('toggle', () => {
-    if (menu.open) openDispositionMenus.add(key)
-    else openDispositionMenus.delete(key)
-  })
+  trackMenuOpen(menu, key)
   const summary = document.createElement('summary')
   summary.textContent = 'I’ll take a while'
   const actions = document.createElement('div')
@@ -12333,6 +12327,18 @@ function toggleCompare(id) {
   else compactCompares.add(id)
 }
 const openDispositionMenus = new Set() // item/row keys with secondary responses expanded
+
+// A menu's key is in openDispositionMenus exactly while the drawn menu is open, from the moment its open attribute
+// changes. The browser's toggle event comes a task after the press, and a frame that lands in between (a poll, or the
+// queue drawn when the pointer leaves it, L10) would build the menu again from a set that still said open. A copy no
+// longer drawn (one a frame replaced, or a measure copy taken out) changes nothing.
+function trackMenuOpen(menu, key) {
+  new MutationObserver(() => {
+    if (!menu.isConnected) return
+    if (menu.open) openDispositionMenus.add(key)
+    else openDispositionMenus.delete(key)
+  }).observe(menu, { attributes: true, attributeFilter: ['open'] })
+}
 const draftReplies = {}          // item id → in-progress free-text answer
 const draftReplyContexts = {}    // item id → optional context attached to the answer
 const itemDraftMeta = {}         // item id → recovery labels if its answer surface disappears

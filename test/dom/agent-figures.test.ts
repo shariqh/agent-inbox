@@ -166,6 +166,19 @@ describe('installAgentFigures (release 5)', () => {
     expect([tile('time')!.querySelector('.stat-sub')!.textContent, usage.querySelector('.ap-empty')!.textContent]).toEqual(['This Mac, last 30 days', 'No agent time in the last 30 days'])
   })
 
+  it('draws a tile\'s axis only when it draws a chart (Y5)', () => {
+    const figures = installAgentFigures({ stats, usage, deps })
+    const axisShown = (f: string) => !tile(f)!.querySelector<HTMLElement>('.stat-axis')!.hidden
+    const chartShown = (f: string) => !tile(f)!.querySelector<SVGElement>('svg.stat-chart')!.hasAttribute('hidden')
+    figures.paint(input())
+    for (const f of ['time', 'sessions']) expect([f, chartShown(f), axisShown(f)]).toEqual([f, true, true])
+    // no spans and no tokens: no chart in any tile, so no axis words standing over empty space
+    figures.paint(input({ spans: [] }))
+    for (const f of ['time', 'tokens', 'sessions']) expect([f, chartShown(f), axisShown(f)]).toEqual([f, false, false])
+    figures.paint(input())
+    expect([axisShown('time'), axisShown('sessions')]).toEqual([true, true])
+  })
+
   it('says History unavailable and hides the panel when history failed (F6)', () => {
     installAgentFigures({ stats, usage, deps }).paint(input({ spans: null, error: true }))
     expect([tile('time')!.querySelector('.stat-word')!.textContent, tile('time')!.hasAttribute('data-ms'), usage.hidden]).toEqual(['History unavailable', false, true])

@@ -112,6 +112,18 @@ describe('rows and controls at 12, hint keys at 7 (K20, K21, S27)', () => {
   })
 })
 
+describe("the live picture's corners (release 5)", () => {
+  it('draws its cards at 26, the hover card at 16, pills at 6, and capsules round', () => {
+    expect(cornersOf('.tl-card')).toEqual([PANEL])
+    expect(cornersOf('.sp-lane')).toEqual([PANEL])
+    expect(cornersOf('.stats')).toEqual([PANEL])
+    expect(cornersOf('.usage-panel')).toEqual([PANEL])
+    expect(cornersOf('.tl-hover')).toEqual([MENU])
+    expect(cornersOf('.tl-pill')).toEqual(['var(--radius-lane)'])
+    for (const selector of ['.tl-rail', '.ap-seg', '.at-seg']) expect(cornersOf(selector), selector).toEqual([PILL])
+  })
+})
+
 describe('the two removed corners are gone (K3, K21)', () => {
   it('reads --radius-card and --radius-window nowhere, and both tokens are gone', () => {
     for (const { path, text } of sheetsOf()) expect(text, path).not.toMatch(/--radius-(?:card|window)\b/)

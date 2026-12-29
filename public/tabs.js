@@ -6,7 +6,7 @@
 // Home (`dashboard`) holds the asks and the lanes on one page: there is no separate Inbox tab
 // `find` (UX pass, slice 4) replaces Notes and History, and (step B) Chats: its Chats chip
 // `cards` (Agent cards step 1) is shown only while the mesh is on, and never counted
-export const TAB_IDS = ['dashboard', 'boards', 'find', 'cards']
+export const TAB_IDS = ['dashboard', 'boards', 'agents', 'find', 'cards']
 
 // the active tab is never persisted — the app always opens at the live desk
 export const DEFAULT_TAB = 'dashboard'
@@ -15,8 +15,8 @@ export const DEFAULT_TAB = 'dashboard'
 // project/agent-narrowed view; `unreadNotes` is an ALREADY-COMPUTED number (the
 // caller decides what "unread" means). Home's count (the asks that need you) is
 // filter-blind by construction: selecting a project narrows the list, never the
-// global signal. Live is no longer a tab (spec §16): Sessions sits in the
-// bottom slot on every page, so it carries no count here at all. Find (UX pass,
+// global signal. Agents (release 5) sits after Plans and carries no count: the
+// bottom slot's strip counts the sessions on every page. Find (UX pass,
 // slice 4) counts the unread notes; History's total went with its page.
 export function tabCounts({ globalAttention, unreadNotes, scoped }) {
   return {

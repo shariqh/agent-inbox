@@ -363,7 +363,9 @@ describe('keys in the release 2 frame', () => {
       await go('o')
       expect(document.activeElement?.matches('#rail .rail-tab')).toBe(true)
       await go('l')
-      expect(document.activeElement?.id).toBe('workingLaneTitle')
+      // release 5 (K1): G L opens Agents, its heading focused
+      expect(document.activeElement?.id).toBe('agentsTitle')
+      expect(document.getElementById('agents')!.hidden).toBe(false)
     })
   }
 

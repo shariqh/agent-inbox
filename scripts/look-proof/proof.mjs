@@ -39,6 +39,7 @@ import {
   contrastFailures, cvdColour, installRecorder, isHovered, markFailures, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
   pressResult,
 } from './measure.mjs'
+import { readback } from './readback.mjs'
 import { createSeeder } from './seed.mjs'
 import { OUTPUT_FILE, surfacesMarkdown } from './surfaces.mjs'
 import { HUB, bridgeSource, deskBridge, newSecret, offlineBridge, remoteSetting, startHeaderProxy } from './views.mjs'
@@ -772,6 +773,11 @@ export const STEPS = {
     const selector = fill(step.selector, ctx.refs)
     const count = await ctx.page.evaluate(countOf, selector)
     return { problems: count === step.equals ? [] : [`${count} match ${selector}, not ${step.equals}`], selector, count }
+  },
+  // the strip's items, count and "+N working" against the page's own routes (release 5, P2); a problem is not a
+  // finding, so otherProblems reports it
+  async readback(step, ctx) {
+    return readback(ctx.page, step.mode, fill(step.selector ?? '#agentSlot', ctx.refs))
   },
   async seed(step, ctx) {
     const { do: _do, views: _views, sizes: _sizes, ...op } = step

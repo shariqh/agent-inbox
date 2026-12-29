@@ -282,3 +282,25 @@ describe('KEYBOARD_COMMANDS: the launcher rows of release 4', () => {
     expect(ids.indexOf('launcherMove')).toBe(ids.indexOf('search') + 2)
   })
 })
+
+// Release 5 (K1, K5): G L goes to Agents, and the session page's keys are one group.
+describe('KEYBOARD_COMMANDS: release 5', () => {
+  const by = (id: string) => KEYBOARD_COMMANDS.find((c) => c.id === id)!
+  it('G L goes to Agents, its hint on the rail place and the strip', () => {
+    expect(by('sessions')).toMatchObject({ key: 'l', prefix: 'g', display: 'G L', label: 'Agents', group: 'Go to', selector: '#tabs [data-tab="agents"], #sessionsIndicator .si-k' })
+  })
+  it('names the session page in a Sessions group', () => {
+    expect(by('cardMove')).toMatchObject({ label: 'Move between the cards in a lane on Home and Agents (the arrows too)', group: 'Sessions' })
+    expect(by('cardOpen')).toMatchObject({ label: 'Open a card: a session as its page, a plan in Plans', group: 'Sessions' })
+    expect(by('askOption')).toMatchObject({ label: "Choose an option of the session page's ask", group: 'Sessions' })
+    expect(by('askSnooze')).toMatchObject({ label: "Snooze the session page's ask for 4 hours", group: 'Sessions' })
+    expect(by('askPin')).toMatchObject({ label: "Pin the session page's ask for later", group: 'Sessions' })
+    expect(by('askReply')).toMatchObject({ label: "Write an answer to the session page's ask", group: 'Sessions' })
+    expect(by('focusClose')).toMatchObject({ label: 'Close the session page and go back to where you opened it', group: 'Sessions' })
+    expect(by('messageClose')).toMatchObject({ label: 'Close the session page from its composer: the text is kept', group: 'Messages' })
+    expect(KEYBOARD_COMMANDS.filter((c) => c.group === 'Home')).toEqual([])
+  })
+  it('hangs Esc on the session page’s back button', () => {
+    expect(by('escape').selector).toBe('.keyboard-close, .lb-close, .relay-close, .mission-close, .mission-detail-close, .sp-back')
+  })
+})

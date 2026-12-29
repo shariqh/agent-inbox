@@ -22,8 +22,9 @@ answer typed in the app reaches the agent that asked.
   answers, notes, plans and finished work.
 - **Plans.** An agent keeps a plan as rows with a status, a next step and an outcome, and you
   answer the rows that wait on you.
-- **Sessions.** Each running session shows its work, its plan and a place to message it. The app
-  can also start and drive a Copilot session.
+- **Agents.** Each running session shows its work, its plan and a place to message it, on a page
+  of its own, and the strip at the foot of every page says what is working. The app can also
+  start and drive a Copilot session.
 - **Agent cards.** Helper agents your chats can call, built in or added by you, each with its
   state and its recent runs.
 - **Other Macs.** Pair your own Macs over Tailscale to use this Inbox from another one.

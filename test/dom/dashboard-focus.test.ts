@@ -9,22 +9,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { endActivity, insertItem, recordActivityCall, resolveItem, setActivityPlace, upsertActivity, upsertBoard, upsertSourceLink } from '../../src/store.js'
 import {
-  advanceClock, attachStylesheet, badgeCount, bootApp, click, freshDb, pollTick, row, searchFor, setViewport, settle, tabCount, type,
+  advanceClock, badgeCount, bootApp, click, freshDb, pollTick, row, searchFor, settle, tabCount,
   useDomTest,
 } from './harness.js'
-
-// jsdom dispatches only untrusted events, and an outside click closes the panel
-// only on trusted input (as "Since you last looked" does): stub that one seam.
-const trust = vi.hoisted(() => ({ on: true }))
-vi.mock('../../public/ribbon.js', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../public/ribbon.js')>(),
-  trustedInput: () => trust.on,
-}))
 
 useDomTest()
 
 let db: Database.Database | null = null
-afterEach(() => { db?.close(); db = null; trust.on = true; vi.restoreAllMocks() })
+afterEach(() => { db?.close(); db = null; vi.restoreAllMocks() })
 
 const REPO = 'shariqh/agent-inbox'
 const A = { project: 'alpha', stream: '307-polish', agent: 'copilot' } as const
@@ -42,19 +34,26 @@ function work(d: Database.Database, session: string, what: string, extra: Record
 }
 
 const card = (session: string): HTMLElement | null =>
-  document.querySelector<HTMLElement>(`#dashboard [data-session-card="session:${session}"]`)
+  document.querySelector<HTMLElement>(`[data-session-card="session:${session}"]`)
 const cardIds = (lane: 'working' | 'quiet'): string[] =>
-  [...document.querySelectorAll<HTMLElement>(lane === 'working' ? '#dashboard .working-lane .ah-groups [data-session-card]' : '#dashboard .quiet-lane .qt-rows [data-session-card]')]
+  [...document.querySelectorAll<HTMLElement>(lane === 'working' ? '.working-lane .ah-groups [data-session-card]' : '.quiet-lane .qt-rows [data-session-card]')]
     .map((el) => el.dataset.sessionCard!.slice('session:'.length))
 // a card opens its panel from anywhere that is not a control
+// jsdom dispatches only untrusted events, and the old outside click closed the panel only on
+// trusted input: stub that one seam so the test below would have seen the old close
+vi.mock('../../public/ribbon.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../public/ribbon.js')>(),
+  trustedInput: () => true,
+}))
+
 const openCard = (session: string): void => click(card(session)?.querySelector('.sc-doing'))
-const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')
+const panel = () => document.querySelector<HTMLElement>('#dashFocus')
 // the page head's lane chips (dashboard lanes design §3.1)
 // The lane chips are gone (UX slice 2): a lane's size is its cards, and Needs you
 // is the asks in Home's list that still wait on the person.
 const chip = (key: 'needs' | 'working' | 'quiet'): string => String(key === 'needs'
   ? Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
-  : document.querySelectorAll(key === 'working' ? '#dashboard .working-lane .ah-cards [data-session-card]' : '#dashboard .quiet-lane .qt-rows [data-session-card]').length)
+  : document.querySelectorAll(key === 'working' ? '.working-lane .ah-cards [data-session-card]' : '.quiet-lane .qt-rows [data-session-card]').length)
 
 function keydown(target: Element, key: string): void {
   target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
@@ -103,11 +102,11 @@ describe('keyboard help (#307)', () => {
     await bootApp(d)
     click(document.getElementById('keyboardHelp'))
     const section = [...document.querySelectorAll('#keyboardbox .keyboard-groups section')]
-      .find((el) => el.querySelector('h3')?.textContent === 'Home')
+      .find((el) => el.querySelector('h3')?.textContent === 'Sessions')
     expect(section).toBeTruthy()
     const keys = [...section!.querySelectorAll('kbd')].map((kbd) => kbd.textContent)
     expect(keys).toEqual(['J / K', 'Enter', '1-4', 'S', 'P', 'R', 'Esc'])
-    expect(section!.textContent).toContain('session panel')
+    expect(section!.textContent).toContain('session page')
   })
 })
 
@@ -140,12 +139,16 @@ describe('the session focus panel (#307)', () => {
     expect(panel()?.hidden).toBe(true)
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
 
-    openCard('mine')
+    // a press on the card's Open focuses it, as in the app
+    const opener = card('mine')!.querySelector<HTMLElement>('[data-ah-action="open"]')!
+    opener.focus()
+    click(opener)
     const aside = panel()!
     expect(aside.hidden).toBe(false)
-    expect(card('mine')!.classList.contains('sel')).toBe(true)
-    expect(document.activeElement).toBe(aside.querySelector('#dashFocusTitle'))
-    expect(aside.querySelector('.dash-focus-doing')?.textContent).toBe('Painting the panel')
+    expect(aside.dataset.card).toBe('session:mine')
+    // K3: a card holding an ask opens on its first ask
+    expect(document.activeElement?.closest('[data-panel-ask]')).not.toBeNull()
+    expect(aside.querySelector('#dashFocusTitle')?.textContent).toBe('Painting the panel')
     expect([...aside.querySelectorAll('.sp-ask-title')].map((el) => el.textContent)).toEqual(['Which panel width?'])
     // it answers its asks in place with the Inbox's own editor (#454 A.2), beside the session's composer (#411)
     const block = aside.querySelector(`[data-panel-ask="${ask}"]`)!
@@ -161,8 +164,8 @@ describe('the session focus panel (#307)', () => {
 
     keydown(aside.querySelector('#dashFocusTitle')!, 'Escape')
     expect(aside.hidden).toBe(true)
-    expect(card('mine')!.classList.contains('sel')).toBe(false)
-    // back to the card's first action: here Open, the Working lane's main action (dashboard lanes design §3.3)
+    expect(document.querySelector('[data-session-card].sel')).toBeNull()
+    // back to the control that opened it (S2): here Open, the Working lane's main action (dashboard lanes design §3.3)
     expect(document.activeElement).toBe(card('mine')!.querySelector('[data-ah-action="open"]'))
   })
 
@@ -224,7 +227,8 @@ describe('the session focus panel (#307)', () => {
     keydown(card('mine')!, 'Enter')
     expect(panel()!.hidden).toBe(false)
     expect(panel()!.dataset.session).toBe('mine')
-    expect(document.activeElement).toBe(panel()!.querySelector('#dashFocusTitle'))
+    // K3: Enter on a card holding an ask lands on its first ask
+    expect(document.activeElement?.closest('[data-panel-ask]')).not.toBeNull()
     expect(panel()!.querySelector(`[data-panel-ask="${ask}"]`)).not.toBeNull()
     expect(card('mine')!.querySelector('.opt-pill, textarea')).toBeNull()
   })
@@ -236,76 +240,44 @@ describe('the session focus panel (#307)', () => {
     openCard('mine')
     work(d, 'mine', 'Still painting')
     await pollTick()
-    expect(card('mine')!.classList.contains('sel')).toBe(true)
+    expect(panel()!.dataset.card).toBe('session:mine')
     click(panel()!.querySelector('.dash-focus-close'))
     expect(panel()!.hidden).toBe(true)
-    expect(card('mine')!.classList.contains('sel')).toBe(false)
+    expect(document.querySelector('[data-session-card].sel')).toBeNull()
   })
 
-  const press = (el: Element) => el.dispatchEvent(new Event('pointerdown', { bubbles: true }))
 
-  it('closes on a trusted click outside it that is not a card, never on a press alone, moving no focus', async () => {
+
+
+  // release 5 (S9): a session is a page in Agents; the split, its placement and the panel-ask swap are gone
+  it('stays open on a trusted press or click outside it, moving no focus (release 5, S9)', async () => {
     const d = open()
     seed(d)
     await bootApp(d)
-    attachStylesheet()
     openCard('mine')
-    expect(getComputedStyle(panel()!).position).toBe('sticky')
-    click(panel()!.querySelector('.dash-focus-doing'))
-    openCard('theirs')
-    expect(panel()!.dataset.session).toBe('theirs')
-    expect(panel()!.hidden).toBe(false)
-    const rail = document.querySelector('#dashboard .dashboard-activity')!
-    press(rail)
+    const outside = document.getElementById('agents')!
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     expect(panel()!.hidden).toBe(false)
     const focused = document.activeElement
     const focus = vi.spyOn(HTMLElement.prototype, 'focus')
-    click(rail)
-    expect(panel()!.hidden).toBe(true)
+    outside.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(panel()!.hidden).toBe(false)
+    expect(panel()!.dataset.session).toBe('mine')
     expect(focus).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(focused)
   })
 
-  it('ignores a scripted click', async () => {
+  it('is the Agents tab’s own, after the Agents page, so no card or fold can hide it (release 5, S1)', async () => {
     const d = open()
     seed(d)
     await bootApp(d)
-    attachStylesheet()
-    openCard('mine')
-    trust.on = false
-    click(document.querySelector('#dashboard .dashboard-activity'))
-    expect(panel()!.hidden).toBe(false)
-  })
-
-  it('never closes on an outside press or click while it is in flow (the compact layout)', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    openCard('mine')
-    const real = window.getComputedStyle
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
-      const style = real(el, pseudo)
-      return el.classList?.contains('dash-focus') ? ({ ...style, position: 'static' } as CSSStyleDeclaration) : style
-    })
-    const rail = document.querySelector('#dashboard .dashboard-activity')!
-    press(rail)
-    click(rail)
-    expect(panel()!.hidden).toBe(false)
-  })
-
-  it('is the Dashboard split’s own, so no card or fold can hide it (#454, §3.6)', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    const split = panel()!.parentElement!
-    expect(split.classList.contains('dash-split')).toBe(true)
-    expect(split.parentElement?.classList.contains('dashboard-grid')).toBe(true)
-    expect(panel()!.previousElementSibling?.classList.contains('agents-home')).toBe(true)
+    expect(panel()!.parentElement).toBe(document.getElementById('agents'))
+    expect(panel()!.previousElementSibling).toBe(document.querySelector('#agents .agents-page'))
     expect(panel()!.closest('.agents-home')).toBeNull()
     openCard('mine')
     expect(panel()?.hidden).toBe(false)
     expect(panel()?.closest('[hidden]')).toBeNull()
-    expect(document.querySelector('[data-session-card="session:mine"]')?.classList.contains('sel')).toBe(true)
+    expect(panel()!.dataset.card).toBe('session:mine')
   })
 
   it('opens and closes without pulling focus in a background window', async () => {
@@ -323,7 +295,7 @@ describe('the session focus panel (#307)', () => {
     expect(panel()!.hidden).toBe(false)
     work(d, 'mine', 'Still painting')
     await pollTick()
-    expect(panel()!.querySelector('.dash-focus-doing')?.textContent).toBe('Still painting')
+    expect(panel()!.querySelector('#dashFocusTitle')?.textContent).toBe('Still painting')
     click(panel()!.querySelector('.dash-focus-close'))
     expect(panel()!.hidden).toBe(true)
     expect(focus).not.toHaveBeenCalled()
@@ -356,7 +328,7 @@ describe('the session focus panel (#307)', () => {
     expect(panel()).toBe(aside)
     expect(aside.querySelector('.dash-focus-asks')).toBe(asks)
     expect(asks.firstElementChild).toBe(askNode)
-    expect(aside.querySelector('.dash-focus-doing')?.textContent).toBe('Polishing the panel')
+    expect(aside.querySelector('#dashFocusTitle')?.textContent).toBe('Polishing the panel')
 
     // the session stops working: the panel stays on it (#454: every session has a card), its ask still open
     upsertActivity(d, { ...A, session: 'mine', doing: 'open', idle: true })
@@ -364,240 +336,12 @@ describe('the session focus panel (#307)', () => {
     expect(aside.hidden).toBe(false)
     expect(aside.querySelector('.sp-state')?.textContent).toBe('Quiet')
     expect(aside.querySelector('[data-panel-ask]')).not.toBeNull()
-    expect(aside.querySelector('.dash-focus-doing')?.textContent).toBe('Last reported: Polishing the panel · just now')
+    expect(aside.querySelector('#dashFocusTitle')?.textContent).toBe('Last reported: Polishing the panel · just now')
     expect(aside.querySelector<HTMLElement>('.dash-focus-gone')?.hidden).toBe(true)
   })
 })
 
-// Dashboard lanes design §3.6 (PR 5): at 1280px and wider an open panel sits
-// beside the lanes in .dash-split.open, covering nothing; below 1280px it opens
-// inline under its card or row, as before. jsdom cannot lay out, so the columns
-// are pinned in test/editorial-shell.test.ts; here, where the panel is, which
-// class the split carries, focus, and what a poll keeps.
-describe('the session panel as a split (§3.6)', () => {
-  afterEach(() => setViewport('wide'))
-  const split = () => document.querySelector<HTMLElement>('#dashboard .dash-split')!
-  const home = () => document.querySelector<HTMLElement>('#dashboard .agents-home')!
-  const isOpen = () => split().classList.contains('open')
-  // a session that takes messages has a composer, so a draft to keep
-  const MSG = { receives_messages: true }
-  function seed(d: Database.Database): void {
-    work(d, 'mine', 'Painting the panel', MSG)
-    work(d, 'theirs', 'Elsewhere', { project: 'beta' })
-    upsertActivity(d, { ...A, session: 'idle', doing: 'open', idle: true })
-  }
-
-  it('opens beside the lanes at 1280px and wider: the lanes and the panel are siblings in the split', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    attachStylesheet()
-    expect(isOpen()).toBe(false)
-    expect(getComputedStyle(split()).display).toBe('contents')
-    openCard('mine')
-    expect(isOpen()).toBe(true)
-    expect(panel()!.parentElement).toBe(split())
-    expect(home().parentElement).toBe(split())
-    expect(panel()!.previousElementSibling).toBe(home())
-    // in the split's own column, never a sheet over the cards
-    expect(getComputedStyle(split()).display).toBe('grid')
-    expect(getComputedStyle(panel()!).position).toBe('sticky')
-    expect(getComputedStyle(panel()!).position).not.toBe('absolute')
-    // a Quiet row opens it the same way
-    click(card('idle')?.querySelector('.sc-doing'))
-    expect([panel()!.dataset.session, panel()!.parentElement === split(), isOpen()]).toEqual(['idle', true, true])
-  })
-
-  it('with it closed the split is gone, by ×, Esc, a second click and a trusted outside click', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    attachStylesheet()
-    const closedBy = (close: () => void) => {
-      openCard('mine')
-      expect(isOpen()).toBe(true)
-      close()
-      expect([panel()!.hidden, isOpen(), panel()!.parentElement === split()]).toEqual([true, false, true])
-    }
-    closedBy(() => click(panel()!.querySelector('.dash-focus-close')))
-    closedBy(() => keydown(panel()!.querySelector('#dashFocusTitle')!, 'Escape'))
-    closedBy(() => openCard('mine'))
-    closedBy(() => click(document.querySelector('#dashboard .dashboard-activity')))
-  })
-
-  it('switching sessions keeps the split, and its class is never rewritten', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    openCard('mine')
-    const observer = new MutationObserver(() => {})
-    observer.observe(split(), { attributes: true })
-    openCard('theirs')
-    const records = observer.takeRecords()
-    observer.disconnect()
-    expect(records).toEqual([])
-    expect([panel()!.dataset.session, panel()!.parentElement === split(), isOpen()]).toEqual(['theirs', true, true])
-  })
-
-  it('open, switch, ×, and Esc leave focus where the base branch left it', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    openCard('mine')
-    expect(document.activeElement).toBe(document.getElementById('dashFocusTitle'))
-    openCard('theirs')
-    expect(document.activeElement).toBe(document.getElementById('dashFocusTitle'))
-    click(panel()!.querySelector('.dash-focus-close'))
-    expect(document.activeElement).toBe(card('theirs')!.querySelector('[data-ah-action="open"]'))
-    openCard('mine')
-    keydown(document.getElementById('dashFocusTitle')!, 'Escape')
-    expect(isOpen()).toBe(false)
-    expect(document.activeElement).toBe(card('mine')!.querySelector('[data-ah-action="open"]'))
-  })
-
-  it('a poll while it is open keeps its draft, its scroll and the split, and reads no layout', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    openCard('mine')
-    const input = panel()!.querySelector<HTMLTextAreaElement>('.dash-focus-message textarea')!
-    type(input, 'half a thought')
-    const body = panel()!.querySelector<HTMLElement>('.sp-body')!
-    body.scrollTop = 120
-    const rect = vi.spyOn(card('mine')!, 'getBoundingClientRect')
-    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
-    work(d, 'mine', 'Still painting', MSG)
-    await pollTick()
-    expect(panel()!.querySelector('.dash-focus-doing')?.textContent).toBe('Still painting')
-    expect(panel()!.querySelector('.dash-focus-message textarea')).toBe(input)
-    expect(input.value).toBe('half a thought')
-    expect(panel()!.querySelector('.sp-body')).toBe(body)
-    expect(body.scrollTop).toBe(120)
-    expect([isOpen(), panel()!.parentElement === split()]).toEqual([true, true])
-    expect(rect).not.toHaveBeenCalled()
-    expect(scroll).not.toHaveBeenCalled()
-  })
-
-  it('keeps the split, its class and the scroll when its session changes lane or leaves the lists', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    openCard('mine')
-    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
-    const observer = new MutationObserver(() => {})
-    observer.observe(split(), { attributes: true })
-    upsertActivity(d, { ...A, session: 'mine', doing: 'open', idle: true })
-    await pollTick()
-    expect(card('mine')?.closest('.quiet-lane')).not.toBeNull()
-    expect([panel()!.hidden, panel()!.parentElement === split(), isOpen()]).toEqual([false, true, true])
-    endActivity(d, 'mine')
-    await pollTick()
-    expect(card('mine')).toBeNull()
-    expect([panel()!.hidden, panel()!.parentElement === split(), isOpen()]).toEqual([false, true, true])
-    expect(panel()!.querySelector<HTMLElement>('.dash-focus-gone')?.hidden).toBe(false)
-    expect(observer.takeRecords()).toEqual([])
-    observer.disconnect()
-    expect(scroll).not.toHaveBeenCalled()
-  })
-
-  it('opening and closing keep the opened card where it was on screen', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    // the card reflows 120px down while the lanes are narrowed beside the panel
-    vi.spyOn(card('mine')!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, isOpen() ? 420 : 300, 340, 120))
-    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
-    openCard('mine')
-    expect(scroll.mock.calls).toEqual([[0, 120]])
-    // a switch and a poll flip nothing, so nothing scrolls
-    openCard('theirs')
-    openCard('mine')
-    work(d, 'mine', 'Still painting', MSG)
-    await pollTick()
-    expect(scroll.mock.calls).toEqual([[0, 120]])
-    click(panel()!.querySelector('.dash-focus-close'))
-    expect(scroll.mock.calls).toEqual([[0, 120], [0, -120]])
-  })
-
-  it('below 1280px the split never opens; the panel is inline under its card and under its row', async () => {
-    const d = open()
-    seed(d)
-    setViewport(760)
-    await bootApp(d)
-    openCard('mine')
-    expect(panel()!.parentElement).toBe(card('mine')!.parentElement)
-    expect(panel()!.previousElementSibling).toBe(card('mine'))
-    expect(isOpen()).toBe(false)
-    click(card('idle')?.querySelector('.sc-doing'))
-    expect(panel()!.parentElement?.classList.contains('qt-rows')).toBe(true)
-    expect(panel()!.previousElementSibling).toBe(card('idle'))
-    expect(isOpen()).toBe(false)
-    click(panel()!.querySelector('.dash-focus-close'))
-    expect([panel()!.hidden, panel()!.parentElement === split(), isOpen()]).toEqual([true, true, false])
-  })
-
-  it('a window crossing 1280px moves the panel and the split with it', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    openCard('mine')
-    expect(isOpen()).toBe(true)
-    setViewport(760)
-    expect(panel()!.previousElementSibling).toBe(card('mine'))
-    expect(isOpen()).toBe(false)
-    setViewport('wide')
-    expect(panel()!.parentElement).toBe(split())
-    expect(isOpen()).toBe(true)
-  })
-
-  it('a panel holding focus stays put across 1280px, with no split while narrow, until focus leaves', async () => {
-    const d = open()
-    seed(d)
-    await bootApp(d)
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    openCard('mine')
-    const title = document.getElementById('dashFocusTitle')!
-    expect(document.activeElement).toBe(title)
-    const input = panel()!.querySelector<HTMLTextAreaElement>('.dash-focus-message textarea')!
-    type(input, 'a draft')
-    // wide to narrow: held in the split, which no longer splits
-    setViewport(760)
-    expect([panel()!.parentElement === split(), isOpen()]).toEqual([true, false])
-    expect(document.activeElement).toBe(title)
-    expect(input.value).toBe('a draft')
-    title.blur()
-    work(d, 'mine', 'Still painting', MSG)
-    await pollTick()
-    expect(panel()!.previousElementSibling).toBe(card('mine'))
-    expect(isOpen()).toBe(false)
-    // narrow to wide: held inline, with no split, until it lets go
-    title.focus()
-    setViewport('wide')
-    expect([panel()!.previousElementSibling === card('mine'), isOpen()]).toEqual([true, false])
-    expect(document.activeElement).toBe(title)
-    title.blur()
-    work(d, 'mine', 'Painting again', MSG)
-    await pollTick()
-    expect([panel()!.parentElement === split(), isOpen()]).toEqual([true, true])
-    expect(panel()!.querySelector('.dash-focus-message textarea')).toBe(input)
-    expect(input.value).toBe('a draft')
-  })
-
-  it('a window resized across 1280px before the first paint throws nothing', async () => {
-    const d = open()
-    seed(d)
-    // the app is loaded but its first read is still in flight: no Dashboard, no split
-    const bridge = await bootApp(d, { holdFetch: true })
-    expect(document.querySelector('#dashboard .dash-split')).toBeNull()
-    expect(() => { setViewport(760); setViewport('wide') }).not.toThrow()
-    bridge.releaseFetch()
-    await settle()
-    openCard('mine')
-    expect(isOpen()).toBe(true)
-  })
-})
-
+// release 5 (S9): a session is a page in Agents; the split, its placement and the panel-ask swap are gone
 describe('PR and CI chips stay ambient (#307)', () => {
   it('leave the badge, tabs, rail and dock exactly as they are', async () => {
     const d = open()
@@ -722,7 +466,7 @@ describe('⌘K: asks, plans and sessions found by name (#307, release 4)', () =>
     expect(document.getElementById('boards')?.hidden).toBe(false)
   })
 
-  it('a session opens on the Dashboard', async () => {
+  it('a session opens as its page in Agents', async () => {
     const d = open()
     work(d, 'mine', 'Painting the panel')
     work(d, 'theirs', 'Reviewing', { project: 'beta' })
@@ -732,9 +476,9 @@ describe('⌘K: asks, plans and sessions found by name (#307, release 4)', () =>
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
     await choose('reviewing', 'Reviewing')
-    expect(document.getElementById('dashboard')?.hidden).toBe(false)
+    expect(document.getElementById('agents')?.hidden).toBe(false)
     expect(panel()?.hidden).toBe(false)
-    // shown, not merely unhidden: no ancestor hides it (#454, the Dashboard opens on Agents)
+    // shown, not merely unhidden: no ancestor hides it (release 5, S1: the page is in Agents)
     expect(panel()?.closest('[hidden]')).toBeNull()
     expect(panel()?.dataset.session).toBe('theirs')
     expect(document.activeElement).toBe(panel()?.querySelector('#dashFocusTitle'))
@@ -750,7 +494,8 @@ describe('where a session runs, in the session panel (#617)', () => {
     setActivityPlace(d, session, { desk: 'api', remote_session: 'session_abc123' })
   }
   const place = () => panel()!.querySelector<HTMLElement>('.sp-place')!
-  const meta = () => panel()!.querySelector('.dash-focus-meta')?.textContent ?? ''
+  // release 5 (S8): the facts are rows; joined, they read as the one line did
+  const meta = () => [...document.querySelectorAll('#dashFocus .sp-fact dd')].map((el) => el.textContent).join(' · ')
   const writeText = () => {
     const fn = vi.fn(async (_text: string) => undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: fn } })
@@ -867,6 +612,23 @@ describe('where a session runs, in the session panel (#617)', () => {
     expect(place().querySelector('a')?.getAttribute('href')).toBe('https://claude.ai/code/session_abc123')
     expect(meta()).not.toContain('hub · api')
   })
+
+  it('clears the head’s link, Copy and the desk when the session leaves while its page is open (C3)', async () => {
+    const d = open()
+    placed(d)
+    await bootApp(d)
+    openCard('mine')
+    expect(place().hidden).toBe(false)
+    endActivity(d, 'mine')
+    await pollTick()
+    await settle()
+    expect(panel()!.hidden).toBe(false)
+    expect(panel()!.querySelector<HTMLElement>('.dash-focus-gone')!.hidden).toBe(false)
+    expect(place().hidden).toBe(true)
+    expect(panel()!.querySelector('.dash-focus-place')!.innerHTML).toBe('')
+    expect(panel()!.querySelector<HTMLElement>('.sp-desk')!.hidden).toBe(true)
+    expect(panel()!.querySelector<HTMLElement>('.sp-more')!.hidden).toBe(true)
+  })
 })
 
 // #617 PR 4b: Open desk in the session panel, on the hub's page shown from another Mac, where
@@ -878,6 +640,12 @@ describe('Open desk in the session panel (#617 PR 4b)', () => {
   }
   const place = () => panel()!.querySelector<HTMLElement>('.sp-place')!
   const labels = () => [...place().querySelectorAll('button')].map((el) => el.textContent)
+  // release 5 (S8): Open desk is behind the page's "…"
+  const deskBox = () => panel()!.querySelector<HTMLElement>('.sp-desk')!
+  const more = () => {
+    const button = panel()!.querySelector<HTMLElement>('.sp-more')!
+    if (button.getAttribute('aria-expanded') !== 'true') click(button)
+  }
   function hubDesk(open = true) {
     // every subscriber: the page's hub mode and Open desk each listen
     const listeners = new Set<(value: unknown) => void>()
@@ -895,16 +663,21 @@ describe('Open desk in the session panel (#617 PR 4b)', () => {
   }
   afterEach(() => { Reflect.deleteProperty(window, 'agentInboxDesk') })
 
-  it('shows Open desk before Copy attach command where the page offers it, for a session with a desk', async () => {
+  it('shows Copy attach command in the head and Open desk behind “…” where the page offers it, for a session with a desk', async () => {
     const d = open()
     placed(d)
     work(d, 'bare', 'No desk here', { machine: 'hub' })
     hubDesk()
     await bootApp(d)
     openCard('mine')
-    expect(labels()).toEqual(['Open desk', 'Copy attach command'])
+    expect(labels()).toEqual(['Copy attach command'])
+    more()
+    expect([...deskBox().querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Open desk'])
+    click(panel()!.querySelector('.sp-back'))
     openCard('bare')
     expect(place().querySelector('button')).toBeNull()
+    expect(deskBox().querySelector('button')).toBeNull()
+    expect(panel()!.querySelector<HTMLElement>('.sp-more')!.hidden).toBe(true)
   })
 
   it('shows no Open desk where available() says no, and adds it when a connection change says yes', async () => {
@@ -914,10 +687,13 @@ describe('Open desk in the session panel (#617 PR 4b)', () => {
     await bootApp(d)
     openCard('mine')
     expect(labels()).toEqual(['Copy attach command'])
+    expect(deskBox().querySelector('button')).toBeNull()
     desk.answer = { open: true }
     desk.emit()
     await settle()
-    expect(labels()).toEqual(['Open desk', 'Copy attach command'])
+    expect(labels()).toEqual(['Copy attach command'])
+    more()
+    expect([...deskBox().querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Open desk'])
   })
 
   it('a click sends the row’s session, disables the button while it runs, then says Opened', async () => {
@@ -928,7 +704,8 @@ describe('Open desk in the session panel (#617 PR 4b)', () => {
     desk.open.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
     await bootApp(d)
     openCard('mine')
-    const button = () => place().querySelector<HTMLButtonElement>('.dash-focus-place-desk')!
+    more()
+    const button = () => deskBox().querySelector<HTMLButtonElement>('.dash-focus-place-desk')!
     click(button())
     await settle()
     expect(desk.open.mock.calls).toEqual([[{ session: 'mine' }]])
@@ -949,9 +726,10 @@ describe('Open desk in the session panel (#617 PR 4b)', () => {
     desk.open.mockResolvedValue({ ok: false, reason: 'no_command' })
     await bootApp(d)
     openCard('mine')
-    click(place().querySelector('.dash-focus-place-desk'))
+    more()
+    click(deskBox().querySelector('.dash-focus-place-desk'))
     await settle()
-    const note = place().querySelector<HTMLElement>('.dash-focus-place-desk-note')!
+    const note = deskBox().querySelector<HTMLElement>('.dash-focus-place-desk-note')!
     expect([note.hidden, note.textContent]).toEqual([false, 'Set the Open desk command in Settings → Macs on this Mac first.'])
     await vi.advanceTimersByTimeAsync(6_000)
     expect([note.hidden, note.textContent]).toEqual([true, ''])

@@ -609,6 +609,46 @@ describe('validateCase', () => {
     c.stpes = []
     expect(validateCase(c)).toEqual(['unknown key "stpes"'])
   })
+
+  // release 5: each bad status goes on a third seed, since a status with a problem registers no session and the flag
+  // on g1 would then fail too
+  it('checks status detail, children and done, and wants doing unless done (release 5, P1)', () => {
+    let c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', detail: 3 })
+    expect(validateCase(c)).toEqual(['seed 3: status detail must be text'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: [{ name: '', doing: 'x' }] })
+    expect(validateCase(c)).toEqual(['seed 3: status children must be 1 to 32 of { name, doing, state }'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: [] })
+    expect(validateCase(c)).toEqual(['seed 3: status children must be 1 to 32 of { name, doing, state }'])
+    const helper = { name: 'helper', doing: 'Raking' }
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: Array(33).fill(helper) })
+    expect(validateCase(c)).toEqual(['seed 3: status children must be 1 to 32 of { name, doing, state }'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: Array(32).fill(helper) })
+    expect(validateCase(c)).toEqual([])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', done: 'yes' })
+    expect(validateCase(c)).toEqual(['seed 3: status done must be true or false'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen' })
+    expect(validateCase(c)).toEqual(['seed 3: status needs doing unless done is true'])
+    c = base(); c.seed.push({ op: 'status', session: 'g1', project: 'garden', done: true })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('checks age silent (release 5, P1)', () => {
+    const c = base()
+    c.seed.push({ op: 'age', session: 'g1', minutes: 5, silent: 1 })
+    expect(validateCase(c)).toEqual(['seed 3: age silent must be true or false'])
+    c.seed[2].silent = true
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('checks a readback step (release 5, P2)', () => {
+    const c = base()
+    c.steps[1] = { do: 'readback', mode: 'pills' }
+    expect(validateCase(c)).toEqual(['step 2: readback mode must be strip'])
+    c.steps[1] = { do: 'readback', mode: 'strip', selector: '' }
+    expect(validateCase(c)).toEqual(['step 2: readback selector must be text'])
+    c.steps[1] = { do: 'readback', mode: 'strip' }
+    expect(validateCase(c)).toEqual([])
+  })
 })
 
 describe('the bridges member (release 4, P1)', () => {
@@ -693,6 +733,9 @@ describe('a page case', () => {
     const seeds = pageCase()
     seeds.steps.push({ do: 'seed', op: 'status', session: 'g1', project: 'garden', doing: 'Weeding' })
     expect(validateCase(seeds)).toEqual(["step 3: seed needs the app's polls, which a page case does not have"])
+    const reads = pageCase()
+    reads.steps.push({ do: 'readback', mode: 'strip' })
+    expect(validateCase(reads)).toEqual(["step 3: readback needs the app's polls, which a page case does not have"])
   })
 })
 
@@ -869,7 +912,7 @@ describe('home-today.json', () => {
     expect(counts('other-mac')).toEqual([])
   })
 
-  it('holds the frame still through the answer and the polls: Home\'s badge, the first mark, the slot and the bar', () => {
+  it('holds the frame still through the answer and the polls: Home\'s badge, the first mark, the slot, its first item and the bar', () => {
     const still = (loadCase(file).steps as Array<{ do: string; selectors?: string[] }>).find((s) => s.do === 'still')
     expect(still?.selectors).toEqual([
       '.tab[data-tab="dashboard"]',
@@ -878,6 +921,8 @@ describe('home-today.json', () => {
       '.tab[data-tab="dashboard"] .tab-count',
       '#rail .rail-row:first-child .rail-tab',
       '#agentSlot',
+      // the first shown item's dot, not its box: the hold renames k1's task, so an item's width changes on purpose
+      '#agentSlot .strip-items > .ag:not([hidden]) .ag-dot',
       '#topbar',
     ])
   })
@@ -1187,27 +1232,38 @@ describe('look-agents.json', () => {
     expect(c.steps[0]).toEqual({ do: 'wait', polls: 1 })
   })
 
-  it('look-agents proves each surface is shown, not only built', () => {
+  it('look-agents proves each surface is shown, not only built: Home, then Agents, then a session page', () => {
     const steps = loadCase(file).steps as Loose[]
     const home = steps.findIndex((s) => s.do === 'picture' && s.name === 'home')
     expect(steps.slice(0, home).filter((s) => s.do === 'see')).toEqual([
-      { do: 'see', selector: '.dashboard-activity-total:not([hidden])' },
-      { do: 'see', selector: '.dash-ribbon:not([hidden])' },
       { do: 'see', selector: '.dashboard-outcome-list', text: 'Beds dug' },
       { do: 'see', selector: '.landed-count:not([hidden])' },
       { do: 'see', selector: '.dashboard-outcome > .ok-tick' },
-      { do: 'see', selector: '.dash-ribbon-mark.outcome' },
       // seven projects on a fresh profile give six slots and one stone, whatever order they are first painted in
       { do: 'see', selector: '.project-disc[data-slot="stone"]', views: ['this-mac', 'other-mac'] },
     ])
     expect(steps[home + 1]).toEqual({ do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] })
     expect(steps.slice(home + 2)).toEqual([
+      { do: 'key', key: 'g' },
+      { do: 'key', key: 'l' },
+      { do: 'see', selector: '#agentsTitle:focus' },
+      { do: 'count', selector: '#agents [data-session-card]', equals: 7, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: '#agents [data-session-card]', equals: 1, views: ['guest'] },
+      // Today is on Agents now (A4)
+      { do: 'see', selector: '#agents .dashboard-activity-total:not([hidden])' },
+      { do: 'see', selector: '#agents .dash-ribbon:not([hidden])' },
+      { do: 'see', selector: '.dash-ribbon-mark.outcome' },
+      { do: 'picture', name: 'agents' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      // on Agents, where the ribbon's outcome mark is drawn beside the discs and the pink mark (A4), so every pair matches;
       // a guest sees one project, so one disc, and its pairs would match nothing; the colours are the same at both sizes
       { do: 'measure', scope: 'body', checks: ['cvd'], views: ['this-mac', 'other-mac'], sizes: ['1440x900'] },
-      { do: 'press', selector: CARD },
+      { do: 'press', selector: '#agents [data-session-card]' },
       { do: 'see', selector: '#dashFocus:not([hidden])' },
       { do: 'picture', name: 'session' },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      { do: 'key', key: 'Escape' },
+      { do: 'see', selector: '#agents .agents-page:not([hidden])' },
     ])
     expect(steps.filter((s) => s.selector === '.dash-focus' || s.selector === '.dashboard-outcomes')).toEqual([])
   })
@@ -1246,7 +1302,7 @@ describe('look-cards.json', () => {
     ])
     expect(stepsFor(c, 'other-mac')).toEqual(stepsFor(c, 'this-mac'))
     // the set-up pages open only through the desktop app's mesh bridge, so the case does not reach them
-    expect(c.steps.filter((s) => 'selector' in s && /ms-add-agent|agentSetup/.test(s.selector))).toEqual([])
+    expect(c.steps.filter((s) => 'selector' in s && /ms-add-agent|agentSetup/.test(s.selector ?? ''))).toEqual([])
     // a guest's viewer has no mesh: no cards tab, by the selector the owner's views prove matches it
     expect(stepsFor(c, 'guest')).toEqual([
       { do: 'see', selector: 'html[data-guest]', views: ['guest'] },
@@ -1448,6 +1504,12 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
   it('seeds three projects at work, seven pear asks, a plan with a step of every status, a done note, an answered ask and an archived attic', () => {
     const seed = loadCase(file).seed as Array<Record<string, any>>
     expect(seed.slice(0, 3).map((op) => [op.op, op.project])).toEqual([['status', 'garden'], ['status', 'kitchen'], ['status', 'orchard']])
+    // moved back right after their claims, so the agents tile's lanes have a stretch in them (release 5)
+    expect(seed.slice(3, 6)).toEqual([
+      { op: 'age', session: 'g1', minutes: 25 },
+      { op: 'age', session: 'k1', minutes: 20 },
+      { op: 'age', session: 'o1', minutes: 15 },
+    ])
     expect(seed.filter((op) => op.op === 'flag' && /pear/i.test(op.title)).map((op) => op.title)).toEqual([1, 2, 3, 4, 5, 6, 7].map((n) => `Pick pear ${n}`))
     expect(seed.filter((op) => op.op === 'row').map((op) => op.status ?? 'blocked').sort()).toEqual(['blocked', 'done', 'missing', 'na', 'partial', 'tracked'])
     expect(seed.filter((op) => op.op === 'flag' && op.kind === 'done')).toEqual([{ op: 'flag', session: 'g1', kind: 'done', title: 'Gate hung' }])
@@ -1761,6 +1823,16 @@ describe('look-empty.json', () => {
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
       { do: 'count', selector: '#dashboard [data-session-card]', equals: 0 },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      { do: 'see', selector: '#sessionsIndicator .si-k', text: '0', exact: true },
+      { do: 'see', selector: '#agentSlot .strip-quiet', text: '0 quiet', exact: true },
+      { do: 'count', selector: '#agentSlot .ag', equals: 0 },
+      { do: 'key', key: 'g' },
+      { do: 'key', key: 'l' },
+      { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet on This Mac', exact: true, views: ['this-mac'] },
+      { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet on studio', exact: true, views: ['other-mac'] },
+      { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet in shared projects', exact: true, views: ['guest'] },
+      { do: 'picture', name: 'agents' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
   })
 })
@@ -1800,8 +1872,36 @@ describe('the rail and keys cases (release 2)', () => {
   const R15 = /^The archive cross \(R15\) sits at the selected mark's top right/
   const FIFTEEN = ['garden', 'kitchen', 'orchard', 'cellar', 'porch', 'workshop', 'cottage', 'barn', 'dairy', 'field', 'hall', 'larder', 'meadow', 'shed', 'terrace']
 
-  it.each(['look-rail-few', 'look-rail-many', 'look-keys'])('%s validates', (name) => {
+  it.each(['look-rail-few', 'look-rail-many', 'look-keys', 'look-strip'])('%s validates', (name) => {
     expect(validateCase(at(name))).toEqual([])
+  })
+
+  it('look-strip reads the strip back twice and holds the strip still through a start and an end', () => {
+    const c = at('look-strip')
+    type Read = { do: string; mode?: string; selectors?: string[]; op?: string; done?: boolean; during?: Read[] }
+    const steps = c.steps as Read[]
+    expect(steps.filter((s) => s.do === 'readback').map((s) => s.mode)).toEqual(['strip', 'strip'])
+    const still = steps.find((s) => s.do === 'still')!
+    expect(still.selectors).toEqual(['#agentSlot', '#sessionsIndicator', '#agentSlot .strip-items > .ag:not([hidden])', '#agentSlot .strip-rest'])
+    expect(still.during!.map((s) => [s.op, s.done ?? false])).toEqual([['status', false], ['status', true]])
+    expect(c.marks).toEqual(['.ag[data-working="true"] .ag-dot'])
+    expect(expandCase(c)).toHaveLength(12)
+  })
+
+  it('look-strip proves at 1000x700 that an item that gave way is not drawn, and a guest that a mark that is off is not drawn', () => {
+    const steps = at('look-strip').steps as Array<Loose & { exact?: boolean }>
+    const gaveWay = steps.findIndex((s) => s.selector === '#agentSlot .strip-more:not([hidden])')
+    // an item gave way in the owner's views at 1000x700 ("+N working" shows), so the strip's list holds one that is
+    // not drawn; were it drawn, the list (overflow hidden) would hold more than its width and the clip check would find it
+    expect(steps[gaveWay]).toEqual({ do: 'see', selector: '#agentSlot .strip-more:not([hidden])', text: 'working', views: ['this-mac', 'other-mac'], sizes: ['1000x700'] })
+    expect(steps[gaveWay + 1]).toEqual({ do: 'measure', scope: '#agentSlot', checks: ['overlap', 'clip'], sizes: ['1000x700'] })
+    // a guest's strip holds g1 alone, never asking, at both sizes: a drawn element's innerText leaves out what is not
+    // drawn, so the item reads without "asking you" only when its hidden mark is not drawn
+    expect(steps.filter((s) => s.exact && s.views?.join() === 'guest' && s.selector === '#agentSlot .ag[data-asking="false"]')).toEqual([
+      { do: 'see', selector: '#agentSlot .ag[data-asking="false"]', text: 'Weeding the beds garden \u00b7 1m', exact: true, views: ['guest'] },
+    ])
+    // g1 is moved back one minute, so its age reads 1m, not "now", and keeps its width through the hold (tabular figures)
+    expect(at('look-strip').seed.filter((op) => op.op === 'age' && op.session === 'g1')).toEqual([{ op: 'age', session: 'g1', minutes: 1 }])
   })
 
   it('look-rail-few and look-keys run in every view, look-rail-many in the owner\'s two', () => {
@@ -1902,7 +2002,7 @@ describe('every case', () => {
 
   it('turns colours on in every case and cvd in look-agents only (P14)', () => {
     const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
-    expect(names).toHaveLength(14)
+    expect(names).toHaveLength(15)
     for (const name of names) {
       const c = loadCase(join(dir, `${name}.json`))
       const measures = all(c.steps as Loose[]).filter((s) => s.do === 'measure')

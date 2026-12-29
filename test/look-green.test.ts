@@ -167,7 +167,7 @@ describe('green only in marks, and every move listed (S20, P15)', () => {
   })
 })
 
-const CASE_NAMES = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher']
+const CASE_NAMES = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher']
 const FAMILY_TOKENS: Record<string, string[]> = {
   pink: ['--app-accent-mark', '--app-accent-soft', '--app-needs-dot'],
   green: ['--app-success', '--app-success-soft', '--app-partly', '--app-half'],
@@ -205,14 +205,16 @@ describe('the allow tables (P14)', () => {
     expect(json.allow).toEqual(Object.fromEntries(Object.entries(FAMILY_TOKENS).map(([family, names]) => [family, readersOf(css, names)])))
     expect(validateCase(json)).toEqual([])
   })
-  it('measures the green marks and the project discs in look-agents and the plan marks in look-plans only', () => {
+  it('measures the green marks and the project discs in look-agents, the plan marks in look-plans and the strip\'s dots in look-strip only', () => {
     const marks = (name: string) => JSON.parse(readRepo(caseFile(name))).marks
     // a disc must stand 3 to 1 on its ground; an answered row's disc is a kept dim, excepted in the case
     expect(marks('look-agents')).toEqual([
       '.dashboard-outcome .ok-tick', '.landed-count .ok-tick', '.dash-ribbon-mark.outcome', '.dash-ribbon-key-outcome', '.project-disc:not(.nrow.answered *)',
     ])
     expect(marks('look-plans')).toEqual(['.plan-seg:not([data-state="na"])', '.pl-bar > i:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
-    for (const name of CASE_NAMES.filter((n) => n !== 'look-agents' && n !== 'look-plans')) expect(marks(name), name).toBeUndefined()
+    // a quiet item's dot is a ring drawn by a box shadow, which has no fill to measure, so only a working item's dot is a mark
+    expect(marks('look-strip')).toEqual(['.ag[data-working="true"] .ag-dot'])
+    for (const name of CASE_NAMES.filter((n) => n !== 'look-agents' && n !== 'look-plans' && n !== 'look-strip')) expect(marks(name), name).toBeUndefined()
   })
   it('sees each new green mark before it is measured', () => {
     const sees = (name: string) => JSON.parse(readRepo(caseFile(name))).steps

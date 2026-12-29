@@ -185,38 +185,19 @@ describe('the session panel placement (#307, #454)', () => {
   const desktop = css.slice(0, css.indexOf('@media (max-width: 1279px)'))
   const rule = (sheet: string) => sheet.match(/(?:^|\n)\s*\.dash-focus\s*\{([^}]*)\}/)?.[1] ?? ''
 
-  // dashboard lanes design §3.6 (PR 5): beside the lanes, never a sheet over them
-  it('sits beside the lanes in a split on a desktop, mounted in the split where no lens can hide it', () => {
-    expect(app).toMatch(/split\.append\(agentsHome\.element\(\), dashFocusEl\(\)\)/)
-    // closed, the split is no box, so the lanes keep the full width
-    expect(desktop).toMatch(/\.dash-split \{ display: contents; \}/)
-    // the sheet's containing block is gone with the sheet
-    expect(desktop).not.toMatch(/\.dashboard-grid\s*\{\s*position:\s*relative;\s*\}/)
-    const panel = rule(desktop)
-    expect(panel).toMatch(/position: sticky;/)
-    // #787: plus the All view's strip (0 outside it)
-    expect(panel).toMatch(/top: calc\(116px \+ var\(--hub-strip-h, 0px\)\);/)
-    // release 2 (F14): and clear of the bottom slot
-    expect(panel).toMatch(/max-height: calc\(100vh - 116px - var\(--hub-strip-h, 0px\) - var\(--sp-4\) - var\(--slot-h\)\);/)
-    expect(panel).not.toMatch(/position:\s*(absolute|fixed)|z-index|width:/)
-    expect(panel.match(/box-shadow:[^;]*/g)).toEqual(['box-shadow: var(--app-card-ring)'])
-    expect(desktop).toMatch(/\.dash-split\.open \{ display: grid; grid-column: 1 \/ -1; grid-template-columns: minmax\(0, 1fr\) clamp\(360px, 34%, 460px\); column-gap: var\(--sp-4\); align-items: start; \}/)
-    expect(desktop).toMatch(/\.dash-split\.open > \.agents-home \{ grid-column: 1; grid-row: 1; \}/)
-    expect(desktop).toMatch(/\.dash-split\.open > \.dash-focus \{ grid-column: 2; grid-row: 1; \}/)
-    // held inline by focus across a resize, it lays out as the narrow panel, not as a card cell
-    expect(desktop).toMatch(/:is\(\.ah-cards, \.qt-rows\) > \.dash-focus \{ position: static; grid-column: 1 \/ -1; max-height: none; \}/)
-    // no new motion: the one-shot entrance only
-    expect(panel).toMatch(/animation: dash-focus-in var\(--motion-moderate\) var\(--motion-ease-out\) 1;/)
-    expect(css).not.toMatch(/\n[^{}\n]*\.dash-split[^{}\n]*\{[^}]*(transition|animation)/)
+  // release 5 (S1, S7): the session is a page in Agents, never a panel beside the lanes
+  it('is a page in Agents: no split, no sticky panel, no entrance (release 5, S7, S9)', () => {
+    expect(app).not.toMatch(/dash-split|placeFocusPanel|syncSplit|closeSessionFocusOnClick/)
+    expect(app).toMatch(/function placeLanes\(tab\)/)
+    expect(css).not.toMatch(/\.dash-split/)
+    expect(css).not.toMatch(/dash-focus-in/)
+    expect(rule(desktop)).not.toMatch(/position: sticky|max-height|animation|box-shadow/)
+    expect(css).toMatch(/\.dash-focus\[hidden\], \.dash-focus \[hidden\] \{ display: none; \}/)
+    expect(css).toMatch(/\.sp-columns \{ display: grid; grid-template-columns: minmax\(0, 1\.4fr\) minmax\(0, 1fr\); gap: var\(--sp-6\);/)
   })
 
-  it('joins the flow after the list under 1280px, never over the masthead', () => {
-    const narrow = rule(compact)
-    expect(narrow).toMatch(/position:\s*static;/)
-    expect(narrow).toMatch(/max-height:\s*none;/)
-    expect(narrow).not.toMatch(/z-index/)
-    // the split never turns on there (app.js syncSplit), so no compact rule needs it
-    expect(compact.slice(0, compact.indexOf('\n}'))).not.toMatch(/\.dash-split/)
+  it('has no compact rule of its own under 1280px (release 5, S9)', () => {
+    expect(rule(compact)).toBe('')
   })
 })
 
@@ -303,10 +284,11 @@ describe('the Working and Quiet lanes (dashboard lanes PR 4)', () => {
     }
   })
 
-  it('open the session panel inline in a lane’s list below 1280px without covering the card above', () => {
+  it('puts the session page in one column at 1180px and narrower, with no inline panel', () => {
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
-    expect(compact).toMatch(/\.ah-cards > \.dash-focus \{ margin-top: 0; \}/)
-    expect(compact).toMatch(/\.qt-rows > \.dash-focus \{ margin: var\(--sp-2\) 0; \}/)
+    expect(compact).not.toMatch(/\.ah-cards > \.dash-focus \{ margin-top: 0; \}/)
+    expect(compact).not.toMatch(/\.qt-rows > \.dash-focus \{ margin: var\(--sp-2\) 0; \}/)
+    expect(compact).toMatch(/@container compact-masthead \(max-width: 1180px\) \{\s*\.sp-columns \{ grid-template-columns: minmax\(0, 1fr\); \}/)
   })
 
   it('leave no filter, group-by or count beside a heading', () => {

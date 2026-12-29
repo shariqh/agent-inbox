@@ -7,13 +7,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import {
-  annotateItem, closeProject, endActivity, getItem, insertItem, listBoards, recordActivityCall, resolveItem, touchActivity, upsertActivity, upsertBoard,
+  annotateItem, closeProject, endActivity, getItem, insertItem, listBoards, recordActivityCall, resolveItem, upsertActivity, upsertBoard,
   upsertPerson,
 } from '../../src/store.js'
 import type { ViewerBridge } from './harness.js'
 import {
   advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, navigateToHash, pollTick, row,
-  sendButton, settle, setViewport, showInbox, type, useDomTest,
+  sendButton, settle, showInbox, type, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -50,11 +50,11 @@ function blockedRow(d: Database.Database, label: string, extra: Record<string, u
 const live = (d: Database.Database, session: string, extra: Record<string, unknown> = {}) =>
   upsertActivity(d, { ...AGENT, session, doing: 'Working on it', idle: false, ...extra })
 
-const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+const panel = () => document.querySelector<HTMLElement>('#dashFocus')!
 const block = (id: string) => panel().querySelector<HTMLElement>(`[data-panel-ask="${id}"]`)
 const editor = (id: string) => block(id)?.querySelector<HTMLTextAreaElement>('.reply-input:not(.reply-context-input)') ?? null
 const askAction = (id: string, name: string) => block(id)?.querySelector<HTMLButtonElement>(`[data-ask-action="${name}"]`) ?? null
-const card = (key: string) => [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
+const card = (key: string) => [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
 // the page head's Needs you chip, which counts the lane (dashboard lanes design §3.1)
 // the asks in Home's list that still wait on the person (not the answered foot, not the folds): the list's count
 const needsYou = () => Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
@@ -113,7 +113,7 @@ describe('every ask in Home’s list (#454 A.1; the Needs you lane before UX sli
     const reads: string[] = []
     await bootApp(db, { interceptFetch: async (input, _init, next) => { reads.push(String(input)); return next() } })
     expect(reads.some((url) => url.includes('/api/launch'))).toBe(false)
-    expect(document.querySelector('#dashboard [data-session-card]')).toBeNull()
+    expect(document.querySelector('[data-session-card]')).toBeNull()
     expect(row(id)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
     click(row(id))
     await settle()
@@ -259,8 +259,8 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     expect(document.getElementById('pauseHint')?.textContent).toContain('paused')
 
     // a frame the human asks for rebuilds it, keeping the draft and the focus
-    const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
-    range.dispatchEvent(new Event('change', { bubbles: true }))
+    // release 5 (A6): the range is Agents' Period radios; 7 days and back force two frames, as the select's change did
+    for (const range of ['7d', '24h']) document.querySelector(`#agentsRange [data-range="${range}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await settle()
     expect(panel().querySelectorAll('[data-panel-ask]')).toHaveLength(2)
     expect(editor(id)).not.toBe(input)
@@ -311,7 +311,7 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     expect(panel().hidden).toBe(false)
     expect(panel().dataset.session).toBe('gone')
     expect(panel().querySelector<HTMLElement>('.dash-focus-gone')?.hidden).toBe(true)
-    expect(card('session:gone')?.classList.contains('sel')).toBe(true)
+    expect(panel().dataset.card).toBe('session:gone')
   })
 
   // #462 re-check: two working sessions on one branch trade an unstamped plan's row on every call
@@ -347,8 +347,7 @@ describe('the panel’s draft rules (#454 A.2)', () => {
       expect(editor(id)).toBe(input)
     }
     expect(card('session:w1')?.querySelector<HTMLElement>('.sc-asking')?.hidden).toBe(false)
-    expect(card('session:w2')?.classList.contains('sel')).toBe(true)
-    expect(card('session:w1')?.classList.contains('sel')).toBe(false)
+    expect(panel().dataset.card).toBe('session:w2')
   })
 
   it('never moves a message being written to another session when a drafted row leaves the card', async () => {
@@ -418,8 +417,8 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     // the agent closes it: the draft goes to the unsent responses, never lost
     resolveItem(db, id, 'Approved in chat.')
     await pollTick()
-    const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
-    range.dispatchEvent(new Event('change', { bubbles: true }))
+    // release 5 (A6): the range is Agents' Period radios; 7 days and back force two frames, as the select's change did
+    for (const range of ['7d', '24h']) document.querySelector(`#agentsRange [data-range="${range}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await settle()
     expect(block(id)).toBeNull()
     expect(document.querySelector('#needsYouList .stale-drafts-fold')?.textContent).toContain('Approve after the backup')
@@ -439,6 +438,26 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     expect(answerInput(id)?.value).toBe('keep this')
   })
 
+  it('a deferral with a draft from the session page lands focus in the Inbox card’s answer, brought into view', async () => {
+    db = freshDb()
+    live(db, 'here')
+    const id = question(db, 'Pin with a draft', { session: 'here' })
+    await bootApp(db)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    await answerOn('session:here')
+    type(editor(id), 'keep this')
+    const snooze = askAction(id, 'snooze')!
+    snooze.focus()
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+    click(snooze)
+    await settle()
+    expect(document.getElementById('agents')?.hidden).toBe(true)
+    const input = answerInput(id)
+    expect(input?.value).toBe('keep this')
+    expect(document.activeElement).toBe(input)
+    expect(scrolled.mock.contexts).toContain(input)
+  })
+
   it('a notification hash still lands on the Inbox card, not the panel', async () => {
     db = freshDb()
     live(db, 'here')
@@ -456,7 +475,7 @@ describe('the panel’s draft rules (#454 A.2)', () => {
 const key = (target: Element, name: string) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
 // the Working lane's cards (dashboard lanes design §3.3)
-const cardEls = () => [...document.querySelectorAll<HTMLElement>('#dashboard .working-lane .ah-groups [data-session-card]')]
+const cardEls = () => [...document.querySelectorAll<HTMLElement>('.working-lane .ah-groups [data-session-card]')]
 
 describe('the Dashboard without the rail (#454 PR 6)', () => {
   it('has no rail; Home’s list holds the Later section and Review queue', async () => {
@@ -501,7 +520,8 @@ describe('the Dashboard without the rail (#454 PR 6)', () => {
     key(first!, 'Enter')
     expect(panel().hidden).toBe(false)
     expect(block(ask)).not.toBeNull()
-    expect(document.activeElement).toBe(document.getElementById('dashFocusTitle'))
+    // K3: Enter on a card holding an ask lands on its first ask
+    expect(document.activeElement?.closest('[data-panel-ask]')).not.toBeNull()
     // never on the card's own controls (its first, Open, the lanes' main action)
     const control = card('session:one')!.querySelector<HTMLElement>('[data-ah-action]')!
     expect(control.textContent).toBe('Open')
@@ -556,148 +576,7 @@ describe('the Dashboard without the rail (#454 PR 6)', () => {
     expect(row(id)!.querySelector('.options')?.classList.contains('comparing')).toBe(false)
   })
 
-  it('opens the panel under its card’s row in a narrow window, and goes back to the split on close', async () => {
-    setViewport(760)
-    db = freshDb()
-    live(db, 'one', { doing: 'First' })
-    const ask = question(db, 'Pick one', { session: 'one' })
-    await bootApp(db)
-    await answerOn('session:one')
-    const host = card('session:one')!.parentElement!
-    expect(panel().parentElement).toBe(host)
-    expect(panel().previousElementSibling?.matches('[data-session-card]')).toBe(true)
-    expect(block(ask)).not.toBeNull()
-    // a poll keeps it there, and the cards keep their order around it
-    question(db, 'Another', { session: 'one' })
-    await pollTick()
-    expect(panel().parentElement).toBe(host)
-    click(panel().querySelector('.dash-focus-close'))
-    expect(panel().parentElement?.classList.contains('dash-split')).toBe(true)
-    setViewport('wide')
-  })
-
-  // #463 review: under 1280px the panel sits in a group's or fold's card grid; whatever
-  // takes that grid away must leave the panel connected, in sight, and able to open again
-  describe('a narrow window’s panel is never cut off with its card’s group or row (#463 review)', () => {
-    const inSight = () => {
-      expect(panel().isConnected).toBe(true)
-      expect(panel().parentElement?.closest('[hidden], details:not([open])')).toBeNull()
-    }
-    const opensAgain = async (key: string) => {
-      click(card(key)?.querySelector('.sc-doing'))
-      await settle()
-      expect(panel().hidden).toBe(false)
-      expect(panel().dataset.card).toBe(key)
-      inSight()
-    }
-    async function twoGroups(d: Database.Database) {
-      live(d, 'one', { project: 'beta', doing: 'Alone in beta' })
-      recordActivityCall(d, 'one')
-      upsertActivity(d, { ...AGENT, session: 'two', doing: 'open', idle: true })
-      question(d, 'Pick one', { session: 'two' })
-      setViewport(760)
-      await bootApp(d)
-      click(card('session:one')?.querySelector('.sc-doing'))
-      await settle()
-      expect(panel().parentElement).toBe(card('session:one')!.parentElement)
-    }
-    afterEach(() => setViewport('wide'))
-
-    it('when its session stops working and moves from Working to Quiet (lanes design §3.3)', async () => {
-      db = freshDb()
-      await twoGroups(db)
-      upsertActivity(db, { ...AGENT, project: 'beta', session: 'one', doing: 'open', idle: true })
-      await pollTick()
-      expect(card('session:one')?.closest('.quiet-lane')).not.toBeNull()
-      expect(document.querySelector('.working-lane .ah-group')).toBeNull()
-      inSight()
-      await opensAgain('session:two')
-    })
-
-    it('when its Quiet row’s session starts working, leaving Quiet empty (lanes design §3.4)', async () => {
-      db = freshDb()
-      await twoGroups(db)
-      click(card('session:two')?.querySelector('.sc-doing'))
-      await settle()
-      expect(panel().parentElement?.classList.contains('qt-rows')).toBe(true)
-      live(db, 'two', { doing: 'Back at it' })
-      recordActivityCall(db, 'two')
-      await pollTick()
-      expect(card('session:two')?.closest('.working-lane')).not.toBeNull()
-      expect(panel().dataset.card).toBe('session:two')
-      inSight()
-      await opensAgain('session:one')
-    })
-
-    it('when a poll takes its card’s group away', async () => {
-      db = freshDb()
-      await twoGroups(db)
-      endActivity(db, 'one')
-      await pollTick()
-      expect(card('session:one')).toBeNull()
-      inSight()
-      expect(panel().querySelector<HTMLElement>('.dash-focus-gone')?.hidden).toBe(false)
-      await opensAgain('session:two')
-    })
-
-    // #463 re-check: the move keeps the focus and caret it held, and paint() sends nothing to the heading
-    it('keeps the answer being typed, caret and all, when its Quiet row moves to Working', async () => {
-      db = freshDb()
-      upsertActivity(db, { ...AGENT, project: 'beta', session: 'one', doing: 'open', idle: true })
-      const ask = question(db, 'Which day?', { project: 'beta', session: 'one' })
-      live(db, 'two', { doing: 'Asking in alpha' })
-      question(db, 'Pick one', { session: 'two' })
-      setViewport(760)
-      await bootApp(db)
-      vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-      await answerOn('session:one')
-      expect(panel().parentElement?.classList.contains('qt-rows')).toBe(true)
-      const input = editor(ask)!
-      input.focus()
-      type(input, 'Thursday after the backup')
-      input.setSelectionRange(3, 8)
-      // the session starts working: its row leaves Quiet, which is left empty
-      upsertActivity(db, { ...AGENT, project: 'beta', session: 'one', doing: 'Back at it', idle: false })
-      recordActivityCall(db, 'one')
-      await pollTick()
-      expect(card('session:one')?.closest('.working-lane')).not.toBeNull()
-      inSight()
-      expect(document.activeElement).toBe(input)
-      expect([input.selectionStart, input.selectionEnd]).toEqual([3, 8])
-      expect(document.activeElement).not.toBe(document.getElementById('quietLaneTitle'))
-    })
-
-    it('when the fold it opened in closes', async () => {
-      db = freshDb()
-      live(db, 'old', { doing: 'Long gone', receives_messages: true })
-      recordActivityCall(db, 'old')
-      live(db, 'old', { doing: 'open', idle: true, receives_messages: true })
-      advanceClock(9 * 60 * 60 * 1000)
-      live(db, 'two', { doing: 'Asking' })
-      recordActivityCall(db, 'two')
-      touchActivity(db, 'old')
-      setViewport(760)
-      await bootApp(db)
-      const fold = document.querySelector<HTMLDetailsElement>('.agents-home [data-ah-fold="dormant"]')!
-      fold.open = true
-      fold.dispatchEvent(new Event('toggle'))
-      vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-      click(card('session:old')?.querySelector('.sc-doing'))
-      await settle()
-      expect(fold.contains(panel())).toBe(true)
-      const message = panel().querySelector<HTMLTextAreaElement>('.dash-focus-message textarea')!
-      message.focus()
-      type(message, 'hello there')
-      message.setSelectionRange(5, 5)
-      fold.open = false
-      fold.dispatchEvent(new Event('toggle'))
-      expect(fold.contains(panel())).toBe(false)
-      inSight()
-      expect(document.activeElement).toBe(message)
-      expect([message.selectionStart, message.selectionEnd]).toEqual([5, 5])
-      await opensAgain('session:two')
-    })
-  })
+  // release 5 (S9): a session is a page in Agents; the split, its placement and the panel-ask swap are gone
 
   it('names the ask’s session on the Inbox row, and Show on Agents opens a live one’s panel', async () => {
     db = freshDb()
@@ -718,7 +597,7 @@ describe('the Dashboard without the rail (#454 PR 6)', () => {
     await settle()
     click(buttonLabelled('Show on Agents ›', row(own)!))
     await settle()
-    expect(document.getElementById('dashboard')?.hidden).toBe(false)
+    expect(document.getElementById('agents')?.hidden).toBe(false)
     expect(panel().dataset.session).toBe('here')
     expect(block(own)).not.toBeNull()
   })
@@ -764,8 +643,9 @@ describe('the Dashboard without the rail (#454 PR 6)', () => {
     })
     await pollTick()
     await settle()
-    expect(document.getElementById('dashboard')?.hidden).toBe(false)
-    expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
+    // release 5 (S1): the page is in Agents, and the poll leaves it there
+    expect(document.getElementById('agents')?.hidden).toBe(false)
+    expect(document.querySelector('.tab[data-tab="agents"]')?.getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(before)
   })
 

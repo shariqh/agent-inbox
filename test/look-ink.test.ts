@@ -27,6 +27,11 @@ describe('amber out (S11)', () => {
     ['.sessions-indicator[data-tone="fresh"] .si-dot', 'background: var(--app-text);'],
     ['.sessions-indicator[data-tone="aging"] .si-dot', 'background: var(--app-text-soft);'],
     ['.si-older', 'color: var(--app-muted);'],
+    ['.ag-doing', 'color: var(--app-text);'],
+    ['.ag-meta', 'color: var(--app-text-soft);'],
+    ['.strip-rest', 'color: var(--app-text-soft);'],
+    ['.ag .ask-mark', 'color: var(--app-text);'],
+    ['#agentsLead', 'color: var(--app-muted);'],
     ['.ma-tone-amber', '--ma-tone: var(--app-muted);'],
     ['.ms-message', 'color: var(--app-text);'],
     ['.chats-error', 'color: var(--app-text);'],
@@ -129,7 +134,8 @@ describe('red for failures only, and the unread dot (S13, M29)', () => {
 })
 
 describe('chosen states and links in ink (K11, S16)', () => {
-  const SOFT = ['.nrow-owner.owner-decision', '.chip-hot', '.chip-blocked', '.sc-asking', '.step-mark[data-state="needs"]']
+  // T11: the strip's "asking you" mark
+  const SOFT = ['.nrow-owner.owner-decision', '.chip-hot', '.chip-blocked', '.sc-asking', '.step-mark[data-state="needs"]', '.ag .ask-mark']
   it('fills only the needs-you pills with the soft pink', () => {
     const readers = allRules(css).filter((r) => r.selector !== ':root' && r.selector !== ':root[data-theme="dark"]' && /var\(--app-accent-soft\)/.test(r.body)).map((r) => r.selector)
     expect(readers.filter((selector) => !SOFT.includes(selector))).toEqual([])

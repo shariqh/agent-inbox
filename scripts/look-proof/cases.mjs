@@ -20,8 +20,9 @@ const CASE_KEYS = ['name', 'about', 'views', 'page', 'bridges', 'storage', 'exce
 const BRIDGES = ['launch']
 // a page case's page: a path inside the repository, relative, with no `..` segment and no backslash, ending .html
 const PAGE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+\.html$/
-// the steps that need the app's polls (a recorder counting them) or its store, which a page case does not have
-const APP_ONLY_DOS = ['wait', 'still', 'seed']
+// the steps that need the app's polls (a recorder counting them) or its store, which a page case does not have;
+// `readback` reads the app's own routes
+const APP_ONLY_DOS = ['wait', 'still', 'seed', 'readback']
 const VISIONS = ['protanopia', 'deuteranopia']
 // the colour families a case may allow, by the names measure.mjs gives them
 const FAMILY_NAMES = Object.keys(FAMILIES)
@@ -29,7 +30,11 @@ const AGENTS = ['claude-code', 'copilot', 'opencode']
 const FLAG_KINDS = ['question', 'done', 'note']
 const ROW_STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
 const ACTION_OWNERS = ['decision', 'approval']
-const STEP_DOS = ['press', 'hover', 'scroll', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
+const STEP_DOS = ['press', 'hover', 'scroll', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'readback', 'seed']
+// what a readback step reads: the strip in pull request 1 (readback.mjs)
+const READBACK_MODES = ['strip']
+// the MCP status tool takes at most 32 helpers (src/mcp.ts)
+const MAX_CHILDREN = 32
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v) => typeof v === 'string' && v.trim() !== ''
@@ -85,11 +90,20 @@ function seedProblems(op, state) {
     if (project !== undefined && state.closed.has(project)) out.push(`${op.op} in ${project} comes after its close, which would reopen it`)
   }
   switch (op.op) {
-    case 'status':
-      needText('session', 'project', 'doing')
+    case 'status': {
+      // as the MCP tool takes them (release 5, P1): a detail, 1 to 32 helpers, and done, which ends the claim
+      needText('session', 'project')
+      if (op.done !== true && !isText(op.doing)) out.push('status needs doing unless done is true')
+      if (op.detail !== undefined && !isText(op.detail)) out.push('status detail must be text')
+      const child = (c) => isObject(c) && isText(c.name) && typeof c.doing === 'string' && (c.state === undefined || typeof c.state === 'string')
+      if (op.children !== undefined && !(Array.isArray(op.children) && op.children.length >= 1 && op.children.length <= MAX_CHILDREN && op.children.every(child))) {
+        out.push(`status children must be 1 to ${MAX_CHILDREN} of { name, doing, state }`)
+      }
+      if (op.done !== undefined && typeof op.done !== 'boolean') out.push('status done must be true or false')
       if (op.agent !== undefined && !AGENTS.includes(op.agent)) out.push(`status agent must be ${AGENTS.join(' or ')}`)
       if (out.length === 0) state.sessions.set(op.session, op.project)
       break
+    }
     case 'flag': {
       const kind = op.kind ?? 'question'
       if (!FLAG_KINDS.includes(kind)) {
@@ -165,6 +179,7 @@ function seedProblems(op, state) {
     case 'age':
       needText('session')
       if (!isWhole(op.minutes, 1) || op.minutes > 29) out.push('age minutes must be 1 to 29')
+      if (op.silent !== undefined && typeof op.silent !== 'boolean') out.push('age silent must be true or false')
       needSession()
       break
     case 'close':
@@ -256,6 +271,11 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
     case 'count':
       needSelector()
       if (!isWhole(step.equals, 0)) bad('count needs a whole number in equals')
+      break
+    // the selector is optional (the strip's slot by default), so this does not call needSelector
+    case 'readback':
+      if (!READBACK_MODES.includes(step.mode)) bad(`readback mode must be ${READBACK_MODES.join(' or ')}`)
+      if (step.selector !== undefined && !isText(step.selector)) bad('readback selector must be text')
       break
     case 'still': {
       if (!Array.isArray(step.selectors) || step.selectors.length === 0 || !step.selectors.every(isText)) bad('still needs selectors')

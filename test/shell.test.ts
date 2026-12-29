@@ -51,7 +51,7 @@ describe('shell markup', () => {
     expect(html).toContain('id="rail"')
     const tabs = [...html.matchAll(/<button class="tab"[^>]*data-tab="(\w+)"/g)].map((m) => m[1])
     // UX pass, slice 4: Find in place of Notes and History, and (step B) of Chats
-    expect(tabs).toEqual(['dashboard', 'boards', 'find', 'cards'])
+    expect(tabs).toEqual(['dashboard', 'boards', 'agents', 'find', 'cards'])
     expect(html).not.toContain('data-tab="live"')
     // Agent cards step 1 (D1): hidden until the mesh is on, with no count, and CSS that lets it hide
     const cards = /<button class="tab"[^>]*data-tab="cards"[^>]*>[\s\S]*?<\/button>/.exec(html)?.[0] ?? ''
@@ -81,14 +81,28 @@ describe('shell markup', () => {
     ]) expect(html, host).toContain(host)
   })
 
-  it('has the Sessions line where the Live footer strip was (spec §16, #454), in the bottom slot (F11)', () => {
+  it('has the strip in the bottom slot (T1, F11)', () => {
     expect(html).not.toMatch(/id="live(Bar|Strip|Drawer|Pin)"/)
     expect(html).toMatch(/<button id="sessionsIndicator"[^>]*type="button"/)
-    expect(html).toContain('<span class="si-k">Sessions</span><span class="si-v">Checking sessions…</span>')
+    expect(html).toContain('<span class="si-k"></span><span class="si-v">Checking sessions…</span>')
     // inside the slot, the workspace's last child, past the rail and its gear
     const slot = html.slice(html.indexOf('<footer id="agentSlot"'), html.indexOf('</footer>'))
     expect(slot).toMatch(/<button id="sessionsIndicator"/)
+    expect(slot).toContain('aria-label="Agents at work"')
+    for (const cls of ['strip-items', 'strip-more', 'strip-rest', 'strip-quiet', 'si-older', 'strip-offline', 'strip-measure']) expect(slot).toContain(`class="${cls}"`)
     expect(html.indexOf('id="gear"')).toBeLessThan(html.indexOf('id="sessionsIndicator"'))
+  })
+
+  it('places Agents between Plans and Find, with its page after Plans (release 5, A1, A2)', () => {
+    expect(html.indexOf('data-tab="boards"')).toBeLessThan(html.indexOf('data-tab="agents"'))
+    expect(html.indexOf('data-tab="agents"')).toBeLessThan(html.indexOf('data-tab="find"'))
+    expect(html).toMatch(/data-tab="agents" aria-selected="false" data-tip="Agents" data-keys="G L"/)
+    expect(html.indexOf('id="boards"')).toBeLessThan(html.indexOf('<section class="panel" id="agents" role="tabpanel"'))
+    const page = html.slice(html.indexOf('id="agents"'), html.indexOf('</section>', html.indexOf('class="lanes-slot" data-tab="agents"')))
+    const order = ['id="agentsTitle"', 'id="agentsLead"', 'id="agentsRange"', 'id="agentsTimeline"', 'id="agentsStats"', 'id="agentsUsage"', 'class="lanes-slot" data-tab="agents"']
+    expect(order.map((s) => page.indexOf(s))).toEqual([...order.map((s) => page.indexOf(s))].sort((a, b) => a - b))
+    expect(page).toMatch(/role="radiogroup" aria-label="Period"/)
+    expect([...page.matchAll(/data-range="(\w+)"/g)].map((m) => m[1])).toEqual(['24h', '7d', '30d'])
   })
 
   it('leaves the pieces later tasks build in JS out of the static markup', () => {
@@ -171,22 +185,26 @@ describe('shell script', () => {
   })
 })
 
-// The sidebar's Sessions line (#454, once the Live footer strip) is a
-// single-glance ambient summary — the same kind of object as a dock badge —
-// not a triage surface, so rail/agent filtering and search must never scope it
-// (§7's filter-blindness invariant, generalized), or "No sessions" becomes a lie
-// the moment the human filters to a project nothing is running in. The Agents
-// home, a list you deliberately read, follows the lens like every other tab.
-// This pins the SOURCE TEXT — which ARGUMENT the call site passes — because
-// that is the actual invariant; the behavioural half runs in test/dom.
-describe('the Sessions line is global, never rail-scoped (spec §16 / §7 generalized)', () => {
-  it('calls renderSessionsIndicator with lastData.activity, never the lens', () => {
-    const calls = js.match(/renderSessionsIndicator\([^)]*\)/g) ?? []
-    expect(calls.filter((call) => !call.startsWith('renderSessionsIndicator(activity')), 'one call site').toEqual(['renderSessionsIndicator(lastData.activity)'])
+// The strip in the bottom slot (#454, release 5) is a single-glance ambient
+// summary, not a triage surface, so rail/agent filtering and search must never
+// scope it (§7's filter-blindness invariant, generalized), or "0 working" becomes
+// a lie the moment the human filters to a project nothing is running in. Agents,
+// a page you deliberately read, follows the lens like every other tab.
+// This pins the SOURCE TEXT, what the strip reads, because that is the actual
+// invariant; the behavioural half runs in test/dom.
+describe('the strip is global, never rail-scoped (A8, T2)', () => {
+  it('paints the strip from globalCards, never the lens', () => {
+    const body = sourceFn('function renderAgentStrip()', '\nfunction ')
+    expect(body).toMatch(/globalCards/)
+    expect(body).not.toMatch(/visibleData|liveInLens|projectFilter|agentFilter/)
+    // and globalCards itself is built with no lens: the closed list it reads is not narrowed by a peek
+    const built = sourceFn('const everyAsk = buildRelay(', 'globalOutcomes = everyAsk.outcomes')
+    expect(built).toMatch(/globalCards = /)
+    expect(built).not.toMatch(/visibleData|liveInLens|projectFilter|agentFilter|dashboardClosedProjects/)
   })
 
   it('reads the Agents home under the rail lens', () => {
-    const line = js.split('\n').find((l) => l.includes('agentsHome.paint(host'))
+    const line = js.split('\n').find((l) => l.includes('agentsHome.paint({'))
     expect(line, 'no agentsHome.paint( call found in app.js').toBeTruthy()
     expect(js).toMatch(/activity: liveInLens\(\)/)
   })
@@ -265,9 +283,10 @@ describe('closed projects (issue #32)', () => {
     expect(body.indexOf('renderRail()')).toBeLessThan(body.indexOf('withoutClosed(lastData)'))
   })
 
-  it('the Sessions line stays global — presence is not attention (§16, #454)', () => {
+  it('the strip stays global; pink there is asking only (T11)', () => {
     const body = fn('function paintAmbient()', '\nfunction paintEditableSurfaces(')
-    expect(body).toMatch(/renderSessionsIndicator\(\s*lastData\.activity\b/)
+    expect(body).toMatch(/renderAgentStrip\(\)/)
+    expect(sourceFn('function renderAgentStrip()', '\nfunction ')).not.toMatch(/accent|pink/)
     // the sessions the lens shows are filtered by project/agent only, never by closure
     const lens = fn('function liveInLens()', '\n}')
     expect(lens, 'the Agents home must not be closure-scoped').not.toMatch(/closed/i)
@@ -496,7 +515,7 @@ describe('#38 · the poll keeps its gate, the human bypasses it', () => {
     const ambient = sourceFn('function paintAmbient()', '\nfunction paintEditableSurfaces(')
     // #411, #454: the Dashboard (its session panel holds the composer) is ambient
     // too, so a composer's status moves under an unrelated draft
-    for (const call of ['applyBadge()', 'renderRail()', 'renderSessionsIndicator(', 'renderDashboardAmbient(', 'setCount(']) {
+    for (const call of ['applyBadge()', 'renderRail()', 'renderAgentStrip(', 'renderDashboardAmbient(', 'setCount(']) {
       expect(ambient, `${call} must stay outside the draft gate`).toContain(call)
     }
 

@@ -797,9 +797,9 @@ describe('the session panel’s editor', () => {
     upsertActivity(d, { ...AGENT, session: 'here', doing: 'Working', idle: false })
     const bridge = await bootApp(d)
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    click(document.querySelector('#dashboard [data-session-card="session:here"] .sc-doing'))
+    click(document.querySelector('[data-session-card="session:here"] .sc-doing'))
     await settle()
-    const block = () => document.querySelector<HTMLElement>(`#dashboard .dash-focus [data-panel-ask="${rowId}"]`)
+    const block = () => document.querySelector<HTMLElement>(`#dashFocus [data-panel-ask="${rowId}"]`)
     type(block()!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Half an answer')
     return { bridge, block }
   }
@@ -810,6 +810,9 @@ describe('the session panel’s editor', () => {
     agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
     await pollTick()
     click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    // release 5 (S3): a tab closes the page quietly; opened again, its ask holds the text
+    click(document.querySelector('[data-session-card="session:here"] .sc-doing'))
     await settle()
 
     expect(block()!.querySelector<HTMLTextAreaElement>('.reply-input')?.value).toBe('Half an answer')
@@ -824,6 +827,9 @@ describe('the session panel’s editor', () => {
     agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     await pollTick()
     click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    // release 5 (S3): a tab closes the page quietly; opened again, its ask holds the text
+    click(document.querySelector('[data-session-card="session:here"] .sc-doing'))
     await settle()
 
     expect(block()!.querySelector<HTMLTextAreaElement>('.reply-input')?.value).toBe('Half an answer')

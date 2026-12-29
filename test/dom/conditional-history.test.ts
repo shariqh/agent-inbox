@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { CLAIM_COLD_MS, endActivity, readSnapshotState, upsertActivity } from '../../src/store.js'
-import { T0, advanceClock, bootApp, freshDb, pollTick, settle, useDomTest } from './harness.js'
+import { T0, advanceClock, bootApp, freshDb, pollTick, settle, showAgents, useDomTest } from './harness.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -29,10 +29,11 @@ function span(d: Database.Database, session: string, startMs: number, endMs: num
   endActivity(d, session)
 }
 
+// release 5 (A6): the range is Agents' Period radios, by the range each one writes
 async function chooseRange(ms: number): Promise<void> {
-  const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
-  range.value = String(ms)
-  range.dispatchEvent(new Event('change', { bubbles: true }))
+  if (document.getElementById('agents')!.hidden) await showAgents()
+  const range = ({ [DAY]: '24h', [7 * DAY]: '7d', [30 * DAY]: '30d' } as Record<number, string>)[ms]
+  document.querySelector(`#agentsRange [data-range="${range}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await settle()
 }
 

@@ -39,30 +39,22 @@ export function liveSummary(activity, nowMs) {
 }
 
 /**
- * The sidebar's Sessions indicator (#454, design §3.5): "2 working" over "5 connected",
- * the dot in the freshest working session's tone (liveSummary's rule), and how many
- * run an older build. Working is the lanes' `isBusy` (a claim, or a running host
- * turn, #466), so it agrees with the Working chip and the cards. Before the first /api/activity read, "Checking sessions…".
+ * The strip's tone and older-build count (#454, release 5 T7): the dot takes the freshest working session's tone
+ * (liveSummary's rule), and "N on an older build" counts the sessions on an older build. Working is the lanes'
+ * `isBusy` (a claim, or a running host turn, #466), so a busy session sets a working tone as on the cards. The
+ * strip's words come from stripModel alone. Before the first /api/activity read the tone is idle.
  * @param {Array<any> | null | undefined} activity every /api/activity row (global, never lens-filtered)
  * @param {number} nowMs
  * @param {(row: any) => ({ older: boolean } | null)} [buildOf] a row's build, from sessionBuild
  */
 export function sessionsSummary(activity, nowMs, buildOf = () => null) {
-  if (!Array.isArray(activity)) return { tone: 'idle', label: 'Checking sessions…', sub: '', working: 0, connected: 0, older: 0 }
+  if (!Array.isArray(activity)) return { tone: 'idle', older: 0 }
   const rows = activity.filter(Boolean)
   // #466: a running host turn counts too, as on the cards
   const working = rows.filter((row) => isBusy(row, nowMs)).length
   const older = rows.filter((row) => buildOf(row)?.older === true).length
   const tone = working ? liveSummary(rows, nowMs).tone : rows.length ? 'connected' : 'idle'
-  return {
-    tone: tone === 'idle' && working ? 'quiet' : tone,
-    label: working ? `${working} working` : rows.length ? `${rows.length} connected` : 'No sessions',
-    // #466: no claim is not no work; a session busy with other tools reads the same
-    sub: working ? `${rows.length} connected` : rows.length ? 'all quiet' : '',
-    working,
-    connected: rows.length,
-    older,
-  }
+  return { tone: tone === 'idle' && working ? 'quiet' : tone, older }
 }
 
 // ── issue #45: when a session last actually DID something ───────────────────

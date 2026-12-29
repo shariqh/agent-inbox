@@ -212,9 +212,9 @@ describe('a studio chat says its Mac', () => {
     const body = await openRow(studioKey(STUDIO_UUID))
     press(body.querySelector('.chats-jump'))
     await settle()
-    expect(document.querySelector('.tab[data-tab="dashboard"]')!.getAttribute('aria-selected')).toBe('true')
+    expect(document.querySelector('.tab[data-tab="agents"]')!.getAttribute('aria-selected')).toBe('true')
     expect(document.getElementById('dashFocus')?.dataset['session']).toBe(`${HUB}_${SESSION}`)
-    expect(document.querySelector(`[data-session-card="session:${HUB}_${SESSION}"]`)!.classList.contains('sel')).toBe(true)
+    expect(document.getElementById('dashFocus')?.dataset['card']).toBe(`session:${HUB}_${SESSION}`)
   })
 
   it('heads the list Chats in All', async () => {

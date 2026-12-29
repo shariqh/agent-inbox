@@ -10,7 +10,7 @@ import {
   createLaunch, endActivity, fileLaunchAsk, getBoard, insertItem, recordActivityCall, setActivityPlace, upsertActivity, upsertBoard,
 } from '../../src/store.js'
 import { HUB, freshDb } from '../all-fixtures.js'
-import { T0, advanceClock, row, settle, useDomTest } from './harness.js'
+import { T0, advanceClock, row, settle, showAgents, useDomTest } from './harness.js'
 import { bootAll, press } from './all-page.js'
 import type { AllPage } from './all-page.js'
 
@@ -163,10 +163,10 @@ describe('studio\'s paths are text naming studio', () => {
     recordActivityCall(studio, 'dig-1')
     setActivityPlace(studio, 'dig-1', { desk: 'api', remote_session: 'session_abc123' })
     await bootAll(laptop, studio)
-    const card = [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === `session:${HUB}_dig-1`)!
+    const card = [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === `session:${HUB}_dig-1`)!
     press(card.querySelector('.sc-doing'))
     await settle()
-    const place = document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-place')!
+    const place = document.querySelector<HTMLElement>('#dashFocus .sp-place')!
     expect(place.textContent).toContain("tmux attach -t '=api' (on studio)")
     expect(place.querySelector('button')).toBeNull()
     expect(place.querySelector('a')!.textContent).toBe('Open in claude.ai')
@@ -215,6 +215,8 @@ describe('Archive all, Chats and tokens in All', () => {
           : next(),
       },
     })
+    // release 5 (A4, A9): the card and its usage read are on Agents
+    await showAgents()
     expect(document.querySelector('#find [data-find-chip="chats"]')!.textContent).toBe('Chats')
     expect(document.querySelector('.dash-ribbon-sum')!.textContent).toBe(' of agent time · This Mac: calculating…')
     expect(document.querySelector('.dash-ribbon-tools')!.textContent).toContain('studio: update to add its figures')
@@ -251,10 +253,10 @@ describe('outside All, ids that look prefixed are This Mac\'s', () => {
     await settle()
     // the request is the one main has always had: no `mac`
     expect(open).toHaveBeenCalledWith({ kind: 'file', path: '/Users/s/garden/beds.md', reveal: false })
-    const card = [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === 'session:1a2b3c4d_work')!
+    const card = [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === 'session:1a2b3c4d_work')!
     press(card.querySelector('.sc-doing'))
     await settle()
-    const place = document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-place')!
+    const place = document.querySelector<HTMLElement>('#dashFocus .sp-place')!
     expect([...place.querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Copy attach command'])
     expect(place.textContent).not.toContain('(on ')
   })

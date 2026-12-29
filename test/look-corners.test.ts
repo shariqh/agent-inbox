@@ -44,7 +44,8 @@ describe('cards, panels and lists at 26 (K20, K21)', () => {
   it.each([
     ['.relay-lane', [PANEL]], ['.mission-graph', [PANEL]], ['.board', [PANEL]], ['.item', [PANEL]],
     ['.calm-panel', [PANEL, PANEL]], ['.nrow-card', [PANEL]], ['.item, .board, .settings-list', [PANEL]], ['.dashboard-card', [PANEL]],
-    ['.dash-focus', [PANEL]], ['.ma-card', [PANEL]], ['.ms-rows', [PANEL]], ['.ms-review', [PANEL]], ['.chats-usage-block', [PANEL]],
+    // release 5 (S1, S7): the session is a page in Agents, not a card
+    ['.ma-card', [PANEL]], ['.ms-rows', [PANEL]], ['.ms-review', [PANEL]], ['.chats-usage-block', [PANEL]],
     ['.sc', [PANEL]], ['#boards .board[data-form="full"]', [PANEL]], ['.stalled-fold', [PANEL]],
   ] as const)('%s takes the panel corner', (selector, want) => {
     expect(cornersOf(selector)).toEqual(want)

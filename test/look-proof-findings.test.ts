@@ -29,9 +29,19 @@ describe('statesOf', () => {
 })
 
 describe('heldOf', () => {
-  it('gives the first still step\'s selectors as written, and none when there is no still step', () => {
-    expect(heldOf([step({ do: 'still', selectors: ['#a', '#b'], polls: 3, during: [] })])).toEqual(['#a', '#b'])
+  it('gives every still step\'s selectors as written, and none when there is no still step', () => {
+    expect(heldOf([step({ do: 'still', selectors: ['#a', '#b'], polls: 3, during: [] })])).toEqual([['#a', '#b']])
     expect(heldOf([step({ do: 'picture', name: 'home' })])).toEqual([])
+  })
+
+  it('heldOf lists every still step, and findingsOf names a move in each (P3)', () => {
+    const two = [step({ do: 'still', selectors: ['#a'], polls: 3, during: [] }), step({ do: 'picture', name: 'x' }), step({ do: 'still', selectors: ['#b', '#c'], polls: 3, during: [] })]
+    expect(heldOf(two)).toEqual([['#a'], ['#b', '#c']])
+    const results = [
+      { index: 1, do: 'still', ok: false, problems: ['#a moved (poll 1)'], selectors: ['#a'], moved: [{ selector: '#a', at: 'poll 1' }], during: [] },
+      { index: 3, do: 'still', ok: false, problems: ['#c moved (poll 2)'], selectors: ['#b', '#c'], moved: [{ selector: '#c', at: 'poll 2' }], during: [] },
+    ] as never[]
+    expect(findingsOf(results, [], [['#a'], ['#b', '#c']])).toEqual(['moved #a', 'moved #c'])
   })
 })
 
@@ -53,7 +63,7 @@ describe('findingsOf', () => {
       }),
       result({ index: 2, do: 'still', selectors: ['.x-1', '.x-2'], moved: [{ selector: '.x-2' }] }),
     ]
-    expect(findingsOf(results, ['home'], ['#a', '#b'])).toEqual([
+    expect(findingsOf(results, ['home'], [['#a', '#b']])).toEqual([
       'home: clip c', 'home: colour pink at r', 'home: contrast 4.26 at p', 'home: cvd .p1 and .pink 2.1 deutan',
       'home: mark 2.5 at m', 'home: overlap a and b', 'moved #b',
     ])

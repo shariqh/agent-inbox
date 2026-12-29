@@ -406,8 +406,8 @@ separate Inbox page.
   with the number still waiting beside the heading. Answered requests stay at the
   foot, dimmed, until the agent picks the answer up; set-aside ones wait in
   **Later** below. **Priority**, at the right of the heading, opens the order (Priority,
-  Newest, Oldest) and what to show (All, Decisions, To do, Updates); its name
-  says when either differs from your default. `G I` goes straight to the list.
+  Newest, Oldest) and what to show (All, Decisions, To do, Updates); the button
+  names the order and any kind shown. `G I` goes straight to the list.
 - **The request in front.** In a window 1280 pixels wide or more, the first request
   waiting on you opens by itself beside the list, with its question and its answers,
   and nothing moves your focus or the page. Click any other request to put it in

@@ -108,7 +108,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
 - The poll carries archived plans in brief (#299): `/api/boards/archived/summary`
   (`listArchivedSummary`) keeps every archived plan's fields and `progress`, only
   the rows that link an issue (identity and content times) or hold one of their
-  project's 4 newest outcomes plus ties (with the outcome and its stamps), and per plan the
+  project's 4 newest outcomes plus ties (with the outcome, its stamps and its action's note, next step, owner and options, which no surface draws since release 6), and per plan the
   outcomes it omits with their newest stamp, so counts, the session cards, issue activity
   labels, the Dashboard's default lens read as the complete
   list draws them; a surface that draws a row field from the brief needs it in the
@@ -355,7 +355,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   them: every row that links an issue, with its identity and content times, so
   issue activity labels ("Done here", `public/issues.js`) read the same; and each
   project's `RECENT_OUTCOMES` (4) newest outcome-bearing rows plus ties, with the
-  outcome and the stamps `public/relay.js` `stamp` orders it by, so the Dashboard's recent
+  outcome and the stamps `public/relay.js` `stamp` orders it by (and its action's note, next step, owner and options, which no surface draws since release 6), so the Dashboard's recent
   outcomes are proven for every lens without an agent filter. A surface
   that draws an archived row's field from the brief must find that field in the
   brief: add it to the brief's select and `test/archived-summary.test.ts`'s field

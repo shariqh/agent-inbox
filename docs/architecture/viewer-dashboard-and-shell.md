@@ -41,8 +41,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `needsYouList`, `g.needsYou`). `PAGE_META.dashboard` is `{ kicker: '', title: 'Home' }`
   (an empty kicker is hidden) and is the fallback for an unknown id. Every way into the old
   Inbox tab lands on Home: `tabForItem`'s default, `openAskInInbox`,
-  `requestDraftRecovery`, `keepDraftInView`,
-  `jumpToCard('dashboard', …)` for a relay row, and so a deep link, a notification, a search
+  `requestDraftRecovery` and `keepDraftInView`, and so a deep link, a notification, a search
   result, a relay link and a plan link to an open ask. `G D` reads Home; `G I` (command id
   `needsYou`, label Needs you, its tile on `#needsYouTitle`) selects Home, scrolls to the top
   and focuses the first operable row. The Needs you lane, its lane chips and the way back

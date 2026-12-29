@@ -132,6 +132,45 @@ moves under the pointer is not that case: a tab strip whose Find tab shifts 36 p
 is shown on the pointer's move leaves the aimed point in a gap, and the press is reported as not
 landed (`reports a press as not landed when a count shown on the move moves the tab`).
 
+## Writes and holds
+
+The `writes` step reads what the page sent, not what the store holds. The recorder that counts polls also records
+every `fetch` whose method is not GET or HEAD: its method, its path (no origin, query or fragment), whether it asked
+for `keepalive`, and when it was sent. The call itself goes on unchanged, its arguments included, so a held write the
+app sends with `keepalive: true` still reaches the server. Writes the tool's seed makes from Node are not the page's
+and are not counted. A `writes` step takes everything recorded since the last `writes` step and starts again, so each
+step counts its own span; a reload starts a new document and a new record.
+
+Each write is timed from the press that started its hold. The recorder notes each trusted click inside an element with
+`data-press-control`, the mark the app puts on every control that writes for an ask (`pressControl` in
+`public/app.js`), and the k-th write of a span is timed from the k-th such click: `afterMs` in whole milliseconds,
+and `from`, the control's `data-press-control` value. Writes and presses are paired in order only: a write past the span's last
+press has `afterMs` and `from` null. A write that no click started, one a key or a timer started, shifts the pairing
+when it comes before others: it takes the next press, so its time is measured from the wrong press, and every later
+write moves onto the wrong press with it, so the time band the live test of a case judges fails. A hold undone between
+two does the same. So a case that times its holds starts each one with a press on a control, and checks undone holds
+in a span of their own, with `writes` `equals` 0. A
+`writes` step comes only once every hold in its span has sent or been undone, after a `wait` that outlasts the 5 s
+hold, never while a hold is pending: it would take that hold's press but not its write, and the write would land in
+the next span with no press of its own, moving every later write of that span onto the wrong press. The step fails
+only on the count; the live test of a case judges each `afterMs`.
+
+The live tests "passes a keepalive write through to the network, and records it", "times a write from the press that
+started its hold, and counts only writes", "counts no write from a page that never posts" and "times two holds each
+from its own press" prove this on small pages.
+
+## Whether the page fits
+
+The `fit` step fails when the page scrolls: its scrolling element (`document.scrollingElement`) has a `scrollHeight`
+above its `clientHeight`. In other-mac and guest the app shows the page under its 36 px hub strip
+(`HUB_STRIP_HEIGHT` in `electron/hub-view.cjs`), while the tool gives the page the whole window, so `fit` first makes
+the window 36 px shorter (`HUB_INSET` in `proof.mjs`), reads, and gives the window back whatever the read does. It
+changes the window, so it may not run inside a `still` step. The overlap and clip checks still measure at the full
+window.
+
+The live tests "fails a page 1 px too tall, and passes one that fits" and "narrows the window by the hub strip in a
+remote view, and gives the size back" prove this on small pages.
+
 ## The two commands
 
 ```sh
@@ -384,8 +423,8 @@ their cards read `last call 25m ago`, `20m ago` and `15m ago`.
 The case waits one poll, for the history that Just landed and the ribbon read. It counts seven
 session cards on Home for the owner and one for a guest, given garden only, and sees `Beds dug` in
 Just landed shown, not only built, before the `home` picture. Then `G L` goes to Agents, with its
-heading focused: the case counts the cards there again, sees the activity total and the ribbon of
-Today, which is on Agents now, before the `agents` picture, presses the first session card and sees
+heading focused: the case counts the cards there again, sees the agent time tile (release 5 took
+the activity total's place with it) and the ribbon of Today, which is on Agents now, before the `agents` picture, presses the first session card and sees
 its page (`#dashFocus`) shown before the `session` picture, and goes back to Agents with Esc. Each of
 the three states (`home`, `agents`, `session`) is measured over the whole page.
 
@@ -661,8 +700,12 @@ The case takes the `home` picture, counts no ask in Needs you and no session car
 (`#dashboard [data-session-card]`), then measures the whole page. Then it sees the strip's counts at
 0 (`0` working and `0 quiet`) with no item, goes to Agents with `G L` and sees its lead in each
 view's words: `0 working, 0 quiet on This Mac`, `on studio` in the other Mac's view, and `in shared
-projects` for a guest, before the `agents` picture, measured over the whole page. The three views
-find the same.
+projects` for a guest. Since release 5 it also sees the live picture there say `No agent work in the
+last 30 minutes`, the agent time tile read `0m` and no pill on the page (`[data-span]`), before the
+`agents` picture, measured over the whole page. On this Mac it also sees the Tokens tile's word,
+`no tokens counted`, after one poll: right after `G L` the tile says `calculating…` while the Agents
+page's own range is read, and it settles once usage answers with no chat. The three views find the
+same.
 
 - **Clipping**: nothing.
 - **Contrast**: nothing. With no project the rail holds no name, and with no outcome the ribbon has
@@ -821,6 +864,93 @@ which the top layer covers; a real New session dialog under it, its text kept an
 Stay; a landing that moves focus straight to its place, with no ring drawn first on what had it
 before; and Escape after the menu's Settings item (Command-comma) opens Settings under the open
 launcher, landing on the top bar's "Go to or do anything" button (`#search`).
+
+### look-timeline
+
+The live picture on Agents (release 5), in all three views. Garden's session works with a sentence
+(`Two beds left.`) and a helper, and a message to it waits, not yet picked up. Kitchen's asks, with
+one open ask and one answered. Orchard's has a blocked plan row and an open ask, and is quiet: its
+last activity is 20 minutes back. Cellar's asked, was answered, wrote a done note and ended. The timeline's now is the
+minute, so a claim that started this minute draws no bar: each claim is moved back after its
+session's last call, garden's 14 minutes, kitchen's 9 and orchard's 20 with its last activity, and
+cellar's 5 before it ends, since a moved claim must be open. What the seed made at run time is moved
+back too, with `back`: kitchen's open ask 9 minutes (its rail runs about 9 minutes, as the design's
+sketch draws it), the answered ask 7 with its answer 4 (a line three minutes wide), cellar's done
+note (the hand-over) 3, the message 6, orchard's plan row's ask 16, orchard's ask 4, and cellar's ask
+22 with its answer 12, before cellar's claim. So each rail has a length of its own, kitchen's
+answered ask's line has width under its pill, cellar's lies in a gap with no claim over it, where
+the words `asked you` show beside the line (seen, then measured with the rest), and the hand-over and
+message marks sit clear of the now line and of each other. States: `agents`, `hover`, `session-asks`, `session` and, at
+1000x700 in the owner's views, `session-lane` (`session-asks` is in the owner's views at both sizes).
+
+Two readbacks check each pill against `/api/activity/history` (its claim, its ends, the window, its
+place on the track, no two in a row over each other) and each rail against the open asks of
+`/api/items` and, while a plan row's rail is drawn, the blocked rows of `/api/boards`. A readback
+passes when nothing is drawn, so the pills are counted before it (four in the owner's views, one for
+a guest) and so are the rails (three, owner only) and the plan row's rail among them (one): the
+reader would otherwise never ask `/api/boards` once that rail was gone. With the asks moved back,
+each rail's start, its box's start and its end at now can each be wrong, and each is a line of the
+readback; the step gives each rail's length in px and in minutes. The picture holds no tab stop, counted. The owner sees the live sentence, the wait line, the done mark, the
+answered ask's mark, the gap answer's words and the message mark; a guest, given garden only, sees one row, no message mark
+and no rail. The `still` holds the rows, the names and the axis through an answer to orchard's ask,
+over three polls. A hover over the working pill shows its card (`hover`). Then, in the owner's views,
+kitchen's strip item opens its page: its lane says `Working` and how long of the last 30 minutes
+(`of the last 30m`), its wait line shows, the rails
+are read back, and the lane is measured alone at rest (clip, contrast, colours), with the rail and the line under
+the pill named as `boxed`, so both are measured while they overlap in time (the stylesheet test keeps the dots
+inside the track), and pictured as it is (`session-asks`): the
+open ask's rail and the answered ask's line under the pill overlap in time, so the picture shows the line's dots
+meeting the rail by 1 px (the session lane is the Agents lane moved up 2 px). At 1000x700 the lane is below the
+fold, so a hover on its log brings it into view for the picture. The `1` key answers the
+first open ask, and the lane is counted to hold no rail then
+(an answer that never landed would leave the ask's rail, which the reader would match to the open
+ask), before the rails are read back again. Then a press on the lane's head (it holds no control, and the key
+has done its work) puts the pointer at rest, and at 1000x700 a wheel back up leaves the page as it was. The lane,
+which holds no control, is measured alone for clipping, contrast and colours (`session`): the page's
+message box holds the kept dim of `look-agents`, which no other case lists again. At 1000x700 the lane
+sits below the fold, so a hover on its log brings it into view (the tool's hover scrolls its element
+into view) for one more picture, `session-lane`.
+
+The done mark's tick, the answered ask's line and the open asks' rails are marks, measured at 3 to 1
+on their ground, and each measure that reads them names them as `boxed`: every one drawn must be measured, so a rail
+or a line with no box is a problem of the step, not a mark the tool skips. The tool measures a dot
+drawn by a pseudo-element on its own host, so the rail and the answer line stand for their dots. The
+rail's dot is the rail's own colour. The answer line is the page's soft text colour and its dots the
+muted one, which is the stronger of the two, so the line bounds them; they do not share a colour.
+The case has no contrast exception: a run with no exception for the pills found no pill text under
+the floor, and the quiet tail's hatch holds no text, so an exception for it excepted nothing.
+
+- **Clipping, Home's Quiet rows**, in `agents`, in the owner's views: the case needs an ended session
+  (cellar's), so Agents shows a Quiet row, cut as `look-strip` finds it on Home (issue 856, item 6):
+  the last caption (`span.sc-doing.was`), the place beside it (`span.sc-place`, not on another Mac at
+  1440x900, where it fits) and the time since (`span.sc-when`). When the rows are fixed these lines
+  go. A guest is given garden alone and has no Quiet row.
+- **Contrast, clipping and overlaps**: nothing else, in every view. All three views ran and passed
+  after the page's fixes with the asks moved back: no finding but the Quiet rows' lines above. On
+  this Mac and on the other Mac, Agents read back four pills and three rails, about 3.5, 8.5 and 15.5
+  minutes long at 1440x900 and 4, 9 and 16 at 1000x700 (the minute floors now, so each reads up to a
+  minute short of its seeded age), and kitchen's page one rail, then none after the `1` key; a guest
+  read one pill and no rail.
+
+Lines in `TODAY`: 22.
+
+### look-agent-time
+
+The Agents tiles and panel (release 5), in all three views. Garden's session works now, moved back
+6 minutes; attic's claim ended two days ago after 90 minutes and cellar's twenty days ago after two
+hours, both written by `past`. It counts three tiles for the owner and two for a guest, then reads
+the figures back at 24 hours, then 30 days, 7 days and 24 hours again, each pressed with real input:
+the time tile's range is the checked one, its words match its time, its time matches history over
+its range, the project blocks and shares and the tool segments add up to it, and its chart never sums
+more. Cellar shows at 30 days only and attic at 7 days, not at 24 hours. States: `seven-days` and
+`agents`. Its one contrast exception, with its reason in the case file, is the charts' fills,
+decoration.
+
+- **Contrast, clipping and overlaps**: nothing, in every view. All three views ran and passed; on
+  this Mac it ran again after the page's fixes and passed, its four readbacks each reading three
+  tiles.
+
+Lines in `TODAY`: 0.
 
 ## Dims kept on purpose
 
@@ -1071,7 +1201,8 @@ in `test/dom/harness.ts`, so a typo fails.
   `HOME` and every Agent Inbox path inside the run folder. The MCP SDK copies `LOGNAME`, `SHELL`,
   `TERM` and `USER` from the tool before it lays the given environment over them, so the list gives
   those four fixed values (`owner`, `/usr/bin/false`, `dumb`, `owner`) and the guard refuses a child
-  whose values differ. Ports come from 4400-4499; 4319 and 4392 are never used. A combination's
+  whose values differ. Ports come from 4400-4499, less 4420 and 4421, the default ports of the two
+  local agents the app can start (`src/meshctl.ts`); 4319 and 4392 are never used. A combination's
   ports are freed once its processes have stopped and nothing listens on them any more. A port the
   run has not used yet is picked first, so each combination has a fresh browser origin until the
   range runs out; after that a freed port is used again (each combination clears the page's
@@ -1127,9 +1258,21 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   has none, so a `done` flag with its own next step is a handoff; a `done` flag with an `outcome` is
   resolved with it by its agent, so it has landed and Just landed lists it), `row` (a plan row: `status` is `done`,
   `partial`, `missing`, `tracked`, `na` or `blocked`, which is the default; `waits_on` lists labels
-  of earlier rows of the same plan; a blocked row takes 2 to 4 `options` and an `action_owner` of
-  `decision` or `approval`, and no other row takes either), `archive` (archives a plan an earlier
-  row made, so nothing may add a row to it after), `reply`, `age`, `close` (closes a `project` an
+  of earlier rows of the same plan; a blocked row takes an `action_owner` of `decision`, the default,
+  `approval` or `task`, and 2 to 4 `options` unless it is a `task`, which takes none and whose next
+  step is "Water the garden.", and no other row takes either), `archive` (archives a plan an earlier
+  row made, so nothing may add a row to it after), `reply`, `age`, `past` (release 5: one closed span
+  written by SQL, as `age` writes, since real calls cannot make old history: it ended `ago` minutes
+  before now, 1 to 43200, and ran `minutes`, 1 to 600; its `session` is not a seeded one and needs no
+  status), `back` (ruling C106: the second op that writes what no real call can, by SQL on the run's
+  own store, as `past` does: it moves one thing the seed made back `minutes`, 1 to 29, inside the
+  timeline's 30 minutes. With `ref`, the flag seeded under it, an ask or a done note, and with
+  `answered`, 1 to `minutes` less one, the ask's answer too, which comes after it; with `session` and
+  `message`, the message with that text to the session; with `session`, `board` and `label`, that
+  blocked row's ask, from its action's start. It is refused, by name, for a flag, a message or a row
+  the seed did not make, a row that is not blocked, an answer to an ask with none, and a time out of
+  range), `message` (release 5: a message to a seeded session through the viewer's own route, as
+  the owner's page sends one; it stays waiting, since no session picks it up), `close` (closes a `project` an
   earlier session worked in, through the viewer's own route with the viewer's origin, as the
   owner's page does; no `flag` or `row` may follow in that project, as one would reopen it) and
   `mesh` (turns the mesh on, once per case: it writes `mesh.json` naming one agent with no
@@ -1138,10 +1281,23 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   takes `silent`, which also moves the open span's last activity.
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
-  during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
+  during the inner steps and the polls after them), `see`, `gone`, `count`, `writes` (how many writes
+  the page sent since the last `writes` step, in `equals`: every `fetch` whose method is not GET or
+  HEAD, each timed from the press that started its hold, as "Writes and holds" says), `fit` (the page
+  does not scroll, with the window 36 px shorter in other-mac and guest, as "Whether the page fits"
+  says; not inside a `still` step), and `seed` again.
   `readback` (mode `strip`): reads the strip's items, count and "+N working" against the page's own
   `/api/activity` and `/api/launches` and reports any item that is not a listed session, shows
-  twice, lies outside the strip or wears the wrong mark.
+  twice, lies outside the strip or wears the wrong mark. Mode `pills` (release 5) reads the
+  timeline's pills against `/api/activity/history` (`#agentsTimeline` by default), mode `rails` its
+  rails against the open asks of `/api/items` and the blocked rows of `/api/boards` (a rail that is
+  no open ask, one that starts at the wrong time, one drawn away from its time, one short of now, and
+  an open ask of a drawn lane with no rail), with each rail's length in px and in minutes (the live
+  test prints each combination's readbacks on a line of its own, since a passing run keeps no
+  report), and mode
+  `figures` the Agents tiles and panel against history over the time tile's range (`#agentsStats`); a
+  time tile with no time, or whose history could not be read, is a problem unless it says "History
+  unavailable".
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
   outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes,
   and the `accent-color` of a checkbox, radio, range or progress bar whose accent is not `auto`,
@@ -1159,7 +1315,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   for the capture only, and the step puts the normal view back even when the capture fails.
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
   check that could measure no text (or no declared mark), a colours check that could read no colour
-  (none found, or every one it found unmeasured), or an overlap check with no control.
+  (none found, or every one it found unmeasured), or an overlap check with no control. A `measure`
+  with `contrast` may name some of the case's `marks` as `boxed` (none ending `::before` or `::after`,
+  read with the pointer at rest): each match of one that the page draws must be measured, so one with
+  no box fails the step as `mark <selector>: <n> of <m> measured; a mark with no box is not measured`,
+  and the step gives each one's count and widths.
   A `see` of a selector ending `:focus` matches the focused element: the tool turns on Chrome's focus emulation.
   A `gone` step needs an earlier `see`, `press`, `hover` or `scroll` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.

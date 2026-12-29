@@ -419,11 +419,34 @@ export function movedBoxes(before, after, tol = 0.5) {
   return out
 }
 
+/** Each write since the last `writes` step, timed from the press that started its hold: the k-th write from the k-th. */
+export function timeWrites(writes, inputs) {
+  return writes.map((w, k) => {
+    const input = inputs[k]
+    return { method: w.method, path: w.path, keepalive: w.keepalive, from: input ? input.control : null, afterMs: input ? Math.round(w.at - input.at) : null }
+  })
+}
+
+export function writesProblems(writes, equals) {
+  if (writes.length === equals) return []
+  const n = writes.length
+  const list = writes.map((w) => `${w.method} ${w.path}`).join(', ')
+  return [`the page sent ${n} ${n === 1 ? 'write' : 'writes'}, not ${equals}${n > 0 ? `: ${list}` : ''}`]
+}
+
+export function fitProblems({ scrollHeight, clientHeight, inset }) {
+  if (scrollHeight <= clientHeight) return []
+  return [`the page scrolls by ${scrollHeight - clientHeight} px: ${scrollHeight} px of content in ${clientHeight} px${inset > 0 ? `, the window less the ${inset} px hub strip` : ''}`]
+}
+
 // Page functions. Everything below runs inside the page: no imports, no outer names.
 
-/** Counts the page's polls and records clicks while a press is armed. */
+/**
+ * Counts the page's polls, records every write (a fetch whose method is not GET or HEAD) and the start of every hold
+ * (a trusted click inside a control the app marks with data-press-control), and records clicks while a press is armed.
+ */
 export function installRecorder(win) {
-  const state = { polls: 0, press: null }
+  const state = { polls: 0, press: null, writes: [], inputs: [] }
   win.__lookProof = state
   const real = win.fetch
   if (typeof real === 'function') {
@@ -431,9 +454,28 @@ export function installRecorder(win) {
       const raw = typeof input === 'string' ? input : input && input.url ? input.url : String(input)
       const path = raw.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '').split(/[?#]/)[0]
       if (path === '/api/items' || path === '/api/all/items') state.polls += 1
+      // a write is any call whose method is not GET or HEAD: the init's method wins over a Request's, as in fetch
+      const init = rest[0] && typeof rest[0] === 'object' ? rest[0] : null
+      const request = input && typeof input === 'object' ? input : null
+      const method = String((init && init.method) || (request && request.method) || 'GET').toUpperCase()
+      if (method !== 'GET' && method !== 'HEAD') {
+        const keepalive = init && init.keepalive !== undefined ? init.keepalive === true : Boolean(request && request.keepalive === true)
+        state.writes.push({ method, path, at: win.performance.now(), keepalive })
+      }
       return real.call(win, input, ...rest)
     }
   }
+  // the start of a hold: a trusted click inside a control the app marks as writing for an ask (public/app.js pressControl)
+  win.addEventListener(
+    'click',
+    (event) => {
+      if (event.isTrusted !== true) return
+      const t = event.target
+      const control = t && t.closest ? t.closest('[data-press-control]') : null
+      if (control) state.inputs.push({ at: win.performance.now(), control: control.getAttribute('data-press-control') })
+    },
+    true,
+  )
   win.addEventListener(
     'click',
     (event) => {
@@ -525,6 +567,19 @@ export function pressResult(win) {
   const r = { clicks: clicks.length, landed, trusted: landed && clicks[0].trusted, target: clicks.length ? clicks[0].target : null }
   if (landed && clicks[0].rebuilt) r.rebuilt = true
   return r
+}
+
+/**
+ * The writes and the hold starts the recorder holds, and empties both, so two `writes` steps never count one write twice.
+ * Throws when the recorder is not installed.
+ */
+export function takeWrites(win) {
+  const state = win.__lookProof
+  if (!state) throw new Error('look-proof recorder is not installed')
+  const out = { writes: state.writes, inputs: state.inputs }
+  state.writes = []
+  state.inputs = []
+  return out
 }
 
 /**
@@ -737,6 +792,16 @@ export function collectTexts(win, scope, exceptions) {
     if (after?.words) out.push(sample('::after', after.words, after.style, after.opacity))
   }
   return out
+}
+
+/**
+ * Ruling C106, a boxed mark: the width of each match of `selector` the page draws (not under display: none, as the
+ * browser's own checkVisibility says; every match where it is missing), to a tenth of a px, in document order.
+ * It is sent into the page on its own, so it reaches for no outer name.
+ */
+export function drawnOf(win, selector) {
+  return [...win.document.querySelectorAll(selector)].filter((el) => typeof el.checkVisibility !== 'function' || el.checkVisibility())
+    .map((el) => Math.round(el.getBoundingClientRect().width * 10) / 10)
 }
 
 /**

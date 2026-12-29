@@ -29,10 +29,16 @@ const FAMILY_NAMES = Object.keys(FAMILIES)
 const AGENTS = ['claude-code', 'copilot', 'opencode']
 const FLAG_KINDS = ['question', 'done', 'note']
 const ROW_STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
-const ACTION_OWNERS = ['decision', 'approval']
-const STEP_DOS = ['press', 'hover', 'scroll', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'readback', 'seed']
-// what a readback step reads: the strip in pull request 1 (readback.mjs)
-const READBACK_MODES = ['strip']
+const ACTION_OWNERS = ['decision', 'approval', 'task']
+const STEP_DOS = ['press', 'hover', 'scroll', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'readback', 'seed', 'writes', 'fit']
+// what a readback step reads: the strip in pull request 1, the timeline's pills and rails and the Agents figures in
+// pull request 2 (readback.mjs)
+const READBACK_MODES = ['strip', 'pills', 'rails', 'figures']
+// `past`: how long ago a closed span ended (30 days, the longest range a tile shows) and how long it ran, in minutes
+const PAST_AGO_MAX = 43_200
+const PAST_MINUTES_MAX = 600
+// `back` (ruling C106): how far back it moves what a seed made, inside the timeline's 30 minutes
+const BACK_MAX = 29
 // the MCP status tool takes at most 32 helpers (src/mcp.ts)
 const MAX_CHILDREN = 32
 
@@ -141,10 +147,13 @@ function seedProblems(op, state) {
         break
       }
       if (status === 'blocked') {
-        if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
+        if (op.action_owner !== undefined && !ACTION_OWNERS.includes(op.action_owner)) out.push('row action_owner must be decision, approval or task')
+        if (op.action_owner === 'task') {
+          // the store refuses options on a task (src/inbox-tools.ts requireActionShape)
+          if (op.options !== undefined) out.push('a task row takes no options')
+        } else if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
           out.push('row needs 2 to 4 options')
         }
-        if (op.action_owner !== undefined && !ACTION_OWNERS.includes(op.action_owner)) out.push('row action_owner must be decision or approval')
       } else {
         if (op.options !== undefined) out.push('row options are only for a blocked row')
         if (op.action_owner !== undefined) out.push('row action_owner is only for a blocked row')
@@ -175,6 +184,7 @@ function seedProblems(op, state) {
     case 'reply':
       needText('ref', 'text')
       if (isText(op.ref) && !state.refs.has(op.ref)) out.push(`reply needs a flag with ref "${op.ref}" before it`)
+      else if (isText(op.ref)) state.replied.add(op.ref)
       break
     case 'age':
       needText('session')
@@ -182,6 +192,51 @@ function seedProblems(op, state) {
       if (op.silent !== undefined && typeof op.silent !== 'boolean') out.push('age silent must be true or false')
       needSession()
       break
+    // release 5, P1: a closed span in the past, written by SQL; its session is not a seeded one
+    case 'past':
+      needText('session', 'project', 'doing')
+      if (!isWhole(op.ago, 1) || op.ago > PAST_AGO_MAX) out.push(`past ago must be 1 to ${PAST_AGO_MAX}`)
+      if (!isWhole(op.minutes, 1) || op.minutes > PAST_MINUTES_MAX) out.push(`past minutes must be 1 to ${PAST_MINUTES_MAX}`)
+      if (op.agent !== undefined && !AGENTS.includes(op.agent)) out.push(`past agent must be ${AGENTS.join(' or ')}`)
+      if (isText(op.session) && state.sessions.has(op.session)) out.push(`past session "${op.session}" is a seeded session`)
+      break
+    // release 5, P1: a message to a seeded session, through the viewer's route
+    case 'message':
+      needText('session', 'text')
+      needSession()
+      if (isText(op.session) && isText(op.text)) state.messages.add(`${op.session}\u0000${op.text}`)
+      break
+    // ruling C106: one seeded ask (and its answer), done note, message or blocked row's ask moved back by SQL
+    case 'back': {
+      if (['ref', 'message', 'label'].filter((key) => op[key] !== undefined).length !== 1) {
+        out.push('back moves one thing: give ref, message or label')
+        break
+      }
+      if (!isWhole(op.minutes, 1) || op.minutes > BACK_MAX) out.push(`back minutes must be 1 to ${BACK_MAX}`)
+      if (op.answered !== undefined && op.ref === undefined) out.push('back answered is only for an ask')
+      if (op.ref !== undefined) {
+        needText('ref')
+        if (isText(op.ref) && !state.refs.has(op.ref)) out.push(`back needs a flag with ref "${op.ref}" before it`)
+        else if (op.answered !== undefined) {
+          if (!state.replied.has(op.ref)) out.push(`back answered needs a reply to "${op.ref}" before it`)
+          else if (!isWhole(op.answered, 1) || (isWhole(op.minutes, 1) && op.answered >= op.minutes)) {
+            out.push(`back answered must be 1 to ${isWhole(op.minutes, 2) ? op.minutes - 1 : 'less than minutes'}, after the ask`)
+          }
+        }
+      } else if (op.message !== undefined) {
+        needText('session', 'message')
+        needSession()
+        if (isText(op.session) && isText(op.message) && !state.messages.has(`${op.session}\u0000${op.message}`)) {
+          out.push(`back needs a message "${op.message}" to ${op.session} before it`)
+        }
+      } else {
+        needText('session', 'board', 'label')
+        needSession()
+        const board = isText(op.session) && isText(op.board) ? boardOf(state, op.session, op.board) : null
+        if (isText(op.board) && isText(op.label) && !board?.labels.has(op.label)) out.push(`back needs a row "${op.label}" on ${op.board} before it`)
+      }
+      break
+    }
     case 'close':
       needText('project')
       if (isText(op.project)) {
@@ -262,6 +317,14 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
         // the run reads no pairs while the pointer stands on a hovered element, so the check would measure nothing
         else if (runsIn.some((v) => state.hovered.has(v))) bad('cvd needs the pointer at rest; press something after the hover first')
       }
+      // ruling C106: marks every match of which must be measured, so a mark with no box is a problem, not a skip
+      if (step.boxed !== undefined) {
+        const own = (m) => isText(m) && state.marks.includes(m) && !/::(?:before|after)\s*$/i.test(m)
+        if (!Array.isArray(step.boxed) || step.boxed.length === 0 || !step.boxed.every(own)) {
+          bad('measure boxed must list the case\'s own marks, with no ::before or ::after')
+        } else if (!Array.isArray(step.checks) || !step.checks.includes('contrast')) bad('measure boxed needs contrast, under which the marks are read')
+        else if (runsIn.some((v) => state.hovered.has(v))) bad('boxed needs the pointer at rest; press something after the hover first')
+      }
       break
     case 'see':
       needSelector()
@@ -272,9 +335,16 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
       needSelector()
       if (!isWhole(step.equals, 0)) bad('count needs a whole number in equals')
       break
-    // the selector is optional (the strip's slot by default), so this does not call needSelector
+    case 'writes':
+      if (!isWhole(step.equals, 0)) bad('writes needs a whole number in equals')
+      break
+    case 'fit':
+      // it changes the window's size, so the boxes a still step holds would move under it
+      if (at.includes(', during ')) bad('fit cannot run inside a still step: it changes the window')
+      break
+    // the selector is optional (each mode has its own, readback.mjs), so this does not call needSelector
     case 'readback':
-      if (!READBACK_MODES.includes(step.mode)) bad(`readback mode must be ${READBACK_MODES.join(' or ')}`)
+      if (!READBACK_MODES.includes(step.mode)) bad(`readback mode must be ${READBACK_MODES.slice(0, -1).join(', ')} or ${READBACK_MODES.at(-1)}`)
       if (step.selector !== undefined && !isText(step.selector)) bad('readback selector must be text')
       break
     case 'still': {
@@ -432,7 +502,12 @@ export function validateCase(json) {
   }
 
   // `pairs` is whether the case lists pairs, which a cvd check needs; `hovered` the views where a hover left the pointer
-  const state = { sessions: new Map(), boards: new Map(), refs: new Set(), closed: new Set(), mesh: false, checked: [], pairs: Array.isArray(json.pairs) && json.pairs.length > 0, hovered: new Set() }
+  const state = {
+    sessions: new Map(), boards: new Map(), refs: new Set(), replied: new Set(), messages: new Set(), closed: new Set(), mesh: false, checked: [],
+    pairs: Array.isArray(json.pairs) && json.pairs.length > 0, hovered: new Set(),
+    // the case's own marks, which a measure step may name as boxed (ruling C106)
+    marks: Array.isArray(json.marks) ? json.marks.filter(isText) : [],
+  }
   if (!Array.isArray(json.seed)) out.push('seed: expected a list')
   else json.seed.forEach((op, i) => out.push(...seedProblems(op, state).map((m) => `seed ${i + 1}: ${m}`)))
   if (!Array.isArray(json.steps) || json.steps.length === 0) out.push('steps: at least one step is required')

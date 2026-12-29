@@ -8,8 +8,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered,
-  offMeaning, paletteOf, pressResult,
+  aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, drawnOf, installRecorder, isHovered,
+  offMeaning, paletteOf, pressResult, takeWrites,
 } from '../scripts/look-proof/measure.mjs'
 import type { ClipSample, ColourSample } from '../scripts/look-proof/measure.mjs'
 
@@ -54,6 +54,7 @@ const mark = (w: unknown, selector: string) => arm(w, selector).marked as boolea
 const aimHere = send(aimHover)
 const hovered = send(isHovered)
 const result = send(pressResult)
+const take = send(takeWrites)
 const texts = send(collectTexts)
 const controls = send(collectControls)
 const clips = send(collectClips)
@@ -61,7 +62,12 @@ const marks = send(collectMarks)
 const colours = send(collectColours)
 const boxes = send(boxesOf)
 
-type Recorder = { polls: number; press: { clicks: Array<{ trusted: boolean }> } | null }
+type Recorder = {
+  polls: number
+  press: { clicks: Array<{ trusted: boolean }> } | null
+  writes: Array<{ method: string; path: string; at: number; keepalive: boolean }>
+  inputs: Array<{ at: number; control: string }>
+}
 const recorder = () => (window as unknown as { __lookProof: Recorder }).__lookProof
 
 function click(el: Element) {
@@ -77,9 +83,66 @@ afterEach(() => {
 })
 
 describe('installRecorder', () => {
-  it('starts with no polls and no press', () => {
+  it('starts with no polls, no press, no writes and no hold starts', () => {
     install(window)
-    expect(recorder()).toEqual({ polls: 0, press: null })
+    expect(recorder()).toEqual({ polls: 0, press: null, writes: [], inputs: [] })
+  })
+
+  it('records each write the page sends, by method and path, and passes every call through unchanged', async () => {
+    const stub = vi.fn(async (..._args: unknown[]) => ({ ok: true }))
+    window.fetch = stub as unknown as typeof window.fetch
+    vi.spyOn(window.performance, 'now').mockReturnValue(1_000)
+    install(window)
+    const init = { method: 'post', keepalive: true, body: '{}' }
+    await window.fetch('/api/items/k1/resolve?x', init as RequestInit)
+    // a Request stands in as an object with url and method, as the recorder reads it
+    const requestObject = { url: 'http://127.0.0.1:4401/api/boards/rows#r', method: 'PATCH', keepalive: false }
+    const urlObject = new URL('http://127.0.0.1:4401/api/all/items')
+    await window.fetch(requestObject as unknown as Request)
+    await window.fetch('/api/items', { method: 'GET' })
+    await window.fetch('/api/x', { method: 'HEAD', keepalive: true })
+    await window.fetch(urlObject)
+    expect(recorder().writes).toEqual([
+      { method: 'POST', path: '/api/items/k1/resolve', at: 1_000, keepalive: true },
+      { method: 'PATCH', path: '/api/boards/rows', at: 1_000, keepalive: false },
+    ])
+    expect(recorder().polls).toBe(2)
+    expect(stub).toHaveBeenCalledTimes(5)
+    // every call, not only the first: a Request reaches the real fetch as that same object (not its bare url),
+    // and each later call keeps its own init
+    expect(stub.mock.calls[0]).toEqual(['/api/items/k1/resolve?x', init])
+    expect(stub.mock.calls[0]![1]).toBe(init)
+    expect(stub.mock.calls[1]).toHaveLength(1)
+    expect(stub.mock.calls[1]![0]).toBe(requestObject)
+    expect(stub.mock.calls[2]).toEqual(['/api/items', { method: 'GET' }])
+    expect(stub.mock.calls[3]).toEqual(['/api/x', { method: 'HEAD', keepalive: true }])
+    expect(stub.mock.calls[4]).toHaveLength(1)
+    expect(stub.mock.calls[4]![0]).toBe(urlObject)
+  })
+
+  it('takes no hold start from a click a script makes, even on a press control', () => {
+    document.body.innerHTML = '<button id="pin" data-press-control="pin">Pin</button>'
+    install(window)
+    click(document.getElementById('pin') as Element)
+    expect(recorder().inputs).toEqual([])
+  })
+
+  it('takeWrites hands over the writes and the hold starts, and starts both again', async () => {
+    window.fetch = vi.fn(async () => ({ ok: true })) as unknown as typeof window.fetch
+    vi.spyOn(window.performance, 'now').mockReturnValue(2_500)
+    install(window)
+    recorder().inputs.push({ at: 1_000, control: 'pin' })
+    await window.fetch('/api/items/k1/pin', { method: 'POST' })
+    expect(take(window)).toEqual({
+      writes: [{ method: 'POST', path: '/api/items/k1/pin', at: 2_500, keepalive: false }],
+      inputs: [{ at: 1_000, control: 'pin' }],
+    })
+    expect(take(window)).toEqual({ writes: [], inputs: [] })
+  })
+
+  it('takeWrites throws when the recorder is not installed', () => {
+    delete (window as unknown as { __lookProof?: unknown }).__lookProof
+    expect(() => take(window)).toThrow('look-proof recorder is not installed')
   })
 
   it('counts /api/items and /api/all/items reads only', async () => {
@@ -1356,5 +1419,43 @@ describe('::before and ::after', () => {
     expect(after(samples).length).toBeGreaterThan(0)
     for (const s of after(samples)) expect(s.allowedBy).toEqual(['#k::after', 'main'])
     for (const s of samples.filter((x) => x.path.endsWith('button#k'))) expect(s.allowedBy).toEqual(['main'])
+  })
+})
+
+describe('drawnOf, the finder half of a measure step\'s boxed option', () => {
+  const drawn = send(drawnOf)
+  const proto = Element.prototype as unknown as { checkVisibility?: () => boolean }
+  const widthById: Record<string, number> = { a: 180.04, b: 0, c: 320.26, h: 75 }
+
+  beforeEach(() => {
+    document.body.innerHTML = '<main><i class="tl-rail" id="a"></i><i class="tl-rail" id="b"></i><i class="tl-rail" id="c"></i>'
+      + '<i class="tl-mark" id="h"></i></main>'
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const width = widthById[this.id] ?? 0
+      return { left: 0, top: 0, width, height: 7, x: 0, y: 0, right: width, bottom: 7, toJSON: () => ({}) } as DOMRect
+    })
+  })
+  afterEach(() => {
+    delete proto.checkVisibility
+  })
+
+  it('gives one width for each match of the selector, to a tenth of a px, in document order', () => {
+    expect(drawn(window, '.tl-rail')).toEqual([180, 0, 320.3])
+    expect(drawn(window, '.tl-mark')).toEqual([75])
+  })
+
+  it('leaves out a match whose checkVisibility() is false, and keeps the others', () => {
+    const hidden = document.getElementById('b')
+    proto.checkVisibility = function (this: Element) { return this !== hidden }
+    expect(drawn(window, '.tl-rail')).toEqual([180, 320.3])
+  })
+
+  it('counts every match where checkVisibility is missing, as in jsdom', () => {
+    expect(proto.checkVisibility).toBeUndefined()
+    expect(drawn(window, '.tl-rail')).toHaveLength(3)
+  })
+
+  it('gives none for a selector with no match', () => {
+    expect(drawn(window, '.tl-nothing')).toEqual([])
   })
 })

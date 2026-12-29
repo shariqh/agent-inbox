@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Case, Step } from '../scripts/look-proof/cases.mjs'
 import type { StepResult } from '../scripts/look-proof/proof.mjs'
-import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
+import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readbacksOf, readmeCounts, statesOf } from './look-proof-findings.js'
 
 const step = (s: Record<string, unknown>) => s as unknown as Step
 const caseOf = (seed: Case['seed'], steps: Step[] = []): Case => ({ name: 'x', about: 'x', seed, steps })
@@ -124,6 +124,29 @@ describe('pressesOf', () => {
     ]
     expect(pressesOf(results)).toEqual({ presses: 3, rebuilt: 2 })
     expect(pressesOf([])).toEqual({ presses: 0, rebuilt: 0 })
+  })
+})
+
+describe('readbacksOf', () => {
+  it('says each readback step in order: its mode, what it read under which selector, and each rail\'s length', () => {
+    const results = [
+      result({ index: 1, do: 'readback', mode: 'pills', selector: '#agentsTimeline', items: 4 }),
+      result({ index: 2, do: 'see' }),
+      result({
+        index: 3, do: 'readback', mode: 'rails', selector: '#agentsTimeline', items: 2,
+        rails: [{ ask: 'item:7', px: 331.6, minutes: 9.1 }, { ask: 'row:2', px: 587.3, minutes: 16.1 }],
+      }),
+      result({ index: 4, do: 'still', during: [result({ index: 1, do: 'readback', mode: 'strip', selector: '#agentSlot', items: 3 })] }),
+      result({ index: 5, do: 'readback', mode: 'rails', selector: '#dashFocus .sp-lane', items: 0, rails: [] }),
+    ]
+    expect(readbacksOf(results)).toBe(
+      'pills 4 in #agentsTimeline; rails 2 in #agentsTimeline (item:7 331.6 px 9.1 min, row:2 587.3 px 16.1 min); ' +
+      'strip 3 in #agentSlot; rails 0 in #dashFocus .sp-lane',
+    )
+  })
+
+  it('is empty when no step read anything back', () => {
+    expect(readbacksOf([result({ index: 1, do: 'press' })])).toBe('')
   })
 })
 

@@ -35,9 +35,9 @@ import {
   portIsFree, releasePorts, reportToStderr, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
-  USED_METHODS, aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts,
+  USED_METHODS, aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, drawnOf,
   contrastFailures, cvdColour, installRecorder, isHovered, markFailures, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
-  pressResult,
+  pressResult, takeWrites, timeWrites, writesProblems, fitProblems,
 } from './measure.mjs'
 import { readback } from './readback.mjs'
 import { createSeeder } from './seed.mjs'
@@ -63,6 +63,8 @@ const POLL_STEP_MS = 100
 const AFTER_PRESS_MS = 150
 // how long a wheel's scroll may take to settle before the step reads where it ended
 const SCROLL_SETTLE_MS = 1_000
+// the hub strip the app draws above a remote page (electron/hub-view.cjs HUB_STRIP_HEIGHT); the tool gives the page the whole window
+export const HUB_INSET = 36
 const ITEMS_TIMEOUT_MS = 10_000
 // how long studio's remote entry may take to answer through the proxy once its viewer is ready
 const HUB_READY_MS = 10_000
@@ -443,6 +445,10 @@ const textOf = (win, selector) => {
   return String(el.innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 const countOf = (win, selector) => win.document.querySelectorAll(selector).length
+const pageFit = (win) => {
+  const el = win.document.scrollingElement ?? win.document.documentElement
+  return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
+}
 // The scroller of the first match of `selector`: the element or its nearest ancestor below body whose computed
 // overflow-y is auto or scroll and that has more to scroll, else the page. It marks the scroller (clearing older
 // marks; the page is marked on its scrolling element), names it as pathOf names a control, or `document`, and aims
@@ -670,6 +676,22 @@ export const STEPS = {
     // marks and pairs are read at rest (P6): after a hover the pointer is still on its element, which may restyle a mark
     const atRest = ctx.hovering === null
     const pairProblems = []
+    // ruling C106: each boxed mark's matches, how many of them were measured and their widths
+    const boxProblems = []
+    let boxed
+    if (step.boxed?.length && checks.includes('contrast')) {
+      if (!atRest) boxProblems.push(`boxed marks were not read: the pointer is on ${ctx.hovering}`)
+      else {
+        boxed = []
+        for (const selector of step.boxed) {
+          const widths = await page.evaluate(drawnOf, selector)
+          const found = widths.length
+          const measured = (await page.evaluate(collectMarks, [selector])).length
+          boxed.push({ selector, found, measured, widths })
+          if (measured < found) boxProblems.push(`mark ${selector}: ${measured} of ${found} measured; a mark with no box is not measured`)
+        }
+      }
+    }
     if (checks.includes('contrast')) {
       const text = contrastFailures(texts)
       failures.contrast = text.failures
@@ -721,7 +743,7 @@ export const STEPS = {
       for (const f of failures.cvd) problems.push(`cvd ${f.a} and ${f.b} ${f.distance} ${f.vision}, under ${f.target}`)
     }
     // the step's own problems come first, then one per failure: contrast, marks, colours, cvd, overlap, clip
-    problems.unshift(...emptyMeasure(empty), ...pairProblems)
+    problems.unshift(...boxProblems, ...emptyMeasure(empty), ...pairProblems)
     if (checks.includes('overlap')) {
       failures.overlap = overlappingPairs(controls)
       for (const p of failures.overlap) problems.push(`${p.a} overlaps ${p.b} by ${round(p.width)} x ${round(p.height)} px`)
@@ -730,7 +752,7 @@ export const STEPS = {
       failures.clip = clippedText(clips)
       for (const c of failures.clip) problems.push(`${c.path} is clipped (${c.axes.join(' and ')})`)
     }
-    return { problems, scope, atRest, ...counts, failures, unmeasured }
+    return { problems, scope, atRest, ...counts, ...(boxed ? { boxed } : {}), failures, unmeasured }
   },
   async still(step, ctx) {
     const { page } = ctx
@@ -774,10 +796,35 @@ export const STEPS = {
     const count = await ctx.page.evaluate(countOf, selector)
     return { problems: count === step.equals ? [] : [`${count} match ${selector}, not ${step.equals}`], selector, count }
   },
+  async writes(step, ctx) {
+    // hands over what the page sent since the last writes step, and starts the record again
+    const { writes, inputs } = await ctx.page.evaluate(takeWrites)
+    const timed = timeWrites(writes, inputs)
+    return { problems: writesProblems(timed, step.equals), count: timed.length, inputs: inputs.length, writes: timed }
+  },
+  async fit(_step, ctx) {
+    const { page, combo } = ctx
+    const inset = combo.view === 'this-mac' ? 0 : HUB_INSET
+    const read = async () => {
+      const r = await page.evaluate(pageFit)
+      return { problems: fitProblems({ ...r, inset }), ...r, inset }
+    }
+    if (inset === 0) return read()
+    // the app shows a remote page under its hub strip: the window is that much shorter, then given back whatever the read does
+    await page.size(combo.width, combo.height - inset)
+    try {
+      await page.evaluate(twoFrames)
+      return await read()
+    } finally {
+      await page.size(combo.width, combo.height)
+      await page.evaluate(twoFrames)
+    }
+  },
   // the strip's items, count and "+N working" against the page's own routes (release 5, P2); a problem is not a
   // finding, so otherProblems reports it
   async readback(step, ctx) {
-    return readback(ctx.page, step.mode, fill(step.selector ?? '#agentSlot', ctx.refs))
+    // each mode has its own default selector (readback.mjs)
+    return readback(ctx.page, step.mode, step.selector === undefined ? undefined : fill(step.selector, ctx.refs))
   },
   async seed(step, ctx) {
     const { do: _do, views: _views, sizes: _sizes, ...op } = step

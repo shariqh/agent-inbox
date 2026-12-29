@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// Release 5 (F-D): the Agents tiles and panel, painted from the input, patched in place.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { installAgentFigures } from '../../public/agent-figures.js'
 import { readTimelineBody } from '../../public/dash-tokens.js'

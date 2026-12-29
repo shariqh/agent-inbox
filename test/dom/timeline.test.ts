@@ -155,7 +155,28 @@ describe('paintTimeline on Agents (release 5)', () => {
     expect([seen, writes]).toEqual([[], []])
     paintTimeline(host, model({ nowMs: nowMs + 60_000, cards: [a], rows: [a.row], items: [ask, done], spans }), deps)
     expect([host.querySelector('.tl-rail'), host.querySelector('.tl-mark[data-mark="done"]'), host.querySelector('.tl-pill')]).toEqual([rail, mark, pill])
-    expect([...host.querySelector('.tl-track')!.children]).toEqual([pill, rail, mark])
+    expect([...host.querySelector('.tl-track')!.children]).toEqual([pill, rail])
+    expect([...host.querySelector('.tl-row')!.children].slice(1)).toEqual([host.querySelector('.tl-track'), mark, host.querySelector('.tl-wait')])
+  })
+
+  it('draws a mark in its row beside the track, so a mark on the now line never widens the track (C106 item 3)', () => {
+    const done = { id: 'd1', kind: 'done', title: 'Beds dug', session: 'g1', agent: 'claude-code', created_at: iso('15:00'), handoff: null, status: 'open' }
+    paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [done], spans: [sp('g1', '14:40', '14:59')] }), deps)
+    const mark = host.querySelector<HTMLElement>('.tl-mark[data-mark="done"]')!
+    expect([mark.parentElement, mark.style.left, host.querySelector('.tl-track .tl-mark')]).toEqual([host.querySelector('.tl-row'), '100%', null])
+  })
+
+  it("cuts a pill's label before a mark drawn on it, so a hand-over's tick never covers its words", () => {
+    const g = cardOf('g1', { row: rowOf('g1', { doing: 'Sharpening every chisel and plane' }) })
+    const done = { id: 'd1', kind: 'done', title: 'Chisels done', session: 'g1', agent: 'claude-code', created_at: iso('14:40'), handoff: null, status: 'open' }
+    const span = { ...sp('g1', '14:30', '14:59'), doing: 'Sharpening every chisel and plane' }
+    paintTimeline(host, model({ cards: [g], rows: [g.row], items: [done], spans: [span] }), deps)
+    expect(host.querySelector('.tl-mark[data-mark="done"]')).not.toBeNull()
+    // the tick's centre is 200 px into the 600 px track: 196 px for the label, 176 inside the pill's padding
+    expect(host.querySelector('.tl-label')!.textContent).toBe('Sharpening every chisel…')
+    width = 1200
+    for (const cb of resized) cb()
+    expect(host.querySelector('.tl-label')!.textContent).toBe('Sharpening every chisel and plane')
   })
 
   it('removes a lane that left and keeps the one that stayed', () => {
@@ -271,19 +292,42 @@ describe('the parts the width decides, and the rest of the hover (release 5, L-C
     expect([host.querySelector('.tl-live'), live.style.paddingLeft]).toEqual([live, '0%'])
   })
 
-  it("gives an answer its words only while the gap leaves 22 px to spare", () => {
+  it("gives an answer in the gap its words beside its line only while the gap leaves 22 px to spare", () => {
     const answered = { id: 'q2', kind: 'question', title: 'Water the pears?', session: 'g1', agent: 'claude-code', created_at: iso('14:35'), status: 'resolved', reply: 'Yes', replied_at: iso('14:45') }
-    paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [answered], spans: [sp('g1', '14:34', '14:59')] }), deps)
+    paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [answered], spans: [sp('g1', '14:30', '14:36', '14:36'), sp('g1', '14:50', '14:59')] }), deps)
     const mark = host.querySelector<HTMLElement>('.tl-mark[data-mark="answer"]')!
-    const words = mark.querySelector<HTMLElement>('.tl-mark-words')!
+    // proof finding A: the words are no child of the 1 px line, they follow it in the row and start where it starts
+    expect(mark.children).toHaveLength(0)
+    const words = mark.nextElementSibling as HTMLElement
+    expect([words.className, words.dataset.for, words.style.left]).toEqual(['tl-mark-words', `answer@${at('14:45')}`, '16.667%'])
     expect([mark.dataset.from, mark.dataset.at, mark.dataset.place, mark.style.left, words.hidden, words.textContent])
-      .toEqual([String(at('14:35')), String(at('14:45')), 'under', '16.667%', false, 'asked you · 10m'])
+      .toEqual([String(at('14:35')), String(at('14:45')), 'gap', '16.667%', false, 'asked you · 10m'])
     width = 300
     for (const cb of resized) cb()
     expect([words.hidden, words.textContent]).toEqual([false, 'asked you'])
     width = 270
     for (const cb of resized) cb()
     expect(words.hidden).toBe(true)
+  })
+
+  it('gives an answer under its pill no words, since the pill holds the place above its line (proof finding B)', () => {
+    const answered = { id: 'q2', kind: 'question', title: 'Water the pears?', session: 'g1', agent: 'claude-code', created_at: iso('14:35'), status: 'resolved', reply: 'Yes', replied_at: iso('14:45') }
+    paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [answered], spans: [sp('g1', '14:34', '14:59')] }), deps)
+    const mark = host.querySelector<HTMLElement>('.tl-mark[data-mark="answer"]')!
+    const words = mark.nextElementSibling as HTMLElement
+    expect([mark.dataset.place, words.className, words.hidden]).toEqual(['under', 'tl-mark-words', true])
+  })
+
+  it("opens the answer's card from its words too", () => {
+    const answered = { id: 'q2', kind: 'question', title: 'Water the pears?', session: 'g1', agent: 'claude-code', created_at: iso('14:35'), status: 'resolved', reply: 'Yes', replied_at: iso('14:45') }
+    paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [answered], spans: [sp('g1', '14:30', '14:36', '14:36'), sp('g1', '14:50', '14:59')] }), deps)
+    installTimelineHover(host, { avoid: () => 0, floor: () => 1000 })
+    const words = host.querySelector<HTMLElement>('.tl-mark-words')!
+    const event = new MouseEvent('pointerover', { bubbles: true })
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+    words.dispatchEvent(event)
+    const card = document.querySelector<HTMLElement>('.tl-hover')!
+    expect([card.hidden, card.querySelector('.tl-hover-kind')!.textContent, card.querySelector('.tl-hover-title')!.textContent]).toEqual([false, 'Answered', 'Water the pears?'])
   })
 
   it("shows a tail's own card and rings its pill", () => {

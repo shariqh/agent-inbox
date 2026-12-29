@@ -125,11 +125,27 @@ export function movedBoxes(
   tol?: number,
 ): Array<{ selector: string; before: Box | null; after: Box | null }>
 
+/** One write the page sent: a fetch whose method is not GET or HEAD, `at` the page clock when it was called. */
+export type WriteRecord = { method: string; path: string; at: number; keepalive: boolean }
+/** The start of a hold: a trusted click inside a control marked data-press-control, `at` the page clock. */
+export type HoldStart = { at: number; control: string }
+/** A write timed from the press that started its hold; `from` and `afterMs` are null when it had no press of its own. */
+export type TimedWrite = { method: string; path: string; keepalive: boolean; from: string | null; afterMs: number | null }
+
+/** Each write, timed from the press that started its hold: the k-th write from the k-th press; extra presses are dropped. */
+export function timeWrites(writes: readonly WriteRecord[], inputs: readonly HoldStart[]): TimedWrite[]
+/** One problem naming every write when the count is not `equals`, none when it is. */
+export function writesProblems(writes: readonly TimedWrite[], equals: number): string[]
+/** One problem saying by how much the page scrolls, none when it fits; `inset` is the hub strip taken from the window. */
+export function fitProblems(o: { scrollHeight: number; clientHeight: number; inset: number }): string[]
+
 // Page functions: the driver sends `(${fn})(window, ...args)`. The `win` argument is the page's window.
 type Win = Window & typeof globalThis
 type Exceptions = ReadonlyArray<string | { selector: string }>
 
 export function installRecorder(win: Win): void
+/** The writes and hold starts the recorder holds, emptied; throws `look-proof recorder is not installed` without it. */
+export function takeWrites(win: Win): { writes: WriteRecord[]; inputs: HoldStart[] }
 /**
  * Marks the first match, arms the recorder and aims at that match in one call;
  * `{ marked: false }` when nothing matches, and `aim` null for an empty box.
@@ -150,6 +166,8 @@ export function isHovered(win: Win, selector: string): boolean
 export function pressResult(win: Win): { clicks: number; landed: boolean; trusted: boolean; target: string | null; rebuilt?: true }
 /** Text of each element and of each `::before` and `::after` that draws words; a pseudo-element's path ends in its suffix. */
 export function collectTexts(win: Win, scope: string, exceptions?: Exceptions): TextSample[]
+/** The width of each match of `selector` the page draws (checkVisibility() not false), to a tenth of a px, in document order. */
+export function drawnOf(win: Win, selector: string): number[]
 /** A selector ending in `::before` or `::after` reads that pseudo-element of each element the part before it matches. */
 export function collectMarks(win: Win, selectors: readonly string[]): MarkSample[]
 /**

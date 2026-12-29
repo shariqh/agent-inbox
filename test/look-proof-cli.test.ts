@@ -12,7 +12,7 @@ import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.
 import { expandCase, loadCase } from '../scripts/look-proof/cases.mjs'
 import { armPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
 import {
-  STEPS, clipAndOverlap, confirmSeeded, emptyMeasure, emulateMedia, firstPaint, forcedTwin, hubVersion, outDirOf, pageReadyIn, pageSource, paletteReader,
+  HUB_INSET, STEPS, clipAndOverlap, confirmSeeded, emptyMeasure, emulateMedia, firstPaint, forcedTwin, hubVersion, outDirOf, pageReadyIn, pageSource, paletteReader,
   parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, surfacesCommand, unseenItems,
   type ComboResult,
 } from '../scripts/look-proof/proof.mjs'
@@ -607,6 +607,73 @@ describe('pressStep', () => {
   })
 })
 
+describe('STEPS writes and fit', () => {
+  const noHover = (page: unknown, combo?: unknown) => ({ page, combo, refs: {}, hovering: null }) as never
+
+  it('writes takes the record, times each write from its press, and passes the count it expects', async () => {
+    const f = fakePage({ takeWrites: () => ({
+      writes: [{ method: 'POST', path: '/api/items/k1/resolve', at: 6_200, keepalive: true }],
+      inputs: [{ at: 1_000, control: 'resolve' }],
+    }) })
+    expect(await STEPS.writes!({ do: 'writes', equals: 1 }, noHover(f.page))).toEqual({
+      problems: [], count: 1, inputs: 1,
+      writes: [{ method: 'POST', path: '/api/items/k1/resolve', keepalive: true, from: 'resolve', afterMs: 5_200 }],
+    })
+    expect(f.calls).toEqual(['takeWrites'])
+  })
+
+  it('writes names every write when the count is off', async () => {
+    const f = fakePage({ takeWrites: () => ({
+      writes: [{ method: 'POST', path: '/api/items/k1/resolve', at: 2, keepalive: true }, { method: 'POST', path: '/api/boards/rows/handled', at: 3, keepalive: true }],
+      inputs: [],
+    }) })
+    // inputs is the count of hold starts handed over, not the count of writes: here 2 writes and no hold start
+    expect(await STEPS.writes!({ do: 'writes', equals: 0 }, noHover(f.page))).toEqual({
+      problems: ['the page sent 2 writes, not 0: POST /api/items/k1/resolve, POST /api/boards/rows/handled'],
+      count: 2,
+      inputs: 0,
+      writes: [
+        { method: 'POST', path: '/api/items/k1/resolve', keepalive: true, from: null, afterMs: null },
+        { method: 'POST', path: '/api/boards/rows/handled', keepalive: true, from: null, afterMs: null },
+      ],
+    })
+  })
+
+  const fitIn = async (view: string, read: () => unknown) => {
+    const f = fakePage({ pageFit: read, twoFrames: () => true })
+    const run = STEPS.fit!({ do: 'fit' }, noHover(f.page, { view, width: 1000, height: 700 }))
+    return { run, f }
+  }
+
+  it('fit reads the page at its window in this-mac, and changes no size', async () => {
+    const { run, f } = await fitIn('this-mac', () => ({ scrollHeight: 700, clientHeight: 700 }))
+    expect(await run).toEqual({ problems: [], scrollHeight: 700, clientHeight: 700, inset: 0 })
+    expect(f.sizes).toEqual([])
+    expect(f.calls).toEqual(['pageFit'])
+  })
+
+  it('fit makes the window shorter by the hub strip in a remote view, and gives it back', async () => {
+    const { run, f } = await fitIn('other-mac', () => ({ scrollHeight: 680, clientHeight: 664 }))
+    expect(await run).toEqual({
+      problems: ['the page scrolls by 16 px: 680 px of content in 664 px, the window less the 36 px hub strip'],
+      scrollHeight: 680, clientHeight: 664, inset: 36,
+    })
+    expect(f.sizes).toEqual([[1000, 664], [1000, 700]])
+    expect(f.calls).toEqual(['twoFrames', 'pageFit', 'twoFrames'])
+  })
+
+  it('fit gives the window back when its read throws', async () => {
+    const { run, f } = await fitIn('guest', () => { throw new Error('Runtime.evaluate: the document went away') })
+    await expect(run).rejects.toThrow('the document went away')
+    expect(f.sizes).toEqual([[1000, 664], [1000, 700]])
+  })
+
+  it('HUB_INSET is the hub strip the app draws above a remote page', () => {
+    expect(HUB_INSET).toBe(36)
+    expect(readFileSync(join(REPO, 'electron', 'hub-view.cjs'), 'utf8')).toContain(`const HUB_STRIP_HEIGHT = ${HUB_INSET}`)
+  })
+})
+
 /** A page whose page functions answer by name: `calls` lists each one asked, and the real input is recorded. */
 function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
   const calls: string[] = []
@@ -614,6 +681,7 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
   const mice: Array<[number, number]> = []
   // a wheel is input, not a page function: it goes to `wheels`, never to `calls`
   const wheels: Array<[number, number, number]> = []
+  const sizes: Array<[number, number]> = []
   const page = {
     evaluate: async (fn: { name: string }, ...args: unknown[]) => {
       calls.push(fn.name)
@@ -622,10 +690,11 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
     hover: async (x: number, y: number) => { hovers.push([x, y]) },
     mouse: async (x: number, y: number) => { mice.push([x, y]) },
     wheel: async (x: number, y: number, dy: number) => { wheels.push([x, y, dy]) },
+    size: async (w: number, h: number) => { sizes.push([w, h]) },
     picture: async () => {},
     vision: async () => {},
   } as unknown as Page
-  return { page, calls, hovers, mice, wheels }
+  return { page, calls, hovers, mice, wheels, sizes }
 }
 
 // what pollsIn answers on each ask: a count, or 'gone' for the old document going away under the ask
@@ -788,6 +857,33 @@ describe('STEPS', () => {
     expect('pairs' in r).toBe(false)
     expect((r.failures as { contrast: unknown[] }).contrast).toHaveLength(1)
     expect(r.problems).toEqual(['contrast 3.86 to 1 for "Plan" at main > p'])
+  })
+
+  it('STEPS.measure names a boxed mark that has no box, first, and gives each boxed mark\'s count and widths (C106)', async () => {
+    const { page } = fakePage({
+      countOf: () => 1,
+      collectControls: () => [],
+      collectClips: () => [],
+      collectTexts: () => [planText],
+      collectMarks: (selectors: unknown) => {
+        const list = selectors as string[]
+        if (list.length === 1 && list[0] === '.tl-rail') return [...markAt('#EB84BB'), ...markAt('#EB84BB')]
+        if (list.length === 1 && list[0] === '.tl-mark') return markAt('#EEEEEE')
+        return [...markAt('#EB84BB'), ...markAt('#EB84BB'), ...markAt('#EEEEEE')]
+      },
+      // the drawn matches' widths: three rails, one with no width, and one answer line
+      drawnOf: (selector: unknown) => (selector === '.tl-rail' ? [180, 0, 320] : [60]),
+    })
+    const ctx = { page, refs: {}, hovering: null, combo: { theme: 'dark', case: { marks: ['.tl-rail', '.tl-mark'] } } }
+    const r = await STEPS.measure!({ do: 'measure', scope: 'main', checks: ['contrast'], boxed: ['.tl-rail', '.tl-mark'] } as never, ctx as never)
+    expect(r.problems).toEqual(['mark .tl-rail: 2 of 3 measured; a mark with no box is not measured', 'contrast 3.86 to 1 for "Plan" at main > p'])
+    expect(r.boxed).toEqual([
+      { selector: '.tl-rail', found: 3, measured: 2, widths: [180, 0, 320] },
+      { selector: '.tl-mark', found: 1, measured: 1, widths: [60] },
+    ])
+    // a boxed mark read with the pointer on the page is a problem, not a silent skip
+    const moved = await STEPS.measure!({ do: 'measure', scope: 'main', checks: ['contrast'], boxed: ['.tl-rail'] } as never, { ...ctx, hovering: '#h' } as never)
+    expect(moved.problems[0]).toBe('boxed marks were not read: the pointer is on #h')
   })
 
   it('STEPS.picture resets the vision even when the capture fails', async () => {

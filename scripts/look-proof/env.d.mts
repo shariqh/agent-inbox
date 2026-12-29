@@ -1,7 +1,7 @@
 export type Mac = 'laptop' | 'studio'
 
 export const PORT_RANGE: Readonly<{ from: 4400; to: 4499 }>
-export const FORBIDDEN_PORTS: readonly [4319, 4392]
+export const FORBIDDEN_PORTS: readonly [4319, 4392, 4420, 4421]
 export const TSX: string
 
 export class UnsafeRunError extends Error {

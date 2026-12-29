@@ -464,6 +464,16 @@ describe('buildTimeline: lanes, rails, marks and words (release 5)', () => {
     expect(buildTimeline(input({ cards: [g1], rows: [g1.row], spans: [] })).all).toBe(false)
   })
 
+  it("names a lane's Mac on its card as the lane does in All, and by its row's machine otherwise", () => {
+    const g1 = cardOf('g1', { row: rowOf('g1', { machine: 'laptop' }) })
+    const base = { cards: [g1], rows: [g1.row], spans: [cc('g1', '14:40', '14:59')] }
+    const place = (m: ReturnType<typeof buildTimeline>) => hoverCard({ kind: 'pill', key: m.lanes[0]!.pills[0]!.key }, m.lanes[0]!, { nowMs, macLabel: 'This Mac' })!.place
+    expect(place(buildTimeline(input({ ...base, all: true, macName: () => 'studio' })))).toBe('garden · main · studio')
+    expect(place(buildTimeline(input(base)))).toBe('garden · main · laptop')
+    const bare = cardOf('g1', { row: rowOf('g1') })
+    expect(place(buildTimeline(input({ ...base, cards: [bare], rows: [bare.row] })))).toBe('garden · main · This Mac')
+  })
+
   it('keys the model by its records and the minute only (L11)', () => {
     const g1 = cardOf('g1')
     const base = { cards: [g1], rows: [g1.row], spans: [cc('g1', '14:12', '14:58')] }

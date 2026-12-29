@@ -3684,12 +3684,14 @@ function timelineInput(view, cards) {
 }
 
 const timelineDeps = { slotOf: (project) => pcolor(project).slot, toolShape }
+// the hover card's Mac for a lane whose row names none: this Mac's page says This Mac, another Mac's page that Mac
+const timelineMacLabel = () => (hubMode.local() ? 'This Mac' : hubMode.name())
 
 function paintAgentsTimeline() {
   const host = document.getElementById('agentsTimeline')
   if (!host) return
   const model = buildTimeline(timelineInput('agents', agentsHome.cards()))
-  paintTimeline(host, model, { ...timelineDeps, guest: Boolean(guestHub()), macLabel: 'This Mac' })
+  paintTimeline(host, model, { ...timelineDeps, guest: Boolean(guestHub()), macLabel: timelineMacLabel() })
   timelineOrder = model.lanes.map((lane) => lane.key)
   if (!hoverReady) {
     installTimelineHover(host, timelineHoverDeps(host))
@@ -3714,7 +3716,7 @@ function paintSessionLane(aside, card) {
   if (!host) return
   setHidden(host, !card)
   if (!card) return
-  paintTimeline(host, buildTimeline(timelineInput('session', [card])), { ...timelineDeps, guest: Boolean(guestHub()), macLabel: 'This Mac' })
+  paintTimeline(host, buildTimeline(timelineInput('session', [card])), { ...timelineDeps, guest: Boolean(guestHub()), macLabel: timelineMacLabel() })
   installTimelineHover(host, timelineHoverDeps(host))
 }
 

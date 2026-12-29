@@ -516,7 +516,8 @@ const claimGap = (gap) => {
 export function hoverCard(target, lane, { nowMs, guest = false, macLabel = 'This Mac' }) {
   const t = clockTime
   const d = formatDuration
-  const place = `${whoOf(lane.project, lane.branch)} · ${lane.machine ?? lane.mac ?? macLabel}`
+  // in All the lane's own Mac name ("studio") first, as the lane's name says it; else the row's machine, else the page's Mac
+  const place = `${whoOf(lane.project, lane.branch)} · ${lane.mac ?? lane.machine ?? macLabel}`
   const key = target?.key
   if (target?.kind === 'pill' || target?.kind === 'tail') {
     const pill = lane.pills.find((p) => p.key === key)

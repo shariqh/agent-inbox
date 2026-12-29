@@ -1212,8 +1212,9 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   has none, so a `done` flag with its own next step is a handoff; a `done` flag with an `outcome` is
   resolved with it by its agent, so it has landed and Just landed lists it), `row` (a plan row: `status` is `done`,
   `partial`, `missing`, `tracked`, `na` or `blocked`, which is the default; `waits_on` lists labels
-  of earlier rows of the same plan; a blocked row takes 2 to 4 `options` and an `action_owner` of
-  `decision` or `approval`, and no other row takes either), `archive` (archives a plan an earlier
+  of earlier rows of the same plan; a blocked row takes an `action_owner` of `decision`, the default,
+  `approval` or `task`, and 2 to 4 `options` unless it is a `task`, which takes none and whose next
+  step is "Water the garden.", and no other row takes either), `archive` (archives a plan an earlier
   row made, so nothing may add a row to it after), `reply`, `age`, `past` (release 5: one closed span
   written by SQL, as `age` writes, since real calls cannot make old history: it ended `ago` minutes
   before now, 1 to 43200, and ran `minutes`, 1 to 600; its `session` is not a seeded one and needs no
@@ -1234,7 +1235,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   takes `silent`, which also moves the open span's last activity.
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
-  during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
+  during the inner steps and the polls after them), `see`, `gone`, `count`, `writes` (how many writes
+  the page sent since the last `writes` step, in `equals`: every `fetch` whose method is not GET or
+  HEAD, each timed from the press that started its hold, as "Writes and holds" says), `fit` (the page
+  does not scroll, with the window 36 px shorter in other-mac and guest, as "Whether the page fits"
+  says; not inside a `still` step), and `seed` again.
   `readback` (mode `strip`): reads the strip's items, count and "+N working" against the page's own
   `/api/activity` and `/api/launches` and reports any item that is not a listed session, shows
   twice, lies outside the strip or wears the wrong mark. Mode `pills` (release 5) reads the

@@ -32,7 +32,7 @@ export type SeedOp =
    * `outcome` is resolved with it by its agent, so it has landed and Just landed lists it.
    */
   | { op: 'flag'; session: string; kind?: 'question' | 'done' | 'note'; ref?: string; title: string; options?: string[]; next_step?: string; outcome?: string }
-  /** `status` defaults to blocked; only a blocked row takes `options` (2 to 4) and `action_owner`; `waits_on` names earlier rows of the board */
+  /** `status` defaults to blocked; only a blocked row takes `action_owner` and `options` (2 to 4, none for a `task`); `waits_on` names earlier rows of the board */
   | {
       op: 'row'
       session: string
@@ -40,7 +40,7 @@ export type SeedOp =
       label: string
       status?: RowStatus
       waits_on?: string[]
-      action_owner?: 'decision' | 'approval'
+      action_owner?: 'decision' | 'approval' | 'task'
       options?: string[]
     }
   /** Archives a board the same project's earlier rows made. */
@@ -101,6 +101,10 @@ export type Step = Limited &
      */
     | { do: 'readback'; mode: 'strip' | 'pills' | 'rails' | 'figures'; selector?: string }
     | ({ do: 'seed' } & SeedOp)
+    /** How many writes (fetches that are not GET or HEAD) the page sent since the last writes step; each is timed from its press. */
+    | { do: 'writes'; equals: number }
+    /** The page does not scroll; in other-mac and guest the window is 36 px shorter first. Not inside a still step. */
+    | { do: 'fit' }
   )
 
 export type Exception = { selector: string; reason: string }

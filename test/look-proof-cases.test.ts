@@ -125,9 +125,18 @@ describe('validateCase', () => {
       expect(validateCase(c)).toEqual(['seed 2: row action_owner is only for a blocked row'])
     })
 
-    it('refuses an action_owner that is neither decision nor approval', () => {
-      const c = withSeed(row('Clear', { options: ['A', 'B'], action_owner: 'task' }))
-      expect(validateCase(c)).toEqual(['seed 2: row action_owner must be decision or approval'])
+    it('refuses an action_owner that is not decision, approval or task', () => {
+      const c = withSeed(row('Clear', { options: ['A', 'B'], action_owner: 'owner' }))
+      expect(validateCase(c)).toEqual(['seed 2: row action_owner must be decision, approval or task'])
+    })
+
+    it('takes a blocked task row with no options', () => {
+      expect(validateCase(withSeed(row('Water the beds', { action_owner: 'task' })))).toEqual([])
+    })
+
+    it('refuses options on a task row', () => {
+      const c = withSeed(row('Water the beds', { action_owner: 'task', options: ['Now', 'Later'] }))
+      expect(validateCase(c)).toEqual(['seed 2: a task row takes no options'])
     })
 
     it('refuses a blocked row with one option, as before', () => {
@@ -306,6 +315,20 @@ describe('validateCase', () => {
       { do: 'count', selector: '.nrow', equals: 1.5 },
     ]
     expect(validateCase(c)).toEqual(['step 5: count needs a whole number in equals'])
+  })
+
+  it('accepts a writes step and a fit step, and refuses writes with no whole number in equals', () => {
+    const c = base()
+    c.steps = [{ do: 'writes', equals: 0 }, { do: 'fit' }, { do: 'writes' }, { do: 'writes', equals: 1.5 }, { do: 'writes', equals: -1 },
+      { do: 'fit', views: ['guest'], sizes: ['1000x700'] }]
+    expect(validateCase(c)).toEqual(['step 3: writes needs a whole number in equals', 'step 4: writes needs a whole number in equals',
+      'step 5: writes needs a whole number in equals'])
+  })
+
+  it('refuses a fit inside a still step, and takes a writes step there', () => {
+    const c = base()
+    c.steps = [{ do: 'still', selectors: ['.nrow'], polls: 1, during: [{ do: 'press', selector: '.tab' }, { do: 'fit' }, { do: 'writes', equals: 0 }] }]
+    expect(validateCase(c)).toEqual(['step 1, during 2: fit cannot run inside a still step: it changes the window'])
   })
 
   it('refuses a reply to a flag that was never seeded, and a ref no step can fill', () => {

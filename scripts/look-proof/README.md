@@ -841,8 +841,8 @@ note (the hand-over) 3, the message 6, orchard's plan row's ask 16, orchard's as
 22 with its answer 12, before cellar's claim. So each rail has a length of its own, kitchen's
 answered ask's line has width under its pill, cellar's lies in a gap with no claim over it, where
 the words `asked you` show beside the line (seen, then measured with the rest), and the hand-over and
-message marks sit clear of the now line and of each other. States: `agents`, `hover`, `session` and, at 1000x700 in
-the owner's views, `session-lane`.
+message marks sit clear of the now line and of each other. States: `agents`, `hover`, `session-asks`, `session` and, at
+1000x700 in the owner's views, `session-lane` (`session-asks` is in the owner's views at both sizes).
 
 Two readbacks check each pill against `/api/activity/history` (its claim, its ends, the window, its
 place on the track, no two in a row over each other) and each rail against the open asks of
@@ -857,7 +857,13 @@ and no rail. The `still` holds the rows, the names and the axis through an answe
 over three polls. A hover over the working pill shows its card (`hover`). Then, in the owner's views,
 kitchen's strip item opens its page: its lane says `Working` and how long of the last 30 minutes
 (`of the last 30m`), its wait line shows, the rails
-are read back, the `1` key answers the first open ask, and the lane is counted to hold no rail then
+are read back, and the lane is pictured as it is (`session-asks`): the open ask's rail and the answered ask's
+line under the pill overlap in time, so the picture shows the line's dots meeting the rail by 1 px (the
+session lane is the Agents lane moved up 2 px). At 1000x700 the lane is below the fold, so a hover on its log
+brings it into view for the picture, a press on the lane's head (it holds no control) puts the pointer at rest,
+and a wheel back up leaves the page as it was. The lane is then measured alone (clip, contrast, colours), with
+the rail and the line named as `boxed`, so the dots are proved inside the track. Then the `1` key answers the
+first open ask, and the lane is counted to hold no rail then
 (an answer that never landed would leave the ask's rail, which the reader would match to the open
 ask), before the rails are read back again. The lane,
 which holds no control, is measured alone for clipping, contrast and colours (`session`): the page's

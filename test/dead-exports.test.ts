@@ -57,14 +57,10 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:adoptChatRequests', 'session-start and prompt-submit move a resumed chat’s requests to its new session (PR 3, spec §3.8)'],
   ['store.ts:listRequests', 'GET /api/requests serves it (PR 4, spec §3.7)'],
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
-  ['timeline.js:childIsRunning', 'release 5 PR 2: timeline.js buildTimeline (task L-B)'],
-  ['timeline.js:buildLane', 'release 5 PR 2: timeline.js buildTimeline (task L-B)'],
-  ['timeline.js:solidSegments', 'release 5 PR 2: dash-tokens.js agentTimeSeries (task F-C)'],
-  ['dash-tokens.js:CHART_RANGES', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
-  ['dash-tokens.js:projectBlocks', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
-  ['dash-tokens.js:tokenSeries', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
-  ['agent-figures.js:dotFigure', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
-  ['agent-figures.js:toolShape', 'release 5 PR 2: agent-figures.js installAgentFigures (task F-D)'],
+  ['timeline.js:buildTimeline', 'release 5 PR 2: public/app.js paints the timeline from it (task C2)'],
+  ['timeline.js:paintTimeline', 'release 5 PR 2: public/app.js paints the timeline with it (task C2)'],
+  ['timeline.js:installTimelineHover', 'release 5 PR 2: public/app.js installs the timeline hover card with it (task C2)'],
+  ['agent-figures.js:installAgentFigures', 'release 5 PR 2: public/app.js installs the Agents tiles and panel with it (task C2)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is

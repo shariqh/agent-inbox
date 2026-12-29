@@ -93,6 +93,15 @@ describe('the queue (L7, L12, L19)', () => {
     expect(body('.queue-list .nrow-title')).toMatch(/white-space: nowrap/)
     expect(body('.queue-list .nrow.selected, .queue-list .nrow[data-open="1"]')).toMatch(/background: var\(--app-row-selected\)/)
   })
+  it('draws a footer fold’s lines as the queue’s lines: no box, a quiet one-line title (L7)', () => {
+    expect(body('.queue-footer .nrow')).toMatch(/border: 0/)
+    expect(body('.queue-footer .nrow')).toMatch(/padding: 0/)
+    expect(body('.queue-footer .nrow')).toMatch(/margin: 0/)
+    expect(body('.queue-footer .nrow > .nrow-l1')).toMatch(/height: 32px/)
+    expect(body('.queue-footer .nrow-primary')).toMatch(/flex: 1;/)
+    expect(body('.queue-footer .nrow-title')).toMatch(/white-space: nowrap/)
+    expect(body('.queue-footer .nrow-title')).toMatch(/font-weight: 400/)
+  })
   it('leaves no rule for the removed parts', () => {
     for (const name of ['.queue-title', '.queue-tools', '.queue-filter-group', '.queue-tool-group', '.queue-sort', '.nrow-glyph', '.nrow-change', '.nrow-src', '.nrow-star', '.star-btn', '.nrow-dismiss', '.nrow-caret', '.nrow-l2', '.nrow.staged', '.nrow-card-close', '.nrow-card-head', '.inspector-resizer', '.pane-resizer', 'needs-queue']) {
       expect(css.includes(name), name).toBe(false)

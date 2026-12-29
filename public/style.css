@@ -1574,6 +1574,14 @@ body.ask-front .queue { width: var(--queue-w); height: 100%; margin-left: auto; 
 .queue-list .nrow:focus-visible { outline: 2px solid var(--app-focus); outline-offset: -2px; }
 .queue-footer { display: flex; flex: none; flex-direction: column; max-height: 40%; overflow: auto; overscroll-behavior: contain; margin-top: var(--sp-10px); padding: var(--sp-10px) var(--sp-3) 0; border-top: 1px solid var(--app-border); }
 .queue-footer:empty { display: none; }
+/* a footer fold's lines read as the queue's lines, a little shorter */
+.queue-footer .nrow { flex: none; margin: 0; padding: 0; border: 0; border-radius: var(--radius-small); background: transparent; box-shadow: none; cursor: pointer; }
+.queue-footer .nrow > .nrow-l1 { flex-wrap: nowrap; gap: var(--sp-10px); height: 32px; padding: 0 var(--sp-2); }
+.queue-footer .nrow-primary { flex: 1; gap: var(--sp-10px); }
+.queue-footer .nrow-meta { flex: none; margin: 0; }
+.queue-footer .nrow-title { overflow: hidden; color: var(--app-text-soft); font-size: var(--fs-body); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.queue-footer .nrow:hover { background: var(--app-row-hover); }
+.queue-footer .nrow[data-open="1"] { background: var(--app-row-selected); }
 .queue-footer > details > summary { display: flex; align-items: center; gap: var(--sp-10px); min-height: 32px; padding: 0 var(--sp-2); border-radius: var(--radius-control); color: var(--app-muted); font-size: var(--fs-meta); list-style: none; cursor: pointer; }
 .queue-footer > details > summary:hover { background: var(--app-row-hover); color: var(--app-text); }
 .queue-footer > .notes-chip { width: auto; margin: 0; padding: 0 var(--sp-2); border: 0; background: transparent; text-align: start; }

@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, insertItem, replyItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, click, expectConsoleError, freshDb, frontId, holdPast, pollTick, queueLines, reach,
-  settle, showInbox, useDomTest,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, frontId, holdPast, pollTick, queueLines, reach,
+  settle, showInbox, type, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -202,5 +202,44 @@ describe('the hold under the Undo line', () => {
     expect(line().hidden).toBe(true)
     await holdPast()
     expect(writes(bridge).filter((u) => u.endsWith('/annotate'))).toHaveLength(1)
+  })
+
+  it('a held write that lands while a poll left a draft navigation waiting switches no page and takes no focus (U6)', async () => {
+    const d = open()
+    upsertBoard(d, { ...AGENT, title: 'Spring plan', rows: [{
+      label: 'Order seeds', status: 'blocked', next_step: 'Decide.', action_owner: 'decision',
+      options: [{ label: 'Order now', recommended: true }, { label: 'Wait' }],
+    }] })
+    advanceClock()
+    const pan = insertItem(d, { project: 'kitchen', stream: 'main', agent: 'cook', kind: 'question', title: 'Which pan?' })
+    const step = getBoard(d, 'garden', 'Spring plan')!.rows[0]!.id
+    const bridge = await bootApp(d)
+    await showInbox()
+    await pollTick()
+    // a draft on another question, typed on Home
+    if (frontId() !== pan) { click(document.querySelector(`#needsYouList [data-card-id="${pan}"]`)); await settle() }
+    type(answerInput(pan), 'The iron one')
+    await settle()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    click(document.querySelector(`#needsYouList [data-card-id="${step}"]`))
+    await settle()
+    click(await reach(() => document.querySelector(`#needsYouList [data-card-id="${step}"] .opt-pill.rec`)))
+    await settle()
+    expect(line().hidden).toBe(false)
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    const focused = document.activeElement
+    // another window answers the question: a poll sets the draft aside and leaves its navigation for the next human frame
+    expect(replyFromElsewhere(d, pan, 'Copper').ok).toBe(true)
+    await pollTick()
+    expect(document.getElementById('boards')!.hidden).toBe(false)
+    // the held write lands 5 s after the press, in frames nobody asked for
+    await holdPast()
+    await pollTick()
+    expect(writes(bridge).some((u) => u.endsWith('/annotate'))).toBe(true)
+    expect(document.getElementById('boards')!.hidden, 'the person stays on Plans').toBe(false)
+    // a redraw may swap the element for its twin, as it does with no press: the same title of the same ask
+    expect(document.activeElement?.id, 'and keeps the keyboard').toBe(focused?.id)
+    expect(document.activeElement?.closest('[data-card-id]')?.getAttribute('data-card-id')).toBe(focused?.closest('[data-card-id]')?.getAttribute('data-card-id'))
   })
 })

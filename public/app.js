@@ -503,6 +503,9 @@ let pollPaint = false
 // True while the frame a held write's settling asked for paints (U6): it comes 5 s after the press, so a
 // draft it sets aside waits in the unsent responses, and no navigation waits for it either
 let settlePaint = false
+// Held writes started and not yet answered. Every frame painted while one settles (the one when it fires,
+// the one after its POST, the one when the hold lets go) is as quiet as settlePaint's
+let settlingRuns = 0
 let recoveryNavPending = false
 let launchUi = null     // driven sessions (#412 step 3), made at boot; inert unless the app's switch is on
 
@@ -5856,8 +5859,8 @@ function recoverMismatchedRenderedRowDraft(b, r) {
   delete rowDrafts[r.id]
   delete rowDraftKinds[r.id]
   delete rowDraftMeta[r.id]
-  if (pollPaint) {
-    // #563: a poll never navigates; the next tick paints the unsent response
+  if (pollPaint || settlePaint || settlingRuns > 0) {
+    // #563: a poll never navigates, nor does a held write settling; the next tick paints the unsent response
     recoveryNavPending = true
     renderDirty = true
     scheduleDraftSave()
@@ -9675,7 +9678,22 @@ function holdAsk(id, how, { label = '', text = '', title = '', more = '' }, run)
   const same = JSON.stringify([how, label, text, more])
   const record = lastData ? heldRecord(id)?.entity : null
   if (record) heldAtPress.set(id, record)
-  askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => unpressed(run), same })
+  askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => settling(() => unpressed(run)), same })
+}
+
+// counts a held write from its start to its answer (settlingRuns)
+function settling(start) {
+  settlingRuns += 1
+  const done = () => { settlingRuns -= 1 }
+  let result
+  try {
+    result = start()
+  } catch (err) {
+    done()
+    throw err
+  }
+  Promise.resolve(result).then(done, done)
+  return result
 }
 
 // U6: a held write runs with no press (unpressed) while its ask is still in askHolds, and its result comes
@@ -13029,12 +13047,13 @@ function reconcileDraftOwners() {
     itemNoteDrafts[id] = { title: editor.title, text: editor.text, pending: false, error: NOTE_REFUSED }
     recovered = true
   }
-  if (recovered && (pollPaint || settlePaint)) {
+  const quiet = settlePaint || settlingRuns > 0
+  if (recovered && (pollPaint || quiet)) {
     if (pollPaint) recoveryNavPending = true
     scheduleDraftSave()
     return false
   }
-  if (settlePaint || (!recovered && !recoveryNavPending)) return false
+  if (quiet || (!recovered && !recoveryNavPending)) return false
   recoveryNavPending = false
   requestDraftRecovery()
   return true

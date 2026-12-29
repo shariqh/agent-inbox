@@ -2307,7 +2307,9 @@ body.home-one-line .home-timeline { max-width: 760px; margin-top: var(--sp-3); }
    starts 1 px up, so it gives 2 px of the room below back (19 px) */
 .tl[data-view="home"] .tl-row:has(> .tl-mark[data-place="under"]) > .tl-live { margin-bottom: var(--sp-1); }
 .home-timeline .tl-head h3 { color: var(--app-muted); font-weight: 500; }
-.tl[data-view="home"] { --tl-name-w: 150px; }
+/* Home's section has no padding to hold --tl-room, so there the room stays inside the picture's own box: no negative margin,
+   the now line 8 px inside the right edge, and a mark on now draws whole */
+.tl[data-view="home"] { --tl-name-w: 150px; margin-right: 0; }
 .tl[data-view="home"][data-all="true"] { --tl-name-w: 194px; }
 .tl[data-view="home"] .tl-who { line-height: 26px; }
 .tl[data-view="home"] .tl-row > .tl-track { height: 26px; }

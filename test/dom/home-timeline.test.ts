@@ -383,8 +383,32 @@ describe('the hover card (spec 4.3)', () => {
 describe('the name column (LP)', () => {
   it('is 150 px on Home and 194 in All', () => {
     const css = readRepo('public/style.css')
-    expect(css).toMatch(/\.tl\[data-view="home"\] \{ --tl-name-w: 150px; \}/)
+    expect(css).toMatch(/\.tl\[data-view="home"\] \{ --tl-name-w: 150px;[^}]*\}/)
     expect(css).toMatch(/\.tl\[data-view="home"\]\[data-all="true"\] \{ --tl-name-w: 194px; \}/)
+  })
+})
+
+describe('the track Home draws (the room past now stays inside the box)', () => {
+  // jsdom lays nothing out: a track reads the width the test gives it, as the browser reads the drawn one, with no margin
+  // of the picture's added to it
+  const trackRect = (width: number) => {
+    const real = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('tl-track') ? ({ x: 150, y: 0, left: 150, top: 0, right: 150 + width, bottom: 26, width, height: 26 } as DOMRect) : real.call(this)
+    })
+  }
+  const narrow = () => rowsOf().map((row) => [row.dataset.lane, row.querySelector('.tl-pill')?.hasAttribute('data-narrow')]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+
+  it('fits a bar by the width its track draws: the 20 px of padding go when the bar draws narrower than that', async () => {
+    trackRect(30) // garden's 16 minutes of 30 draw 16 px, kitchen's 12 draw 12 px, orchard's 5 draw 5 px
+    await homeWithWork()
+    expect(narrow()).toEqual([['session:g1', true], ['session:k1', true], ['span:o1', true]])
+  })
+
+  it('keeps every bar\u2019s padding when the track draws wide', async () => {
+    trackRect(600)
+    await homeWithWork()
+    expect(narrow()).toEqual([['session:g1', false], ['session:k1', false], ['span:o1', false]])
   })
 })
 

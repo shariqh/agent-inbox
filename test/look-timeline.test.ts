@@ -249,6 +249,23 @@ describe('Home\u2019s timeline sits under the ask and the queue (spec 4.1)', () 
   })
 })
 
+describe('Home keeps the room past the now line inside the timeline\u2019s own box', () => {
+  it('has no negative right margin on Home, so the box ends where the section does and the now line sits the room inside it', () => {
+    // Home\u2019s section has no padding to hold the room, so the picture\u2019s negative margin would spill it 8 px past the section
+    expectRule('.tl[data-view="home"]', ['margin-right: 0;'])
+    // Agents and a session page keep the negative margin in their card\u2019s padding
+    expectRule('.tl', ['margin-right: calc(-1 * var(--tl-room));'])
+    expect(rule(flat, '.home-timeline')).not.toMatch(/padding/)
+    // the room is still the row\u2019s last column and the now line\u2019s offset, so a mark on now draws whole inside the box
+    expectRule('.tl-row', ['grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room);'])
+    expectRule('.tl-now', ['right: var(--tl-room);'])
+    expectRule('.tl-grid', ['right: var(--tl-room);'])
+    // nothing but the home view\u2019s rule removes the margin
+    const removing = [...flat.matchAll(/([^{}]+)\{([^{}]*margin-right:\s*0;[^{}]*)\}/g)].map((m) => m[1]!.trim().replace(/\s+/g, ' ')).filter((head) => /\.tl\b(?!-)/.test(head))
+    expect(removing).toEqual(['.tl[data-view="home"]'])
+  })
+})
+
 describe('the one-line form names its sessions (spec 4.2)', () => {
   it('draws the name in ink2 at the line\u2019s 13 px, at most 88 px wide with an ellipsis, and puts the quiet count at the far right', () => {
     expectRule('.ht-name', ['max-width: 88px;', 'color: var(--app-muted);', 'text-overflow: ellipsis;', 'overflow: hidden;'])

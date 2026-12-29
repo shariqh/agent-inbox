@@ -19,6 +19,7 @@ export type KeyIntent =
   | { type: 'details' }
   | { type: 'more' }
   | { type: 'note' }
+  | { type: 'undo' }
   | { type: 'closePriority' }
   | { type: 'closeMore' }
   | { type: 'closeDetails' }

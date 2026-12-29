@@ -286,7 +286,7 @@ describe('KEYBOARD_COMMANDS: the rows of release 6, pull request 2', () => {
   it('rewords open, submit and dismiss', () => {
     expect(by('open')).toMatchObject({ key: 'Enter', display: 'Enter', label: 'Bring a line’s ask to the front, or press the focused tile or control', legacy: true })
     expect(by('submit')).toMatchObject({ key: 'mod+Enter', display: 'Mod Enter', label: 'Send from Plans, Find and other editors; plain Enter keeps a new line', legacy: true })
-    expect(by('dismiss')).toMatchObject({ key: 'x', display: 'X', label: 'Dismiss the current item', legacy: true })
+    expect(by('dismiss')).toMatchObject({ key: 'x', display: 'X', label: 'Dismiss the current item with its undo window', legacy: true })
   })
   it('adds send, first, snooze, pin, details, more and note, and drops review', () => {
     expect(by('review')).toBeUndefined()
@@ -328,5 +328,22 @@ describe('KEYBOARD_COMMANDS: release 5', () => {
   })
   it('hangs Esc on the session page’s back button', () => {
     expect(by('escape').selector).toBe('.keyboard-close, .lb-close, .relay-close, .mission-close, .mission-detail-close, .sp-back')
+  })
+})
+
+describe('Z undoes the newest hold (K9, K10)', () => {
+  it('maps z to undo, but never while typing', () => {
+    expect(keyAction('z', { typing: false })).toEqual({ type: 'undo' })
+    expect(keyAction('z', { typing: true })).toBeNull()
+    expect(keyAction('Z', { typing: false })?.type).not.toBe('undo')
+  })
+  it('lists Undo in the sheet as Z, with the other ways to work through items', () => {
+    const undo = KEYBOARD_COMMANDS.find((c) => c.id === 'undo')
+    expect(undo).toEqual({ id: 'undo', key: 'z', display: 'Z', label: 'Undo the last answer', group: 'Work through items', legacy: true })
+    const ids = KEYBOARD_COMMANDS.filter((c) => c.group === 'Work through items').map((c) => c.id)
+    expect(ids.indexOf('undo')).toBe(ids.indexOf('note') + 1)
+  })
+  it('promises the undo window on X again (W30)', () => {
+    expect(KEYBOARD_COMMANDS.find((c) => c.id === 'dismiss')?.label).toBe('Dismiss the current item with its undo window')
   })
 })

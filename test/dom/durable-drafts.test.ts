@@ -1972,9 +1972,14 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     await settle()
     await holdPast()
     expect(editorNotice(id)?.textContent, 'the server named Later Y').toBe(notice('Later Y'))
+    // the person sends and switches away at once: hiding the window sends the held write now (U7), so
+    // no poll comes between that send and the next one
     click(sendButton(id))
     await settle()
-    await holdPast()
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    Reflect.deleteProperty(document, 'visibilityState')
     expect(getItem(db, id)?.reply, 'that send landed').toBe('Mine.')
     const landed = body(replyPosts(bridge, id)[1])
     const revision = getItem(db, id)!.response_revision

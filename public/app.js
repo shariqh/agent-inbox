@@ -13293,12 +13293,17 @@ function savedIntentRule(id, intent, response) {
 // which is newer than the last poll until a poll that started after it has
 // applied. Derived view state: the poll's snapshot itself is never changed.
 const reportedAnswers = {} // item id → { answer, before: the last load started when it arrived }
+// A held reply is the person's decision about the answer they saw at the press: while its write
+// decides what to send (synchronously, before its POST), the answer this window knew then stands
+// in for what a load showed meanwhile, and the server's guard judges the rest (sendReply)
+const pressAnswers = new Map() // item id → the answer known at the press
 
 function noteReportedAnswer(id, answer) {
   if (answer && typeof answer === 'object') reportedAnswers[id] = { answer, before: loadGeneration }
 }
 
 function knownAnswer(id) {
+  if (pressAnswers.has(id)) return pressAnswers.get(id)
   const report = reportedAnswers[id]
   if (report && appliedLoadGeneration <= report.before) return report.answer
   delete reportedAnswers[id]
@@ -13735,7 +13740,15 @@ function sendReply(...args) {
   const replay = args[5] != null || args[8] != null
   if (!replay && String(args[1] ?? '').trim() && holdable(it, 'item', `/api/items/${it.id}/reply`)) {
     const [how, label] = replyHow(it, args[1], args[3])
-    holdAsk(it.id, how, { label, text: String(args[1]), title: it.title ?? '' }, () => sendReplyNow(it, args))
+    const known = knownAnswer(it.id)
+    holdAsk(it.id, how, { label, text: String(args[1]), title: it.title ?? '' }, () => {
+      pressAnswers.set(it.id, known)
+      try {
+        return sendReplyNow(it, args)
+      } finally {
+        pressAnswers.delete(it.id)
+      }
+    })
     return undefined
   }
   return sendReplyNow(it, args)

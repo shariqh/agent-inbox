@@ -37,6 +37,9 @@
     { "do": "wait", "polls": 1 },
     { "do": "press", "selector": "button.tab[data-tab=\"agents\"]" },
     { "do": "see", "selector": "#agentsTimeline .tl:not([hidden])" },
+    { "do": "count", "selector": "#agentsTimeline .tl-pill", "equals": 4, "views": ["this-mac", "other-mac"] },
+    { "do": "count", "selector": "#agentsTimeline .tl-pill", "equals": 1, "views": ["guest"] },
+    { "do": "count", "selector": "#agentsTimeline .tl-rail[data-ask^=\"row:\"]", "equals": 1, "views": ["this-mac", "other-mac"] },
     { "do": "readback", "mode": "pills" },
     { "do": "readback", "mode": "rails" },
     { "do": "count", "selector": "#agentsTimeline .tl [tabindex], #agentsTimeline .tl button, #agentsTimeline .tl a, #agentsTimeline .tl input", "equals": 0 },
@@ -61,6 +64,7 @@
     { "do": "readback", "mode": "rails", "selector": "#dashFocus .sp-lane", "views": ["this-mac", "other-mac"] },
     { "do": "key", "key": "1", "views": ["this-mac", "other-mac"] },
     { "do": "wait", "polls": 1 },
+    { "do": "count", "selector": "#dashFocus .tl-rail", "equals": 0, "views": ["this-mac", "other-mac"] },
     { "do": "readback", "mode": "rails", "selector": "#dashFocus .sp-lane", "views": ["this-mac", "other-mac"] },
     { "do": "picture", "name": "session", "views": ["this-mac", "other-mac"] },
     { "do": "measure", "scope": "#dashFocus .sp-lane", "checks": ["clip", "contrast", "colours"], "views": ["this-mac", "other-mac"] }

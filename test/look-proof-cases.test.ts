@@ -2029,10 +2029,14 @@ describe('the live picture cases (release 5, P1, P2, P7)', () => {
     const c = at('look-timeline')
     expect(validateCase(c)).toEqual([])
     expect(expandCase(c).map((x) => x.id)).toEqual(idsOf('look-timeline'))
-    expect((c.steps as Loose[]).slice(0, 6)).toEqual([
+    expect((c.steps as Loose[]).slice(0, 9)).toEqual([
       { do: 'wait', polls: 1 },
       { do: 'press', selector: 'button.tab[data-tab="agents"]' },
       { do: 'see', selector: '#agentsTimeline .tl:not([hidden])' },
+      // a readback passes when nothing is drawn, so the pills and the plan row's rail are counted before it (PP-1)
+      { do: 'count', selector: '#agentsTimeline .tl-pill', equals: 4, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: '#agentsTimeline .tl-pill', equals: 1, views: ['guest'] },
+      { do: 'count', selector: '#agentsTimeline .tl-rail[data-ask^="row:"]', equals: 1, views: ['this-mac', 'other-mac'] },
       { do: 'readback', mode: 'pills' },
       { do: 'readback', mode: 'rails' },
       { do: 'count', selector: '#agentsTimeline .tl [tabindex], #agentsTimeline .tl button, #agentsTimeline .tl a, #agentsTimeline .tl input', equals: 0 },
@@ -2066,11 +2070,23 @@ describe('the live picture cases (release 5, P1, P2, P7)', () => {
     expect(minutes[2]! - minutes[1]!).toBeGreaterThanOrEqual(3)
   })
 
+  it('look-timeline proves the `1` key answered kitchen\'s ask, by no rail left on the session page (PP-2)', () => {
+    const steps = at('look-timeline').steps as Loose[]
+    const key = steps.findIndex((s) => s.do === 'key' && s.key === '1')
+    expect(key).toBeGreaterThan(0)
+    expect(steps.slice(key, key + 4)).toEqual([
+      { do: 'key', key: '1', views: ['this-mac', 'other-mac'] },
+      { do: 'wait', polls: 1 },
+      { do: 'count', selector: '#dashFocus .tl-rail', equals: 0, views: ['this-mac', 'other-mac'] },
+      { do: 'readback', mode: 'rails', selector: '#dashFocus .sp-lane', views: ['this-mac', 'other-mac'] },
+    ])
+  })
+
   it('look-timeline proves a guest\'s own view and the owner\'s session page by its rails', () => {
     const c = at('look-timeline')
     const guest = (stepsFor(c, 'guest') as Loose[]).filter((s) => s.views?.join() === 'guest')
     expect(guest.map((s) => s.selector)).toEqual([
-      '#agentsTimeline .tl-mark[data-mark="message"]', '#agentsTimeline .tl-row', '#agentsTimeline .tl-rail',
+      '#agentsTimeline .tl-pill', '#agentsTimeline .tl-mark[data-mark="message"]', '#agentsTimeline .tl-row', '#agentsTimeline .tl-rail',
     ])
     expect((stepsFor(c, 'this-mac') as Loose[]).filter((s) => s.do === 'readback').map((s) => [s.mode, s.selector])).toEqual([
       ['pills', undefined], ['rails', undefined], ['rails', '#dashFocus .sp-lane'], ['rails', '#dashFocus .sp-lane'],

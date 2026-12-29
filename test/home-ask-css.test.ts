@@ -153,6 +153,13 @@ describe('the card’s parts (L13, L14, L17) and the lanes (L16)', () => {
     expect(body('.opt-pill:focus-visible .opt-enter')).toMatch(/display: inline-grid/)
     expect(body('.opt-enter::before')).toMatch(/content: "↵"/)
   })
+  it('lays the answers out as the mockup does: two across, three across for three, one alone full width (L13)', () => {
+    expect(body('.nrow-card-compose > .options')).toMatch(/display: grid/)
+    expect(body('.nrow-card-compose > .options')).toMatch(/grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/)
+    expect(body('.nrow-card-compose > .options:has(> .option ~ .option ~ .option):not(:has(> .option ~ .option ~ .option ~ .option))')).toMatch(/grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
+    expect(body('.nrow-card-compose > .options:not(:has(> .option ~ .option))')).toMatch(/grid-template-columns: minmax\(0, 1fr\)/)
+    expect(body('.nrow-card-compose > .options > :not(.option)')).toMatch(/grid-column: 1 \/ -1/)
+  })
   it('opens More as a menu over the card and lets the answer area scroll, so the card’s fixed height clips nothing (L3, L14)', () => {
     expect(body('.ask-more')).toMatch(/position: relative/)
     const menu = body('.ask-more > .disposition-actions')

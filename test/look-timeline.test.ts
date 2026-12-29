@@ -70,3 +70,13 @@ describe("the answered ask's line and words (proof findings A and B)", () => {
     expect(sessionTrack - pxOf('.tl[data-view="session"] .tl-track', 'height')).toBe(6)
   })
 })
+
+describe("the session lane's log (proof finding C)", () => {
+  it('sizes the time and length columns to their longest value across the rows, and lets the label give way', () => {
+    expectRule('.tl-log', ['display: grid;', 'grid-template-columns: 18px minmax(0, 1fr) auto auto;', 'column-gap: var(--sp-2);'])
+    expectRule('.tl-log-row', ['grid-column: 1 / -1;', 'grid-template-columns: subgrid;'])
+    expect(rule(flat, '.tl-log-row')).not.toMatch(/44px/)
+    expectRule('.tl-log-label', ['min-width: 0;', 'overflow: hidden;', 'text-overflow: ellipsis;', 'white-space: nowrap;'])
+    expectRule('.tl-log-time, .tl-log-length', ['font-variant-numeric: tabular-nums;', 'white-space: nowrap;'])
+  })
+})

@@ -255,3 +255,10 @@ describe('the one-line form names its sessions (spec 4.2)', () => {
     expectRule('.ht-line', ['font-size: var(--fs-meta);'])
   })
 })
+
+describe('the 24-hour bars in dark (spec 5)', () => {
+  it('are a 72% mix of the project\u2019s colour with the page, the current hour at full', () => {
+    expectRule(':root[data-theme="dark"] .hb-block', ['background: color-mix(in srgb, var(--slot, var(--app-p-stone)) 72%, var(--app-bg));'])
+    expectRule(':root[data-theme="dark"] .hb-col:last-child .hb-block', ['background: var(--slot, var(--app-p-stone));'])
+  })
+})

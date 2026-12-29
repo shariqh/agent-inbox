@@ -2356,7 +2356,8 @@ body.home-one-line .ht-line { box-sizing: content-box; padding-top: calc(var(--s
 .hb-col[data-empty="true"]::after { height: 2px; background: color-mix(in srgb, var(--app-text-soft) 35%, transparent); content: ""; }
 .hb-block { display: block; background: var(--slot, var(--app-p-stone)); }
 .hb-col > .hb-block:last-child { border-radius: var(--radius-seg) var(--radius-seg) 0 0; }
-:root[data-theme="dark"] .hb-block { background: var(--slot-band, var(--app-p-stone-band)); }
+/* dark: the 24-hour bars are a 72% mix of the project's colour with the page (spec 5), the current hour at full */
+:root[data-theme="dark"] .hb-block { background: color-mix(in srgb, var(--slot, var(--app-p-stone)) 72%, var(--app-bg)); }
 :root[data-theme="dark"] .hb-col:last-child .hb-block { background: var(--slot, var(--app-p-stone)); }
 .hb-axis { display: flex; grid-column: 2; justify-content: space-between; color: var(--app-text-soft); font-size: var(--fs-count); }
 .tl-hover { position: fixed; z-index: 40; width: 280px; padding: var(--sp-3) var(--sp-14px); border-radius: var(--radius-menu); background: var(--app-raise); box-shadow: var(--app-float-sm), var(--app-rim); color: var(--app-text); pointer-events: none; }

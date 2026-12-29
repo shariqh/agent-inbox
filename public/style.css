@@ -2524,7 +2524,7 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .sp-resume-budget-note { flex-basis: 100%; margin: 0; color: var(--app-muted); font-size: var(--fs-meta); }
 .sp-resume-budget-field { display: grid; gap: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
 .sp-resume-budget-field input { width: 96px; min-height: 40px; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-meta); }
-#dashFocusTitle:focus { outline: none; } /* a landing heading, not a control */
+#dashFocusTitle:focus, #agentsTitle:focus { outline: none; } /* landing headings, not controls */
 .dash-focus-close { display: inline-flex; flex: none; height: 32px; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); background: var(--app-quiet); color: var(--app-muted); font: inherit; font-size: var(--fs-body); font-weight: 500; cursor: pointer; }
 .dash-focus p { margin: 0; }
 .dash-focus-meta, .dash-focus-none, .dash-focus-gone, .dash-focus-sub { color: var(--app-muted); font-size: var(--fs-meta); }

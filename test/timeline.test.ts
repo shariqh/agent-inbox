@@ -2,7 +2,8 @@
 // spans, the sessions, the activity row and now go in; solid and quiet stretches in epoch ms come out.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { WINDOW_MS, buildLane, buildTimeline, childIsRunning, claimEnds, clockTime, describeTimeline, graceMs, hoverCard, laneStretches, liveWords, sessionLog, solidMs, solidSegments } from '../public/timeline.js'
+import { BAND_H, HOME_ROWS, WINDOW_MS, buildLane, buildTimeline, childIsRunning, claimEnds, clockTime, describeTimeline, foldTight, graceMs, homeTimelineHeight, hourBand, hoverCard, laneStretches, lineForm, liveWords, pickHomeStage, sessionLog, solidMs, solidSegments } from '../public/timeline.js'
+import { agentTimeSeries } from '../public/dash-tokens.js'
 
 const DAY = '2026-03-04'
 const at = (hm: string): number => Date.parse(`${DAY}T${hm.length === 5 ? `${hm}:00` : hm}Z`)
@@ -644,5 +645,144 @@ describe('buildTimeline: the edges the plan leaves open (release 5)', () => {
   it('gives no card for a key the lane no longer holds', () => {
     const lane = buildTimeline(input(card())).lanes[0]!
     expect([hoverCard({ kind: 'pill', key: 'gone' }, lane, { nowMs }), hoverCard({ kind: 'mark', key: 'done@1' }, lane, { nowMs })]).toEqual([null, null])
+  })
+})
+
+describe('Home’s timeline: heights and stages (release 6)', () => {
+  let n = 0
+  const lane = (state: 'working' | 'waiting' | 'quiet', extra: { tall?: boolean; live?: unknown } = {}) => ({ key: `${state}-${++n}`, state, tall: false, live: null, ...extra })
+  // the mockup's five lanes: the first working lane carries the live line, the waiting lane an open rail (6 px taller)
+  const five = () => [lane('working', { live: { sentence: 'Weeding the beds' } }), lane('working'), lane('waiting', { tall: true }), lane('quiet'), lane('quiet')]
+  const pick = (room: number, extra: Partial<Parameters<typeof pickHomeStage>[0]> = {}) =>
+    pickHomeStage({ room, lanes: five(), width: 1440, calm: false, canBand: true, previous: null, loosen: true, ...extra })
+
+  it('pins the rows and the band', () => {
+    expect(HOME_ROWS).toEqual({ full: 26, tight: 24, tall: 6, live: 20, head: 36, headTight: 30, line: 24, empty: 26, axis: 20, lineNarrow: 36 })
+    expect(BAND_H).toBe(74)
+  })
+
+  it('gives the mockup’s heights: Full 192 and Tight 128 for five lanes, one tall (H3)', () => {
+    const lanes = five()
+    expect(homeTimelineHeight({ lanes, stage: 'full', band: false, live: false })).toBe(192)
+    expect(homeTimelineHeight({ lanes, stage: 'full', band: false, live: true })).toBe(212)
+    expect(homeTimelineHeight({ lanes, stage: 'full', band: true, live: true })).toBe(286)
+    expect(homeTimelineHeight({ lanes, stage: 'tight', band: false, live: false })).toBe(128)
+    expect(homeTimelineHeight({ lanes, stage: 'line', band: false, live: false })).toBe(24)
+    expect(homeTimelineHeight({ lanes, stage: 'line', band: false, live: false, narrow: true })).toBe(36)
+    expect(homeTimelineHeight({ lanes, stage: 'gone', band: true, live: true })).toBe(0)
+  })
+
+  it('gives no lanes the head and the 26 px empty line (H4)', () => {
+    expect(homeTimelineHeight({ lanes: [], stage: 'full', band: false, live: false })).toBe(62)
+    expect(homeTimelineHeight({ lanes: [], stage: 'full', band: true, live: false })).toBe(136)
+    expect(homeTimelineHeight({ lanes: [], stage: 'line', band: false, live: false })).toBe(24)
+  })
+
+  it('picks the first stage that fits the room, in H2’s order', () => {
+    expect([286, 285, 212, 211, 192, 191, 128, 127, 24, 23].map((room) => pick(room))).toEqual([
+      { stage: 'full', band: true, live: true },
+      { stage: 'full', band: false, live: true },
+      { stage: 'full', band: false, live: true },
+      { stage: 'full', band: false, live: false },
+      { stage: 'full', band: false, live: false },
+      { stage: 'tight', band: false, live: false },
+      { stage: 'tight', band: false, live: false },
+      { stage: 'line', band: false, live: false },
+      { stage: 'line', band: false, live: false },
+      { stage: 'gone', band: false, live: false },
+    ])
+  })
+
+  it('never offers the band where it may not show (H5) nor a live line with no working lane', () => {
+    expect(pick(900, { canBand: false })).toEqual({ stage: 'full', band: false, live: true })
+    const resting = [lane('waiting'), lane('quiet')]
+    expect(pickHomeStage({ room: 900, lanes: resting, width: 1440, calm: false, canBand: false, previous: null, loosen: true }))
+      .toEqual({ stage: 'full', band: false, live: false })
+  })
+
+  it('starts at one line at 1180 or narrower (L4)', () => {
+    expect(pick(900, { width: 1180 })).toEqual({ stage: 'line', band: false, live: false })
+    expect(pick(36, { width: 1180 })).toEqual({ stage: 'line', band: false, live: false })
+    expect(pick(35, { width: 1180 })).toEqual({ stage: 'gone', band: false, live: false })
+    expect(pick(900, { width: 1181 })).toEqual({ stage: 'full', band: true, live: true })
+  })
+
+  it('lets a paint tighten but never loosen; a refit (coming back to Home, a resize, a new row 1) may (H2, T24)', () => {
+    const tight = { stage: 'tight', band: false, live: false } as const
+    expect(pick(900, { previous: tight, loosen: false })).toEqual(tight)
+    expect(pick(900, { previous: tight, loosen: true })).toEqual({ stage: 'full', band: true, live: true })
+    expect(pick(150, { previous: { stage: 'full', band: false, live: true }, loosen: false })).toEqual(tight)
+    expect(pick(23, { previous: { stage: 'line', band: false, live: false }, loosen: false })).toEqual({ stage: 'gone', band: false, live: false })
+    expect(pick(900, { previous: { stage: 'gone', band: false, live: false }, loosen: false })).toEqual({ stage: 'gone', band: false, live: false })
+  })
+
+  it('never adds the band or the live line on a poll or an answer’s frame (H2, T24)', () => {
+    // five() has a live lane now; the last pick had none (an answer turned a waiting lane working: its frame paints with loosen false)
+    const restful = { stage: 'full', band: true, live: false } as const
+    expect(pick(900, { previous: restful, loosen: false })).toEqual(restful)
+    expect(pick(900, { previous: { stage: 'full', band: false, live: true }, loosen: false })).toEqual({ stage: 'full', band: false, live: true })
+    expect(pick(900, { previous: restful, loosen: true })).toEqual({ stage: 'full', band: true, live: true })
+    // the band goes before the live line on a poll too: 270 px holds the band without the live line (192 + 74 = 266)
+    // but not with it (286), and the pick keeps the live line (212), never the band alone
+    expect(pick(270, { previous: { stage: 'full', band: true, live: true }, loosen: false })).toEqual({ stage: 'full', band: false, live: true })
+  })
+
+  it('shows calm Home Full with band at any width and any room (H6)', () => {
+    expect(pick(0, { calm: true, width: 1000 })).toEqual({ stage: 'full', band: true, live: true })
+    expect(pick(0, { calm: true, canBand: false })).toEqual({ stage: 'full', band: false, live: true })
+    expect(pickHomeStage({ room: 0, lanes: [], width: 1000, calm: true, canBand: true, previous: null, loosen: false })).toEqual({ stage: 'full', band: true, live: false })
+  })
+
+  it('offers no Tight to an empty timeline (H4)', () => {
+    const empty = (room: number) => pickHomeStage({ room, lanes: [], width: 1440, calm: false, canBand: true, previous: null, loosen: true })
+    expect([136, 135, 62, 61, 24, 23].map(empty).map((p) => `${p.stage}${p.band ? '+band' : ''}`)).toEqual(['full+band', 'full', 'full', 'line', 'line', 'gone'])
+  })
+
+  it('folds the quiet lanes for Tight', () => {
+    const lanes = five()
+    const { shown, folded } = foldTight(lanes)
+    expect(shown.map((l) => l.state)).toEqual(['working', 'working', 'waiting'])
+    expect(folded.map((l) => l.key)).toEqual([lanes[3]!.key, lanes[4]!.key])
+  })
+
+  it('gives way in the one-line form: the last working lane first, waiting lanes last', () => {
+    const lanes = [lane('working'), lane('working'), lane('working'), lane('waiting'), lane('waiting'), lane('quiet')]
+    const keys = (budget: number) => lineForm(lanes, budget).shown.map((l) => lanes.indexOf(l))
+    expect(keys(9)).toEqual([0, 1, 2, 3, 4])
+    expect(keys(4)).toEqual([0, 1, 3, 4])
+    expect(keys(3)).toEqual([0, 3, 4])
+    expect(keys(1)).toEqual([3])
+    expect(keys(0)).toEqual([])
+    expect(lineForm(lanes, 3)).toMatchObject({ moreWorking: 2, quiet: 1 })
+    expect(lineForm(lanes, -2)).toMatchObject({ moreWorking: 5, quiet: 1 })
+  })
+
+  it('sums the last 24 hours by the hour, each project stacked, as the series counts them (P5)', () => {
+    const now = at('15:00')
+    // release 5's span shape (RE-CHECK 5); each span is solid to its end, since its last sign of life is its end
+    const sp = (session: string, project: string | null, started: string, ended: string) =>
+      ({ session, project, agent: 'claude-code', stream: null, doing: 'Weeding the beds', started_at: iso(started), last_active_at: iso(ended), ended_at: iso(ended), effective_ended_at: null })
+    const spans = [sp('g1', 'garden', '14:10', '14:40'), sp('k1', 'kitchen', '09:00', '10:30'), sp('n1', null, '12:00', '12:20')]
+    const band = hourBand(spans, now)
+    expect(band.startMs).toBe(now - 86_400_000)
+    expect(band.hours).toHaveLength(24)
+    expect(band.hours[23]).toEqual({ ms: 1_800_000, parts: [{ project: 'garden', ms: 1_800_000 }] })
+    expect(band.hours[18]).toEqual({ ms: 3_600_000, parts: [{ project: 'kitchen', ms: 3_600_000 }] })
+    expect(band.hours[19]).toEqual({ ms: 1_800_000, parts: [{ project: 'kitchen', ms: 1_800_000 }] })
+    // agentTimeSeries skips a span with no project (dash-tokens' solidPieces), so the band counts it nowhere and still equals the series (P5)
+    expect(band.hours[21]).toEqual({ ms: 0, parts: [] })
+    expect(band.hours[0]).toEqual({ ms: 0, parts: [] })
+    const series = (p: string | null, ctx = {}) => agentTimeSeries(spans as never, now - 86_400_000, now, 3_600_000, p, ctx).reduce((a: number, b: number) => a + b, 0)
+    expect(band.sum).toBe(7_200_000)
+    expect(band.sum).toBe(series(null))
+    expect(band.max).toBe(3_600_000)
+    expect(hourBand(spans, now, 'kitchen').sum).toBe(series('kitchen'))
+    expect(hourBand(spans, now, 'kitchen').hours[23]!.ms).toBe(0)
+    expect(hourBand(null, now)).toMatchObject({ sum: 0, max: 0 })
+    // ctx reaches agentTimeSeries: a claim still open and silent since 14:10 counts to now only while its row holds it
+    const open = [{ ...sp('h1', 'garden', '14:00', '14:10'), ended_at: null }]
+    const rows = [{ session: 'h1', claim_until: iso('15:30') }]
+    expect(hourBand(open, now).sum).toBe(600_000)
+    expect(hourBand(open, now, null, { rows }).sum).toBe(3_600_000)
   })
 })

@@ -3,7 +3,8 @@
 // Release 5 extends this module with the timeline's drawing; quiet stretches are returned on purpose for it.
 // Release 5: the one solid rule (`claimEnds`) behind pills, the session header and charts, and the sweep that makes a lane's pills.
 // Release 5: the timeline painter and its hover card follow the model's words; they touch only the host they are given (L1, K6).
-import { formatDuration, toolOf } from './dash-tokens.js'
+import { agentTimeSeries, formatDuration, toolOf } from './dash-tokens.js'
+import { HOME_ONE_LINE_MAX } from './layout.js'
 import { pinLaneOrder } from './lanes.js'
 import { sessionMessages } from './messages.js'
 import { displayProject } from './project-label.js'
@@ -1260,4 +1261,96 @@ export function fitLabel(text, widthPx, measure, { minWords = 2 } = {}) {
     if (measure(cut) <= widthPx) return cut
   }
   return `${words.slice(0, minWords).join(' ')}…`
+}
+
+// ── Release 6: Home's timeline (H2-H4)
+// The stage under the ask is arithmetic on these heights (px), never a measurement of the drawn box.
+export const BAND_H = 74
+export const HOME_ROWS = Object.freeze({ full: 26, tight: 24, tall: 6, live: 20, head: 36, headTight: 30, line: 24, empty: 26, axis: 20, lineNarrow: 36 })
+const HOUR_MS = 3_600_000
+const DAY_MS = 86_400_000
+
+/** H3: Tight folds the lanes that neither work nor wait. */
+export function foldTight(lanes) {
+  const shown = []
+  const folded = []
+  for (const lane of lanes) (lane.state === 'quiet' ? folded : shown).push(lane)
+  return { shown, folded }
+}
+
+const rowsHeight = (lanes, row) => lanes.reduce((sum, lane) => sum + row + (lane.tall ? HOME_ROWS.tall : 0), 0)
+
+/** H2-H4: the height a stage takes. `narrow` is the window at HOME_ONE_LINE_MAX or narrower (the line's rule above). */
+export function homeTimelineHeight({ lanes, stage, band, live, narrow = false }) {
+  if (stage === 'gone') return 0
+  if (stage === 'line') return narrow ? HOME_ROWS.lineNarrow : HOME_ROWS.line
+  const bandH = band ? BAND_H : 0
+  if (!lanes.length) return HOME_ROWS.head + HOME_ROWS.empty + bandH
+  if (stage === 'tight') return HOME_ROWS.headTight + rowsHeight(foldTight(lanes).shown, HOME_ROWS.tight) + HOME_ROWS.axis
+  return HOME_ROWS.head + rowsHeight(lanes, HOME_ROWS.full) + (live ? HOME_ROWS.live : 0) + HOME_ROWS.axis + bandH
+}
+
+// each Full form ranks apart: band and live line 0, band 1, live line 2, Full 3; then Tight 4, one-line 5, Gone 6
+const stageRank = ({ stage, band, live }) => (stage === 'full' ? (band ? (live ? 0 : 1) : live ? 2 : 3) : stage === 'tight' ? 4 : stage === 'line' ? 5 : 6)
+
+/** H2: the first stage that fits `room` wins; a paint (loosen false: every poll and every forced frame, T24) never picks a looser stage than `previous`. */
+export function pickHomeStage({ room, lanes, width, calm, canBand, previous = null, loosen = true }) {
+  const anyLive = lanes.some((lane) => Boolean(lane.live))
+  // H6: calm Home shows the timeline Full with band at any width, and may scroll
+  if (calm) return { stage: 'full', band: Boolean(canBand), live: anyLive }
+  const poll = Boolean(previous) && !loosen
+  // H2, T24: a paint may tighten, never loosen, so it never adds the band or the live line the last pick left out
+  const live = anyLive && (!poll || previous.live)
+  const band = Boolean(canBand) && (!poll || previous.band)
+  const narrow = width <= HOME_ONE_LINE_MAX
+  const list = narrow
+    ? [{ stage: 'line', band: false, live: false }]
+    : [
+        ...(band ? [{ stage: 'full', band: true, live }] : []),
+        ...(live ? [{ stage: 'full', band: false, live: true }] : []),
+        { stage: 'full', band: false, live: false },
+        ...(lanes.length ? [{ stage: 'tight', band: false, live: false }] : []),
+        { stage: 'line', band: false, live: false },
+      ]
+  const floor = poll ? stageRank(previous) : 0
+  for (const candidate of list) {
+    if (stageRank(candidate) < floor) continue
+    if (homeTimelineHeight({ lanes, ...candidate, narrow }) <= room) return candidate
+  }
+  return { stage: 'gone', band: false, live: false }
+}
+
+/** LP: the one-line form; lanes that don't fit give way, the last working lane first and waiting lanes last. */
+export function lineForm(lanes, budget) {
+  const active = lanes.filter((lane) => lane.state !== 'quiet')
+  const keep = new Set(active)
+  const giveWay = [...active.filter((lane) => lane.state !== 'waiting').reverse(), ...active.filter((lane) => lane.state === 'waiting').reverse()]
+  for (const lane of giveWay) {
+    if (keep.size <= Math.max(0, budget)) break
+    keep.delete(lane)
+  }
+  const shown = active.filter((lane) => keep.has(lane))
+  return { shown, moreWorking: active.length - shown.length, quiet: lanes.length - active.length }
+}
+
+/**
+ * LP: the last 24 hours, one column an hour, each project's share stacked; `sum` is the band's figure (P5). With no
+ * `project` each column is the whole lens's solid time, agentTimeSeries(…, null, ctx), and a span with no project is
+ * the column's last part, `project: null`. `ctx` is agentTimeSeries' ({ rows }), so a held claim counts as on Agents.
+ */
+export function hourBand(spans, nowMs, project = null, ctx = {}) {
+  const startMs = nowMs - DAY_MS
+  const list = Array.isArray(spans) ? spans : []
+  const projects = project ? [project] : [...new Set(list.map((span) => span.project ?? null))].filter((p) => p !== null)
+  const series = projects.map((p) => ({ project: p, ms: agentTimeSeries(list, startMs, nowMs, HOUR_MS, p, ctx) }))
+  const whole = project ? null : agentTimeSeries(list, startMs, nowMs, HOUR_MS, null, ctx)
+  const hours = Array.from({ length: 24 }, (_, i) => {
+    const parts = series.filter((s) => (s.ms[i] ?? 0) > 0).map((s) => ({ project: s.project, ms: s.ms[i] }))
+    const named = parts.reduce((sum, part) => sum + part.ms, 0)
+    const rest = whole ? (whole[i] ?? 0) - named : 0
+    if (rest > 0) parts.push({ project: null, ms: rest })
+    return { ms: named + Math.max(0, rest), parts }
+  })
+  const sum = hours.reduce((total, hour) => total + hour.ms, 0)
+  return { startMs, endMs: nowMs, hours, sum, max: Math.max(0, ...hours.map((hour) => hour.ms)) }
 }

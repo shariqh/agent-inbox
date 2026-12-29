@@ -324,3 +324,23 @@ export function laneStretches(input: {
 
 /** T4: the longest whole-word prefix of `text` that fits `widthPx` as `measure` reads it, with "…"; never fewer than `minWords` words (release 5). */
 export function fitLabel(text: string, widthPx: number, measure: (text: string) => number, options?: { minWords?: number }): string
+
+// ── Release 6: Home's timeline (H2-H4)
+/** H4: the band's height in px. */
+export declare const BAND_H: 74
+/** H2-H4: the rows' heights in px; the stage under the ask is arithmetic on these. */
+export declare const HOME_ROWS: Readonly<{ full: 26; tight: 24; tall: 6; live: 20; head: 36; headTight: 30; line: 24; empty: 26; axis: 20; lineNarrow: 36 }>
+export type HomeStage = 'full' | 'tight' | 'line' | 'gone'
+export interface HomeStagePick { stage: HomeStage; band: boolean; live: boolean }
+export interface HomeLane { state: 'working' | 'waiting' | 'quiet'; tall?: boolean; live?: unknown }
+/** H3: Tight folds the lanes that neither work nor wait. */
+export declare function foldTight<L extends HomeLane>(lanes: L[]): { shown: L[]; folded: L[] }
+/** H2-H4: the height a stage takes; `narrow` is the window at 1180 or narrower. */
+export declare function homeTimelineHeight(input: { lanes: HomeLane[]; stage: HomeStage; band: boolean; live: boolean; narrow?: boolean }): number
+/** H2: the first stage that fits `room` wins; a paint (`loosen` false) never picks a looser stage than `previous`. */
+export declare function pickHomeStage(input: { room: number; lanes: HomeLane[]; width: number; calm: boolean; canBand: boolean; previous?: HomeStagePick | null; loosen?: boolean }): HomeStagePick
+/** LP: the one-line form; lanes that don't fit give way, the last working lane first and waiting lanes last. */
+export declare function lineForm<L extends HomeLane>(lanes: L[], budget: number): { shown: L[]; moreWorking: number; quiet: number }
+export interface HourBand { startMs: number; endMs: number; hours: { ms: number; parts: { project: string | null; ms: number }[] }[]; sum: number; max: number }
+/** LP: the last 24 hours, one column an hour, each project's share stacked; `sum` is the band's figure (P5). */
+export declare function hourBand(spans: readonly Span[] | null, nowMs: number, project?: string | null, ctx?: { rows?: readonly ActivityRow[]; listed?: Set<string> | null }): HourBand

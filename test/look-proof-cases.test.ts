@@ -1925,7 +1925,7 @@ describe('look-calm.json', () => {
       { do: 'see', selector: KITCHEN, views: ['this-mac', 'other-mac'] },
       { do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] },
     ])
-    const of = (view: 'this-mac' | 'other-mac' | 'guest', do_: string) => stepsFor(c, view).filter((s) => s.do === do_ && s.selector === KITCHEN)
+    const of = (view: 'this-mac' | 'other-mac' | 'guest', do_: string) => (stepsFor(c, view) as Array<{ do: string; selector?: string }>).filter((s) => s.do === do_ && s.selector === KITCHEN)
     expect(of('guest', 'count')).toEqual([{ do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] }])
     expect(of('guest', 'see')).toEqual([])
     for (const view of ['this-mac', 'other-mac'] as const) {

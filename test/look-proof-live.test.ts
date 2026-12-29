@@ -138,9 +138,10 @@ const AGENTS: Record<string, string[]> = {
   'light-1440x900': AGENTS_ASKS_LIGHT,
   'light-1000x700': AGENTS_ASKS_LIGHT,
 }
-// in the light theme, the owner's views also find the message box's send button, disabled while the box is empty,
-// under a disabled button's kept dim; since step 20 it stands on the quiet fill (3.54 to 1, from 3.74)
-const AGENTS_SEND: Record<string, string[]> = {
+// in the light theme, the owner's views also find the message box's send button on a session page, disabled while the
+// box is empty, under a disabled button's kept dim; since step 20 it stands on the quiet fill (3.54 to 1, from 3.74).
+// look-agents and look-strip both open a session's page in the state they name session
+const SESSION_SEND: Record<string, string[]> = {
   'light-1440x900': inStates(['session'], `contrast 3.54 at ${MSG_SEND}`),
   'light-1000x700': inStates(['session'], `contrast 3.54 at ${MSG_SEND}`),
 }
@@ -194,7 +195,9 @@ const GUEST_DIALOGS: Record<string, string[]> = {
 }
 
 // look-strip: the strip with four at work, one asking, a long task cut at a word and a quiet one asking (strip), held
-// still while a session starts and another ends, and the first item's page (session): nothing, in every view
+// still while a session starts and another ends, and the first item's page (session). The owner's views find the
+// page's disabled send button in the light theme, under a disabled button's kept dim (KEPT_DIMS), so no view leaves a
+// line in TODAY
 const STRIP_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
@@ -257,7 +260,8 @@ const KEPT_DIMS: Record<KeptDimKind, KeptDim> = {
     reason: 'A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.',
     at: [MSG_SEND, DECK_PREV, FILTERS],
     lines: {
-      ...listsOf('look-agents', (view) => (view === 'guest' ? {} : AGENTS_SEND)),
+      ...listsOf('look-agents', (view) => (view === 'guest' ? {} : SESSION_SEND)),
+      ...listsOf('look-strip', (view) => (view === 'guest' ? {} : SESSION_SEND)),
       ...listsOf('look-dialogs', (view) => (view === 'guest' ? GUEST_DIALOGS : DIALOGS)),
     },
   },
@@ -1127,13 +1131,13 @@ describe('KEPT_DIMS', () => {
   const count = (kind: KeptDimKind): number => Object.values(KEPT_DIMS[kind].lines).reduce((n, list) => n + list.length, 0)
   const LINE = /^[\w-]+: contrast [\d.]+ at (.+)$/
 
-  it('holds every dim kept on purpose, by kind, 58 lines today', () => {
+  it('holds every dim kept on purpose, by kind, 62 lines today', () => {
     expect(Object.keys(KEPT_DIMS)).toEqual([...KEPT_DIM_KINDS])
     expect(Object.fromEntries(KEPT_DIM_KINDS.map((kind) => [kind, count(kind)]))).toEqual({
-      'answered row': 40, 'disabled control': 18, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
+      'answered row': 40, 'disabled control': 22, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
     })
     const byCase = Object.fromEntries(CASES.map((name) => [name, expandCase(LOADED[name]!).reduce((n, x) => n + keptOf(x.id).length, 0)]))
-    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 44, 'look-dialogs': 14 } as Record<string, number>)[name] ?? 0])))
+    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 44, 'look-dialogs': 14, 'look-strip': 4 } as Record<string, number>)[name] ?? 0])))
   })
 
   it('keeps only contrast lines, each at a path its kind names, and every path still found', () => {

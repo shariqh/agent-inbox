@@ -472,7 +472,10 @@ The dots of working items are marks, measured at 3 to 1 on their ground
 (`.ag[data-working="true"] .ag-dot`). A quiet item's dot is a ring drawn by a box shadow, which
 has no fill the tool can measure, so a person checks it in the pictures.
 
-- **Contrast, clipping and overlaps**: nothing, in every view.
+- **Contrast, the session page**, in `session`, light theme, in the owner's views: the message box's
+  send button, disabled while the box is empty, 3.54 to 1. A kept dim (disabled control), listed in
+  `KEPT_DIMS`, as in `look-agents`. A guest's page has no message box.
+- **Contrast, clipping and overlaps**: nothing else, in every view.
 
 Lines in `TODAY`: 0.
 
@@ -821,7 +824,7 @@ stops being faint leaves the list in the same change. The six kinds, with how ma
 over every combination of every case today:
 
 - **answered row**, 40 lines: An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design's choice, not an inactive control.
-- **disabled control**, 18 lines: A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.
+- **disabled control**, 22 lines: A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.
 - **folded section**, no line: The Later, pinned and snoozed folds (.78) and the stale fold (.6) recede on purpose, so open work leads.
 - **staged row**, no line: An answer just sent with one tap is faded while its Undo stands, so it reads as not yet landed.
 - **stale plan group head**, no line: A plan group whose source is out of date is faded, so current plans lead.

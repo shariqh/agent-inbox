@@ -10378,6 +10378,9 @@ function wakeButtonEl(entry, m) {
 // K5 (W49): More's items, as its keys move among them
 const MORE_ITEMS = ':scope > .disposition-actions > button, :scope > .disposition-actions > details > summary'
 const MORE_ORDER = ['snooze:Not now · 4h', 'snooze:Tomorrow', 'snooze:Next week', 'pin', 'clarify', 'decline', 'note', 'wait', 'resolve', 'dismiss', 'show']
+// the items a person can reach: shown (a guest's hidden ones are display: none) and not greyed
+const shownMoreItems = (menu) => [...menu.querySelectorAll(MORE_ITEMS)]
+  .filter((el) => !el.closest('[hidden]') && !el.disabled && getComputedStyle(el).display !== 'none')
 const moreKey = (el) => el.matches('[data-note-item]') ? 'note'
   : el.matches('.wait-menu') ? 'wait'
   : el.matches('.nrow-show-agents') ? 'show'
@@ -10443,7 +10446,7 @@ function askMoreEl(card, entry, m) {
     const step = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0
     if (!step || !menu.open) return
     e.preventDefault(); e.stopPropagation()
-    const items = [...menu.querySelectorAll(MORE_ITEMS)].filter((el) => !el.closest('[hidden]') && getComputedStyle(el).display !== 'none')
+    const items = shownMoreItems(menu)
     const at = items.indexOf(document.activeElement)
     items[Math.min(items.length - 1, Math.max(0, at + step))]?.focus()
   })
@@ -14404,7 +14407,7 @@ function runIntent(intent) {
       const more = frontCard()?.querySelector('details.ask-more')
       if (!more) break
       more.open = true
-      more.querySelector(MORE_ITEMS)?.focus()
+      shownMoreItems(more)[0]?.focus()
       break
     }
     case 'closePriority': closePriorityPanel(); document.getElementById('priorityMenu')?.focus(); break

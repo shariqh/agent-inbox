@@ -58,7 +58,8 @@ describe('a guest’s keys on Home (K8)', () => {
     const front = frontId()!
     const posts = () => requests.filter((r) => r.method === 'POST')
     title()!.focus()
-    for (const k of ['e', 'x', 's', 'p']) key(title()!, k)
+    // W50: an inert key does nothing at all, its native behaviour included
+    for (const k of ['e', 'x', 's', 'p']) expect(key(title()!, k).defaultPrevented, k).toBe(false)
     await settle()
     expect(posts()).toEqual([])
     expect(frontId()).toBe(front)
@@ -79,7 +80,13 @@ describe('a guest’s keys on Home (K8)', () => {
     expect(more.open).toBe(true)
     expect([...more.querySelectorAll<HTMLElement>('.disposition-actions > button')].filter((b) => !b.closest('[hidden]') && getComputedStyle(b).display !== 'none').map((b) => b.textContent!.trim()))
       .toEqual(['Needs clarification', 'Decline', 'Add a note', 'Show on Agents'])
-    key(more, 'Escape'); await settle()
+    // K5: M puts focus on More's first item a guest sees, and J then moves in More, not the ask in front
+    expect(document.activeElement!.textContent!.trim()).toBe('Needs clarification')
+    key(document.activeElement!, 'j'); await settle()
+    expect(document.activeElement!.textContent!.trim()).toBe('Decline')
+    expect(frontId()).toBe(front)
+    key(document.activeElement!, 'Escape'); await settle()
+    expect(more.open).toBe(false)
     title()!.focus()
     key(title()!, '1'); await settle()
     expect(posts().map((r) => r.url)).toEqual([`/api/items/${front}/reply`])

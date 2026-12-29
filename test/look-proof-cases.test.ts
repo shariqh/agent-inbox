@@ -2185,16 +2185,22 @@ describe('the live picture cases (release 5, P1, P2, P7)', () => {
     const owner = ['this-mac', 'other-mac']
     const readback = steps.findIndex((s) => s.do === 'readback' && s.selector === '#dashFocus .sp-lane')
     const key = steps.findIndex((s) => s.do === 'key' && s.key === '1')
-    // the picture is taken the way session-lane is: a hover on the log brings the lane into view in the small window;
-    // a press on the lane's head (no control, so nothing happens) puts the pointer at rest, as a boxed measure needs, and
-    // a wheel back up leaves the page as the later pictures found it
+    // the rail and the line are measured at rest, then pictured the way session-lane is: a hover on the log brings the
+    // lane into view in the small window
     expect(steps.slice(readback + 1, key)).toEqual([
+      { do: 'measure', scope: '#dashFocus .sp-lane', checks: ['clip', 'contrast', 'colours'], boxed: ['.tl-rail', '.tl-mark[data-mark="answer"]'], views: owner },
       { do: 'hover', selector: '#dashFocus .sp-lane .tl-log', views: owner, sizes: ['1000x700'] },
       { do: 'picture', name: 'session-asks', views: owner },
+    ])
+    // a press on the lane's head (it holds no control) puts the pointer at rest, as the later boxed measure needs, and
+    // only after the key: a press before it would take the focus off the ask the key answers. A wheel back up leaves
+    // the page as the later pictures found it
+    const session = steps.findIndex((s) => s.do === 'picture' && s.name === 'session')
+    expect(steps.slice(session - 2, session)).toEqual([
       { do: 'press', selector: '#dashFocus .sp-lane-head', views: owner },
       { do: 'scroll', selector: '#dashFocus .sp-lane', dy: -2000, views: owner, sizes: ['1000x700'] },
-      { do: 'measure', scope: '#dashFocus .sp-lane', checks: ['clip', 'contrast', 'colours'], boxed: ['.tl-rail', '.tl-mark[data-mark="answer"]'], views: owner },
     ])
+    expect(session).toBeGreaterThan(key)
   })
 
   it('look-timeline draws an answered ask in a gap, so the words beside its line are seen and measured (finding A)', () => {

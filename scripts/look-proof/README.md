@@ -857,22 +857,22 @@ and no rail. The `still` holds the rows, the names and the axis through an answe
 over three polls. A hover over the working pill shows its card (`hover`). Then, in the owner's views,
 kitchen's strip item opens its page: its lane says `Working` and how long of the last 30 minutes
 (`of the last 30m`), its wait line shows, the rails
-are read back, and the lane is pictured as it is (`session-asks`): the open ask's rail and the answered ask's
-line under the pill overlap in time, so the picture shows the line's dots meeting the rail by 1 px (the
-session lane is the Agents lane moved up 2 px). At 1000x700 the lane is below the fold, so a hover on its log
-brings it into view for the picture, a press on the lane's head (it holds no control) puts the pointer at rest,
-and a wheel back up leaves the page as it was. The lane is then measured alone (clip, contrast, colours), with
-the rail and the line named as `boxed`, so the dots are proved inside the track. Then the `1` key answers the
+are read back, and the lane is measured alone at rest (clip, contrast, colours), with the rail and the line under
+the pill named as `boxed`, so the dots are proved inside the track, and pictured as it is (`session-asks`): the
+open ask's rail and the answered ask's line under the pill overlap in time, so the picture shows the line's dots
+meeting the rail by 1 px (the session lane is the Agents lane moved up 2 px). At 1000x700 the lane is below the
+fold, so a hover on its log brings it into view for the picture. The `1` key answers the
 first open ask, and the lane is counted to hold no rail then
 (an answer that never landed would leave the ask's rail, which the reader would match to the open
-ask), before the rails are read back again. The lane,
+ask), before the rails are read back again. Then a press on the lane's head (it holds no control, and the key
+has done its work) puts the pointer at rest, and at 1000x700 a wheel back up leaves the page as it was. The lane,
 which holds no control, is measured alone for clipping, contrast and colours (`session`): the page's
 message box holds the kept dim of `look-agents`, which no other case lists again. At 1000x700 the lane
 sits below the fold, so a hover on its log brings it into view (the tool's hover scrolls its element
 into view) for one more picture, `session-lane`.
 
 The done mark's tick, the answered ask's line and the open asks' rails are marks, measured at 3 to 1
-on their ground, and both measures name them as `boxed`: every one drawn must be measured, so a rail
+on their ground, and each measure that reads them names them as `boxed`: every one drawn must be measured, so a rail
 or a line with no box is a problem of the step, not a mark the tool skips. The tool measures a dot
 drawn by a pseudo-element on its own host, so the rail and the answer line stand for their dots. The
 rail's dot is the rail's own colour. The answer line is the page's soft text colour and its dots the

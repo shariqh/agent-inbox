@@ -216,9 +216,9 @@ describe('the allow tables (P14)', () => {
     // a quiet item's dot is a ring drawn by a box shadow, which has no fill to measure, so only a working item's dot is a mark
     expect(marks('look-strip')).toEqual(['.ag[data-working="true"] .ag-dot'])
     // P7: the done mark (its tick, drawn by the svg's stroke on a surface disc), the answered ask (its line, which is the
-    // soft text colour under its muted dots, so it bounds them), the open ask's rail (its dot is the rail's own colour)
-    // and a working strip item's dot. The asks are seeded at real time, so the rail and the line have a width of 0 to
-    // about 20 px and 0 to 1 px and are measured only when they have one (the tool skips a mark with no box)
+    // soft text colour, and its dots the stronger muted one, so the line bounds them), the open ask's rail (its dot is the
+    // rail's own colour) and a working strip item's dot. The seed moves the asks, the answer and the done note back
+    // (ruling C106), so every rail and the line have width, and the measures name them `boxed`: one with no box fails
     expect(marks('look-timeline')).toEqual(['.tl-mark[data-mark="done"] svg', '.tl-mark[data-mark="answer"]', '.tl-rail', '.ag[data-working="true"] .ag-dot'])
     for (const name of CASE_NAMES.filter((n) => !['look-agents', 'look-plans', 'look-strip', 'look-timeline'].includes(n))) expect(marks(name), name).toBeUndefined()
   })

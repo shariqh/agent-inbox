@@ -669,6 +669,64 @@ describe('validateCase', () => {
     c.seed[3] = { op: 'message', session: 'g1', text: '' }
     expect(validateCase(c)).toEqual(['seed 4: message needs text'])
   })
+
+  it('checks back: one thing moved, inside the window, after what made it (C106)', () => {
+    const c = base()
+    c.seed.push(
+      { op: 'flag', session: 'g1', ref: 'hose', title: 'Fix the hose?', options: ['Yes', 'No'] },
+      { op: 'reply', ref: 'hose', text: 'Yes' },
+      { op: 'message', session: 'g1', text: 'Check the hose' },
+      { op: 'row', session: 'g1', board: 'Spring plan', label: 'Pick the seeds', options: ['Tomatoes', 'Beans'] },
+      { op: 'back', ref: 'soil', minutes: 9 },
+      { op: 'back', ref: 'hose', minutes: 7, answered: 4 },
+      { op: 'back', session: 'g1', message: 'Check the hose', minutes: 6 },
+      { op: 'back', session: 'g1', board: 'Spring plan', label: 'Pick the seeds', minutes: 16 },
+    )
+    expect(validateCase(c)).toEqual([])
+    const at = (op: Record<string, unknown>) => {
+      const d = base()
+      d.seed.push({ op: 'flag', session: 'g1', ref: 'hose', title: 'Fix the hose?', options: ['Yes', 'No'] }, { op: 'back', ...op })
+      return validateCase(d)
+    }
+    expect(at({ ref: 'soil', minutes: 30 })).toEqual(['seed 4: back minutes must be 1 to 29'])
+    expect(at({ ref: 'soil', minutes: 0 })).toEqual(['seed 4: back minutes must be 1 to 29'])
+    expect(at({ minutes: 5 })).toEqual(['seed 4: back moves one thing: give ref, message or label'])
+    expect(at({ ref: 'soil', session: 'g1', message: 'Hi', minutes: 5 })).toEqual(['seed 4: back moves one thing: give ref, message or label'])
+    expect(at({ ref: 'loam', minutes: 5 })).toEqual(['seed 4: back needs a flag with ref "loam" before it'])
+    expect(at({ ref: 'hose', minutes: 5, answered: 2 })).toEqual(['seed 4: back answered needs a reply to "hose" before it'])
+    const answered = base()
+    answered.seed.push({ op: 'flag', session: 'g1', ref: 'hose', title: 'Fix the hose?', options: ['Yes', 'No'] }, { op: 'reply', ref: 'hose', text: 'Yes' }, { op: 'back', ref: 'hose', minutes: 5, answered: 5 })
+    expect(validateCase(answered)).toEqual(['seed 5: back answered must be 1 to 4, after the ask'])
+    expect(at({ session: 'g1', message: 'Check the hose', minutes: 5 })).toEqual(['seed 4: back needs a message "Check the hose" to g1 before it'])
+    expect(at({ session: 'g1', message: 'Check the hose', minutes: 5, answered: 2 })).toEqual([
+      'seed 4: back answered is only for an ask',
+      'seed 4: back needs a message "Check the hose" to g1 before it',
+    ])
+    expect(at({ session: 'zz', message: 'Check the hose', minutes: 5 })).toEqual([
+      'seed 4: session "zz" has no status before it',
+      'seed 4: back needs a message "Check the hose" to zz before it',
+    ])
+    expect(at({ session: 'g1', board: 'Spring plan', label: 'Pick the seeds', minutes: 5 })).toEqual(['seed 4: back needs a row "Pick the seeds" on Spring plan before it'])
+    expect(at({ session: 'g1', label: 'Pick the seeds', minutes: 5 })).toEqual(['seed 4: back needs board'])
+  })
+
+  it('checks a measure step\'s boxed marks: the case\'s own, under contrast, read at rest (C106)', () => {
+    const c = base()
+    c.marks = ['.tl-rail', '.tl-rail::before']
+    c.steps.push({ do: 'measure', scope: 'body', checks: ['contrast', 'colours'], boxed: ['.tl-rail'] })
+    expect(validateCase(c)).toEqual([])
+    c.steps[3] = { do: 'measure', scope: 'body', checks: ['contrast', 'colours'], boxed: ['.tl-pill'] }
+    expect(validateCase(c)).toEqual(['step 4: measure boxed must list the case\'s own marks, with no ::before or ::after'])
+    c.steps[3] = { do: 'measure', scope: 'body', checks: ['contrast', 'colours'], boxed: ['.tl-rail::before'] }
+    expect(validateCase(c)).toEqual(['step 4: measure boxed must list the case\'s own marks, with no ::before or ::after'])
+    c.steps[3] = { do: 'measure', scope: 'body', checks: ['contrast', 'colours'], boxed: [] }
+    expect(validateCase(c)).toEqual(['step 4: measure boxed must list the case\'s own marks, with no ::before or ::after'])
+    c.steps[3] = { do: 'measure', scope: 'body', checks: ['clip'], boxed: ['.tl-rail'] }
+    expect(validateCase(c)).toEqual(['step 4: measure boxed needs contrast, under which the marks are read'])
+    c.steps[3] = { do: 'hover', selector: '.tl-pill' }
+    c.steps.push({ do: 'measure', scope: 'body', checks: ['contrast', 'colours'], boxed: ['.tl-rail'] })
+    expect(validateCase(c)).toEqual(['step 5: boxed needs the pointer at rest; press something after the hover first'])
+  })
 })
 
 describe('the bridges member (release 4, P1)', () => {
@@ -1854,6 +1912,10 @@ describe('look-empty.json', () => {
       // release 5: the live picture with no agent work (L8, F6), on the Agents page G L opened, before its picture
       { do: 'see', selector: '#agentsTimeline .tl-empty', text: 'No agent work in the last 30 minutes' },
       { do: 'see', selector: '#agentsStats .stat[data-figure="time"] .stat-figure', text: '0m' },
+      // PP-9: the Tokens tile's word on an empty Mac, read once usage has answered with no chat (agent-figures.js paintTokens):
+      // right after G L the tile says "calculating…" while the Agents page's own range is read, so a poll comes first
+      { do: 'wait', polls: 1 },
+      { do: 'see', selector: '#agentsStats .stat[data-figure="tokens"] .stat-word', text: 'no tokens counted', exact: true, views: ['this-mac'] },
       { do: 'count', selector: '[data-span]', equals: 0 },
       { do: 'picture', name: 'agents' },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
@@ -2029,22 +2091,24 @@ describe('the live picture cases (release 5, P1, P2, P7)', () => {
     const c = at('look-timeline')
     expect(validateCase(c)).toEqual([])
     expect(expandCase(c).map((x) => x.id)).toEqual(idsOf('look-timeline'))
-    expect((c.steps as Loose[]).slice(0, 9)).toEqual([
+    expect((c.steps as Loose[]).slice(0, 10)).toEqual([
       { do: 'wait', polls: 1 },
       { do: 'press', selector: 'button.tab[data-tab="agents"]' },
       { do: 'see', selector: '#agentsTimeline .tl:not([hidden])' },
-      // a readback passes when nothing is drawn, so the pills and the plan row's rail are counted before it (PP-1)
+      // a readback passes when nothing is drawn, so the pills and the plan row's rail are counted before it (PP-1), and
+      // every rail: kitchen's open ask, orchard's plan row and orchard's ask
       { do: 'count', selector: '#agentsTimeline .tl-pill', equals: 4, views: ['this-mac', 'other-mac'] },
       { do: 'count', selector: '#agentsTimeline .tl-pill', equals: 1, views: ['guest'] },
       { do: 'count', selector: '#agentsTimeline .tl-rail[data-ask^="row:"]', equals: 1, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: '#agentsTimeline .tl-rail', equals: 3, views: ['this-mac', 'other-mac'] },
       { do: 'readback', mode: 'pills' },
       { do: 'readback', mode: 'rails' },
       { do: 'count', selector: '#agentsTimeline .tl [tabindex], #agentsTimeline .tl button, #agentsTimeline .tl a, #agentsTimeline .tl input', equals: 0 },
     ])
+    // PP-6: a run with no exception for the pills found no pill text under the floor, so only the hatch is excepted
     expect(c.exceptions).toEqual({
       contrast: [
         { selector: '.tl-tail', reason: `${DESIGN_9}the quiet tail's hatch, which is decoration.` },
-        { selector: '.tl-pill', reason: `${DESIGN_9}a quiet bar's band (carried by its ring and cap).` },
       ],
     })
   })
@@ -2068,6 +2132,45 @@ describe('the live picture cases (release 5, P1, P2, P7)', () => {
     expect(minutes[0]).toBeGreaterThanOrEqual(3)
     expect(minutes[1]! - minutes[0]!).toBeGreaterThanOrEqual(3)
     expect(minutes[2]! - minutes[1]!).toBeGreaterThanOrEqual(3)
+  })
+
+  it('look-timeline moves what the seed made at run time back, so each rail and line has length and no mark sits on now (C106)', () => {
+    const seed = at('look-timeline').seed as Array<Loose & { ref?: string; answered?: number; message?: string; board?: string; label?: string }>
+    const backs = seed.filter((op) => op.op === 'back')
+    expect(backs).toEqual([
+      { op: 'back', ref: 'q1', minutes: 9 },
+      { op: 'back', ref: 'q2', minutes: 7, answered: 4 },
+      { op: 'back', ref: 'd1', minutes: 3 },
+      { op: 'back', session: 'g1', message: 'Check the hose', minutes: 6 },
+      { op: 'back', session: 'o1', board: 'Orchard plan', label: 'Choose the ladder', minutes: 16 },
+      { op: 'back', ref: 'q3', minutes: 4 },
+    ])
+    // the open ask's rail runs about 9 minutes (the plan's sketch) and the plan row's is visibly longer
+    expect(backs[0]!.minutes).toBe(9)
+    expect(backs[4]!.minutes! - backs[0]!.minutes!).toBeGreaterThanOrEqual(5)
+    // the answered ask's line is at least two minutes wide
+    expect(backs[1]!.minutes! - backs[1]!.answered!).toBeGreaterThanOrEqual(2)
+    // the hand-over (the done note) and the message sit two minutes or more off the now line and three apart
+    expect(backs[2]!.minutes).toBeGreaterThanOrEqual(2)
+    expect(backs[3]!.minutes! - backs[2]!.minutes!).toBeGreaterThanOrEqual(3)
+    // each comes after everything that made what it moves, the claims' ages included
+    const lastAge = seed.findLastIndex((op) => op.op === 'age')
+    for (const op of backs) expect(seed.indexOf(op)).toBeGreaterThan(lastAge)
+    expect(seed.find((op) => op.op === 'flag' && op.ref === 'd1')).toMatchObject({ session: 'c1', kind: 'done' })
+  })
+
+  it('look-timeline measures every rail and answered line it draws, and pictures the session lane the small window hides (C106)', () => {
+    const steps = at('look-timeline').steps as Array<Loose & { boxed?: string[]; scope?: string; text?: string; name?: string; sizes?: string[] }>
+    expect(steps.filter((s) => s.do === 'measure').map((s) => [s.scope, s.boxed])).toEqual([
+      ['body', ['.tl-mark[data-mark="done"] svg', '.tl-mark[data-mark="answer"]', '.tl-rail']],
+      ['#dashFocus .sp-lane', ['.tl-mark[data-mark="answer"]']],
+    ])
+    // PP-7: the lane says how long it worked, not only that it worked
+    expect(steps.filter((s) => s.selector === '#dashFocus .sp-lane-head').map((s) => s.text)).toEqual(['Working', 'of the last 30m'])
+    expect(steps.slice(-2)).toEqual([
+      { do: 'hover', selector: '#dashFocus .sp-lane .tl-log', views: ['this-mac', 'other-mac'], sizes: ['1000x700'] },
+      { do: 'picture', name: 'session-lane', views: ['this-mac', 'other-mac'], sizes: ['1000x700'] },
+    ])
   })
 
   it('look-timeline proves the `1` key answered kitchen\'s ask, by no rail left on the session page (PP-2)', () => {

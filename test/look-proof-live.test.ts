@@ -232,8 +232,30 @@ const KEYS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [
 const LAUNCHER: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // release 5: look-timeline (the live picture on Agents (agents), a pill's hover card (hover) and the asking session's
 // page (session), its lane measured alone) and look-agent-time (the tiles and the panel at seven days (seven-days) and
-// at 24 hours (agents)) find nothing. A finding the live picture causes is fixed in the page, never listed here (P5)
-const TIMELINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// at 24 hours (agents)) find nothing of the live picture's own. A finding the live picture causes is fixed in the page,
+// never listed here (P5). The one exception (ruling C106, as C99 did for look-strip): look-timeline needs an ended
+// session (cellar's), so the owner's Agents page shows a Quiet row, and finds in agents the same cuts of Home's Quiet
+// rows look-strip lists (issue 856, item 6). On another Mac at 1440x900 the place beside the caption fits, as both
+// earlier runs of this case found, so that size lists two of the three. A guest is given garden alone and has no
+// Quiet row. When the rows are fixed these lines go
+const TIMELINE_QUIET_ROWS = inStates(['agents'],
+  `clip ${QUIET_ROW} > span.qt-caption > span.sc-doing.was`,
+  `clip ${QUIET_ROW} > span.qt-caption > span.sc-place`,
+  `clip ${QUIET_ROW} > span.qt-since > span.sc-when`)
+const TIMELINE_QUIET_ROWS_WIDE = TIMELINE_QUIET_ROWS.filter((line) => !line.endsWith('span.sc-place'))
+const TIMELINE: Record<string, string[]> = {
+  'dark-1440x900': TIMELINE_QUIET_ROWS,
+  'dark-1000x700': TIMELINE_QUIET_ROWS,
+  'light-1440x900': TIMELINE_QUIET_ROWS,
+  'light-1000x700': TIMELINE_QUIET_ROWS,
+}
+const TIMELINE_OTHER_MAC: Record<string, string[]> = {
+  'dark-1440x900': TIMELINE_QUIET_ROWS_WIDE,
+  'dark-1000x700': TIMELINE_QUIET_ROWS,
+  'light-1440x900': TIMELINE_QUIET_ROWS_WIDE,
+  'light-1000x700': TIMELINE_QUIET_ROWS,
+}
+const TIMELINE_GUEST: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 const AGENT_TIME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 const TODAY: Record<string, string[]> = {
@@ -252,7 +274,7 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('look-rail-many', () => RAIL_MANY),
   ...listsOf('look-keys', () => KEYS),
   ...listsOf('look-launcher', () => LAUNCHER),
-  ...listsOf('look-timeline', () => TIMELINE),
+  ...listsOf('look-timeline', (view) => (view === 'guest' ? TIMELINE_GUEST : view === 'other-mac' ? TIMELINE_OTHER_MAC : TIMELINE)),
   ...listsOf('look-agent-time', () => AGENT_TIME),
 }
 
@@ -1142,16 +1164,23 @@ describe('TODAY', () => {
     expect(readmeCounts(README)).toEqual(Object.fromEntries(CASES.map((name) => [name, lines(name)])))
   })
 
-  it('every TODAY list is empty but look-strip\'s, which hold the three cuts of Home\'s Quiet rows in the owner\'s views', () => {
+  it('every TODAY list is empty but look-strip\'s and look-timeline\'s, which hold the cuts of Home\'s Quiet rows in the owner\'s views', () => {
     const owners = expandCase(LOADED['look-strip']!).filter((x) => x.view !== 'guest').map((x) => x.id)
     expect(owners).toHaveLength(8)
-    expect(Object.fromEntries(Object.entries(TODAY).filter(([, list]) => list.length > 0))).toEqual(
-      Object.fromEntries(owners.map((id) => [id, [
-        'strip: clip div.qt-rows > div.qt-row.tone-idle > span.qt-caption > span.sc-doing.was',
-        'strip: clip div.qt-rows > div.qt-row.tone-idle > span.qt-caption > span.sc-place',
-        'strip: clip div.qt-rows > div.qt-row.tone-idle > span.qt-since > span.sc-when',
-      ]])),
-    )
+    const quiet = (state: string) => [
+      `${state}: clip div.qt-rows > div.qt-row.tone-idle > span.qt-caption > span.sc-doing.was`,
+      `${state}: clip div.qt-rows > div.qt-row.tone-idle > span.qt-caption > span.sc-place`,
+      `${state}: clip div.qt-rows > div.qt-row.tone-idle > span.qt-since > span.sc-when`,
+    ]
+    // ruling C106 item 4: look-timeline's two owner views, in agents; on another Mac at 1440x900 the place fits
+    const timeline = expandCase(LOADED['look-timeline']!).filter((x) => x.view !== 'guest')
+    expect(timeline).toHaveLength(8)
+    expect(Object.fromEntries(Object.entries(TODAY).filter(([, list]) => list.length > 0))).toEqual({
+      ...Object.fromEntries(owners.map((id) => [id, quiet('strip')])),
+      ...Object.fromEntries(timeline.map((x) => [x.id, x.view === 'other-mac' && x.width === 1440
+        ? quiet('agents').filter((line) => !line.endsWith('span.sc-place'))
+        : quiet('agents')])),
+    })
   })
 })
 

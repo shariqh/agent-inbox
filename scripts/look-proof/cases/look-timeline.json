@@ -1,6 +1,6 @@
 {
   "name": "look-timeline",
-  "about": "The live picture on Agents: a working session with a sentence and a helper, a quiet one with an open ask, a claim gone quiet, a done note, an answered ask and a message not picked up. The timeline's now is the minute, so each claim is moved back: the working one 14 minutes, the asking one 9, the one that ends 5 (before it ends) and the one gone quiet 20, with its last activity. Read the pills and rails back against history, hover a pill, count no tab stop in the picture, hold still through an answer, then open the asking session's page and answer from it.",
+  "about": "The live picture on Agents: a working session with a sentence and a helper, a quiet one with an open ask, a claim gone quiet, a done note, an answered ask and a message not picked up. The timeline's now is the minute, so each claim is moved back: the working one 14 minutes, the asking one 9, the one that ends 5 (before it ends) and the one gone quiet 20, with its last activity. So is what the seed made at run time (back): the open ask 9 minutes, the answered ask 7 with its answer 4, the done note 3, the message 6, the plan row's ask 16 and orchard's ask 4. Read the pills and rails back against history, hover a pill, count no tab stop in the picture, hold still through an answer, then open the asking session's page and answer from it.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
@@ -11,8 +11,7 @@
   "marks": [".tl-mark[data-mark=\"done\"] svg", ".tl-mark[data-mark=\"answer\"]", ".tl-rail", ".ag[data-working=\"true\"] .ag-dot"],
   "exceptions": {
     "contrast": [
-      { "selector": ".tl-tail", "reason": "Design 9: under 3:1, a known exception to section 3: the quiet tail's hatch, which is decoration." },
-      { "selector": ".tl-pill", "reason": "Design 9: under 3:1, a known exception to section 3: a quiet bar's band (carried by its ring and cap)." }
+      { "selector": ".tl-tail", "reason": "Design 9: under 3:1, a known exception to section 3: the quiet tail's hatch, which is decoration." }
     ]
   },
   "seed": [
@@ -24,14 +23,20 @@
     { "op": "status", "session": "o1", "project": "orchard", "agent": "opencode", "doing": "Pick pears" },
     { "op": "row", "session": "o1", "board": "Orchard plan", "label": "Choose the ladder", "status": "blocked", "options": ["Wooden", "Metal"] },
     { "op": "status", "session": "c1", "project": "cellar", "agent": "claude-code", "doing": "Label the bottles" },
-    { "op": "flag", "session": "c1", "kind": "done", "title": "Bottles labelled", "outcome": "Every bottle has a label." },
+    { "op": "flag", "session": "c1", "kind": "done", "ref": "d1", "title": "Bottles labelled", "outcome": "Every bottle has a label." },
     { "op": "age", "session": "c1", "minutes": 5 },
     { "op": "status", "session": "c1", "project": "cellar", "done": true },
     { "op": "message", "session": "g1", "text": "Check the hose" },
     { "op": "flag", "session": "o1", "kind": "question", "title": "Which ladder?", "ref": "q3", "options": ["The tall one", "The short one"] },
     { "op": "age", "session": "g1", "minutes": 14 },
     { "op": "age", "session": "k1", "minutes": 9 },
-    { "op": "age", "session": "o1", "minutes": 20, "silent": true }
+    { "op": "age", "session": "o1", "minutes": 20, "silent": true },
+    { "op": "back", "ref": "q1", "minutes": 9 },
+    { "op": "back", "ref": "q2", "minutes": 7, "answered": 4 },
+    { "op": "back", "ref": "d1", "minutes": 3 },
+    { "op": "back", "session": "g1", "message": "Check the hose", "minutes": 6 },
+    { "op": "back", "session": "o1", "board": "Orchard plan", "label": "Choose the ladder", "minutes": 16 },
+    { "op": "back", "ref": "q3", "minutes": 4 }
   ],
   "steps": [
     { "do": "wait", "polls": 1 },
@@ -40,6 +45,7 @@
     { "do": "count", "selector": "#agentsTimeline .tl-pill", "equals": 4, "views": ["this-mac", "other-mac"] },
     { "do": "count", "selector": "#agentsTimeline .tl-pill", "equals": 1, "views": ["guest"] },
     { "do": "count", "selector": "#agentsTimeline .tl-rail[data-ask^=\"row:\"]", "equals": 1, "views": ["this-mac", "other-mac"] },
+    { "do": "count", "selector": "#agentsTimeline .tl-rail", "equals": 3, "views": ["this-mac", "other-mac"] },
     { "do": "readback", "mode": "pills" },
     { "do": "readback", "mode": "rails" },
     { "do": "count", "selector": "#agentsTimeline .tl [tabindex], #agentsTimeline .tl button, #agentsTimeline .tl a, #agentsTimeline .tl input", "equals": 0 },
@@ -52,7 +58,7 @@
     { "do": "count", "selector": "#agentsTimeline .tl-row", "equals": 1, "views": ["guest"] },
     { "do": "count", "selector": "#agentsTimeline .tl-rail", "equals": 0, "views": ["guest"] },
     { "do": "picture", "name": "agents" },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"], "boxed": [".tl-mark[data-mark=\"done\"] svg", ".tl-mark[data-mark=\"answer\"]", ".tl-rail"] },
     { "do": "still", "selectors": ["#agentsTimeline .tl-row", "#agentsTimeline .tl-row .tl-who", "#agentsTimeline .tl-axis"], "polls": 3, "during": [{ "do": "seed", "op": "reply", "ref": "q3", "text": "The tall one" }] },
     { "do": "hover", "selector": "#agentsTimeline .tl-row[data-state=\"working\"] .tl-pill" },
     { "do": "see", "selector": ".tl-hover:not([hidden])", "text": "Working" },
@@ -60,6 +66,7 @@
     { "do": "press", "selector": "#agentSlot .ag[aria-label^=\"Sorting the jars,\"]", "views": ["this-mac", "other-mac"] },
     { "do": "see", "selector": "#dashFocusTitle", "text": "Sorting the jars", "views": ["this-mac", "other-mac"] },
     { "do": "see", "selector": "#dashFocus .sp-lane-head", "text": "Working", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#dashFocus .sp-lane-head", "text": "of the last 30m", "views": ["this-mac", "other-mac"] },
     { "do": "see", "selector": "#dashFocus .tl-wait", "views": ["this-mac", "other-mac"] },
     { "do": "readback", "mode": "rails", "selector": "#dashFocus .sp-lane", "views": ["this-mac", "other-mac"] },
     { "do": "key", "key": "1", "views": ["this-mac", "other-mac"] },
@@ -67,6 +74,8 @@
     { "do": "count", "selector": "#dashFocus .tl-rail", "equals": 0, "views": ["this-mac", "other-mac"] },
     { "do": "readback", "mode": "rails", "selector": "#dashFocus .sp-lane", "views": ["this-mac", "other-mac"] },
     { "do": "picture", "name": "session", "views": ["this-mac", "other-mac"] },
-    { "do": "measure", "scope": "#dashFocus .sp-lane", "checks": ["clip", "contrast", "colours"], "views": ["this-mac", "other-mac"] }
+    { "do": "measure", "scope": "#dashFocus .sp-lane", "checks": ["clip", "contrast", "colours"], "boxed": [".tl-mark[data-mark=\"answer\"]"], "views": ["this-mac", "other-mac"] },
+    { "do": "hover", "selector": "#dashFocus .sp-lane .tl-log", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
+    { "do": "picture", "name": "session-lane", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] }
   ]
 }

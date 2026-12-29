@@ -708,6 +708,21 @@ describe('timeWrites', () => {
       { method: 'POST', path: '/b', keepalive: true, from: null, afterMs: null },
     ])
   })
+  it('pairs writes with presses by order: a write no press started shifts every later write onto the wrong press', () => {
+    // (a) a key started the first write, a click the second: the first write takes the click's press, and the
+    // click's own write is left with no press, so a case author must start every timed hold with a press on a control
+    expect(timeWrites([post('/dismiss', 5_100), post('/pin', 7_200)], [{ at: 2_100, control: 'pin' }])).toEqual([
+      { method: 'POST', path: '/dismiss', keepalive: true, from: 'pin', afterMs: 3_000 },
+      { method: 'POST', path: '/pin', keepalive: true, from: null, afterMs: null },
+    ])
+    // (b) more writes than presses: the writes past the last press have no press, whatever started them
+    expect(timeWrites([post('/a', 6_000), post('/b', 6_100), post('/c', 6_200)],
+      [{ at: 1_000, control: 'pin' }, { at: 1_100, control: 'dismiss' }])).toEqual([
+      { method: 'POST', path: '/a', keepalive: true, from: 'pin', afterMs: 5_000 },
+      { method: 'POST', path: '/b', keepalive: true, from: 'dismiss', afterMs: 5_000 },
+      { method: 'POST', path: '/c', keepalive: true, from: null, afterMs: null },
+    ])
+  })
   it('drops a press with no write, as a hold that was undone', () => {
     expect(timeWrites([], [{ at: 1_000, control: 'resolve' }, { at: 2_000, control: 'pin' }])).toEqual([])
   })

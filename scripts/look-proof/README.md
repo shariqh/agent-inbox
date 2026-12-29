@@ -144,9 +144,12 @@ step counts its own span; a reload starts a new document and a new record.
 Each write is timed from the press that started its hold. The recorder notes each trusted click inside an element with
 `data-press-control`, the mark the app puts on every control that writes for an ask (`pressControl` in
 `public/app.js`), and the k-th write of a span is timed from the k-th such click: `afterMs` in whole milliseconds,
-and `from`, the control's `data-press-control` value. A write with no such click of its own, one a key started or one
-the page sent by itself, has `afterMs` and `from` null. A hold undone between two that write would move the later
-writes onto the wrong press, so a case checks undone holds in a span of their own, with `writes` `equals` 0. A
+and `from`, the control's `data-press-control` value. Writes and presses are paired in order only: a write past the span's last
+press has `afterMs` and `from` null. A write that no click started, one a key or a timer started, shifts the pairing
+when it comes before others: it takes the next press, so its time is measured from the wrong press, and every later
+write moves onto the wrong press with it, so the time band the live test of a case judges fails. A hold undone between
+two does the same. So a case that times its holds starts each one with a press on a control, and checks undone holds
+in a span of their own, with `writes` `equals` 0. A
 `writes` step comes only once every hold in its span has sent or been undone, after a `wait` that outlasts the 5 s
 hold, never while a hold is pending: it would take that hold's press but not its write, and the write would land in
 the next span with no press of its own, moving every later write of that span onto the wrong press. The step fails

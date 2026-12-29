@@ -38,9 +38,10 @@ describe('changeAnswer surfaces a refused undo instead of silently doing nothing
     expect(refusalBranch![1]).toMatch(/return/)
   })
 
-  it('both call sites pass a target element for the refusal message — the card button its own slot, the row Undo its existing label', () => {
+  it('the one call site passes a target element for the refusal message, the card button\'s own slot', () => {
     expect(js).toMatch(/changeAnswer\(it,\s*msg\)/)
-    expect(js).toMatch(/changeAnswer\(fresh,\s*label\)/)
+    // the staged row's Undo was the other caller; it is gone, so this is the only one
+    expect([...js.matchAll(/\bchangeAnswer\((?!\))/g)].length).toBe(2) // the call and the declaration
   })
 })
 

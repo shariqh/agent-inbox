@@ -420,14 +420,6 @@ describe('app.js wires the source chips without re-implementing the escaping', (
     expect(js).not.toContain('href=')
   })
 
-  it('renders the row chip between the urgency chip and the star slot', () => {
-    const start = js.indexOf('function needsRowEl(')
-    const fn = js.slice(start, js.indexOf('\nfunction rowCardBodyEl('))
-    expect(fn).toContain('nrow-src')
-    expect(fn).toContain('sourceChipsHtml(')
-    expect(fn.indexOf('nrow-src')).toBeLessThan(fn.indexOf('nrow-star'))
-  })
-
   it('renders the card block OUTSIDE the header gate, so notes and done cards get it too', () => {
     const start = js.indexOf('function itemCardEl(')
     const fn = js.slice(start, js.indexOf('\nasync function changeAnswer('))
@@ -457,16 +449,9 @@ describe('the source chip styling stays inside the one @media invariant', () => 
   const css = readFileSync(join(REPO, 'public/style.css'), 'utf8')
 
   it('declares the chip classes', () => {
-    for (const cls of ['.src-chip', '.nrow-src', '.card-source', '.board-source', '.src-tldr', '.src-checked']) {
+    for (const cls of ['.src-chip', '.card-source', '.board-source', '.src-tldr', '.src-checked']) {
       expect(css, `${cls} is unstyled`).toContain(cls)
     }
-  })
-
-  it('drops only the state WORD at narrow width, and does so inside the single @media block', () => {
-    const idx = css.search(/@media\s*\(/)
-    expect(idx).toBeGreaterThan(-1)
-    expect(css.slice(0, idx)).not.toContain('.src-word { display: none')
-    expect(css.slice(idx)).toContain('.nrow-src .src-word { display: none; }')
   })
 
   // #103: relationship chips are ambient; a stale one is dimmed, never alarming
@@ -1081,16 +1066,19 @@ describe('dependencies in Plan flow (slice 2 PR E)', () => {
 
   it('moves focus to a step only from its button: the reveal is never part of a restore path', () => {
     const app = readFileSync(join(REPO, 'public/app.js'), 'utf8')
-    // two explicit navigations call it: this one, and #407's Show control on the
-    // Review queue's hold line, whose only caller is that button
-    expect(app.match(/revealControl\(/g)).toHaveLength(2)
+    // one explicit navigation calls it: this one. The other, #407's Show control on the Review
+    // queue's hold line, left with that line when Home drew one ask in front; its function,
+    // revealHeldDraft, stays as unreachable code until a later change deletes it, so it may
+    // still hold the second call, and nothing may call it.
     const callers = [...app.matchAll(/revealControl\(/g)].map((match) => {
       const start = app.lastIndexOf('\nfunction ', match.index)
       return /^\nfunction (\w+)/.exec(app.slice(start))![1]
     })
-    expect(callers.sort()).toEqual(['focusMissionStep', 'revealHeldDraft'])
-    expect(app.match(/revealHeldDraft\b/g)).toHaveLength(2)
-    expect(app).toContain("btn('Show it', revealHeldDraft)")
+    expect(callers).toContain('focusMissionStep')
+    for (const caller of callers) expect(['focusMissionStep', 'revealHeldDraft']).toContain(caller)
+    expect(callers.length).toBeLessThanOrEqual(2)
+    // revealHeldDraft is only ever declared, never called or handed to a control
+    expect(app.match(/revealHeldDraft\b/g)?.length ?? 0).toBeLessThanOrEqual(1)
     // its one caller is the step button's click listener
     expect(app.match(/focusMissionStep\(/g)).toHaveLength(2)
     expect(app).toMatch(/step\.addEventListener\('click', \(event\) => \{\n\s+event\.stopPropagation\(\)\n\s+focusMissionStep\(step\.dataset\.missionStep\)/)

@@ -1,3 +1,4 @@
+import type { ActivityRow } from './timeline.js'
 export type Tool = 'claude-code' | 'copilot' | 'opencode' | 'other'
 export type Mode = 'hidden' | 'off' | 'counting' | 'uncounted' | 'ready'
 export type Figure =
@@ -9,6 +10,7 @@ export interface AgentSpan {
   project?: string
   agent?: string
   started_at: string
+  last_active_at?: string | null
   ended_at?: string | null
   effective_ended_at?: string | null
 }
@@ -60,6 +62,12 @@ export type ProjectBlock = { project: string; ms: number; share: number } | { ot
 export function projectBlocks(byProject: Map<string, ProjectTime>, opts?: { max?: number }): ProjectBlock[]
 /** F3: tokens per chart bucket, or null unless tokens are ready and the chart's bucket is a whole number of the reply's. */
 export function tokenSeries(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined; include?: (project: string) => boolean; chartBucketMs: number }): number[] | null
+/** The context both series take: the activity rows (a held claim stays solid) and the listed sessions (null: all listed). */
+export interface SeriesContext { rows?: readonly ActivityRow[]; listed?: ReadonlySet<string> | null }
+/** L3: solid time in ms per bucket (bucket k starts at startMs + k * bucketMs), over one project's spans when `project` is set. */
+export function agentTimeSeries(spans: readonly AgentSpan[] | null | undefined, startMs: number, endMs: number, bucketMs: number, project?: string | null, ctx?: SeriesContext): number[]
+/** Design 5 Tiles: per bucket, the most distinct sessions with solid time at one moment. */
+export function sessionsSeries(spans: readonly AgentSpan[] | null | undefined, startMs: number, endMs: number, bucketMs: number, ctx?: SeriesContext): number[]
 export function readTimelineBody(body: unknown): Timeline | null
 /** The reply's `usage_macs`, or null when it has none or one the page cannot trust. */
 export function readUsageMacs(body: unknown): UsageMac[] | null

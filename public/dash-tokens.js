@@ -6,6 +6,8 @@
 // the totals count it, and a block never does (a block's tooltip says Copilot's tokens are counted per chat).
 import { formatTokens, formatTokensSplit, inOutText } from './usage.js'
 import { displayProject } from './project-label.js'
+// release 5 (R3): a function-only cycle with timeline.js, which imports toolOf; nothing here reads timeline.js at load
+import { solidSegments } from './timeline.js'
 
 export const RANGE_KEYS = new Map([[86_400_000, '24h'], [604_800_000, '7d'], [2_592_000_000, '30d']])
 export const TOOL_LABELS = { 'claude-code': 'Claude Code', copilot: 'Copilot', opencode: 'OpenCode', other: 'Other' }
@@ -104,6 +106,94 @@ export function projectBlocks(byProject, { max = 6 } = {}) {
   const blocks = rest.length ? [...named, { others: rest.length, ms: rest.reduce((total, b) => total + b.ms, 0) }] : named
   const percent = shares(blocks.map((b) => b.ms))
   return blocks.map((b, i) => ({ ...b, share: percent[i] }))
+}
+
+// the solid pieces of each span, clipped to [startMs, endMs], for the series below; the same spans agentTime counts (a span with no project is skipped)
+function solidPieces(spans, startMs, endMs, project, ctx) {
+  const rows = ctx?.rows ?? []
+  const listed = ctx?.listed ?? null
+  const pieces = []
+  for (const span of spans ?? []) {
+    if (!span?.project || (project != null && span.project !== project)) continue
+    const row = rows.find((r) => r?.session === span.session) ?? null
+    const segments = solidSegments(span, { nowMs: endMs, row, listed: listed ? listed.has(span.session) : true })
+    for (const seg of segments) {
+      const from = Math.max(startMs, seg.from)
+      const to = Math.min(endMs, seg.to)
+      if (to > from) pieces.push({ session: span.session ?? span, from, to })
+    }
+  }
+  return pieces
+}
+
+const bucketCount = (startMs, endMs, bucketMs) => {
+  const n = Math.round((endMs - startMs) / bucketMs)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+/**
+ * L3: solid time per bucket, in ms; bucket k is [startMs + k * bucketMs, startMs + (k + 1) * bucketMs). `project` keeps one
+ * project's spans. `ctx` is { rows, listed }: the activity rows (a held claim stays solid) and the set of listed sessions.
+ */
+export function agentTimeSeries(spans, startMs, endMs, bucketMs, project = null, ctx = {}) {
+  const out = new Array(bucketCount(startMs, endMs, bucketMs)).fill(0)
+  if (!out.length) return out
+  for (const piece of solidPieces(spans, startMs, endMs, project, ctx)) {
+    const first = Math.max(0, Math.floor((piece.from - startMs) / bucketMs))
+    const last = Math.min(out.length - 1, Math.ceil((piece.to - startMs) / bucketMs) - 1)
+    for (let k = first; k <= last; k++) {
+      const lo = Math.max(piece.from, startMs + k * bucketMs)
+      const hi = Math.min(piece.to, startMs + (k + 1) * bucketMs)
+      if (hi > lo) out[k] += hi - lo
+    }
+  }
+  return out
+}
+
+/**
+ * Design 5 "Tiles": per bucket, the most sessions with solid claim time at one moment inside it; two claims of one
+ * session count once. `ctx` is as in agentTimeSeries.
+ */
+export function sessionsSeries(spans, startMs, endMs, bucketMs, ctx = {}) {
+  const out = new Array(bucketCount(startMs, endMs, bucketMs)).fill(0)
+  if (!out.length) return out
+  const perBucket = out.map(() => new Map())
+  for (const piece of solidPieces(spans, startMs, endMs, null, ctx)) {
+    const first = Math.max(0, Math.floor((piece.from - startMs) / bucketMs))
+    const last = Math.min(out.length - 1, Math.ceil((piece.to - startMs) / bucketMs) - 1)
+    for (let k = first; k <= last; k++) {
+      const lo = Math.max(piece.from, startMs + k * bucketMs)
+      const hi = Math.min(piece.to, startMs + (k + 1) * bucketMs)
+      if (hi <= lo) continue
+      const list = perBucket[k].get(piece.session) ?? []
+      list.push([lo, hi])
+      perBucket[k].set(piece.session, list)
+    }
+  }
+  perBucket.forEach((sessions, k) => {
+    const edges = []
+    for (const list of sessions.values()) {
+      list.sort((a, b) => a[0] - b[0])
+      let [from, to] = list[0]
+      for (const [lo, hi] of list.slice(1)) {
+        if (lo <= to) to = Math.max(to, hi)
+        else {
+          edges.push([from, 1], [to, -1])
+          from = lo
+          to = hi
+        }
+      }
+      edges.push([from, 1], [to, -1])
+    }
+    // an end at the moment another starts frees its place first: pieces are half open
+    edges.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    let open = 0
+    for (const [, step] of edges) {
+      open += step
+      if (open > out[k]) out[k] = open
+    }
+  })
+  return out
 }
 
 const count = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0

@@ -1,7 +1,7 @@
 // #693: Home's card, pure: agent time per project and tool, the token figures, and the exact words the owner approved.
 import { describe, expect, it } from 'vitest'
 import {
-  CHART_RANGES, RANGE_KEYS, TOOL_LABELS, agentTime, clipSpan, blockTip, bucketSum, figureFor, figuresFor, formatDuration, laneSentence, laneTail, projectBlocks, readTimelineBody, readUsageMacs,
+  CHART_RANGES, agentTimeSeries, sessionsSeries, RANGE_KEYS, TOOL_LABELS, agentTime, clipSpan, blockTip, bucketSum, figureFor, figuresFor, formatDuration, laneSentence, laneTail, projectBlocks, readTimelineBody, readUsageMacs,
   shares, splitTitle, studioToolLine, sumText, tipPlacement, tokenMode, toolFigures, toolMode, toolOf, toolsLine, tokenSeries, totalFigure,
 } from '../public/dash-tokens.js'
 import type { Tool } from '../public/dash-tokens.js'
@@ -692,5 +692,38 @@ describe('chart ranges, clipping, shares and blocks (release 5)', () => {
   it('gives zero tokens a series of zeros', () => {
     const zero = readTimelineBody({ timeline: { startMs: at('00:00'), bucketMs: H, counting: false, chats: 1, uncounted: 0, projects: { garden: { in: [0, 0], out: [0, 0], uncounted: 0 } } } })
     expect(tokenSeries({ mode: 'ready', timeline: zero, byProject: new Map([['garden', { tools: tools([['claude-code', H]]), chats: 1 }]]), include: () => true, chartBucketMs: H })).toEqual([0, 0])
+  })
+})
+
+describe('chart series on solid time (release 5, L3)', () => {
+  const at = (hm: string) => Date.parse(`2026-03-04T${hm}:00Z`)
+  const stamp = (hm: string) => new Date(at(hm)).toISOString()
+  const sp = (session: string, project: string, agent: string, started: string, active: string, ended: string | null) =>
+    ({ session, project, agent, stream: null, doing: 'Pick pears', started_at: stamp(started), last_active_at: stamp(active), ended_at: ended ? stamp(ended) : null, effective_ended_at: null })
+  const spans = [
+    sp('s1', 'garden', 'claude-code', '12:30', '13:30', '13:30'),
+    sp('s2', 'kitchen', 'copilot', '13:00', '13:10', '13:30'),
+    sp('s3', 'garden', 'opencode', '14:40', '14:58', null),
+  ]
+
+  it("puts each claim's solid time in the buckets it crosses, and zeros in a range with none", () => {
+    expect(agentTimeSeries(spans, at('12:00'), at('15:00'), H)).toEqual([30 * M, 40 * M, 20 * M])
+    expect(agentTimeSeries(spans, at('12:00'), at('15:00'), H, 'kitchen')).toEqual([0, 10 * M, 0])
+    expect([agentTimeSeries([], at('12:00'), at('15:00'), H), sessionsSeries([], at('12:00'), at('15:00'), H)]).toEqual([[0, 0, 0], [0, 0, 0]])
+  })
+  it('counts less than agentTime, which counts claim time', () => {
+    const solid = agentTimeSeries(spans, at('12:00'), at('15:00'), H).reduce((a, b) => a + b, 0)
+    expect(solid).toBe(90 * M)
+    expect(agentTime(spans, at('12:00'), at('15:00')).totalMs).toBe(110 * M)
+  })
+  it('honours a held claim through ctx.rows', () => {
+    const held = [sp('s4', 'garden', 'claude-code', '14:00', '14:10', null)]
+    expect(agentTimeSeries(held, at('14:00'), at('15:00'), H)).toEqual([10 * M])
+    expect(agentTimeSeries(held, at('14:00'), at('15:00'), H, null, { rows: [{ session: 's4', claim_until: stamp('15:30') }] })).toEqual([60 * M])
+  })
+  it('counts the most sessions with solid time at once in each bucket', () => {
+    expect(sessionsSeries(spans, at('12:00'), at('15:00'), H)).toEqual([1, 2, 1])
+    const twice = [sp('s1', 'garden', 'claude-code', '12:10', '12:40', '12:40'), sp('s1', 'garden', 'claude-code', '12:20', '12:50', '12:50')]
+    expect(sessionsSeries(twice, at('12:00'), at('13:00'), H)).toEqual([1])
   })
 })

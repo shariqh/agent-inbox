@@ -151,7 +151,7 @@ describe('DESIGN.md rules of the new look', () => {
 
   it('gives the developer guide Z (release 6)', () => {
     const dev = readFileSync(join(process.cwd(), 'docs/dev/README.md'), 'utf8')
-    expect(dev).toContain('| `Z` / `Cmd/Ctrl Z` | Undo the newest answer still waiting under the Undo line |')
+    expect(dev).toContain('| `Z` / `Cmd/Ctrl Z` | Undo the newest held action under the Undo line |')
   })
 })
 

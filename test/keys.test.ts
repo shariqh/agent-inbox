@@ -340,7 +340,7 @@ describe('Z undoes the newest hold (K9, K10)', () => {
   })
   it('lists Undo in the sheet as Z, with the other ways to work through items', () => {
     const undo = KEYBOARD_COMMANDS.find((c) => c.id === 'undo')
-    expect(undo).toEqual({ id: 'undo', key: 'z', display: 'Z', label: 'Undo the last answer', group: 'Work through items', legacy: true })
+    expect(undo).toEqual({ id: 'undo', key: 'z', display: 'Z', label: 'Undo the newest held action', group: 'Work through items', legacy: true })
     const ids = KEYBOARD_COMMANDS.filter((c) => c.group === 'Work through items').map((c) => c.id)
     expect(ids.indexOf('undo')).toBe(ids.indexOf('note') + 1)
   })

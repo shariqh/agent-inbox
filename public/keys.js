@@ -45,7 +45,7 @@ export const KEYBOARD_COMMANDS = [
   { id: 'details', key: ' ', display: 'Space', label: 'Show or hide the ask’s details', group: 'Work through items', legacy: true },
   { id: 'more', key: 'm', display: 'M', label: 'Open More for the ask in front', group: 'Work through items', legacy: true },
   { id: 'note', key: 'n', display: 'N', label: 'Add a note to the ask in front', group: 'Work through items', legacy: true },
-  { id: 'undo', key: 'z', display: 'Z', label: 'Undo the last answer', group: 'Work through items', legacy: true },
+  { id: 'undo', key: 'z', display: 'Z', label: 'Undo the newest held action', group: 'Work through items', legacy: true },
   // #307, #454 A.2: the keys of Home's lanes, listed here only (legacy: the
   // lanes (Plans in progress too) and the session page handle them where
   // focus is, so they never collide with the list of asks').

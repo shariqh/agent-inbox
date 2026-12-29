@@ -124,6 +124,40 @@ describe('paintTimeline on Agents (release 5)', () => {
     expect(seen).toHaveLength(0)
   })
 
+  it('writes nothing when a new key draws the same picture, and keeps rails and marks by key (L1)', () => {
+    const ask = { id: 'q1', kind: 'question', title: 'Keep the old boxes?', session: 'g1', agent: 'claude-code', created_at: iso('14:40'), status: 'open' }
+    const done = { id: 'd1', kind: 'done', title: 'Beds dug', session: 'g1', agent: 'claude-code', created_at: iso('14:45'), handoff: null, status: 'open' }
+    const note = { id: 'n1', kind: 'note', title: 'Soil is dry', session: 'g1', agent: 'claude-code', created_at: iso('14:46'), status: 'open' }
+    const a = cardOf('g1', { base: 'idle', asks: [{ kind: 'item', item: ask }] })
+    const spans = [sp('g1', '14:34', '14:45', '14:45')]
+    const first = model({ cards: [a], rows: [a.row], items: [ask, done], spans })
+    paintTimeline(host, first, deps)
+    const rail = host.querySelector('.tl-rail')
+    const mark = host.querySelector('.tl-mark[data-mark="done"]')
+    const pill = host.querySelector('.tl-pill')
+    const same = model({ cards: [a], rows: [a.row], items: [ask, done, note], spans })
+    expect(same.key).not.toBe(first.key)
+    const seen: MutationRecord[] = []
+    const watch = new MutationObserver((records) => seen.push(...records))
+    watch.observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true })
+    // a style write of the same text queues no record in jsdom, so the setters are counted too
+    const proto = Object.getPrototypeOf(host.style)
+    const real = ['left', 'width', 'paddingLeft'].map((prop) => [prop, Object.getOwnPropertyDescriptor(proto, prop)!] as const)
+    const writes: string[] = []
+    for (const [prop, d] of real) Object.defineProperty(proto, prop, { ...d, set(this: CSSStyleDeclaration, v: string) { writes.push(prop); d.set!.call(this, v) } })
+    try {
+      paintTimeline(host, same, deps)
+    } finally {
+      for (const [prop, d] of real) Object.defineProperty(proto, prop, d)
+    }
+    seen.push(...watch.takeRecords())
+    watch.disconnect()
+    expect([seen, writes]).toEqual([[], []])
+    paintTimeline(host, model({ nowMs: nowMs + 60_000, cards: [a], rows: [a.row], items: [ask, done], spans }), deps)
+    expect([host.querySelector('.tl-rail'), host.querySelector('.tl-mark[data-mark="done"]'), host.querySelector('.tl-pill')]).toEqual([rail, mark, pill])
+    expect([...host.querySelector('.tl-track')!.children]).toEqual([pill, rail, mark])
+  })
+
   it('removes a lane that left and keeps the one that stayed', () => {
     const w1 = cardOf('w1', { project: 'workshop' })
     paintTimeline(host, model({ cards: [g1, w1], rows: [g1.row, w1.row], spans: [sp('g1', '14:50', '14:59'), sp('w1', '14:40', '14:59')] }), deps)
@@ -281,5 +315,82 @@ describe('the parts the width decides, and the rest of the hover (release 5, L-C
     expect([lane.querySelector('.tl-head'), lane.querySelector('.tl-live'), lane.querySelector('.tl-quiet'), lane.querySelector<HTMLElement>('.tl')!.dataset.view])
       .toEqual([null, null, null, 'session'])
     expect(lane.querySelector<HTMLElement>('.tl-log-row[data-kind="solid"] i')!.dataset.slot).toBe('1')
+  })
+})
+
+describe('the painter and hover over many paints (release 5, L-C)', () => {
+  const rect = (left: number, top: number, w: number, h: number) => ({ x: left, y: top, left, top, width: w, height: h, right: left + w, bottom: top + h }) as DOMRect
+  const over = (el: HTMLElement) => {
+    const event = new MouseEvent('pointerover', { bubbles: true })
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+    el.dispatchEvent(event)
+  }
+  const hoverDeps = { avoid: () => 0, floor: () => 2000 }
+
+  it('keeps one hover card and one resize observer per host however often it is painted', () => {
+    for (let i = 0; i < 10; i += 1) {
+      paintTimeline(host, model({ nowMs: nowMs + i * 60_000, cards: [g1], rows: [g1.row], spans: [sp('g1', '14:34', '14:48', '14:48'), sp('g1', '14:52', '14:59')] }), deps)
+      installTimelineHover(host, hoverDeps)
+    }
+    expect([document.querySelectorAll('.tl-hover').length, resized.length]).toEqual([1, 1])
+  })
+
+  it('hides the card when a repaint takes its pill away', () => {
+    paintTimeline(host, twoPills(), deps)
+    installTimelineHover(host, hoverDeps)
+    const pill = host.querySelector<HTMLElement>('.tl-pill')!
+    over(pill)
+    const card = document.querySelector<HTMLElement>('.tl-hover')!
+    expect(card.hidden).toBe(false)
+    paintTimeline(host, model({ nowMs: nowMs + 60_000, cards: [g1], rows: [g1.row], spans: [sp('g1', '14:52', '14:59')] }), deps)
+    expect([pill.isConnected, card.hidden]).toEqual([false, true])
+  })
+
+  it('keeps the card inside the right edge', () => {
+    paintTimeline(host, twoPills(), deps)
+    installTimelineHover(host, hoverDeps)
+    const card = document.querySelector<HTMLElement>('.tl-hover')!
+    Object.defineProperty(card, 'getBoundingClientRect', { value: () => rect(0, 0, 280, 90) })
+    const pill = host.querySelector<HTMLElement>('.tl-pill')!
+    Object.defineProperty(pill, 'getBoundingClientRect', { configurable: true, value: () => rect(1100, 400, 100, 24) })
+    const width = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1000 })
+    try {
+      over(pill)
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    }
+    expect(card.style.left).toBe('708px')
+  })
+
+  it("names a live pill's helpers, and gives the live line no separator without a sentence", () => {
+    const children = [{ name: 'a', doing: 'x', state: 'working' }, { name: 'b', doing: 'y', state: 'working' }]
+    const g = cardOf('g1', { children, row: rowOf('g1', { host_turn_at: iso('14:45'), host_tool_at: iso('14:59:40') }) })
+    paintTimeline(host, model({ cards: [g], rows: [g.row], spans: [sp('g1', '14:52', '14:59')] }), deps)
+    const helpers = host.querySelector<HTMLElement>('.tl-helpers')!
+    expect([helpers.hidden, helpers.textContent]).toEqual([false, '2 helpers'])
+    expect(host.querySelector('.tl-live')!.textContent).toBe('turn running 15m · last tool use just now')
+  })
+
+  it('opens the "Task not reported" card', () => {
+    const g = cardOf('g1', { unreported: true, row: rowOf('g1', { host_turn_at: iso('14:50') }) })
+    paintTimeline(host, model({ cards: [g], rows: [g.row] }), deps)
+    installTimelineHover(host, hoverDeps)
+    over(host.querySelector<HTMLElement>('.tl-pill')!)
+    const card = document.querySelector<HTMLElement>('.tl-hover')!
+    expect([card.hidden, card.querySelector('.tl-hover-title')!.textContent, card.querySelector('.tl-hover-kind')!.textContent])
+      .toEqual([false, 'Task not reported', 'Working'])
+    expect([...card.querySelectorAll('.tl-hover-meta')].map((p) => p.textContent)).toEqual([`since ${clockTime(at('14:50'))} · 10m so far`, 'garden · main · This Mac'])
+  })
+
+  it("removes the session log's rows when the log grows shorter", () => {
+    document.body.innerHTML = '<section class="sp-lane" hidden></section>'
+    const lane = document.querySelector<HTMLElement>('.sp-lane')!
+    const done = { id: 'd1', kind: 'done', title: 'Beds dug', session: 'g1', agent: 'claude-code', created_at: iso('14:48'), handoff: null, status: 'open' }
+    const page = (more: Record<string, unknown>) => buildTimeline({ view: 'session', nowMs, cards: [g1], rows: [g1.row], items: [], messages: null, spans: [], ...more } as never)
+    paintTimeline(lane, page({ items: [done], spans: [sp('g1', '14:34', '14:48', '14:48'), sp('g1', '14:52', '14:59')] }), deps)
+    expect(lane.querySelectorAll('.tl-log-row')).toHaveLength(3)
+    paintTimeline(lane, page({ spans: [sp('g1', '14:52', '14:59')] }), deps)
+    expect([...lane.querySelectorAll<HTMLElement>('.tl-log-row')].map((li) => li.dataset.kind)).toEqual(['solid'])
   })
 })

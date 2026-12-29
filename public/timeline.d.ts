@@ -128,7 +128,7 @@ export interface TimelineMessage {
 
 /** What `buildTimeline` reads (release 5). */
 export interface TimelineInput {
-  view: 'agents' | 'session'
+  view: 'agents' | 'session' | 'home'
   nowMs: number
   /** The lens's history spans; null when history has not been read or failed. */
   spans: readonly Span[] | null
@@ -217,7 +217,9 @@ export interface TimelineLane {
   turn: string | null
   /** The live line, on the first working lane only. */
   live: { sentence: string; words: string } | null
-  /** The waiting line, on a waiting lane. */
+  /** Release 6, home view only: the lane is 6 px taller while its session has an open, held or answered ask (H3). */
+  tall?: boolean
+  /** The waiting line, on a waiting lane; none in the home view. */
   wait: { text: string; since: string } | null
   lastTask: string
   row: ActivityRow | null
@@ -229,7 +231,7 @@ export interface TimelineLane {
 }
 
 export interface TimelineModel {
-  view: 'agents' | 'session'
+  view: 'agents' | 'session' | 'home'
   startMs: number
   endMs: number
   all: boolean
@@ -295,6 +297,12 @@ export interface TimelineDeps {
   guest?: boolean
   /** The hover card's place for this Mac. Default "This Mac". */
   macLabel?: string
+  /** Release 6: the head's title, default "Last 30 minutes". */
+  title?: string
+  /** Release 6: an element appended to the head after the title when the head is built. */
+  headExtra?: Element
+  /** Release 6: the quiet words become a button that calls this. */
+  onQuiet?: () => void
 }
 
 /** What the hover card must keep clear of (spec 4.3), in px from the top of the window. */
@@ -344,3 +352,23 @@ export declare function lineForm<L extends HomeLane>(lanes: L[], budget: number)
 export interface HourBand { startMs: number; endMs: number; hours: { ms: number; parts: { project: string | null; ms: number }[] }[]; sum: number; max: number }
 /** LP: the last 24 hours, one column an hour, each project's share stacked; `sum` is the band's figure (P5). */
 export declare function hourBand(spans: readonly Span[] | null, nowMs: number, project?: string | null, ctx?: { rows?: readonly ActivityRow[]; listed?: Set<string> | null }): HourBand
+/** T18: the lanes the one-line form has room for, from the window's width. */
+export declare function homeLineBudget(windowWidth: number): number
+export interface HomeTimelineDeps {
+  host: HTMLElement
+  slotOf(project: string): string
+  toolShape(tool: string): string | null
+  measure?(text: string): number
+  /** The last 24 hours for the minute `nowMs`, or null when history is not ready. */
+  band(nowMs: number): HourBand | null
+  /** The lane key of the session that asked `askId`, or null. */
+  laneOfAsk(askId: string, model: TimelineModel): string | null
+  onQuiet(): void
+  /** The room under the ask, in px. */
+  room(): number
+  width(): number
+  calm(): boolean
+  canBand(): boolean
+}
+/** Release 6 (H1): Home's timeline, built once and painted in place; a paint never loosens the stage, only refit() does (T24). */
+export declare function installHomeTimeline(deps: HomeTimelineDeps): { element(): HTMLElement; paint(model: TimelineModel): void; setFront(askId: string | null): void; refit(): void }

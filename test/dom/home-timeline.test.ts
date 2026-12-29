@@ -1,0 +1,275 @@
+// @vitest-environment jsdom
+// Release 6, pull request 5: "Agents, last 30 minutes" under the ask (H1, H3-H5, H9, P5)
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type Database from 'better-sqlite3'
+import { agentTimeSeries } from '../../public/dash-tokens.js'
+import { endActivity, insertItem, listActivitySpans, recordActivityCall, touchActivity, upsertActivity } from '../../src/store.js'
+import { createViewer } from '../../src/viewer.js'
+import { scratchDir } from '../scratch.js'
+import { freshDb as allDb, session } from '../all-fixtures.js'
+import { advanceClock, bootApp, click, freshDb, pollTick, settle, setViewport, T0, useDomTest } from './harness.js'
+import { bootAll, useAllBridges } from './all-page.js'
+
+useDomTest()
+useAllBridges() // removes the All, guest and other-Mac bridges after each test
+
+let db: Database.Database | null = null
+afterEach(() => { db?.close(); db = null; vi.restoreAllMocks() })
+
+const MIN = 60_000
+const G = { project: 'garden', stream: 'main', agent: 'claude-code' } as const
+const open = () => (db = freshDb())
+// a call at `atMs` is the claim's last sign of life; Claude Code's grace is 3 minutes
+function call(d: Database.Database, session: string, atMs: number): void {
+  vi.setSystemTime(atMs)
+  recordActivityCall(d, session)
+}
+function claim(d: Database.Database, session: string, startMs: number, doing = 'Weeding the beds', scope: Record<string, string> = {}): void {
+  vi.setSystemTime(startMs)
+  upsertActivity(d, { ...G, ...scope, session, doing })
+}
+function question(d: Database.Database, title: string, extra: Record<string, unknown> = {}): string {
+  advanceClock()
+  return insertItem(d, { ...G, kind: 'question', title, ...extra })
+}
+const readRepo = (path: string) => readFileSync(resolve(import.meta.dirname, '../..', path), 'utf8')
+
+const section = () => document.getElementById('homeTimeline')!
+const rowsOf = () => [...section().querySelectorAll<HTMLElement>('.tl-row')]
+
+// garden and kitchen work and each asks (two waiting lanes, each with a rail, so tall); orchard ended 20 minutes ago
+// (a lane with no card: quiet); cellar is listed and idle with nothing in the window (the quiet line's one session)
+function seedWork(d: Database.Database) {
+  claim(d, 'c1', T0 - 70 * MIN, 'Racking the wine', { project: 'cellar' })
+  call(d, 'c1', T0 - 65 * MIN)                 // its claim goes cold at T0 - 35: solid 5 minutes, all before the window
+  claim(d, 'o1', T0 - 25 * MIN, 'Picking pears', { project: 'orchard' })
+  call(d, 'o1', T0 - 20 * MIN)
+  endActivity(d, 'o1')                          // solid 5 minutes; no activity row is listed after an end
+  claim(d, 'g1', T0 - 16 * MIN, 'Weeding the beds')
+  claim(d, 'k1', T0 - 12 * MIN, 'Sorting the spice rack', { project: 'kitchen' })
+  call(d, 'g1', T0 - 2 * MIN)                   // under Claude Code's 3 minutes of grace: solid to now, 16 minutes
+  call(d, 'k1', T0 - MIN)                       // solid to now, 12 minutes
+  vi.setSystemTime(T0 - MIN)
+  touchActivity(d, 'c1')                        // keeps cellar listed (15 minutes) without a call
+  const soil = question(d, 'Which soil for the beds?', { session: 'g1', project: 'garden', options: [{ label: 'Loam' }, { label: 'Clay' }] })
+  const jars = question(d, 'Label the jars by date?', { session: 'k1', project: 'kitchen', options: [{ label: 'Yes' }, { label: 'No' }] })
+  vi.setSystemTime(T0)
+  return { soil, jars }
+}
+
+async function homeWithWork() {
+  const d = open()
+  const asks = seedWork(d)
+  await bootApp(d)
+  return { d, ...asks }
+}
+
+// test/dom/guest-controls.test.ts's boot: a guest of `scope`, or with `scope` undefined the owner's other Mac, over d
+async function bootHub(d: Database.Database, scope: string[] | undefined) {
+  const answer = { mode: 'hub', label: 'studio', state: 'online', version: '3.6.0' }
+  Object.defineProperty(window, 'agentInboxDesk', {
+    configurable: true,
+    value: { available: async () => ({ open: false }), connection: async () => ({ ...answer }), onConnection: () => () => {}, retry: async () => ({ ok: false }) },
+  })
+  const viewer = createViewer(d, { agentHome: scratchDir('home-timeline-home-'), ...(scope ? { scope, guestOf: () => ({ login: 'owner@example.com', name: null, projects: scope, agents: [] }) } : {}) })
+  await bootApp(d, { interceptFetch: async (input, init) => await viewer.request(String(input), init) })
+  await pollTick()
+  await settle()
+}
+
+describe('the Home timeline (H1)', () => {
+  it('sits after the list in Needs you, titled, with one row per lane in the home view', async () => {
+    await homeWithWork()
+    const list = document.getElementById('needsYouList')!
+    expect(section().parentElement?.id).toBe('needsYou')
+    expect(list.nextElementSibling).toBe(section())
+    expect(section().getAttribute('aria-label')).toBe('Agents, last 30 minutes')
+    expect(section().querySelector('.tl-head h3')?.textContent).toBe('Agents, last 30 minutes')
+    expect(section().querySelector('.tl')?.getAttribute('data-view')).toBe('home')
+    // a lane with a rail is 'waiting'; lanes go working, then waiting, then quiet
+    expect(rowsOf().map((row) => row.dataset.state)).toEqual(['waiting', 'waiting', 'quiet'])
+    expect(rowsOf().map((row) => row.dataset.lane).sort()).toEqual(['session:g1', 'session:k1', 'span:o1'])
+    expect(rowsOf().at(-1)?.dataset.lane).toBe('span:o1')
+  })
+
+  it('keeps one node per lane across polls and a forced frame, and writes nothing when nothing changed', async () => {
+    await homeWithWork()
+    const before = rowsOf()
+    const seen: MutationRecord[] = []
+    const watch = new MutationObserver((records) => seen.push(...records))
+    watch.observe(section(), { subtree: true, childList: true, attributes: true, characterData: true })
+    // the forced frame: pull request 2's resize listener re-renders Home, so renderDashboardAmbient paints the same model
+    const list: MutationRecord[] = []
+    const listWatch = new MutationObserver((records) => list.push(...records))
+    listWatch.observe(document.getElementById('needsYouList')!, { subtree: true, childList: true, attributes: true })
+    await pollTick()
+    await pollTick()
+    window.dispatchEvent(new Event('resize'))
+    await settle()
+    await pollTick()
+    watch.disconnect()
+    listWatch.disconnect()
+    expect(list.length, 'the frame repainted').toBeGreaterThan(0)
+    expect(rowsOf().every((row, i) => row === before[i])).toBe(true)
+    expect(seen).toEqual([])
+  })
+
+  it('is never rebuilt by renderNeedsYou: answering the front ask keeps the section and its rows', async () => {
+    const { soil } = await homeWithWork()
+    const host = section()
+    const before = rowsOf()
+    click(document.querySelector(`#needsYouList .nrow[data-card-id="${soil}"] .opt-pill`) ?? document.querySelector('#needsYouList .nrow-card .opt-pill'))
+    await settle()
+    expect(section()).toBe(host)
+    // the answered lane turns working and moves up, so the rows are compared by lane, not by place
+    const after = rowsOf()
+    expect(after.map((row) => row.dataset.lane).sort()).toEqual(before.map((row) => row.dataset.lane).sort())
+    expect(after.every((row) => before.includes(row))).toBe(true)
+  })
+
+  it('never grows the box on an answer: the answered lane turns working, and its live line waits for a refit (T24)', async () => {
+    const { soil } = await homeWithWork()
+    const box = () => [section().dataset.stage, section().dataset.band, section().dataset.live]
+    // two tall waiting lanes and a quiet one: no lane works, so the first paint picks Full with band and no live line
+    expect(box()).toEqual(['full', 'true', 'false'])
+    click(document.querySelector(`#needsYouList .nrow[data-card-id="${soil}"] .opt-pill`) ?? document.querySelector('#needsYouList .nrow-card .opt-pill'))
+    await settle()
+    // garden's rail left with its ask, so it is the first working lane and the model gives it a live line (+20 px);
+    // the answer's frame is forced (reloadAndPaint), and a paint never loosens, so the box keeps its height
+    expect(section().querySelector<HTMLElement>('.tl-row[data-lane="session:g1"]')?.dataset.state).toBe('working')
+    expect(box(), 'the answer’s frame').toEqual(['full', 'true', 'false'])
+    await pollTick()
+    expect(box(), 'the poll after it').toEqual(['full', 'true', 'false'])
+  })
+})
+
+describe('the front ask (H1: setFront rebuilds nothing)', () => {
+  it('moves one class to the lane of the session that asked, and creates or removes no node', async () => {
+    const { jars } = await homeWithWork()
+    const front = () => rowsOf().filter((row) => row.classList.contains('tl-front')).map((row) => row.dataset.state + ':' + row.querySelector('.tl-who')?.textContent)
+    expect(front()).toHaveLength(1)
+    const first = front()[0]
+    const seen: MutationRecord[] = []
+    const watch = new MutationObserver((records) => seen.push(...records))
+    watch.observe(section(), { subtree: true, childList: true, attributes: true })
+    // bring the kitchen ask to the front by its queue line (pull request 2's front line)
+    click(document.querySelector(`#needsYouList .queue-list .nrow[data-card-id="${jars}"] .nrow-title`))
+    await settle()
+    watch.disconnect()
+    expect(front()).toHaveLength(1)
+    expect(front()[0]).not.toBe(first)
+    expect(seen.filter((r) => r.type === 'childList')).toEqual([])
+    expect([...new Set(seen.map((r) => r.attributeName))]).toEqual(['class'])
+    expect(seen.length).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('the name column (LP)', () => {
+  it('is 150 px on Home and 194 in All', () => {
+    const css = readRepo('public/style.css')
+    expect(css).toMatch(/\.tl\[data-view="home"\] \{ --tl-name-w: 150px; \}/)
+    expect(css).toMatch(/\.tl\[data-view="home"\]\[data-all="true"\] \{ --tl-name-w: 194px; \}/)
+  })
+})
+
+describe('the last 24 hours (H5, P5)', () => {
+  it('shows on This Mac and its sum is agentTimeSeries’ over the day', async () => {
+    const { d } = await homeWithWork()
+    const band = section().querySelector<HTMLElement>('.ht-band')!
+    // the band ends at the painted minute (T9); the boot moves the faked clock a few ms past T0
+    const now = Math.floor(Number(section().querySelector('.tl')!.getAttribute('data-now')) / 60_000) * 60_000
+    expect(now).toBe(T0)
+    // the store's own spans, with the effective end it gives an open claim gone cold (cellar's, at T0 - 35)
+    const day = agentTimeSeries(listActivitySpans(d) as never, now - 86_400_000, now, 3_600_000)
+    expect(section().dataset.band).toBe('true')
+    expect(band.querySelectorAll('.hb-col')).toHaveLength(24)
+    expect(Number(band.dataset.sum)).toBe(day.reduce((a: number, b: number) => a + b, 0))
+    // solid time: garden 16, kitchen 12, orchard 5, cellar 5
+    expect(Number(band.dataset.sum)).toBe(38 * MIN)
+    expect(band.querySelector('.hb-sum')?.textContent).toBe('38m agent time')
+    expect([...band.querySelectorAll('.hb-axis span')].map((s) => s.textContent)).toEqual(['24h ago', '12h', 'now'])
+  })
+
+  it('never shows in All', async () => {
+    const laptop = open()
+    seedWork(laptop)
+    const studio = allDb()
+    session(studio, { session: 'k9', project: 'kitchen', started: new Date(T0 - 5 * MIN).toISOString() })
+    vi.setSystemTime(T0)
+    await bootAll(laptop, studio)
+    expect(section().querySelector('.tl')?.getAttribute('data-all')).toBe('true')
+    expect(section().dataset.band).toBe('false')
+    studio.close()
+  })
+
+  it('never shows on the other Mac', async () => {
+    const d = open()
+    seedWork(d)
+    await bootHub(d, undefined)
+    expect(rowsOf()).toHaveLength(3)
+    expect(section().dataset.band).toBe('false')
+  })
+
+  it('never shows to a guest, who sees the shared project’s lanes only', async () => {
+    const d = open()
+    seedWork(d)
+    await bootHub(d, ['garden'])
+    expect(section().dataset.band).toBe('false')
+    expect(rowsOf().map((row) => row.querySelector('.tl-who')?.textContent?.split(' · ')[0])).toEqual(['garden'])
+  })
+})
+
+describe('the one-line form (T18)', () => {
+  it('draws its lanes on the first paint at 1000 px, with the budget from the window', async () => {
+    setViewport(1000)
+    await homeWithWork()
+    expect(section().dataset.stage).toBe('line')
+    expect([...section().querySelectorAll<HTMLElement>('.ht-item')].map((el) => el.dataset.lane).sort()).toEqual(['session:g1', 'session:k1'])
+    expect(section().querySelector('.ht-quiet')?.textContent).toBe('2 quiet')
+  })
+})
+
+describe('the quiet line (H9)', () => {
+  it('is a button that opens Agents', async () => {
+    await homeWithWork()
+    const quiet = section().querySelector<HTMLButtonElement>('.tl-axis .tl-quiet')!
+    expect(quiet.tagName).toBe('BUTTON')
+    expect(quiet.getAttribute('type')).toBe('button')
+    // cellar is the one quiet session with no lane, and orchard's lane is quiet
+    expect(quiet.textContent).toBe('1 more quiet')
+    click(quiet)
+    await settle()
+    expect(document.querySelector('.tab[data-tab="agents"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement?.id).toBe('agentsTitle')
+  })
+
+  it('is the last Tab stop on Home, after the queue’s footer (L19)', async () => {
+    await homeWithWork()
+    const quiet = section().querySelector('.tl-quiet')!
+    const footer = document.querySelector('#needsYouList .queue-footer')!
+    expect(footer.compareDocumentPosition(quiet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect([...section().querySelectorAll('[tabindex]')].filter((el) => Number(el.getAttribute('tabindex')) > 0)).toEqual([])
+  })
+})
+
+describe('no lanes (H4)', () => {
+  it('draws the head and the empty line', async () => {
+    const d = open()
+    question(d, 'Which soil for the beds?', { session: 'g1', project: 'garden' })
+    await bootApp(d)
+    expect(section().querySelector('.tl-empty')?.textContent).toBe('No agent work in the last 30 minutes')
+    expect(section().querySelector('.ht-empty')?.textContent).toBe('No agent work in the last 30 minutes')
+    expect(section().querySelector('.ht-line-head')?.textContent).toBe('Last 30 min')
+  })
+})
+
+describe('the lens (H5)', () => {
+  it('follows the project lens', async () => {
+    await homeWithWork()
+    click(document.querySelector('#rail button.rail-tab[data-project="kitchen"]'))
+    await settle()
+    expect(rowsOf().map((row) => row.dataset.state)).toEqual(['waiting'])
+  })
+})

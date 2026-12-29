@@ -5,7 +5,7 @@ import {
 } from '/launcher.js'
 import { createLauncherPanel } from '/launcher-panel.js'
 import { cardForAsk, cardForKey, laneOf, sessionCards, stripModel } from '/sessions.js'
-import { buildTimeline, fitLabel, installTimelineHover, paintTimeline } from '/timeline.js'
+import { buildTimeline, fitLabel, hourBand, installHomeTimeline, installTimelineHover, paintTimeline } from '/timeline.js'
 import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
 } from '/rail.js'
@@ -3706,11 +3706,33 @@ function timelineInput(view, cards) {
     all: allView.on(),
     grey: allView.on() ? (record) => macGrey(record) !== null : undefined,
     countable: (card) => !card.row || countable.has(card.row),
-    order: view === 'agents' ? timelineOrder : [],
+    order: view === 'agents' ? timelineOrder : view === 'home' ? homeOrder : [],
   }
 }
 
 const timelineDeps = { slotOf: (project) => pcolor(project).slot, toolShape }
+// Release 6 (H1, H5, H9): Home's timeline under the ask; painted with Home's polls, never by renderNeedsYou
+let homeOrder = []
+const homeTimeline = installHomeTimeline({
+  host: document.getElementById('homeTimeline'),
+  ...timelineDeps,
+  band: (nowMs) => {
+    const history = dashboardHistory()
+    // ctx as the Agents chart passes it (P5: the same solid time, held claims included)
+    const rows = Array.isArray(lastData?.activity) ? lastData.activity : []
+    return history.state === 'ready' ? hourBand(lensSpans(history), nowMs, null, { rows }) : null
+  },
+  laneOfAsk: (askId, model) => {
+    const card = agentsHome.cards().find((c) => c.asks.some((entry) => (entry?.kind === 'row' ? entry.row?.id : entry?.item?.id) === askId))
+    return card ? (model.lanes.find((lane) => lane.session === card.session)?.key ?? null) : null
+  },
+  onQuiet: () => showAgents(),
+  room: () => Number.POSITIVE_INFINITY, // the room under the ask is not known yet
+  width: () => window.innerWidth,
+  calm: () => !document.body.classList.contains('home-waits'),
+  // H5: the band on This Mac only, never in All, a guest's or the other Mac's view
+  canBand: () => hubMode.local() && !guestHub() && !allView.on(),
+})
 // the hover card's Mac for a lane whose row names none: this Mac's page says This Mac, another Mac's page that Mac
 const timelineMacLabel = () => (hubMode.local() ? 'This Mac' : hubMode.name())
 
@@ -3762,6 +3784,10 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
     outside: launchesOn() ? launchesOutsideLens() : 0,
     nowMs: Date.now(), forced,
   })
+  // Release 6 (H1): Home's timeline, under the ask; frontSession stays null so a new front changes nothing (T3)
+  const homeModel = buildTimeline(timelineInput('home', agentsHome.cards()))
+  homeTimeline.paint(homeModel) // no `forced`: a paint never loosens the stage (T24)
+  homeOrder = homeModel.lanes.map((lane) => lane.key)
   renderDashFocus(focusPanelEl, model, { forced })
   renderDashRibbon(document.querySelector('#agents .dashboard-activity'), model)
   paintAgentsHead()
@@ -10608,6 +10634,7 @@ function rowCardBodyEl(entry, m, nowMs, { place = null, fold = null, measure = f
     // never answers the next ask unread; a key press is deliberate and goes through
     if (m.id !== frontPaintedId) {
       frontPaintedId = m.id
+      homeTimeline.setFront(frontPaintedId)
       frontShownAt = Date.now()
     }
     body.addEventListener('click', (event) => {

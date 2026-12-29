@@ -2,7 +2,7 @@
 // spans, the sessions, the activity row and now go in; solid and quiet stretches in epoch ms come out.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { BAND_H, HOME_ROWS, WINDOW_MS, buildLane, buildTimeline, childIsRunning, claimEnds, clockTime, describeTimeline, foldTight, graceMs, homeTimelineHeight, hourBand, hoverCard, laneStretches, lineForm, liveWords, pickHomeStage, sessionLog, solidMs, solidSegments } from '../public/timeline.js'
+import { BAND_H, HOME_ROWS, WINDOW_MS, buildLane, buildTimeline, childIsRunning, claimEnds, clockTime, describeTimeline, foldTight, graceMs, homeLineBudget, homeTimelineHeight, hourBand, hoverCard, laneStretches, lineForm, liveWords, pickHomeStage, sessionLog, solidMs, solidSegments } from '../public/timeline.js'
 import { agentTimeSeries } from '../public/dash-tokens.js'
 
 const DAY = '2026-03-04'
@@ -784,5 +784,40 @@ describe('Home’s timeline: heights and stages (release 6)', () => {
     const rows = [{ session: 'h1', claim_until: iso('15:30') }]
     expect(hourBand(open, now).sum).toBe(600_000)
     expect(hourBand(open, now, null, { rows }).sum).toBe(3_600_000)
+  })
+})
+
+describe('the home view (release 6)', () => {
+  // four sessions working since 14:35, in the card shape the timeline's other tests use
+  const rowOf = (session: string) => ({ session, project: 'garden', agent: 'claude-code', doing: 'Weeding the beds', detail: '', last_call_at: iso('14:58') })
+  const cardOf = (session: string, asks: unknown[] = []) => ({
+    id: `session:${session}`, session, sessions: [session], project: 'garden', branch: 'main', agent: 'claude-code',
+    base: 'working', place: 'main', asks, answered: [], unreported: false, children: [], line: 'Weeding the beds', row: rowOf(session),
+  })
+  const ask = (id: string, session: string, at: string, more: Record<string, unknown> = {}) =>
+    ({ id, kind: 'question', title: `Ask ${id}`, session, agent: 'claude-code', created_at: iso(at), status: 'open', ...more })
+  const open = ask('q1', 's1', '14:50')                                                 // s1: open, so a rail
+  const answered = ask('q2', 's2', '14:40', { reply: 'Yes', replied_at: iso('14:45') })  // s2: answered, so an answer mark
+  const held = ask('q4', 's4', '14:52', { onHold: true })                                // s4: held, out of card.asks
+  const cards = [cardOf('s1', [{ kind: 'item', item: open }]), cardOf('s2'), cardOf('s3'), cardOf('s4')]
+  const input = (view: string) => ({
+    view, nowMs, cards, rows: cards.map((c) => c.row), items: [open, answered, held], messages: { open: [], closed: [] },
+    spans: ['s1', 's2', 's3', 's4'].map((s) => span({ session: s, agent: 'claude-code', started: '14:35', active: '14:59' })),
+  }) as never
+
+  it('marks a lane tall while its session has an open, held or answered ask, and draws no waiting line (H3)', () => {
+    const model = buildTimeline(input('home'))
+    expect(model.view).toBe('home')
+    expect(Object.fromEntries(model.lanes.map((lane) => [lane.session, lane.tall]))).toEqual({ s1: true, s2: true, s3: false, s4: true })
+    expect(model.lanes.every((lane) => lane.wait === null)).toBe(true)
+    expect(buildTimeline(input('agents')).lanes.some((lane) => 'tall' in lane)).toBe(false)
+  })
+
+  it('describes Home in the words of Agents', () => {
+    expect(describeTimeline(buildTimeline(input('home')))).toBe('Last 30 minutes: 3 working, 1 waiting on you, 0 quiet.')
+  })
+
+  it('gives the one-line form its lanes from the window\u2019s width (T18)', () => {
+    expect([300, 1000, 1180, 1440, 2000].map(homeLineBudget)).toEqual([0, 4, 5, 6, 7])
   })
 })

@@ -138,6 +138,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-space.test.ts`: `showInbox(`
 - `test/dom/home-launcher-dismiss.test.ts`: `showInbox(`
 - `test/dom/home-launcher-row.test.ts`: `showInbox(`
+- `test/dom/home-timeline.test.ts`: `.tab[data-tab=`
 - `test/dom/home-x-key.test.ts`: `showInbox(`
 - `test/dom/hub-mode.test.ts`: `.tab[data-tab=`
 - `test/dom/hub-strip-keys.test.ts`: `showInbox(`
@@ -313,6 +314,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-shift-space.test.ts`: `frontId(`
 - `test/dom/home-keys-space.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
 - `test/dom/home-launcher-row.test.ts`: `#needsYouList`, `.nrow`
+- `test/dom/home-timeline.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.queue-list`, `.queue-footer`
 - `test/dom/hub-strip-keys.test.ts`: `row(`
 - `test/dom/idle-frame.test.ts`: `#needsYouList`, `.nrow-card`, `row(`, `rowTitles(`
 - `test/dom/idle-panes.test.ts`: `data-card-id`
@@ -456,6 +458,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-fold-keys.test.ts`: `.opt-pill`
 - `test/dom/home-keys-actions.test.ts`: `data-press-control`
 - `test/dom/home-keys-space.test.ts`: `.opt-pill`
+- `test/dom/home-timeline.test.ts`: `.opt-pill`
 - `test/dom/idle-frame.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`
 - `test/dom/inspector-scroll.test.ts`: `.opt-pill`
 - `test/dom/issue-31.test.ts`: `answerInput(`
@@ -627,6 +630,7 @@ DOM tests (`test/dom`):
 - `test/dom/guest-controls.test.ts`: `#dashFocus`, `showAgents(`
 - `test/dom/home-ask.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/home-keeps-place.test.ts`: `data-session-card`
+- `test/dom/home-timeline.test.ts`: `data-tab="agents"`
 - `test/dom/idle-frame.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `#agents`, `.strip-quiet`, `showAgents(`
 - `test/dom/launcher-actions.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/launcher.test.ts`: `#dashFocus`

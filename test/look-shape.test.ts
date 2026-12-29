@@ -111,6 +111,11 @@ const SMALL_TYPE: Record<string, SmallKind> = {
   '.stat-axis': 'picture axis',
   '.tl-hover-line': 'picture line',
   '.tl-hover-meta': 'picture line',
+  // release 6: Home's timeline under the ask (LP: the quiet button, the folded lanes and the band at 12 px, the band's axis at 11.5)
+  '.tl[data-view="home"] .tl-quiet': 'picture line',
+  '.ht-fold': 'picture line',
+  '.hb-cap': 'picture line',
+  '.hb-axis': 'picture axis',
 }
 const SMALL_SIZE: Record<SmallKind, string> = { count: 'var(--fs-count)', 'count pill': 'var(--fs-small)', 'hint key': 'var(--fs-small)', mark: 'var(--fs-count)', 'picture axis': 'var(--fs-count)', 'picture line': 'var(--fs-small)' }
 

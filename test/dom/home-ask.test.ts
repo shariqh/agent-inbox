@@ -460,6 +460,25 @@ describe('Enter sends in Home’s reply field (K2)', () => {
 })
 
 describe('Enter outside Home (K2)', () => {
+  it('keeps a new line in an ask’s reply field on the session page, and sends there on Ctrl-Enter', async () => {
+    db = freshDb()
+    upsertActivity(db, { ...AGENT, session: 'orchard-1', doing: 'Pruning the pear trees', idle: false } as never)
+    const id = ask(db, 'Name the kitchen release', { session: 'orchard-1' })
+    const bridge = await home(db)
+    click([...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === 'session:orchard-1')!.querySelector('.sc-doing'))
+    await settle()
+    const field = () => document.querySelector<HTMLTextAreaElement>(`#dashFocus [data-panel-ask="${id}"] .reply-input:not(.reply-context-input)`)
+    expect(field()).not.toBeNull()
+    expect(field()!.getAttribute('aria-keyshortcuts')).toBe('Control+Enter Meta+Enter')
+    type(field()!, 'Call it Orchard')
+    expect(key(field()!, 'Enter').defaultPrevented).toBe(false)
+    await settle()
+    expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/reply`)).toHaveLength(0)
+    key(field()!, 'Enter', { ctrlKey: true })
+    await settle()
+    expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/reply`)).toHaveLength(1)
+  })
+
   it('keeps a new line in a plan step’s reply field on the Plans page, and sends there on Ctrl-Enter', async () => {
     db = freshDb()
     upsertBoard(db, { ...AGENT, title: 'Kitchen launch', rows: [{ label: 'Pick the region', status: 'blocked' }] })

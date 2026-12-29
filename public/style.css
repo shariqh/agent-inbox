@@ -3902,9 +3902,12 @@ body.hub-reconnecting #status { display: none; }
 .mac-gone { display: flex; grid-column: 1 / -1; align-items: center; gap: var(--sp-2); margin: 0; color: var(--app-text-soft); font-size: var(--fs-body); }
 .mac-gone::before { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--app-muted); content: ""; }
 .mac-gone[hidden] { display: none; }
-/* Home (release 6, L7): under the queue's list, in line with its lines; at 1180 px or less under the footer lines, below the card */
+/* Home (release 6, L7): under the queue's list, in line with its lines. At 1180 px or less the list is drawn 0 high, so the
+   line takes the card's room and sits below the card, the footer lines under it */
 .queue > .mac-gone { padding: 0 var(--sp-3); }
-body.home-one-line .queue > .mac-gone { order: 1; padding: 0 var(--sp-1); }
+body.home-one-line .queue > .mac-gone { padding: 0 var(--sp-1); }
+body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) { margin-top: var(--home-ask-h); }
+body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) + .queue-footer { margin-top: var(--sp-2); }
 .mac-approval { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 0; border-radius: var(--radius-tile); background: var(--app-inset); }
 .mac-approval-head { color: var(--app-text); font-size: var(--fs-body); font-weight: 600; }
 .mac-approval-line { margin: 0; color: var(--app-text-soft); font-size: var(--fs-meta); }

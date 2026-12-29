@@ -133,7 +133,10 @@ describe('the 1180 fold (L4, L5, W4)', () => {
   })
   it('puts the offline line under the footer lines, below the card, and lines it up with the queue’s lines', () => {
     expect(body('.queue > .mac-gone')).toMatch(/padding: 0 var\(--sp-3\)/)
-    expect(body('body.home-one-line .queue > .mac-gone')).toMatch(/order: 1/)
+    // narrow, the 0-high list leaves the line where the card is: it takes the card's room (no CSS order: the page reads as it is drawn)
+    expect(body('body.home-one-line .queue > .mac-gone')).not.toMatch(/order:/)
+    expect(body('body.ask-front.home-one-line .queue > .mac-gone:not([hidden])')).toMatch(/margin-top: var\(--home-ask-h\)/)
+    expect(body('body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) + .queue-footer')).toMatch(/margin-top: var\(--sp-2\)/)
   })
   it('shows the hidden head while its Priority panel is open, for pull request 3’s launcher (W79)', () => {
     expect(body('body.home-one-line .queue-head:has(> .priority-panel:not([hidden]))')).toMatch(/display: flex/)

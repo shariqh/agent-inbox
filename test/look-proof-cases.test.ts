@@ -2022,7 +2022,7 @@ describe('the rail and keys cases (release 2)', () => {
 describe('the live picture cases (release 5, P1, P2, P7)', () => {
   const dir = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases')
   const at = (name: string) => loadCase(join(dir, `${name}.json`))
-  type Loose = { do: string; selector?: string; mode?: string; views?: string[]; op?: string; session?: string; minutes?: number; silent?: boolean }
+  type Loose = { do: string; selector?: string; mode?: string; key?: string; views?: string[]; op?: string; session?: string; minutes?: number; silent?: boolean }
   const DESIGN_9 = 'Design 9: under 3:1, a known exception to section 3: '
 
   it('look-timeline validates, runs in every view, and starts on Agents with the pills and rails read back', () => {

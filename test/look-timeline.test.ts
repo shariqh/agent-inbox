@@ -39,6 +39,17 @@ describe('a mark on the now line (C106 item 3)', () => {
     expectRule('.tl-now', ['right: var(--tl-room);'])
   })
 
+  it('says now in bold ink under the now line, its right edge on the line, inside the picture\'s box', () => {
+    // the sketch: "now" 11.5 / 600 under the axis; 11.5 px is the ticks' --fs-count. Centred on the line, as the
+    // sketch has it, half the word (about 11 px) would pass the 8 px room and spill past the picture
+    expect(rule(flat, '.tl-ticks .tl-tick-now')).toBe('color: var(--app-text); font-weight: 600; transform: translateX(-100%);')
+    expectRule('.tl-ticks', ['position: relative;', 'grid-column: 2;', 'height: 16px;', 'font-size: var(--fs-count);'])
+    expectRule('.tl-ticks span', ['position: absolute;', 'top: 0;', 'white-space: nowrap;'])
+    // the ticks end where the now line stands: both are the room short of the picture's right edge
+    expectRule('.tl-axis', ['grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room);'])
+    expectRule('.tl-now', ['right: var(--tl-room);'])
+  })
+
   it('places a mark in the plot column of its row, so the track holds only what the readbacks measure', () => {
     // both lines named: an absolute box's auto end line is its grid's padding edge, past the room
     expectRule('.tl-mark', ['position: absolute;', 'grid-column: 2 / 3;', 'grid-row: 1 / 2;'])

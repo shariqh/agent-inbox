@@ -720,8 +720,9 @@ function buildFrame(doc, view, onQuiet) {
   if (quiet) quiet.hidden = true
   if (quiet && onQuiet) quiet.addEventListener('click', () => onQuiet())
   const ticks = make(doc, 'div', { class: 'tl-ticks' }, axis)
-  for (const [left, word] of [[0, '30m ago'], [100 / 3, '20m'], [200 / 3, '10m']]) {
-    const tick = make(doc, 'span', {}, ticks)
+  // the sketch's last word: "now" in bold under the now line, its right edge on the line (the ticks' right edge)
+  for (const [left, word] of [[0, '30m ago'], [100 / 3, '20m'], [200 / 3, '10m'], [100, 'now']]) {
+    const tick = make(doc, 'span', left === 100 ? { class: 'tl-tick-now' } : {}, ticks)
     tick.style.left = left === 0 ? '0%' : pct(left)
     tick.textContent = word
   }

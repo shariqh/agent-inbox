@@ -231,6 +231,17 @@ describe('the one-line form (T18)', () => {
   })
 })
 
+describe('the axis', () => {
+  it('says now under the now line, after the ticks, and takes no focus', async () => {
+    await homeWithWork()
+    const axis = section().querySelector<HTMLElement>('.ht-full .tl-axis')!
+    expect(axis.getAttribute('aria-hidden')).toBe('true')
+    expect([...axis.querySelectorAll('.tl-ticks span')].map((s) => s.textContent)).toEqual(['30m ago', '20m', '10m', 'now'])
+    const word = axis.querySelector<HTMLElement>('.tl-tick-now')!
+    expect([word.style.left, word.hasAttribute('tabindex')]).toEqual(['100%', false])
+  })
+})
+
 describe('the quiet line (H9)', () => {
   it('is a button that opens Agents', async () => {
     await homeWithWork()

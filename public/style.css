@@ -2281,6 +2281,9 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl-quiet { overflow: hidden; color: var(--app-text-soft); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
 .tl-ticks { position: relative; grid-column: 2; height: 16px; color: var(--app-text-soft); font-size: var(--fs-count); }
 .tl-ticks span { position: absolute; top: 0; white-space: nowrap; }
+/* "now" under the now line, its right edge on the line: centred, as the sketch has it, its right half would pass the
+   8 px --tl-room, so the picture would spill past its own box */
+.tl-ticks .tl-tick-now { color: var(--app-text); font-weight: 600; transform: translateX(-100%); }
 .tl-now { position: absolute; top: 0; right: var(--tl-room); bottom: 16px; border-left: 1.5px solid var(--app-text); pointer-events: none; }
 .tl-now::before { position: absolute; top: -4px; left: -4.75px; width: 8px; height: 8px; border-radius: 50%; background: var(--app-text); content: ""; }
 .tl-empty { margin: 0; color: var(--app-text-soft); font-size: var(--fs-meta); line-height: 26px; }

@@ -181,7 +181,6 @@ describe('shell script', () => {
     expect(js).toContain('function showPanel')
     expect(js).toContain('initAgentSelect()')
     expect(js).toContain('initGear()')
-    expect(js).toContain('function jumpToCard')
   })
 })
 
@@ -592,5 +591,22 @@ describe('#38 · the poll keeps its gate, the human bypasses it', () => {
     const ending = awaited.filter((entry) => !midWrite.includes(entry))
     expect(ending.length, `stray await load(): ${JSON.stringify(ending)}`).toBe(1)
     expect(lines[ending[0]!.n - 2]).toBe('async function reloadAndPaint() {')
+  })
+})
+
+describe('release 6: the Handoffs and Review queue dialogs are gone (D1)', () => {
+  const page = (name: string) => readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8')
+
+  it('has no Handoffs dialog, code or style', () => {
+    const app = page('app.js')
+    expect(page('index.html')).not.toMatch(/id="relaybox"|class="relay-(?!settings)/)
+    for (const name of [
+      'relayOpen', 'openRelay', 'closeRelay', 'renderRelay', 'renderRelayLane', 'initRelay', 'relayCardEl', 'relayEntity',
+      'relayTitle', 'relayProject', 'relaySummaryText', 'relayPickupChip', 'focusRelayEntry', 'jumpToCard',
+      'knownOutcomes', 'agentFollowupChip',
+    ]) expect(app, name).not.toMatch(new RegExp(`\\b${name}\\b`))
+    expect(app).not.toMatch(/relaybox|relay-btn|data-relay-lane/)
+    expect(page('style.css').match(/#relaybox|\.relay-(?!settings)[\w-]+/g) ?? []).toEqual([])
+    expect(page('selection.js')).not.toContain('data-relay-lane')
   })
 })

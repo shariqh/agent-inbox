@@ -100,7 +100,7 @@ describe('the editorial desk shell', () => {
 
   it('reflows queue controls by queue width instead of scrolling them under adjacent panes', () => {
     expect(css).toMatch(/\.tab-header\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/s)
-    expect(css).toMatch(/\.header-toggle,\s*\.triage-btn,\s*\.relay-btn\s*\{[^}]*white-space:\s*nowrap/s)
+    expect(css).toMatch(/\.header-toggle,\s*\.triage-btn\s*\{[^}]*white-space:\s*nowrap/s)
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
     expect(compact).not.toMatch(/\.tab-header\s*\{[^}]*overflow-x:\s*auto/s)
   })
@@ -119,7 +119,7 @@ describe('the editorial desk shell', () => {
   })
 
   it('contains nested scroll surfaces including the compact project menu', () => {
-    expect(css).toMatch(/\.nrow-card,\s*\.lb-card,\s*\.relay-body,\s*\.mission-paths,\s*\.mission-detail-body,\s*\.setup-body pre\s*\{[^}]*overscroll-behavior:\s*contain/s)
+    expect(css).toMatch(/\.nrow-card,\s*\.lb-card,\s*\.mission-paths,\s*\.mission-detail-body,\s*\.setup-body pre\s*\{[^}]*overscroll-behavior:\s*contain/s)
     const desktop = css.slice(0, css.indexOf('@media (max-width: 1279px)'))
     // release 2 (R12): the rail of marks scrolls in its own box at every width
     expect(desktop).toMatch(/#rail\s*\{[^}]*overscroll-behavior:\s*contain/s)

@@ -101,7 +101,7 @@ import { OPEN_DESK, deskSession, installDeskOpen } from '/desk-open.js'
 import { hubFileEntity, hubFileGroupHtml, hubFileLinkAttrs, installHubFiles } from '/hub-files.js'
 import { buildIssueView, planGroups, rowParentRuns } from '/issues.js'
 import { buildSummary } from '/buildstamp.js'
-import { actionCategory, actionOwnerLabel, agentFollowupChip, changeKind, lifecycleReceipt, responseLabel } from '/action.js'
+import { actionCategory, actionOwnerLabel, changeKind, lifecycleReceipt, responseLabel } from '/action.js'
 import { buildRelay, stamp } from '/relay.js'
 import { buildMission } from '/mission.js'
 import { buildDashboard } from '/dashboard.js'
@@ -117,7 +117,7 @@ import { installAllView } from '/all-view.js'
 import { closedKey, isClosedFor, isThis, macChips, macClock, macOf, shortId, unprefixed } from '/mac.js'
 import { stallLimited } from '/stall.js'
 import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
-import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
+import { mergeClosedHistory, olderHistory } from '/closed-history.js'
 import { DRAFTS_KEY, draftEntry, draftExpired, draftKey, mergeDrafts, readDrafts } from '/drafts.js'
 
 // The green tick, drawn: one string for every place a word means done (look rule M26).
@@ -835,7 +835,7 @@ function bringAskToFront({ steady = false, place = null, frontHadFocus = false }
   const ids = queueIds()
   if (!ids.length) return
   // a native dialog (New session…) carries no aria-modal, so keyboardScope() does not see it
-  if (triageDeck || relayOpen || missionBoardId || missionDetailRowId || keyboardScope() !== document
+  if (triageDeck || missionBoardId || missionDetailRowId || keyboardScope() !== document
     || document.querySelector('dialog[open]')) return
   const left = steady && place?.openId ? nextFront(place.order, place.openId, ids) : null
   if (!left && lanesInUse()) {
@@ -2689,7 +2689,6 @@ async function chooseLauncherEntry(choice, how) {
   if (higherPriorityEscapeSurfaceOpen()) {
     if (missionDetailRowId) closeMissionDetail({ restoreFocus: false })
     if (missionBoardId) closeMission({ restoreFocus: false })
-    if (relayOpen) closeRelay()
     if (triageDeck) closeTriage({ restoreFocus: false })
     keyboardUI?.close()
   }
@@ -3375,7 +3374,6 @@ function historyWanted(view = lastData) {
   // UX pass, slice 4: a query on Find under a chip that lists history
   if (findInUse() && findNeeds().history) return true
   const older = olderHistory(summary, olderLens())
-  if (relayOpen && older.outcomes > 0) return true
   if (activeTab === 'find' && older.items > 0 && (findHistoryPinned || findDrawsNothing(view, summary))) return true
   // Just landed's recent outcomes on Home; the ribbon on Agents at a range longer than the default (#392, A9)
   if (activeTab === 'dashboard' && older.outcomes > 0) {
@@ -3414,8 +3412,6 @@ function archivedWanted(view = lastData) {
   if (missionBoardId && brief.some((plan) => plan.id === missionBoardId)) return true
   const lens = pageView(view)
   const omitted = omittedOutcomes(lens.archived).outcomes
-  // Handoffs lists every recorded outcome.
-  if (relayOpen && omitted > 0) return true
   // Plans draws archived plans whole: the archived fold while it is open, and
   // a plan holding keyboard focus that just moved into the fold, which the
   // focus follows. A plan lingering after its agent archived it (§9) is read
@@ -5382,7 +5378,6 @@ function paintEditableSurfaces({ agents, g, boards, archived, dashboard, paintAl
   // still through setOpenRow — it stays the single writer of openRowId
   if (nextOpen !== openRowId) setOpenRow(nextOpen, { resume: false })
   renderTriage() // keep the open lightbox in sync with fresh data
-  renderRelay() // same entities, projected into human → agent → outcome lanes
   renderMission() // selected board, projected through explicit row next/outcome edges
   return restoreQueueView
 }
@@ -6006,7 +6001,6 @@ function holdTriage() {
   draftRecoveryFocusPending = false
   if (triageDeck) closeTriage({ restoreFocus: false })
   if (missionBoardId) closeMission({ restoreFocus: false })
-  if (relayOpen) closeRelay()
   selectTab('dashboard', { paint: false })
   forceRender()
   paintTriageHold()
@@ -6054,7 +6048,6 @@ function openTriage() {
   triageHeld = false
   paintTriageHold()
   triageReturnFocus = captureTriageReturnFocus()
-  if (relayOpen) closeRelay()
   if (missionBoardId) closeMission({ restoreFocus: false })
   triageDeck = { entries, index: 0 }
   renderTriage()
@@ -7104,7 +7097,6 @@ function bindIssueActivity(root) {
 
 function openIssueActivity(id, rowId) {
   if (triageDeck) closeTriage({ restoreFocus: false })
-  if (relayOpen) closeRelay()
   if (missionBoardId) closeMission({ restoreFocus: false })
   focusItem(id, rowId ? { rowId } : null)
 }
@@ -7340,157 +7332,6 @@ function initTriage() {
   // one handler for the list AND the deck so the two can never drift apart
 }
 
-let relayOpen = false
-
-function openRelay() {
-  if (triageDeck) closeTriage()
-  if (missionBoardId) closeMission({ restoreFocus: false })
-  relayOpen = true
-  renderRelay()
-  requestHistoryPaint() // the outcome lane lists every recorded outcome (#184)
-}
-
-function closeRelay() {
-  relayOpen = false
-  document.getElementById('relaybox').hidden = true
-}
-
-function relayEntity(entry) {
-  return entry.kind === 'row' ? entry.row : entry.item
-}
-
-function relayTitle(entry) {
-  return entry.kind === 'row' ? entry.row.label : entry.item.title
-}
-
-function relayProject(entry) {
-  return entry.kind === 'row' ? entry.board.project : entry.item.project
-}
-
-function relaySummaryText(entry) {
-  const entity = relayEntity(entry)
-  return entry.kind === 'row'
-    ? (entity.note || entity.next_step || '')
-    : (entity.detail || entity.next_step || '')
-}
-
-function relayPickupChip(entity) {
-  const pickup = lifecycleReceipt(entity).find((step) => step.kind === 'pickup')
-  if (!pickup?.at) return { text: 'Waiting for delivery', tone: 'awaiting' }
-  return agentFollowupChip({
-    answered: true,
-    pickedUp: true,
-    pickedUpAt: pickup.at,
-  }, Date.now()) ?? { text: 'Delivered', tone: 'muted' }
-}
-
-function focusRelayEntry(entry, lane) {
-  closeRelay()
-  if (entry.kind === 'item') {
-    focusItem(entry.item.id)
-    return
-  }
-  if (lane === 'outcome') {
-    focusItem(entry.board.id, { rowId: entry.row.id })
-    return
-  }
-  jumpToCard('dashboard', entry.row.id)
-}
-
-function relayCardEl(entry, lane) {
-  const entity = relayEntity(entry)
-  const card = document.createElement('article')
-  card.className = `relay-card relay-${lane}`
-  let status
-  if (lane === 'human') {
-    status = { text: actionOwnerLabel(entity), tone: 'human' }
-  } else if (lane === 'agent') {
-    status = relayPickupChip(entity)
-    if (status.tone === 'warm' || status.tone === 'hot') card.classList.add('overdue')
-  } else {
-    status = { text: 'Completed', tone: 'outcome' }
-  }
-  const summary = relaySummaryText(entry)
-  const outcome = entity.outcome ?? ''
-  // shared project: another person's card or plan shows its paths as plain text
-  const there = macElsewhere(entity, entry.kind === 'row' ? entry.board : null)
-  const plainText = plainFiles(entity, entry.kind === 'row' ? entry.board : null) ? { files: false } : there ? { fileOn: there } : allView.on() ? { mac: 'this' } : {}
-  card.innerHTML = `
-    <div class="relay-meta"><span>${esc(relayProject(entry))}</span><span class="relay-owner">${esc(actionOwnerLabel(entity))}</span></div>
-    <h3>${esc(relayTitle(entry))}</h3>
-    ${summary ? `<div class="relay-summary-text">${renderStructuredText(summary, plainText)}</div>` : ''}
-    ${outcome ? `<div class="relay-result">${renderStructuredText(outcome, plainText)}</div>` : ''}
-    <div class="relay-state"><span class="relay-baton"></span><span class="relay-chip ${esc(status.tone)}">${status.tone === 'outcome' ? `${OK_TICK_SVG} ` : ''}${esc(status.text)}</span></div>`
-  const open = btn(lane === 'human' ? 'Open action' : lane === 'agent' ? 'Open receipt' : 'View outcome', () => {
-    focusRelayEntry(entry, lane)
-  })
-  open.className = 'relay-open'
-  card.appendChild(open)
-  return card
-}
-
-function renderRelayLane(box, lane, entries, {
-  count = entries.length, loading = false, wait = { history: true, archived: false },
-} = {}) {
-  const host = box.querySelector(`[data-relay-lane="${lane}"]`)
-  host.querySelector('.relay-count').textContent = String(count)
-  const body = host.querySelector('.relay-body')
-  body.replaceChildren()
-  if (!entries.length && !loading) {
-    const empty = document.createElement('div')
-    empty.className = 'relay-empty'
-    empty.textContent = lane === 'human'
-      ? 'Nothing is waiting on you'
-      : lane === 'agent' ? 'No handoffs are waiting' : 'No outcomes recorded yet'
-    body.appendChild(empty)
-    return
-  }
-  for (const entry of entries) body.appendChild(relayCardEl(entry, lane))
-  if (loading) {
-    const note = document.createElement('div')
-    note.className = 'relay-empty'
-    note.setAttribute('role', 'status')
-    note.textContent = omittedWaitText('Loading older outcomes…', wait)
-    body.appendChild(note)
-  }
-}
-
-function renderRelay() {
-  if (!relayOpen || !lastData || !visibleData) return
-  const box = document.getElementById('relaybox')
-  const scoped = filterData(visibleData)
-  const relay = buildRelay(
-    allItems(scoped.g),
-    scoped.boards,
-    scoped.archived,
-    Date.now(),
-    liveSessionIds(),
-    [],
-    countReader(),
-  )
-  renderRelayLane(box, 'human', relay.human)
-  renderRelayLane(box, 'agent', relay.agent)
-  // Issues #184 and #299: outcomes the page or the archived brief omits still
-  // count; until they are read, list only the outcomes none of them could outrank.
-  const older = olderHistory(lastData.older, olderLens())
-  const archivedOlder = omittedOutcomes(scoped.archived)
-  const omitted = older.outcomes + archivedOlder.outcomes
-  const latest = [older, archivedOlder].reduce((newest, source) =>
-    (source.outcomes > 0 && (newest === null || source.latest > newest) ? source.latest : newest), null)
-  const outcomes = relay.outcomes.length + omitted
-  renderRelayLane(box, 'outcome', omitted ? knownOutcomes(relay.outcomes, latest) : relay.outcomes,
-    { count: outcomes, loading: omitted > 0, wait: { history: older.outcomes > 0, archived: archivedOlder.outcomes > 0 } })
-  box.querySelector('.relay-summary').textContent =
-    `${relay.human.length} waiting on you · ${relay.agent.length} with agent · ${outcomes} outcomes`
-  box.hidden = false
-}
-
-function initRelay() {
-  const box = document.getElementById('relaybox')
-  box.querySelector('.relay-close').addEventListener('click', closeRelay)
-  box.querySelector('.relay-backdrop').addEventListener('click', closeRelay)
-}
-
 let missionBoardId = null
 let missionDetailRowId = null
 let missionReturnFocus = null
@@ -7575,7 +7416,6 @@ function restoreMissionDetailReturnFocus(bookmark) {
 
 function openMission(board) {
   if (triageDeck) closeTriage()
-  if (relayOpen) closeRelay()
   missionReturnFocus = pagedCardFocusBookmark()
   missionBoardId = board.id
   renderMission({ restoreFocus: false })
@@ -7755,14 +7595,6 @@ function initMission() {
   box.querySelector('.mission-backdrop').addEventListener('click', closeMission)
   box.querySelector('.mission-detail-close').addEventListener('click', closeMissionDetail)
   box.querySelector('.mission-detail-backdrop').addEventListener('click', closeMissionDetail)
-}
-
-function jumpToCard(tabId, cardId) {
-  selectTab(tabId)
-  const card = document.querySelector(`[data-card-id="${CSS.escape(cardId)}"]`)
-  if (!card) return
-  if (card instanceof HTMLDetailsElement) card.open = true
-  card.scrollIntoView({ behavior: motion.scrollBehavior(), block: 'start' })
 }
 
 function setCount(id, n) {
@@ -7986,7 +7818,6 @@ function higherPriorityEscapeSurfaceOpen() {
     triageDeck
     || missionDetailRowId
     || missionBoardId
-    || relayOpen
     || document.body.classList.contains('settings-open')
     || visibleModal
   )
@@ -12576,7 +12407,6 @@ function requestDraftRecovery(target = draftRecoveryTarget) {
   }
   if (triageDeck) closeTriage({ restoreFocus: false })
   if (missionBoardId) closeMission({ restoreFocus: false })
-  if (relayOpen) closeRelay()
   selectTab('dashboard', { paint: false })
 }
 
@@ -14633,11 +14463,6 @@ function initKeys() {
       closeMission()
       return
     }
-    if (e.key === 'Escape' && relayOpen) {
-      e.preventDefault()
-      closeRelay()
-      return
-    }
     const activeScope = keyboardScope()
     if (!triageDeck && activeScope !== document && e.key !== 'Escape') return
     // The row's own keydown listener (needsRowEl) already handles Enter/Escape
@@ -16129,7 +15954,7 @@ hubStrip = installHubStrip({
 // ── init ────────────────────────────────────────────────────────────────────
 // Canonical order for the finished app; later tasks add their one line at the
 // slot named here and never rewrite this block:
-//   initTabs → initTriage → initRelay → initMission → initFind →
+//   initTabs → initTriage → initMission → initFind →
 //   initResponsive → initQueuePointer → initProjectChip → installRailTip →
 //   initLauncher (release 4: its key listener runs before initKeys') → initKeys (Task 17) → initFocusHash (Task 17) → initStagedFlush →
 //   initDraftPersistence (#279) → initPressGuard (#38) → initScrollGuard → initIdleFrame (#298) → initAgentSelect →
@@ -16138,7 +15963,6 @@ hubStrip = installHubStrip({
 //   setInterval(load, 3000)
 initTabs()
 initTriage()
-initRelay()
 initMission()
 initFind()
 initResponsive()

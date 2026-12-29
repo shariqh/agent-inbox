@@ -20,7 +20,7 @@ const LOST: Record<'surface' | 'card' | 'held' | 'switch' | 'offline', string[]>
     '.stalled-fold',
     '.card-context', '.connect-confirm', '.ma-json-text', '.mac-approval', '.rs-confirm', '.rs-made', '.sp-appr', '.sp-ask',
     '.sp-transcript-box', '.structured-code',
-    '.launch-dialog', '.lb-panel', '.relay-panel', '.mission-panel', '.mission-detail-panel', '.launcher', '.dash-ribbon-tip',
+    '.launch-dialog', '.lb-panel', '.mission-panel', '.mission-detail-panel', '.launcher', '.dash-ribbon-tip',
     '.keyboard-status', '.selection-copy-status', '.link-open-status', '.guide-sheet',
     // release 2: the rail's name tip, a fixed float at every width (R9); release 4: the launcher above (K4)
     '.rail-tip',

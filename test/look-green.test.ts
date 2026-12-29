@@ -28,7 +28,6 @@ describe('ticks where a word means done (S20, M26)', () => {
   it.each([
     ['.complete-badge', 'color: var(--app-text);'],
     ['.handled-mark', 'color: var(--app-text);'],
-    ['.relay-chip.outcome', 'color: var(--app-text);'],
     [".agents-mark[role='img']", 'color: var(--app-text);'],
   ])('%s is an ink word', (selector, colour) => {
     expect(rule(flat, selector)).toContain(colour)
@@ -59,7 +58,6 @@ describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
     ['.structured-code-status[data-state="success"]', 'color: var(--app-text);'],
     ['.src-chip.tone-good', 'color: var(--app-text);'],
     ['.ma-tone-up', '--ma-tone: var(--app-text);'],
-    ['.relay-result', 'background: var(--app-inset);'],
     ['.mission-result.outcome', 'border-color: var(--app-border);'],
   ])('%s reads no green', (selector, now) => {
     const bodies = allRules(css).filter((r) => r.selector === selector).map((r) => r.body).join(' ')
@@ -69,7 +67,7 @@ describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
 })
 
 describe('no green washes (S20, S22)', () => {
-  it.each(['.reply-block', '.outcome-block', '.reply-block, .outcome-block', '.agents-result.success', '.runtimes-result.success', '.calm-panel', '.relay-btn'])('%s has no green fill or edge', (selector) => {
+  it.each(['.reply-block', '.outcome-block', '.reply-block, .outcome-block', '.agents-result.success', '.runtimes-result.success', '.calm-panel'])('%s has no green fill or edge', (selector) => {
     for (const r of allRules(css).filter((x) => x.selector === selector)) expect(r.body, selector).not.toMatch(/app-success|app-outcome/)
   })
   it('fills answer and outcome blocks with the inset step in ink', () => {
@@ -77,10 +75,6 @@ describe('no green washes (S20, S22)', () => {
   })
   it('draws a calm panel as a plain card', () => {
     expect(rule(flat, '.calm-panel')).toMatch(/border-color: var\(--app-border\);[^}]*background: var\(--app-surface\);/)
-  })
-  it('marks a handoff that landed by its dot alone', () => {
-    expect(allRules(css).filter((r) => r.selector === '.relay-card.relay-outcome')).toEqual([])
-    expect(rule(flat, '.relay-dot.outcome')).toBe('background: var(--app-success);')
   })
   it('names a segment by data-state alone: no rule reads the old data-seg', () => {
     expect(css).not.toMatch(/data-seg/)
@@ -127,7 +121,7 @@ describe("Find's answer tick (M24)", () => {
 const GREEN_MARKS = [
   '.bar-fill', '.board.complete .bar-fill', '.dash-ribbon-key-outcome', '.dash-ribbon-mark.outcome', '.landed-count',
   '.mission-result.outcome > span:first-child::before', '.ok-tick', '.outcome-label::before',
-  '.pickup.picked::before', '.relay-dot.outcome',
+  '.pickup.picked::before',
   '.step-mark[data-state="done"]', '.step-mark[data-state="progress"]',
   '.structured-code-status[data-state="success"]::before',
   '.tl-hover-dot[data-dot="done"]', '.tl-mark[data-mark="done"]',

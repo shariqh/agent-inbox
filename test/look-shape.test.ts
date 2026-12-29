@@ -93,7 +93,6 @@ const SMALL_TYPE: Record<string, SmallKind> = {
   '.tab-count': 'count',
   '.rail-badge': 'count',
   '.rail-tab .project-disc[data-chars="2"]': 'mark',
-  '.relay-count': 'count pill',
   '.sp-approval-count': 'count pill',
   '.sp-asks-count': 'count pill',
   '.plan-section-count': 'count pill',

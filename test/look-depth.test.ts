@@ -81,7 +81,7 @@ describe('insets, chips, counts and the page (K4)', () => {
       expect(readFileSync(join(root, 'public', file), 'utf8'), file).not.toMatch(/--app-(elevated|soft)\b/)
     }
   })
-  it.each(['.lb-owner, .relay-owner', '.nrow-owner', '.chip-neutral', '.action-owner', '.sp-child-state', '.sp-answered-tag', '.ma-badge, .map-badge', '.find-chip', '.linger-badge', '.src-chip', 'button.src-activity', '.mac-chip, .project-label-chip'])('%s is a chip on the raise step', (s) => {
+  it.each(['.lb-owner', '.nrow-owner', '.chip-neutral', '.action-owner', '.sp-child-state', '.sp-answered-tag', '.ma-badge, .map-badge', '.find-chip', '.linger-badge', '.src-chip', 'button.src-activity', '.mac-chip, .project-label-chip'])('%s is a chip on the raise step', (s) => {
     expect(rule(flat, s)).toMatch(/background: var\(--app-raise\);/)
   })
   it.each(['.linger-badge', '.src-chip', 'button.src-activity', '.mac-chip, .project-label-chip', '.launch-modes'])('%s keeps its 1px edge, clear, so its box holds and forced colours draw it', (s) => {
@@ -155,7 +155,7 @@ describe('shadows (S4, K9)', () => {
     expect(body).not.toMatch(/color-mix/)
   })
   it('lifts dialogs and the Keys sheet with the deep float', () => {
-    expect(rule(flat, '.lb-panel, .relay-panel, .mission-panel, .mission-detail-panel')).toMatch(/box-shadow: var\(--app-float\), var\(--app-rim\);/)
+    expect(rule(flat, '.lb-panel, .mission-panel, .mission-detail-panel')).toMatch(/box-shadow: var\(--app-float\), var\(--app-rim\);/)
     expect(rule(flat, '.keyboard-panel')).toMatch(/box-shadow: var\(--app-float\), var\(--app-rim\);/)
   })
   it('lays the guide sheet on the sheet shadow and the current rail tab on its own', () => {
@@ -168,7 +168,7 @@ describe('shadows (S4, K9)', () => {
 })
 
 describe('scrims and the top bar (S5, S8, K28)', () => {
-  it.each(['.lb-backdrop', '.relay-backdrop', '.mission-backdrop', '.mission-detail-backdrop', '.keyboard-backdrop', 'dialog::backdrop'])('%s is the shared scrim', (s) => {
+  it.each(['.lb-backdrop', '.mission-backdrop', '.mission-detail-backdrop', '.keyboard-backdrop', 'dialog::backdrop'])('%s is the shared scrim', (s) => {
     expect(rule(flat, s)).toMatch(/background: var\(--app-scrim\);/)
     expect(rule(flat, s)).toMatch(/backdrop-filter: var\(--app-scrim-filter\);/)
   })
@@ -183,17 +183,17 @@ describe('scrims and the top bar (S5, S8, K28)', () => {
 
 describe('sheets and dialogs (S6, S7, S30, K22)', () => {
   it('draws every dialog as a lifted card at radius 26', () => {
-    for (const s of ['.lb-panel, .relay-panel, .mission-panel, .mission-detail-panel', '.launch-dialog']) {
+    for (const s of ['.lb-panel, .mission-panel, .mission-detail-panel', '.launch-dialog']) {
       const body = rule(flat, s)
       expect(body, s).toMatch(/(?:^|;)\s*border: 0;/)
       expect(body, s).toMatch(/border-radius: var\(--radius-panel\);/)
       expect(body, s).toMatch(/background: var\(--app-surface\);/)
     }
-    for (const s of ['.lb-panel', '.relay-panel', '.mission-panel', '.mission-detail-panel']) expect(rule(flat, s), s).not.toMatch(/border|background|box-shadow/)
+    for (const s of ['.lb-panel', '.mission-panel', '.mission-detail-panel']) expect(rule(flat, s), s).not.toMatch(/border|background|box-shadow/)
   })
-  it('draws Plan flow\'s nodes and Handoffs\' cards as insets on the panel\'s own ground', () => {
-    expect(rule(flat, '.relay-card, .mission-node, .mission-root-card')).toMatch(/border-color: transparent;[^}]*background: var\(--app-inset\);/)
-    for (const s of ['.relay-lane', '.mission-graph']) expect(rule(flat, s), s).toMatch(/background: transparent;/)
+  it('draws Plan flow\'s nodes as insets on the panel\'s own ground', () => {
+    expect(rule(flat, '.mission-node, .mission-root-card')).toMatch(/border-color: transparent;[^}]*background: var\(--app-inset\);/)
+    for (const s of ['.mission-graph']) expect(rule(flat, s), s).toMatch(/background: transparent;/)
   })
   it('makes the Keys sheet the frosted panel', () => {
     const body = rule(flat, '.keyboard-panel')
@@ -247,16 +247,16 @@ describe('the small round (Ruling D-1)', () => {
     for (const r of setups) expect(r.body).not.toMatch(edge)
   })
   // an inset inside an inset takes the surface step, so its shape shows (a card inside a card, the other way round)
-  it('lifts a code block inside a Handoffs card or a Plan flow node to the card fill, after the code block\'s own rule', () => {
-    const s = ':is(.relay-card, .mission-node) .structured-code'
+  it('lifts a code block inside a Plan flow node to the card fill, after the code block\'s own rule', () => {
+    const s = '.mission-node .structured-code'
     expect(rule(flat, s)).toMatch(/^background: var\(--app-surface\);$/)
     expect(at('.structured-code')).toBeGreaterThan(-1)
     expect(at(s)).toBeGreaterThan(at('.structured-code'))
   })
-  it('lifts the owner chip inside a Handoffs card or a session ask to the card fill, after the chips\' own rules', () => {
-    const s = '.relay-card .relay-owner, .sp-ask .nrow-owner:not(.owner-decision)'
+  it('lifts the owner chip inside a session ask to the card fill, after the chips\' own rules', () => {
+    const s = '.sp-ask .nrow-owner:not(.owner-decision)'
     expect(rule(flat, s)).toMatch(/^background: var\(--app-surface\);$/)
-    for (const base of ['.relay-owner', '.lb-owner, .relay-owner', '.nrow-owner', '.nrow-owner.owner-decision']) {
+    for (const base of ['.lb-owner', '.nrow-owner', '.nrow-owner.owner-decision']) {
       expect(at(base), base).toBeGreaterThan(-1)
       expect(at(s), base).toBeGreaterThan(at(base))
     }

@@ -533,7 +533,7 @@ DOM tests (`test/dom`):
 - `test/dom/boot.test.ts`: `#boards`
 - `test/dom/card-links.test.ts`: `#boards`, `.board-row`, `.row-panel`
 - `test/dom/conditional-poll.test.ts`: `#boards`
-- `test/dom/css-cascade.test.ts`: `#boards`
+- `test/dom/css-cascade.test.ts`: `#boards`, `#missionbox`
 - `test/dom/deeplink-all-pages.test.ts`: `#boards`, `.board-row`, `.archived-fold`
 - `test/dom/durable-drafts.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/guest-controls.test.ts`: `#boards`, `.board-row`, `.archived-fold`
@@ -851,21 +851,18 @@ Other tests:
 
 Releases: 4, 6b
 
-Selectors: `.launch-dialog`, `#lightbox`, `#relaybox`, `.triage-btn`, `#closedProjectsTrigger`
+Selectors: `.launch-dialog`, `#lightbox`, `#closedProjectsTrigger`
 
 DOM tests (`test/dom`):
 
-- `test/dom/css-cascade.test.ts`: `#lightbox`, `#relaybox`
 - `test/dom/driven-sessions.test.ts`: `.launch-dialog`
-- `test/dom/home-ask.test.ts`: `.triage-btn`
 - `test/dom/launcher-actions.test.ts`: `.launch-dialog`
 - `test/dom/launcher.test.ts`: `.launch-dialog`
 - `test/dom/search-shortcut.test.ts`: `.launch-dialog`
 
 Other tests:
 
-- `test/editorial-shell.test.ts`: `.triage-btn`
-- `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`
+- `test/look-controls.test.ts`: `.launch-dialog`
 - `test/look-corners.test.ts`: `.launch-dialog`
 - `test/look-depth.test.ts`: `.launch-dialog`
 - `test/look-forced.test.ts`: `.launch-dialog`

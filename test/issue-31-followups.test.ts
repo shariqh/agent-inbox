@@ -156,11 +156,11 @@ describe('31.1 · changeAnswer paints the surface it just staged a draft into', 
     for (const decl of [
       'async function load()', 'function renderIfIdle()', 'function render()', 'function paintAmbient()',
       'function paintEditableSurfaces(', 'function renderFind(',
-      'function renderRelay()', 'function renderTriage(', 'function renderMission(',
+      'function renderTriage(', 'function renderMission(',
     ]) {
       expect(topLevelFn(decl), decl).not.toMatch(/requestHistoryPaint|reloadAndPaint/)
     }
-    for (const entry of ['function selectTab(', 'function moreButton(', 'function showOlderInFind()', 'function openRelay()', 'function focusItem(']) {
+    for (const entry of ['function selectTab(', 'function moreButton(', 'function showOlderInFind()', 'function focusItem(']) {
       expect(topLevelFn(entry), entry).toContain('requestHistoryPaint()')
     }
   })

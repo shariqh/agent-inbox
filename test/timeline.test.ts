@@ -834,6 +834,6 @@ describe('the home view (release 6)', () => {
 
   it('gives the one-line form its lanes from the window\u2019s width (T18)', () => {
     // the section is no wider than 760 px at 1180 or narrower and 1048 above (it sits under the ask and the queue)
-    expect([300, 1000, 1180, 1440, 2000].map(homeLineBudget)).toEqual([0, 3, 3, 5, 5])
+    expect([300, 1000, 1180, 1440, 2000].map(homeLineBudget)).toEqual([0, 2, 2, 3, 3])
   })
 })

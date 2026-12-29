@@ -1386,8 +1386,8 @@ export function homeTimelineRoom(viewportHeight, { askHeight, gap, ...parts }) {
 }
 
 const HOME_TITLE = 'Agents, last 30 minutes'
-// the one-line form: an item is an 8 px dot, a 6 px gap and a 120 px lane, 22 px apart; the head and the tail keep 260 px
-const LINE_ITEM_W = 156
+// the one-line form: an item is an 8 px dot, its name (at most 88 px), a 120 px lane and 6 px gaps between, 22 px apart; the head and the tail keep 260 px
+const LINE_ITEM_W = 250
 const LINE_ENDS_W = 260
 const HOUR_PX = 40
 
@@ -1464,6 +1464,7 @@ function paintLine(parts, model, { budget, slotOf }) {
   patchKeyed(items, shown, (lane) => lane.key, () => {
     const item = make(doc, 'span', { class: 'ht-item' })
     make(doc, 'i', { class: 'ht-dot' }, item)
+    make(doc, 'span', { class: 'ht-name' }, item)
     make(doc, 'span', { class: 'ht-lane' }, item)
     return item
   }, (item, lane) => {
@@ -1471,6 +1472,7 @@ function paintLine(parts, model, { budget, slotOf }) {
     setAttr(item, 'data-lane', lane.key)
     setAttr(item, 'data-state', lane.state)
     setAttr(item.firstChild, 'data-slot', slot)
+    setText(item.children[1], lane.who)
     const track = item.lastChild
     const at = (ms) => pct(Math.max(0, Math.min(100, ((ms - model.startMs) / WINDOW_MS) * 100)))
     // the pills, then the one rail of a waiting lane (from its oldest ask to now), patched as one keyed list

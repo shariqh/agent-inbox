@@ -254,6 +254,19 @@ describe('the one-line form (T18)', () => {
     expect([...section().querySelectorAll<HTMLElement>('.ht-item')].map((el) => el.dataset.lane).sort()).toEqual(['session:g1', 'session:k1'])
     expect(section().querySelector('.ht-quiet')?.textContent).toBe('2 quiet')
   })
+
+  it('names each session between its dot and its lane, as the full form does (spec 4.2)', async () => {
+    setViewport(1000)
+    await homeWithWork()
+    const items = [...section().querySelectorAll<HTMLElement>('.ht-item')]
+    expect(items).toHaveLength(2)
+    for (const item of items) {
+      expect([...item.children].map((el) => el.className)).toEqual(['ht-dot', 'ht-name', 'ht-lane'])
+      const who = section().querySelector(`.tl-row[data-lane="${item.dataset.lane}"] .tl-who`)!.textContent
+      expect(item.querySelector('.ht-name')?.textContent).toBe(who)
+    }
+    expect(items.map((item) => item.querySelector('.ht-name')?.textContent).sort()).toEqual(['garden · main', 'kitchen · main'])
+  })
 })
 
 describe('the axis', () => {

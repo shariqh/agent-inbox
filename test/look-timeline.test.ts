@@ -247,3 +247,11 @@ describe('Home\u2019s timeline sits under the ask and the queue (spec 4.1)', () 
     expectRule('body.home-one-line .home-timeline', ['max-width: 760px;', 'margin-top: var(--sp-3);'])
   })
 })
+
+describe('the one-line form names its sessions (spec 4.2)', () => {
+  it('draws the name in ink2 at the line\u2019s 13 px, at most 88 px wide with an ellipsis, and puts the quiet count at the far right', () => {
+    expectRule('.ht-name', ['max-width: 88px;', 'color: var(--app-muted);', 'text-overflow: ellipsis;', 'overflow: hidden;'])
+    expectRule('.ht-quiet', ['margin-left: auto;'])
+    expectRule('.ht-line', ['font-size: var(--fs-meta);'])
+  })
+})

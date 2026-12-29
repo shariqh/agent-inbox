@@ -379,7 +379,7 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
   },
   'look-home-ask': (combo) => {
     const big = combo.id.endsWith('1440x900')
-    expect(combo.steps.filter((s) => s.do === 'fit').map((s) => s.ok), combo.id).toEqual(Array(big ? 5 : 4).fill(true))
+    expect(combo.steps.filter((s) => s.do === 'fit').map((s) => s.ok), combo.id).toEqual(Array(big ? 6 : 5).fill(true))
     expect(combo.steps.filter((s) => s.do === 'writes').map((s) => [s.ok, s.count]), combo.id).toEqual(Array(4).fill([true, 0]))
     // Priority, a press on a choice's words, the fold and gate's line at 1440x900; the fold and gate's line at 1000x700
     expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(big ? 4 : 2).fill([true, true]))

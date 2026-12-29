@@ -69,6 +69,7 @@
     {"do": "see", "selector": "#needsYouList .nrow[data-open=\"1\"] .nrow-card .opt-pill:focus"},
     {"do": "see", "selector": "#needsYouList .nrow[data-open=\"1\"] .nrow-card .reply-context-row.shown"},
     {"do": "picture", "name": "answer"},
+    {"do": "fit"},
     {"do": "key", "key": "Space"},
     {"do": "see", "selector": "#needsYouList .nrow[data-open=\"1\"] .nrow-card details.card-context[open]"},
     {"do": "writes", "equals": 0},

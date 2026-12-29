@@ -383,7 +383,7 @@ itself fails here), after Enter on the card, after Space on an answer, and after
 the answered ask forward. Tab puts focus on the first answer, which brings the context editor in (the
 step sees `.reply-context-row.shown`); the picture `answer`, at both sizes, shows the card that way: the
 card keeps its height (L2), the detail keeps three of its lines, or all of it when shorter, and the answer
-area scrolls for the rest. Space on the first answer's focus opens Details and Escape closes it. At
+area scrolls for the rest; `fit` then proves Home still does not scroll (L3). Space on the first answer's focus opens Details and Escape closes it. At
 1440x900 only, Shift-Tab goes back from the answer to the front line and to Priority, Priority opens,
 a press on the words of the Oldest choice (a real press on a label, which the browser blurs the radio
 for) leaves the panel open on the same choice, the panel is measured alone and Escape closes it with
@@ -397,7 +397,7 @@ only, the queue's own list is scrolled with the wheel, the pointer is left on it
 line held still through a seeded poll and two more. The list is drawn 0 high and hidden at 1000x700
 (L12), so a wheel or the pointer cannot be put on it there.
 
-The pinned numbers: 20 queue lines; `fit` five times at 1440x900 and four at 1000x700; `writes` four
+The pinned numbers: 20 queue lines; `fit` six times at 1440x900 and five at 1000x700; `writes` four
 times; presses four at 1440x900 and two at 1000x700; `:focus` sees nine at 1440x900 and six at
 1000x700.
 

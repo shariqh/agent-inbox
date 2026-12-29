@@ -2026,9 +2026,9 @@ describe('look-home-ask.json', () => {
     ])
   })
 
-  it('fits five times at 1440x900 and four at 1000x700, and checks writes four times', () => {
-    expect(steps(BIG).filter((s) => s.do === 'fit')).toHaveLength(5)
-    expect(steps(SMALL).filter((s) => s.do === 'fit')).toHaveLength(4)
+  it('fits six times at 1440x900 and five at 1000x700, and checks writes four times', () => {
+    expect(steps(BIG).filter((s) => s.do === 'fit')).toHaveLength(6)
+    expect(steps(SMALL).filter((s) => s.do === 'fit')).toHaveLength(5)
     for (const size of [BIG, SMALL] as const) expect(steps(size).filter((s) => s.do === 'writes').map((s) => s.equals), size).toEqual([0, 0, 0, 0])
     // the first writes step comes before any key or press, so a page that writes on load fails it (W65)
     const all = loadCase(file).steps as Loose[]
@@ -2062,11 +2062,13 @@ describe('look-home-ask.json', () => {
     for (const size of [BIG, SMALL] as const) {
       const list = steps(size)
       const at = list.findIndex((s) => s.do === 'picture' && s.name === 'answer')
-      expect(list.slice(at - 3, at + 2), size).toEqual([
+      // fit: with the context editor in, the card keeps its height and Home does not scroll (L2, L3)
+      expect(list.slice(at - 3, at + 3), size).toEqual([
         { do: 'key', key: 'Tab' },
         { do: 'see', selector: `${card} .opt-pill:focus` },
         { do: 'see', selector: `${card} .reply-context-row.shown` },
         { do: 'picture', name: 'answer' },
+        { do: 'fit' },
         { do: 'key', key: 'Space' },
       ])
     }

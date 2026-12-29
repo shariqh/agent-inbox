@@ -57,6 +57,16 @@ describe('row 1 and the ask in front (L1, L2, L3)', () => {
     expect(body('.nrow-card-compose')).toMatch(/margin-top: var\(--sp-4\)/)
     expect(body('.nrow-card-compose')).toMatch(/border: 0/)
   })
+  it('keeps Home with an ask inside the window: no shell floor and no page end under row 1 (L3: Home never scrolls)', () => {
+    // body keeps its bottom padding (the strip's height and --body-end) and holds min-height: 100vh itself, so a
+    // 100vh floor on the shell inside it, or main's page end, would make the page that much taller than the window
+    expect(body('body.ask-front :is(.app-shell, .workspace-shell)')).toMatch(/min-height: 0/)
+    expect(body('body.ask-front main')).toMatch(/padding-bottom: 0/)
+    // homeAskRoom keeps --slot-h and --undo-room under the card; the page draws --slot-h and --body-end there
+    const token = (name: string): number => Number(css.match(new RegExp(`${name}: (\\d+)px;`))![1])
+    expect(token('--body-end')).toBeLessThanOrEqual(token('--undo-room'))
+    expect(body('body')).toMatch(/padding: 0 0 calc\(var\(--slot-h\) \+ var\(--body-end\)\)/)
+  })
   it('measures out of sight', () => {
     expect(html).toMatch(/<div id="askMeasure" inert aria-hidden="true"><\/div>/)
     expect(body('#askMeasure')).toMatch(/visibility: hidden/)

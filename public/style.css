@@ -1537,6 +1537,10 @@ body.ask-front.home-one-line #needsYou { padding-top: var(--sp-18px); padding-bo
 #needsYouList { --home-side: max(0px, (100% - var(--ask-w) - var(--home-gap) - var(--queue-w)) / 2); position: relative; }
 body.ask-front #needsYouList { height: var(--home-ask-h); }
 body.ask-front.home-one-line #needsYouList { height: auto; min-height: calc(var(--home-ask-h) + var(--q-compact-h) + var(--q-foot-h)); }
+/* L3, Home never scrolls: body holds the window's height with its bottom padding (the strip and --body-end, which
+   fit in the strip and --undo-room homeAskRoom keeps), so the shell's own 100vh floor and main's page end go */
+body.ask-front :is(.app-shell, .workspace-shell) { min-height: 0; }
+body.ask-front main { padding-bottom: 0; }
 body.home-waits #dashboard { display: none; }
 #askMeasure { position: absolute; top: 0; left: 0; width: min(var(--ask-w), 100% - var(--home-gap) - var(--queue-w)); visibility: hidden; pointer-events: none; }
 body.home-one-line #askMeasure { width: min(760px, 100%); }

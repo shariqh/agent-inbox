@@ -133,10 +133,14 @@ describe('the Today ribbon (#305)', () => {
     await showAgents()
     const menu = radio(7 * DAY)
     expect(ribbonLanes()).toEqual([])
+    // release 5 (A5): the empty state hides Today's legend, the only key to its marks
+    const legend = document.querySelector<HTMLElement>('.dashboard-activity .dash-ribbon-legend')!
+    expect(legend.hidden).toBe(true)
     menu.focus()
     menu.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await settle()
     expect(ribbonLanes()).toEqual(['alpha'])
+    expect(legend.hidden).toBe(false)
     const lane = document.querySelector('.dash-ribbon-lane')!
 
     span(d, 'two', T0 - HOUR, T0 + 1000, { project: 'beta' })
@@ -148,6 +152,11 @@ describe('the Today ribbon (#305)', () => {
     failHistory = true
     await pollTick()
     expect(document.querySelector('.dashboard-history-error')?.textContent).toBe('History unavailable')
+    // release 5 (A5, F6): the legend hides; the time tile and the timeline say so, and the panel hides
+    expect(legend.hidden).toBe(true)
+    expect(document.querySelector('#agentsStats .stat[data-figure="time"] .stat-word')?.textContent).toBe('History unavailable')
+    expect(document.getElementById('agentsUsage')!.hidden).toBe(true)
+    expect(document.querySelector('#agentsTimeline .tl-empty:not([hidden])')?.textContent).toBe('History unavailable')
     failHistory = false
     await pollTick()
     expect(ribbonLanes()).toEqual(['alpha', 'beta'])

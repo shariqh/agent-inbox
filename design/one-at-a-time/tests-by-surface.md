@@ -214,7 +214,7 @@ DOM tests (`test/dom`):
 - `test/dom/toggle-row-2.test.ts`: `showInbox(`
 - `test/dom/toggle-row.test.ts`: `#pauseHint`
 - `test/dom/undo-guest.test.ts`: `.tab[data-tab=`
-- `test/dom/undo-hold.test.ts`: `#tabs`, `showInbox(`
+- `test/dom/undo-hold.test.ts`: `.tab[data-tab=`, `#tabs`, `showInbox(`
 - `test/dom/undo-keys.test.ts`: `#tabs`, `showInbox(`
 - `test/dom/undo-ways.test.ts`: `#tabs`, `showInbox(`
 - `test/dom/updates.test.ts`: `tabCount(`
@@ -323,7 +323,7 @@ DOM tests (`test/dom`):
 - `test/dom/hub-strip-keys.test.ts`: `row(`
 - `test/dom/idle-frame.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `row(`, `rowTitles(`, `queueLines(`
 - `test/dom/idle-panes.test.ts`: `data-card-id`
-- `test/dom/inspector-scroll.test.ts`: `.nrow-card`, `.queue-list`, `.queue-footer`, `row(`
+- `test/dom/inspector-scroll.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `.queue-footer`, `row(`
 - `test/dom/issue-31.test.ts`: `#needsYouList`, `row(`, `rowTitles(`
 - `test/dom/issue-34.test.ts`: `row(`
 - `test/dom/issue-attention.test.ts`: `#needsYouList`, `rows(`
@@ -384,7 +384,7 @@ DOM tests (`test/dom`):
 - `test/dom/session-decay.test.ts`: `rows(`
 - `test/dom/session-messages.test.ts`: `#needsYouList`, `.nrow-card`, `.nrow-title`, `rows(`
 - `test/dom/session-page-keys.test.ts`: `#needsYouList`, `.nrow`
-- `test/dom/set-aside-draft.test.ts`: `#needsYouList`, `row(`
+- `test/dom/set-aside-draft.test.ts`: `#needsYouList`, `row(`, `frontId(`
 - `test/dom/settings-remote.test.ts`: `.nrow-card`, `row(`
 - `test/dom/silent-send.test.ts`: `.nrow-card`, `.nrow-title`, `row(`, `rowTitles(`
 - `test/dom/slow-link.test.ts`: `row(`
@@ -463,7 +463,7 @@ DOM tests (`test/dom`):
 - `test/dom/driven-sessions.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`
 - `test/dom/durable-drafts.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/guest-controls.test.ts`: `.opt-pill`, `.reply-input`, `data-press-control`
-- `test/dom/guest-hub.test.ts`: `answerInput(`, `sendButton(`
+- `test/dom/guest-hub.test.ts`: `data-press-control`, `answerInput(`, `sendButton(`
 - `test/dom/home-ask.test.ts`: `.opt-pill`, `.opt-detail`, `.reply-input`, `.reply-row`, `data-press-control`
 - `test/dom/home-fold-keys.test.ts`: `.opt-pill`
 - `test/dom/home-keys-actions.test.ts`: `data-press-control`
@@ -510,7 +510,7 @@ DOM tests (`test/dom`):
 - `test/dom/theme.test.ts`: `answerInput(`
 - `test/dom/toggle-row.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/undo-guest.test.ts`: `.opt-pill`, `data-press-control`
-- `test/dom/undo-hold.test.ts`: `.opt-pill`
+- `test/dom/undo-hold.test.ts`: `.opt-pill`, `.reply-input`
 - `test/dom/undo-keys.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/undo-ways.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/ux-ask-keys.test.ts`: `answerInput(`
@@ -845,6 +845,7 @@ DOM tests (`test/dom`):
 - `test/dom/silent-send.test.ts`: `searchFor(`
 - `test/dom/tablet-projects.test.ts`: `#search`, `#searchResults`, `#launcher`, `data-tab="find"`, `searchFor(`
 - `test/dom/undo-keys.test.ts`: `data-tab="find"`
+- `test/dom/undo-ways.test.ts`: `#launcher`
 - `test/dom/ux-find-chats-followups.test.ts`: `#find`, `data-tab="find"`, `.find-row`, `data-find-chip`, `findFor(`, `openFindChats(`
 - `test/dom/ux-find-chats.test.ts`: `#find`, `data-tab="find"`, `.find-row`, `data-find-chip`, `findFor(`, `openFindChats(`
 - `test/dom/ux-find-followups-list.test.ts`: `#launcher`, `#find`, `data-tab="find"`, `.find-row`, `data-find-chip`, `findFor(`

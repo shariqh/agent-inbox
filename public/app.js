@@ -850,6 +850,7 @@ function bringAskToFront({ steady = false, place = null, frontHadFocus = false }
   setOpenRow(id, { resume: false })
   first.dataset.open = '1'
   first.appendChild(readingListClock(() => rowCardBodyEl(build.entry, build.m, build.nowMs, { place: build.place, fold: build.fold })))
+  syncLineRole(first)
   markSelectedRow(id)
   if (frontHadFocus) document.getElementById('askTitle')?.focus({ preventScroll: true })
   syncAskFront()
@@ -10214,6 +10215,7 @@ function closeCardIn(fold) {
   if (!row || !fold.contains(row)) return
   row.removeAttribute('data-open')
   row.querySelector('.nrow-card')?.remove()
+  syncLineRole(row)
   const first = queueLineEls()[0] ?? null
   const build = first ? rowBuilds.get(first) : null
   if (!build) {
@@ -10225,6 +10227,7 @@ function closeCardIn(fold) {
   setOpenRow(id, { resume: false })
   first.dataset.open = '1'
   first.appendChild(readingListClock(() => rowCardBodyEl(build.entry, build.m, build.nowMs, { place: build.place, fold: build.fold })))
+  syncLineRole(first)
   markSelectedRow(id)
 }
 
@@ -10329,8 +10332,6 @@ function needsRowEl(m, entry, nowMs, { place = null, fold = null } = {}) {
   el.dataset.cardId = m.id
   rowBuilds.set(el, { m, entry, nowMs, place, fold })
   setHintOwner(el, entry.kind === 'row' ? entry.row : entry.item, entry.kind === 'row' ? entry.board : null)
-  // W38: a fold's line is a button (a <details> takes no list role); the queue's lines are its list
-  el.setAttribute('role', fold === null ? 'listitem' : 'button')
   const front = m.id === (selectedId ?? openRowId)
   el.setAttribute('aria-current', String(front))
   el.tabIndex = fold === null && front ? 0 : -1
@@ -10375,8 +10376,19 @@ function needsRowEl(m, entry, nowMs, { place = null, fold = null } = {}) {
     el.dataset.open = '1'
     el.appendChild(rowCardBodyEl(entry, m, nowMs, { place, fold }))
   }
+  syncLineRole(el)
   if (m.stale) greyControls(el, m.stale.reason)
   return el
+}
+
+// W38: a fold's closed line is a button (a <details> takes no list role); the queue's lines are its list. A fold's
+// open line holds the ask's card, a whole set of controls, so it is no button then and takes no role: a key on the
+// card is the page's, not the line's (nativeKeyOwner). Called wherever a card goes into a line or comes out of it.
+function syncLineRole(el) {
+  const fold = rowBuilds.get(el)?.fold ?? null
+  if (fold === null) el.setAttribute('role', 'listitem')
+  else if (el.dataset.open === '1') el.removeAttribute('role')
+  else el.setAttribute('role', 'button')
 }
 
 // The way back for a set-aside ask (#247): the Later section calls both "Back to inbox"; the separate snoozed fold

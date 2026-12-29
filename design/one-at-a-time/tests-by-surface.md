@@ -126,6 +126,7 @@ DOM tests (`test/dom`):
 - `test/dom/harness-strict.test.ts`: `.tab[data-tab=`, `tabCount(`
 - `test/dom/history-ledger.test.ts`: `.tab[data-tab=`
 - `test/dom/home-ask.test.ts`: `.tab[data-tab=`, `showInbox(`
+- `test/dom/home-fold-keys.test.ts`: `showInbox(`
 - `test/dom/home-keeps-place.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/home-keys-actions.test.ts`: `showInbox(`
 - `test/dom/home-keys-approval.test.ts`: `showInbox(`
@@ -302,6 +303,7 @@ DOM tests (`test/dom`):
 - `test/dom/handoff-dismiss.test.ts`: `row(`
 - `test/dom/harness.test.ts`: `row(`, `rowTitles(`, `frontId(`
 - `test/dom/home-ask.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.calm-panel`, `.queue-list`, `.ask-title`, `.queue-footer`, `row(`, `frontId(`, `queueLines(`
+- `test/dom/home-fold-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.queue-list`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/home-keeps-place.test.ts`: `#needsYouList`, `.nrow`, `rows(`, `row(`, `queueLines(`
 - `test/dom/home-keys-actions.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`, `frontId(`, `queueLines(`
 - `test/dom/home-keys-approval.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`, `row(`, `frontId(`
@@ -452,6 +454,7 @@ DOM tests (`test/dom`):
 - `test/dom/guest-controls.test.ts`: `.opt-pill`, `.reply-input`, `data-press-control`
 - `test/dom/guest-hub.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/home-ask.test.ts`: `.opt-pill`, `.opt-detail`, `.reply-input`, `.reply-row`, `data-press-control`
+- `test/dom/home-fold-keys.test.ts`: `.opt-pill`
 - `test/dom/home-keys-actions.test.ts`: `data-press-control`
 - `test/dom/home-keys-space.test.ts`: `.opt-pill`
 - `test/dom/idle-frame.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`

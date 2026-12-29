@@ -2144,6 +2144,7 @@ describe('the live picture cases (release 5, P1, P2, P7)', () => {
       { op: 'back', session: 'g1', message: 'Check the hose', minutes: 6 },
       { op: 'back', session: 'o1', board: 'Orchard plan', label: 'Choose the ladder', minutes: 16 },
       { op: 'back', ref: 'q3', minutes: 4 },
+      { op: 'back', ref: 'q4', minutes: 22, answered: 12 },
     ])
     // the open ask's rail runs about 9 minutes (the plan's sketch) and the plan row's is visibly longer
     expect(backs[0]!.minutes).toBe(9)
@@ -2171,6 +2172,24 @@ describe('the live picture cases (release 5, P1, P2, P7)', () => {
       { do: 'hover', selector: '#dashFocus .sp-lane .tl-log', views: ['this-mac', 'other-mac'], sizes: ['1000x700'] },
       { do: 'picture', name: 'session-lane', views: ['this-mac', 'other-mac'], sizes: ['1000x700'] },
     ])
+  })
+
+  it('look-timeline draws an answered ask in a gap, so the words beside its line are seen and measured (finding A)', () => {
+    const c = at('look-timeline')
+    const seed = c.seed as Array<Loose & { ref?: string; answered?: number; minutes?: number }>
+    // cellar asked and was answered before its claim, so no solid part of a pill covers the line
+    expect(seed.find((op) => op.op === 'flag' && op.ref === 'q4')).toMatchObject({ session: 'c1', kind: 'question' })
+    const reply = seed.findIndex((op) => op.op === 'reply' && op.ref === 'q4')
+    expect(reply).toBeGreaterThan(seed.findIndex((op) => op.op === 'flag' && op.ref === 'q4'))
+    const back = seed.find((op) => op.op === 'back' && op.ref === 'q4')!
+    const c1Age = seed.find((op) => op.op === 'age' && op.session === 'c1')!
+    expect(back.answered!).toBeGreaterThan(c1Age.minutes!)
+    // a line of eight minutes or more leaves the words room at 1000x700
+    expect(back.minutes! - back.answered!).toBeGreaterThanOrEqual(8)
+    const steps = c.steps as Array<Loose & { text?: string; name?: string }>
+    const words = steps.findIndex((s) => s.do === 'see' && s.selector === '#agentsTimeline .tl-mark-words:not([hidden])')
+    expect(steps[words]).toMatchObject({ text: 'asked you', views: ['this-mac', 'other-mac'] })
+    expect(words).toBeLessThan(steps.findIndex((s) => s.do === 'picture' && s.name === 'agents'))
   })
 
   it('look-timeline proves the `1` key answered kitchen\'s ask, by no rail left on the session page (PP-2)', () => {

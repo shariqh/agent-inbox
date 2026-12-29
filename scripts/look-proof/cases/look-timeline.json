@@ -1,6 +1,6 @@
 {
   "name": "look-timeline",
-  "about": "The live picture on Agents: a working session with a sentence and a helper, a quiet one with an open ask, a claim gone quiet, a done note, an answered ask and a message not picked up. The timeline's now is the minute, so each claim is moved back: the working one 14 minutes, the asking one 9, the one that ends 5 (before it ends) and the one gone quiet 20, with its last activity. So is what the seed made at run time (back): the open ask 9 minutes, the answered ask 7 with its answer 4, the done note 3, the message 6, the plan row's ask 16 and orchard's ask 4. Read the pills and rails back against history, hover a pill, count no tab stop in the picture, hold still through an answer, then open the asking session's page and answer from it.",
+  "about": "The live picture on Agents: a working session with a sentence and a helper, a quiet one with an open ask, a claim gone quiet, a done note, an answered ask under a pill and one in a gap, and a message not picked up. The timeline's now is the minute, so each claim is moved back: the working one 14 minutes, the asking one 9, the one that ends 5 (before it ends) and the one gone quiet 20, with its last activity. So is what the seed made at run time (back): the open ask 9 minutes, the answered ask 7 with its answer 4, the done note 3, the message 6, the plan row's ask 16, orchard's ask 4 and cellar's answered ask 22 with its answer 12, before its claim, so its line lies in a gap with its words beside it. Read the pills and rails back against history, hover a pill, count no tab stop in the picture, hold still through an answer, then open the asking session's page and answer from it.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
@@ -24,6 +24,8 @@
     { "op": "row", "session": "o1", "board": "Orchard plan", "label": "Choose the ladder", "status": "blocked", "options": ["Wooden", "Metal"] },
     { "op": "status", "session": "c1", "project": "cellar", "agent": "claude-code", "doing": "Label the bottles" },
     { "op": "flag", "session": "c1", "kind": "done", "ref": "d1", "title": "Bottles labelled", "outcome": "Every bottle has a label." },
+    { "op": "flag", "session": "c1", "kind": "question", "title": "Which wax for the corks?", "ref": "q4", "options": ["Red wax", "Clear wax"] },
+    { "op": "reply", "ref": "q4", "text": "Red wax" },
     { "op": "age", "session": "c1", "minutes": 5 },
     { "op": "status", "session": "c1", "project": "cellar", "done": true },
     { "op": "message", "session": "g1", "text": "Check the hose" },
@@ -36,7 +38,8 @@
     { "op": "back", "ref": "d1", "minutes": 3 },
     { "op": "back", "session": "g1", "message": "Check the hose", "minutes": 6 },
     { "op": "back", "session": "o1", "board": "Orchard plan", "label": "Choose the ladder", "minutes": 16 },
-    { "op": "back", "ref": "q3", "minutes": 4 }
+    { "op": "back", "ref": "q3", "minutes": 4 },
+    { "op": "back", "ref": "q4", "minutes": 22, "answered": 12 }
   ],
   "steps": [
     { "do": "wait", "polls": 1 },
@@ -53,6 +56,7 @@
     { "do": "see", "selector": "#agentsTimeline .tl-wait", "views": ["this-mac", "other-mac"] },
     { "do": "see", "selector": "#agentsTimeline .tl-mark[data-mark=\"done\"]", "views": ["this-mac", "other-mac"] },
     { "do": "see", "selector": "#agentsTimeline .tl-mark[data-mark=\"answer\"]", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#agentsTimeline .tl-mark-words:not([hidden])", "text": "asked you", "views": ["this-mac", "other-mac"] },
     { "do": "see", "selector": "#agentsTimeline .tl-mark[data-mark=\"message\"]", "views": ["this-mac", "other-mac"] },
     { "do": "count", "selector": "#agentsTimeline .tl-mark[data-mark=\"message\"]", "equals": 0, "views": ["guest"] },
     { "do": "count", "selector": "#agentsTimeline .tl-row", "equals": 1, "views": ["guest"] },

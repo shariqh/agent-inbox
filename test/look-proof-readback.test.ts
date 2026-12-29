@@ -29,16 +29,21 @@ describe('stripProblems (release 5, P2)', () => {
       'strip item k1 is asking with no "asking you" mark',
       'strip item g1 shows twice',
       'strip item zz is not a listed session',
-      'strip-more reads "" with 1 hidden',
+      'strip-more reads "" with 1 hidden working',
     ])
     // three working items (g1 twice and zz) and a count of 3: no count line
   })
-  it('wants +N working for N hidden items, and no button with none hidden', () => {
+  it('wants +N working for N hidden working items, and no button with none hidden or only a quiet one', () => {
     const r = clean()
     r.items[0]!.hidden = true
     r.more = { hidden: false, text: '+1 working' }
     expect(stripProblems(r)).toEqual([])
-    expect(stripProblems({ ...clean(), more: { hidden: false, text: '+1 working' } })).toEqual(['strip-more shows with no item hidden'])
+    expect(stripProblems({ ...clean(), more: { hidden: false, text: '+1 working' } })).toEqual(['strip-more shows with no working item hidden'])
+    const quiet = clean()
+    quiet.items[1]!.hidden = true
+    expect(stripProblems(quiet)).toEqual([])
+    quiet.more = { hidden: false, text: '+1 working' }
+    expect(stripProblems(quiet)).toEqual(['strip-more shows with no working item hidden'])
   })
   it('names a count that differs from the working items', () => {
     expect(stripProblems({ ...clean(), count: '2' })).toEqual(['the strip says 2 working, but it holds 1 working items'])

@@ -219,6 +219,37 @@ describe('the strip (release 5)', () => {
     expect(document.getElementById('agents')!.hidden).toBe(false)
   })
 
+  it('counts only the hidden working sessions in "+N working" (T6)', async () => {
+    widths(300)
+    db = freshDb()
+    for (const [s, p] of [['g1', 'garden'], ['o1', 'orchard'], ['c1', 'cellar']]) work(db, s!, p!, `Working in ${p}`)
+    for (const [s, p] of [['k1', 'kitchen'], ['k2', 'pantry']]) {
+      rest(db, s!, p!)
+      ask(db, s!, p!, 'Which shelf?')
+    }
+    await bootApp(db)
+    // 300 wide, 220 beside the control: one item stays; the three working ones and one quiet asking one are hidden
+    expect(shown()).toHaveLength(1)
+    const more = document.querySelector<HTMLElement>('#agentSlot .strip-more')!
+    expect(more.textContent).toBe('+3 working')
+    expect(more.hidden).toBe(false)
+    expect(more.getAttribute('aria-label') ?? more.textContent).toContain('3')
+    expect(more.getAttribute('title') ?? more.textContent).toContain('3')
+  })
+
+  it('shows no "+N working" when only quiet items are hidden (T6)', async () => {
+    widths()
+    db = freshDb()
+    for (const [s, p] of [['k1', 'kitchen'], ['k2', 'pantry'], ['k3', 'cellar']]) {
+      rest(db, s!, p!)
+      ask(db, s!, p!, 'Which shelf?')
+    }
+    await bootApp(db)
+    expect(shown()).toHaveLength(2)
+    expect(document.querySelector<HTMLElement>('#agentSlot .strip-more')!.hidden).toBe(true)
+    expect(text('#agentSlot .strip-quiet')).toBe('0 quiet')
+  })
+
   it('fits again when the slot is resized, never on a timer (T6)', async () => {
     let resized: (() => void) | null = null
     const observed: Element[] = []

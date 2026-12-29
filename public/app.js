@@ -9414,7 +9414,7 @@ function renderAgentStrip() {
 }
 
 // T6: items that do not fit give way, those without an ask last first, then the asking ones, last first,
-// counted by "+N working". Run on an item change, a change in the room the rest of the slot takes, the
+// the working ones counted by "+N working". Run on an item change, a change in the room the rest of the slot takes, the
 // slot's ResizeObserver and the web font's load, never from a timer.
 function fitStrip() {
   const slot = document.getElementById('agentSlot')
@@ -9431,12 +9431,15 @@ function fitStrip() {
     return shown.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0) + gap * Math.max(0, shown.length - 1)
   }
   let hidden = 0
+  let working = 0
   while (hidden < order.length && used() > list.getBoundingClientRect().width) {
     setHidden(order[hidden], true)
     hidden += 1
+    // only a working session is a "working" the line can name; a quiet one that asks is not one
+    if (order[hidden - 1].dataset.working === 'true') working += 1
     // "+N working" takes room from the list, so the next pass measures the list again
-    setText(more, `+${hidden} working`)
-    setHidden(more, false)
+    setText(more, `+${working} working`)
+    setHidden(more, working === 0)
   }
 }
 

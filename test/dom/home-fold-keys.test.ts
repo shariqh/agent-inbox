@@ -207,5 +207,5 @@ describe('an ask in front from a footer fold takes Home’s keys from its card (
     await changedPollTick(db); await settle()
     expect(frontId()).toBe(last)
     expectLineRoles()
-  })
+  }, 60_000) // about 18 s on a loaded machine, over the 15 s default
 })

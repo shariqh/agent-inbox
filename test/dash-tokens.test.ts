@@ -702,6 +702,10 @@ describe('chart series on solid time (release 5, L3)', () => {
     expect(agentTimeSeries(spans, at('12:00'), at('15:00'), H, 'kitchen')).toEqual([0, 10 * M, 0])
     expect([agentTimeSeries([], at('12:00'), at('15:00'), H), sessionsSeries([], at('12:00'), at('15:00'), H)]).toEqual([[0, 0, 0], [0, 0, 0]])
   })
+  it('skips a claim with no project, as agentTime does', () => {
+    const bare = [{ ...sp('s5', '', 'claude-code', '12:00', '12:30', '12:30'), project: null }]
+    expect([agentTimeSeries(bare, at('12:00'), at('13:00'), H), sessionsSeries(bare, at('12:00'), at('13:00'), H), agentTime(bare, at('12:00'), at('13:00')).totalMs]).toEqual([[0], [0], 0])
+  })
   it('counts less than agentTime, which counts claim time', () => {
     const solid = agentTimeSeries(spans, at('12:00'), at('15:00'), H).reduce((a, b) => a + b, 0)
     expect(solid).toBe(90 * M)

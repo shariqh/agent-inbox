@@ -94,6 +94,17 @@ describe('the activity figure (S37)', () => {
   })
 })
 
+describe("the live picture's measures (release 5)", () => {
+  it('measures pill labels at the weight they draw in', () => {
+    expect(rule(flat, '.tl-label')).toMatch(/font-weight: 500;/)
+    expect(rule(flat, '.tl-measure')).toMatch(/font-weight: 500;/)
+  })
+  it('gives the Sessions chart the right half of its tile, as its axis has', () => {
+    expect(rule(flat, '.stat[data-figure="sessions"] .stat-chart')).toMatch(/width: calc\(50% - 12px\);/)
+    expect(rule(flat, '.stat[data-figure="sessions"] .stat-axis')).toMatch(/width: calc\(50% - 12px\);/)
+  })
+})
+
 describe('faces and small words (leftovers)', () => {
   it('names no typewriter face in any sheet the app ships', () => {
     for (const { path, text } of sheetsOf()) expect(text, path).not.toMatch(/Courier/)

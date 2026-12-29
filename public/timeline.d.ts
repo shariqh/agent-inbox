@@ -1,4 +1,6 @@
-// public/timeline.d.ts: the lane function behind the launcher's agents picture (release 4, T2).
+// public/timeline.d.ts: the lane function behind the launcher's agents picture (release 4, T2) and the timeline's
+// model and words (release 5).
+import type { SessionCard } from './sessions.js'
 
 /** A span as `activityHistory.spans` holds it; times are ISO strings or null. */
 export interface Span {
@@ -53,8 +55,10 @@ export interface Pill {
   key: string
   claim: string
   session: string
-  agent: string
-  doing: string
+  /** Null at run time when the span has no agent. */
+  agent: string | null
+  /** Null at run time when the span has no task. */
+  doing: string | null
   from: number
   solidTo: number
   to: number
@@ -92,6 +96,190 @@ export function buildLane(
   spans: readonly Span[],
   opts: { nowMs: number; windowMs?: number; rows?: readonly ActivityRow[]; listed?: (session: string) => boolean },
 ): Pill[]
+
+/** A card as the timeline reads it: a session card, and whether its turn runs with its task not reported. */
+export type TimelineCard = SessionCard & { unreported?: boolean }
+
+/** An item as the timeline reads it: done notes, asks and answers. */
+export interface TimelineItem {
+  id: string
+  kind?: string
+  title?: string
+  session?: string | null
+  agent?: string | null
+  created_at: string
+  status?: string
+  reply?: string | null
+  replied_at?: string | null
+  handoff?: number | null
+  [key: string]: unknown
+}
+
+/** A message to a session, as `lastData.messages` holds it. */
+export interface TimelineMessage {
+  id: string
+  session: string
+  text?: string
+  status?: string
+  created_at: string
+  delivered_at?: string | null
+  [key: string]: unknown
+}
+
+/** What `buildTimeline` reads (release 5). */
+export interface TimelineInput {
+  view: 'agents' | 'session'
+  nowMs: number
+  /** The lens's history spans; null when history has not been read or failed. */
+  spans: readonly Span[] | null
+  historyError?: boolean
+  /** The lens's cards (Agents), or the page's one card (session). */
+  cards: readonly TimelineCard[]
+  rows: readonly ActivityRow[]
+  items: readonly TimelineItem[]
+  messages: { open?: readonly TimelineMessage[]; closed?: readonly TimelineMessage[] } | null
+  /** L14: always null in release 5. */
+  frontSession?: string | null
+  /** L13 */
+  guest?: boolean
+  /** "studio" in All; null for this Mac. */
+  macName?: (record: object) => string | null
+  /** The All view is on. */
+  all?: boolean
+  /** V2: true for a record of an offline Mac. */
+  grey?: (record: object) => boolean
+  /** V2: false for a session of an offline Mac. */
+  countable?: (card: TimelineCard) => boolean
+  /** The last paint's lane order, as lane keys. */
+  order?: readonly string[]
+}
+
+/** How a past claim ended: a done note or an ask within a minute of its end. */
+export interface PillEnding {
+  kind: 'done' | 'question'
+  title: string
+  at: number
+}
+
+/** A pill of a timeline lane. */
+export interface LanePill extends Pill {
+  /** The pill's task, "" when the span has none. */
+  label: string
+  ending: PillEnding | null
+  /** Its claim is the session's latest. */
+  newest: boolean
+  /** L4: the newest claim of a row with a hook stamp. */
+  orToolUse: boolean
+  /** "Task not reported" (R23). */
+  unreported?: boolean
+}
+
+/** An open ask, from max(asked, window start) to now. */
+export interface Rail {
+  /** The item's id, or `row:<id>` for a board row. */
+  ask: string
+  title: string
+  askedAt: number
+  from: number
+  to: number
+}
+
+export type Mark =
+  | { mark: 'done'; id: string; at: number; title: string }
+  | { mark: 'answer'; id: string; from: number; at: number; title: string; reply: string; place: 'under' | 'gap' }
+  | { mark: 'message'; id: string; at: number; text: string }
+
+export interface LaneMessage {
+  id: string
+  at: number
+  deliveredAt: number | null
+  text: string
+}
+
+export interface TimelineLane {
+  /** The card's id, or `span:<session>` for a session with no card. */
+  key: string
+  /** Null for a launch card with no session. */
+  session: string | null
+  sessions: string[]
+  project: string
+  branch: string
+  state: 'working' | 'waiting' | 'quiet'
+  /** "garden · main", then " · studio" in All. */
+  who: string
+  mac: string | null
+  machine: string | null
+  grey: boolean
+  front: boolean
+  helpers: number
+  turn: string | null
+  /** The live line, on the first working lane only. */
+  live: { sentence: string; words: string } | null
+  /** The waiting line, on a waiting lane. */
+  wait: { text: string; since: string } | null
+  lastTask: string
+  row: ActivityRow | null
+  pills: LanePill[]
+  rails: Rail[]
+  marks: Mark[]
+  /** Messages created in the window; none for a guest. */
+  messages: LaneMessage[]
+}
+
+export interface TimelineModel {
+  view: 'agents' | 'session'
+  startMs: number
+  endMs: number
+  all: boolean
+  error: boolean
+  empty: boolean
+  lanes: TimelineLane[]
+  quiet: Array<{ session: string | null; project: string }>
+  quietWord: string
+  /** The minute and the records; the painter redraws when it changes (L11). */
+  key: string
+}
+
+export interface LogRow {
+  kind: 'ask' | 'solid' | 'tail' | 'answer' | 'done' | 'message' | 'empty'
+  label: string
+  time: string
+  length: string
+  at: number
+}
+
+export interface HoverCard {
+  dot: 'working' | 'quiet' | 'waits' | 'done' | 'answer' | 'message'
+  title: string
+  kind: string
+  lines: string[]
+  time: string
+  place: string
+}
+
+/** L6: the Mac's own hour and minute. */
+export function clockTime(ms: number): string
+
+/** Design 5: the live line's turn and last sign of life. */
+export function liveWords(row: ActivityRow | null | undefined, nowMs: number): { turn: string | null; last: string | null }
+
+export function buildTimeline(input: TimelineInput): TimelineModel
+
+/** The lane's solid time in the window, "Task not reported" left out. */
+export function solidMs(lane: TimelineLane | null | undefined): number
+
+/** The session page's log, newest first. */
+export function sessionLog(lane: TimelineLane, ctx: { nowMs: number; guest?: boolean }): LogRow[]
+
+/** Null when the target's key is not on the lane. */
+export function hoverCard(
+  target: { kind: 'pill' | 'tail' | 'rail' | 'mark'; key: string },
+  lane: TimelineLane,
+  ctx: { nowMs: number; guest?: boolean; macLabel?: string },
+): HoverCard | null
+
+/** K6: the one description for the timeline's role="img". */
+export function describeTimeline(model: TimelineModel): string
 
 export function laneStretches(input: {
   spans: readonly Span[] | null | undefined

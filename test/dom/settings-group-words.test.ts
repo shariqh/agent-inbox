@@ -10,6 +10,7 @@ import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
 import { releaseRuntime } from '../release-runtime.js'
 import { bootApp, click, freshDb, settle, useDomTest } from './harness.js'
+import { REMOTE_OFF, REMOTE_ON, connectSettingsBridge, deskBridge, remoteBridge, updatesBridge } from './settings-bridges.js'
 
 useDomTest()
 
@@ -66,20 +67,6 @@ function expectSwitch(label: string, scope: ParentNode = document) {
   expect(input, label).not.toBeNull()
   expect(row!.lastElementChild, label).toBe(input)
   return input as HTMLInputElement
-}
-
-function updatesBridge(status = 'current') {
-  Object.defineProperty(window, 'agentInboxUpdates', {
-    configurable: true,
-    value: {
-      available: true,
-      getState: vi.fn(async () => ({ status, currentVersion: '3.3.1', automaticChecks: true, checkedAt: '2026-07-20T09:00:00.000Z' })),
-      check: vi.fn(async () => {}),
-      setAutomatic: vi.fn(async () => {}),
-      openRelease: vi.fn(async () => {}),
-      onState: () => () => {},
-    },
-  })
 }
 
 describe('General, Inbox and Updates', () => {
@@ -229,33 +216,11 @@ describe('Opening files', () => {
 })
 
 describe('Macs', () => {
-  const OFF = {
-    available: true, enabled: false, host: null, port: 4320, devices: [], guests: [], unreadableDevices: 0, problem: null, flag: false, digest: '1'.repeat(64),
-    wanted: false, stopped: null, resume: null, needsOwner: null, stateSaved: true, serve: null, removalHint: null,
-    command: 'tailscale serve --bg 4320', loginItem: { available: false, openAtLogin: false, needsApproval: false }, listening: false,
-    listenError: null, changes: null, refusal: null, inboxUnreachable: false,
-  }
-  const ON = { ...OFF, enabled: true, host: 'hub.example.ts.net', wanted: true, serve: { ok: true }, listening: true }
-  const desk = () => Object.defineProperty(window, 'agentInboxDesk', {
-    configurable: true, value: { connection: vi.fn(async () => ({ mode: 'local' })), onConnection: () => () => {} },
-  })
-  function remote(view: Record<string, unknown>) {
-    Object.defineProperty(window, 'agentInboxRemoteEntry', { configurable: true, value: { get: vi.fn(async () => structuredClone(view)), onChange: () => true } })
-  }
-  function connect(hub: Record<string, unknown> | null, update: Record<string, unknown> | null = null, joins: unknown[] = [], leave: Record<string, unknown> = { ok: true, posted: true }) {
-    Object.defineProperty(window, 'agentInboxConnect', {
-      configurable: true,
-      value: {
-        view: vi.fn(async () => ({ available: true, keychain: true, hub, problem: null, showing: null, joins })),
-        joinProject: vi.fn(async () => ({ ok: true })),
-        leaveProject: vi.fn(async () => leave),
-        connect: vi.fn(), forget: vi.fn(), show: vi.fn(), setDeskCommand: vi.fn(),
-        hubUpdate: vi.fn(async () => update),
-        updateHub: vi.fn(async () => ({ ok: true })),
-        onChange: () => () => {},
-      },
-    })
-  }
+  const OFF = REMOTE_OFF
+  const ON = REMOTE_ON
+  const desk = deskBridge
+  const remote = remoteBridge
+  const connect = connectSettingsBridge
   async function draw() {
     const remoteMod = await import('../../public/remote-settings.js')
     const connectMod = await import('../../public/connect-settings.js')

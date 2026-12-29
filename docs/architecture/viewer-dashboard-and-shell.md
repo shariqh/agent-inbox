@@ -751,7 +751,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   any tab); a Plan row is `focusItem`; a Session row is Home, scoped to the session's
   project as a deep link scopes to its item's, with that panel open. A row's target is
   checked against the data as it is now before anything closes, so a row gone since the
-  paint runs nothing and the list repaints. No row opens a new editor.
+  paint runs nothing and the list repaints. No row opens a new editor. `public/palette.js` is
+  the action table (`ACTIONS`, `NOT_BUILT`, `actionEntries`): the app reads each action's
+  target and finds its control on the page when the launcher opens, lists an action only
+  while that control is there, and runs it by pressing that control or calling what its key
+  calls; Setting rows come from `SETTINGS_INDEX` and open Settings at their control.
 - **Motion is CSS-only, compositor-only and always switchable off (#302, Dashboard 2.0
   phase 0).** Design: [`2026-10-22-dashboard-2-proposal.md`](../../docs/superpowers/specs/2026-10-22-dashboard-2-proposal.md)
   §10. Rules every later phase follows: (1) Keyframes animate only `transform` and

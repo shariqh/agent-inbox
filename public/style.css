@@ -1953,6 +1953,9 @@ a.link-file-action { text-decoration: none; }
 :root[data-motion="calm"] .settings-fold-mark { transition-property: none; }
 .settings-fold-row { display: grid; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: 1px solid var(--app-border); color: var(--app-text); font-size: var(--fs-body); }
 .settings-fold-when { color: var(--app-muted); font-size: var(--fs-meta); }
+/* a setting the launcher opened at: held 2 s, grey not pink (release 4 C13), no motion; the shadow draws the band
+   past the row, so its words sit inside it and nothing moves */
+#setup .settings-flash { background: var(--app-raise); border-radius: var(--radius-small); box-shadow: 0 0 0 var(--sp-2) var(--app-raise); }
 .settings-switch-row { cursor: pointer; }
 .settings-switch-row > input[type="checkbox"] { flex: none; width: 40px; height: 24px; margin: 0; appearance: none; border-radius: var(--radius-control); background: radial-gradient(circle at 12px 12px, var(--app-edge) 8px, transparent 8.5px); box-shadow: inset 0 0 0 1.5px var(--app-edge); cursor: pointer; }
 .settings-switch-row > input[type="checkbox"]:checked { background: radial-gradient(circle at 28px 12px, var(--app-on-primary) 8px, transparent 8.5px), var(--app-primary); box-shadow: none; }
@@ -1984,6 +1987,8 @@ a.link-file-action { text-decoration: none; }
   :where(.hub-strip-switch, .hub-strip-switch button):not(:focus-visible) {
     outline: 1px solid ButtonBorder !important; outline-offset: -1px !important;
   }
+  /* a setting the launcher opened at (release 4 C13): forced colours drop its background */
+  :where(#setup .settings-flash):not(:focus-visible) { outline: 2px solid Highlight !important; outline-offset: -2px !important; }
   :where(:focus-visible, .floating-search:focus-within, .find-field:focus-within) { outline-color: Highlight !important; }
   .step-mark, .brand-mark { forced-color-adjust: none; }
 }

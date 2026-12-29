@@ -603,6 +603,51 @@ describe('the ask in front stays (L9, L10)', () => {
     expect(queueLines().map((line) => line.dataset.cardId)).not.toContain(first)
   })
 
+  it('keeps the queue’s own scroll through a click on a line, a poll and a poll under the pointer (L7, L10)', async () => {
+    db = freshDb()
+    for (let i = 1; i <= 20; i++) ask(db, `Orchard ask ${i}`)
+    await home(db)
+    const list = () => document.querySelector<HTMLElement>('#needsYouList .queue-list')!
+    list().scrollTop = 300
+    click(queueLines()[15]!.querySelector('.nrow-title'))
+    await settle()
+    expect(frontId()).toBe(queueLines()[15]!.dataset.cardId)
+    expect(list().scrollTop).toBe(300)
+    ask(db, 'Mend the kitchen shelf?')
+    await pollTick(); await settle()
+    expect(queueLines()).toHaveLength(21)
+    expect(list().scrollTop).toBe(300)
+    // under the pointer the list stays in the page: taking a box out and back drops its offset in a browser
+    const kept = list()
+    const removed: Node[] = []
+    const watch = new MutationObserver((records) => { for (const r of records) removed.push(...r.removedNodes) })
+    watch.observe(document.querySelector('#needsYouList .queue')!, { childList: true })
+    queueLines()[16]!.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true }))
+    ask(db, 'Sweep the kitchen floor?')
+    await pollTick(); await settle()
+    watch.disconnect()
+    expect(list()).toBe(kept)
+    expect(removed).not.toContain(kept)
+    expect(list().scrollTop).toBe(300)
+  })
+
+  it('scrolls a line brought forward into the queue’s own box when it sits below the shown lines', async () => {
+    db = freshDb()
+    for (let i = 1; i <= 20; i++) ask(db, `Orchard ask ${i}`)
+    await home(db)
+    const target = queueLines()[15]!.dataset.cardId!
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const [top, bottom] = this.matches('.queue-list') ? [0, 100] : this.dataset.cardId === target && this.matches('.queue-list > .nrow') ? [150, 186] : [0, 0]
+      return { x: 0, y: top, top, left: 0, right: 0, bottom, width: 0, height: bottom - top, toJSON: () => ({}) } as DOMRect
+    })
+    const list = () => document.querySelector<HTMLElement>('#needsYouList .queue-list')!
+    list().scrollTop = 40
+    click(row(target)!.querySelector('.nrow-title'))
+    await settle()
+    expect(frontId()).toBe(target)
+    expect(list().scrollTop).toBe(126)
+  })
+
   it('brings an ask forward from a link to it, focus on its title (focusItem, L9)', async () => {
     db = freshDb()
     ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?')

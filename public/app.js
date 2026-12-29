@@ -755,6 +755,7 @@ function showFront(id, { focus = true, enter = true } = {}) {
   setOpenRow(id)
   if (moved) forceRender()
   markSelectedRow(id)
+  revealQueueLine(id)
   const card = frontCard()
   if (moved && enter && card) {
     card.classList.add('enter')
@@ -762,6 +763,17 @@ function showFront(id, { focus = true, enter = true } = {}) {
   }
   if (focus) document.getElementById('askTitle')?.focus({ preventScroll: true })
   return true
+}
+
+// A line the person brought forward (J past the shown lines, say) scrolls into the queue's own box, and only there
+function revealQueueLine(id) {
+  const line = needsYouRowEl(id)
+  const list = line?.parentElement
+  if (!list?.matches('.queue-list')) return
+  const box = list.getBoundingClientRect()
+  const at = line.getBoundingClientRect()
+  if (at.top < box.top) list.scrollTop -= box.top - at.top
+  else if (at.bottom > box.bottom) list.scrollTop += at.bottom - box.bottom
 }
 
 // ── the ask in front (UX pass, slice 2; release 6, L9) ──────────────────────
@@ -9698,9 +9710,9 @@ function needsYouQueue() {
   return queue
 }
 
-function replaceNeedsYouBody(host, header) {
+function replaceNeedsYouBody(host, header, kept = null) {
   for (const child of [...host.children]) {
-    if (child !== header) child.remove()
+    if (child !== header && child !== kept) child.remove()
   }
   if (header.parentElement !== host) host.appendChild(header)
 }
@@ -9736,6 +9748,8 @@ function renderEmptyState(host, laterCount = 0) {
 // poll or an answer, so nothing jumps.
 let homeAskStale = true
 let lastWaitingAll = 0
+// L7: the queue's list scrolls in its own box; a rebuild keeps where the person scrolled it (read while Home shows)
+let queueListScrollTop = 0
 // the queue's lines in order, hidden ones included (B3's J, K and T read their ids)
 const queueLineEls = () => [...document.querySelectorAll('#needsYouList .queue-list > .nrow[data-card-id]')]
 function queueIds() {
@@ -9864,11 +9878,12 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
     ? shownList
     : null
   if (keptList) queueListStale = true
+  if (shownList && homeShown) queueListScrollTop = shownList.scrollTop
   const keptClock = keptList ? listClock : null
   listClock = []
   clockReads = listClock
   // Release 6 (L7): the queue keeps its head (focus inside it survives a render) and rebuilds the rest
-  replaceNeedsYouBody(queue, head)
+  replaceNeedsYouBody(queue, head, keptList)
   if (queue.parentElement !== host) host.replaceChildren(needsYouCompactNode, queue)
   if (!entries.length) {
     // A demoted stale item is, by definition, not something that needs you.
@@ -9888,7 +9903,9 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   }
   const footer = document.createElement('div')
   footer.className = 'queue-footer'
-  queue.append(list, footer)
+  // the kept list stays in the page: a box taken out and put back loses its scroll offset in a browser
+  if (list !== keptList) queue.append(list)
+  queue.append(footer)
   paintMacGone(queue)
   // #247: the fold (Later, snoozed, pinned or stale) that holds the open card
   // always renders open, whatever moved its ask there (a deferral, the Later
@@ -9931,6 +9948,7 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   // Badges and editor sizing change the footer's scroll range. Restore against
   // their final geometry, otherwise the browser clamps a valid saved offset early.
   const restoreQueueView = () => {
+    if (list !== keptList && list.isConnected && !list.closest('[hidden]')) list.scrollTop = queueListScrollTop
     const ownerLeft = scrollOwnerId !== null && !needsYouRowEl(scrollOwnerId)
     // with no row open at the start, the only opener in this frame is bringAskToFront, which scrolls nothing
     // a hidden Home held no focus, and the scroll then belongs to the tab on screen

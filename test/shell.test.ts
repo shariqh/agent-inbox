@@ -172,10 +172,6 @@ describe('shell script', () => {
     }
   })
 
-  it('keeps the triage deck reachable now that the Now strip is gone', () => {
-    expect(js).toContain('openTriage()')
-  })
-
   it('wires the new shell entry points', () => {
     expect(js).toContain('function renderAgentSelect')
     expect(js).toContain('function showPanel')
@@ -252,11 +248,6 @@ describe('closed projects (issue #32)', () => {
   it('applyBadge computes the title count with the closed set', () => {
     expect(fn('function applyBadge()', '\n// The rendered Needs-you row'))
       .toMatch(/attentionCount\([\s\S]*?lastData\.closed/)
-  })
-
-  it('the triage deck is built from the same suppressed set (tenet 3 names the deck)', () => {
-    expect(fn('function buildDeck()', '\n// resolve a deck entry'))
-      .toMatch(/attentionEntries\([\s\S]*?lastData\.closed/)
   })
 
   it("the Needs-you tab count reads it too, on one line so tabs.test.ts's line pin still holds", () => {
@@ -433,7 +424,8 @@ describe('closed projects (issue #32)', () => {
     expect(body).toContain('closed-banner')
     expect(body).toMatch(/textContent/)
     expect(body, 'a project name must never reach innerHTML').not.toMatch(/innerHTML/)
-    expect(body).toMatch(/Needs you count or Review queue/)
+    expect(body).toMatch(/not included in your Needs you count\.`/)
+    expect(body).not.toMatch(/Review queue/)
     expect(body).toMatch(/reopenProjectAction\(/)
     // rendered in the editable frame above the panel host, so EVERY tab explains itself
     expect(fn('function paintEditableSurfaces(', '\nfunction render(')).toContain('renderClosedBanner()')
@@ -608,5 +600,24 @@ describe('release 6: the Handoffs and Review queue dialogs are gone (D1)', () =>
     expect(app).not.toMatch(/relaybox|relay-btn|data-relay-lane/)
     expect(page('style.css').match(/#relaybox|\.relay-(?!settings)[\w-]+/g) ?? []).toEqual([])
     expect(page('selection.js')).not.toContain('data-relay-lane')
+  })
+
+  it('has no Review queue dialog, hold line, code or style', () => {
+    const app = page('app.js')
+    const css = page('style.css')
+    expect(page('index.html')).not.toMatch(/id="lightbox"|class="lb-|Review queue/)
+    for (const name of [
+      'triageDeck', 'triageReturnFocus', 'buildDeck', 'openTriage', 'closeTriage', 'renderTriage', 'initTriage',
+      'triageRemoveEntry', 'triageEntryKey', 'captureTriageFocus', 'restoreTriageFocus', 'captureTriageReturnFocus',
+      'restoreTriageReturnFocus', 'triageActionMix', 'triageHeld', 'triageHoldText', 'paintTriageHold', 'holdTriage',
+      'revealHeldDraft', 'heldDraftRecoveries', 'deckEntryAt', 'deckOpen', 'deckNext', 'deckPrev', 'closeDeck', 'triageOwnsKey',
+    ]) expect(app, name).not.toMatch(new RegExp(`\\b${name}\\b`))
+    expect(app).not.toMatch(/lightbox|triage-btn|triage-hold|lb-(?!row-card)[a-z]|Review queue|Handoffs/)
+    expect(css.match(/#lightbox|\.triage-[\w-]+|\.lb-(?!row-card)[\w-]+/g) ?? []).toEqual([])
+    expect(page('keys.js')).not.toMatch(/deck|lb-close|relay-close/i)
+    // D1 keeps these: Home's plan-row card and the keyboard's front plan row (X1)
+    expect(app).toMatch(/\bfunction rowCardEl\(b, r, \{/)
+    expect(app).toMatch(/\bfunction findEntryData\(e\)/)
+    expect(css).toMatch(/\.lb-row-card/)
   })
 })

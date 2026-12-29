@@ -104,7 +104,7 @@ describe('31.1 · changeAnswer paints the surface it just staged a draft into', 
   // Issue #184: only load() reads older closed history. Anything that needs it
   // (a navigation, a render, a deep link) may only ask for an early poll tick:
   // requestHistory() schedules load() and paints nothing, so no path through it
-  // (forceRender, renderTriage/renderMission recovery, load() → focusItem) can
+  // (forceRender, renderMission recovery, load() → focusItem) can
   // force a frame or start a read of its own.
   it('only load() reads older history; everything else can only schedule a poll tick (#184)', () => {
     const readers = [...js.matchAll(/'\/api\/items\/history'/g)].map((match) => {
@@ -156,7 +156,7 @@ describe('31.1 · changeAnswer paints the surface it just staged a draft into', 
     for (const decl of [
       'async function load()', 'function renderIfIdle()', 'function render()', 'function paintAmbient()',
       'function paintEditableSurfaces(', 'function renderFind(',
-      'function renderTriage(', 'function renderMission(',
+      'function renderMission(',
     ]) {
       expect(topLevelFn(decl), decl).not.toMatch(/requestHistoryPaint|reloadAndPaint/)
     }

@@ -468,7 +468,7 @@ DOM tests (`test/dom`):
 - `test/dom/motion.test.ts`: `answerInput(`
 - `test/dom/multiline-responses.test.ts`: `answerInput(`
 - `test/dom/option-details.test.ts`: `.opt-detail`, `.compare-toggle`, `.reply-row`
-- `test/dom/pin-for-later.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
+- `test/dom/pin-for-later.test.ts`: `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/plan-grouping.test.ts`: `answerInput(`
 - `test/dom/poll-concurrency.test.ts`: `answerInput(`
 - `test/dom/pr-preview.test.ts`: `answerInput(`
@@ -851,7 +851,7 @@ Other tests:
 
 Releases: 4, 6b
 
-Selectors: `.launch-dialog`, `#lightbox`, `#closedProjectsTrigger`
+Selectors: `.launch-dialog`, `#closedProjectsTrigger`
 
 DOM tests (`test/dom`):
 

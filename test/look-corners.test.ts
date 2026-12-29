@@ -59,7 +59,7 @@ describe('insets and answer tiles at 18 (K20, K21, S26)', () => {
   it.each([
     ['.msg-composer', [TILE]], ['.mission-root-card', [TILE]], ['.mission-node', [TILE]], ['.card-context', [TILE, '0']],
     ['.remote-flag', [TILE]], ['.sp-appr', [TILE]], ['.sp-transcript-box', [TILE]], ['.sp-ask', [TILE]], ['.ms-card', [TILE]],
-    ['.rs-confirm, .rs-made', [TILE]], ['.connect-confirm', [TILE]], ['.mac-approval', [TILE]], ['.lb-row-card .lb-context', [TILE]],
+    ['.rs-confirm, .rs-made', [TILE]], ['.connect-confirm', [TILE]], ['.mac-approval', [TILE]],
     ['.mission-result', [TILE]], ['.setup-body pre', [TILE]], ['.agents-result.success', [TILE]],
     ['.agents-result.failure', [TILE]], ['.runtimes-result.success', [TILE]], ['.runtimes-result.failure', [TILE]],
     ['.structured-code', [TILE]], ['.ma-json-text', [TILE]], ['.guide-log', [TILE]], ['.opt-pill', [TILE, TILE]], ['.launch-modes', [TILE]],
@@ -87,7 +87,7 @@ describe('menus, tips and the two search fields (K20, K21, S23)', () => {
   ] as const)('%s takes its menu, tip or pill corner', (selector, want) => {
     expect(cornersOf(selector)).toEqual(want)
   })
-  it.each(['.launcher', '.launch-dialog', '.lb-panel, .mission-panel, .mission-detail-panel', '.keyboard-panel'])('%s stays a 26 px dialog', (selector) => {
+  it.each(['.launcher', '.launch-dialog', '.mission-panel, .mission-detail-panel', '.keyboard-panel'])('%s stays a 26 px dialog', (selector) => {
     expect(cornersOf(selector)).toEqual([PANEL])
   })
 })
@@ -103,7 +103,7 @@ describe('rows and controls at 12, hint keys at 7 (K20, K21, S27)', () => {
     expect(rule(flat, selector)).toContain(`border-radius: ${CONTROL};`)
   })
   it('keeps the logo on the logo corner (R3)', () => expect(rule(flat, '.brand-mark')).toContain(`border-radius: ${SMALL};`))
-  it.each(['.lb-shortcuts kbd', '.floating-search-key', '[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.hub-strip-switch button'])('%s takes the hint corner', (selector) => {
+  it.each(['.floating-search-key', '[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.hub-strip-switch button'])('%s takes the hint corner', (selector) => {
     expect(cornersOf(selector)).toEqual([HINT])
   })
 })

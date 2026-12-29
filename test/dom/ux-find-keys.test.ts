@@ -32,7 +32,7 @@ describe('A11 · keys', () => {
     ;(document.getElementById('findQuery') as HTMLInputElement).blur()
     key(document.body, 't')
     await settle()
-    expect(document.getElementById('lightbox')!.hidden, 't opens no Review queue on Find').toBe(true)
+    expect(document.querySelector('.tab[data-tab="find"]')?.getAttribute('aria-selected'), 't leaves Find where it is').toBe('true')
     const row = () => document.querySelector<HTMLElement>(`#findList > [data-find-key="item:${note}"]`)!
     const main = row().querySelector<HTMLButtonElement>('.find-row-main')!
     expect(unreachableReason(main)).toBeNull()

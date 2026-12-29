@@ -63,17 +63,16 @@ export const KEYBOARD_COMMANDS = [
   // release 3: the Settings index moves between groups (handled by the index itself)
   { id: 'settingsGroups', key: 'j', display: 'Arrows or J K', label: 'Move between Settings groups', group: 'Every control', legacy: true },
   { id: 'focus', key: 'Tab', display: 'Tab / Shift Tab', label: 'Move through controls; use arrows for pickers and the divider', group: 'Every control', legacy: true },
-  { id: 'escape', key: 'Escape', display: 'Esc', label: 'Leave hints, cancel a shortcut, or close the current surface', group: 'Every control', legacy: true, selector: '.keyboard-close, .lb-close, .relay-close, .mission-close, .mission-detail-close, .sp-back' },
+  { id: 'escape', key: 'Escape', display: 'Esc', label: 'Leave hints, cancel a shortcut, or close the current surface', group: 'Every control', legacy: true, selector: '.keyboard-close, .mission-close, .mission-detail-close, .sp-back' },
 ]
 
-// ctx: { typing, deckOpen, optionCount, priorityOpen, moreOpen, detailsOpen, peeking }
+// ctx: { typing, optionCount, priorityOpen, moreOpen, detailsOpen, peeking }
 // Release 6 (K1, K4, K5, K7): Enter does nothing here (a line's own listener brings its ask forward, a
 // focused tile is a button); T goes to the first ask; S, P, Space, M and N act on the ask in front; Esc
-// closes one layer and never the ask. The deck's keys stay until pull request 3 deletes the deck.
+// closes one layer and never the ask.
 export function keyAction(key, ctx = {}) {
   const {
     typing = false,
-    deckOpen = false,
     optionCount = 0,
     priorityOpen = false,
     moreOpen = false,
@@ -82,7 +81,6 @@ export function keyAction(key, ctx = {}) {
   } = ctx
   if (key === 'Escape') {
     if (typing) return { type: 'blur' }
-    if (deckOpen) return { type: 'closeDeck' }
     if (priorityOpen) return { type: 'closePriority' }
     if (moreOpen) return { type: 'closeMore' }
     if (detailsOpen) return { type: 'closeDetails' }
@@ -90,15 +88,10 @@ export function keyAction(key, ctx = {}) {
     return { type: 'clearSelection' }
   }
   if (typing) return null // an input owns every other keystroke
-  if (deckOpen) {
-    if (key === 'ArrowRight' || KEYS.next.includes(key)) return { type: 'deckNext' }
-    if (key === 'ArrowLeft' || KEYS.prev.includes(key)) return { type: 'deckPrev' }
-  } else {
-    if (KEYS.next.includes(key)) return { type: 'move', delta: 1 }
-    if (KEYS.prev.includes(key)) return { type: 'move', delta: -1 }
-    const home = { t: 'first', s: 'snooze', p: 'pin', ' ': 'details', m: 'more', n: 'note' }[key]
-    if (home) return { type: home }
-  }
+  if (KEYS.next.includes(key)) return { type: 'move', delta: 1 }
+  if (KEYS.prev.includes(key)) return { type: 'move', delta: -1 }
+  const home = { t: 'first', s: 'snooze', p: 'pin', ' ': 'details', m: 'more', n: 'note' }[key]
+  if (home) return { type: home }
   // accepting a recommendation by keyboard costs the same as reading it
   if (/^[1-4]$/.test(key)) {
     const index = Number(key) - 1
@@ -129,13 +122,4 @@ export function rovingIndex(current, key, count) {
     default:
       return current
   }
-}
-
-// The triage deck's "current" entry. `index` is not always in range: the deck
-// can narrow to nothing ("all clear" — entries: []) while still open, or an
-// entry can age out from under a stale index. Centralizing the out-of-range
-// guard here (fix round 1) turns it into an executable, unit-tested
-// guarantee instead of a source-string pin on the app.js call site.
-export function deckEntryAt(entries, index) {
-  return (entries ?? [])[index] ?? null
 }

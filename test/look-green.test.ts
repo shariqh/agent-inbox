@@ -53,7 +53,6 @@ describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
   })
   it.each([
     ['.msg-delivery[data-state="now"]', 'color: var(--app-text);'],
-    ['.lb-clear', 'color: var(--app-text);'],
     ['.pickup.picked', 'color: var(--app-text);'],
     ['.structured-code-status[data-state="success"]', 'color: var(--app-text);'],
     ['.src-chip.tone-good', 'color: var(--app-text);'],

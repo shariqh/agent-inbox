@@ -38,7 +38,7 @@ describe('the guide sheet in the stylesheet', () => {
   it('draws the covering sheet above the phone ask card, and under the dialogs and notices that must stay over it', () => {
     const narrow = blockAt(css.indexOf(START))
     expect(narrow).toMatch(/\.guide-sheet\s*\{[^}]*z-index:\s*90;/)
-    for (const id of ['lightbox', 'missionbox']) {
+    for (const id of ['missionbox']) {
       expect(Number(new RegExp(`#${id}\\s*\\{[^}]*z-index:\\s*(\\d+)`).exec(css)?.[1]), id).toBeGreaterThan(90)
     }
     expect(Number(/\.hub-strip\s*\{[^}]*z-index:\s*(\d+)/.exec(css)?.[1])).toBeGreaterThan(90)

@@ -26,7 +26,7 @@ import {
   ASK_SORT_OPTIONS, askTimeModel, nextFront, shortAge, sortLaterEntries, sortNeedsYouByAsk,
 } from '/rowview.js'
 import { cardSections, optionOrder, actionPresentation, firstSentence } from '/card.js'
-import { KEYBOARD_COMMANDS, keyAction, rovingIndex, deckEntryAt } from '/keys.js'
+import { KEYBOARD_COMMANDS, keyAction, rovingIndex } from '/keys.js'
 import { createKeyboardUI, revealControl } from '/keyboard-ui.js'
 import { partitionNotes, unreadNoteCount, unreadNotes, seenWatermark, markSeenIds } from '/notes.js'
 import { FIND_CHIPS, FIND_PAGE, buildFindRows, findAge, findRow } from '/find.js'
@@ -835,7 +835,7 @@ function bringAskToFront({ steady = false, place = null, frontHadFocus = false }
   const ids = queueIds()
   if (!ids.length) return
   // a native dialog (New session…) carries no aria-modal, so keyboardScope() does not see it
-  if (triageDeck || missionBoardId || missionDetailRowId || keyboardScope() !== document
+  if (missionBoardId || missionDetailRowId || keyboardScope() !== document
     || document.querySelector('dialog[open]')) return
   const left = steady && place?.openId ? nextFront(place.order, place.openId, ids) : null
   if (!left && lanesInUse()) {
@@ -1908,8 +1908,8 @@ const BASE_TITLE = 'Agent Inbox'
 // The closed set (issue #32) is NOT a filter and does not violate that: a filter
 // is a temporary lens the human is looking through, while a close is the human
 // retiring a project outright. It is passed to the ONE predicate rather than
-// subtracted here, so the dock badge, the rail's All row, the Needs-you count
-// and the triage deck cannot disagree about it (tenet 3).
+// subtracted here, so the dock badge, the rail's All row and the Needs-you count
+// cannot disagree about it (tenet 3).
 function applyBadge() {
   const live = new Set((lastData.activity ?? []).map((a) => a.session))
   const n = attentionCount(countedItems(), countedBoards(), Date.now(), live, lastData.closed ?? [], countReader())
@@ -2689,7 +2689,6 @@ async function chooseLauncherEntry(choice, how) {
   if (higherPriorityEscapeSurfaceOpen()) {
     if (missionDetailRowId) closeMissionDetail({ restoreFocus: false })
     if (missionBoardId) closeMission({ restoreFocus: false })
-    if (triageDeck) closeTriage({ restoreFocus: false })
     keyboardUI?.close()
   }
   if (LAUNCHER_RECENT_KINDS.has(choice.kind)) rememberRecent(localStorage, { kind: choice.kind, id: choice.id })
@@ -5258,9 +5257,6 @@ function paintAmbient() {
   paintTabCounts(g, boards)
   paintQueueCount(g, boards)
   paintLaterSectionHint()
-  // #407: a poll held back by a draft, a press or a scroll still ends a stale
-  // hold line; it writes in place and builds the deck only while held
-  paintTriageHold()
   greyAsksInPlace()
   return { agents, g, boards, archived, live, dashboard }
 }
@@ -5377,7 +5373,6 @@ function paintEditableSurfaces({ agents, g, boards, archived, dashboard, paintAl
   const nextOpen = reconcileOpenRow(openRowId, allRowEls().map((el) => el.dataset.cardId))
   // still through setOpenRow — it stays the single writer of openRowId
   if (nextOpen !== openRowId) setOpenRow(nextOpen, { resume: false })
-  renderTriage() // keep the open lightbox in sync with fresh data
   renderMission() // selected board, projected through explicit row next/outcome edges
   return restoreQueueView
 }
@@ -5405,7 +5400,6 @@ function listInputs() {
   return [
     ...lastData.reads, JSON.stringify(lastData.closed), navigationKey(), openRowId,
     focusSession, outsideChanges, liveVersion, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(),
-    triageHeld,
     // a theme switch repaints the page: the sidebar's signature holds the theme too
     renderedTheme,
     // an ask held back while the lanes were in use comes forward on the tick after they no longer are
@@ -5485,7 +5479,7 @@ function render() {
   draftRecoveryFocusControl = recoveryControl
     ? {
         line: recoveryControl.closest('.stale-draft-line').dataset.recoveryLine,
-        // null: the line itself, as the Review queue's hold line focuses it (#407)
+        // null: the line itself, which takes focus when a line beside it is cleared
         label: recoveryControl.matches('button') ? recoveryControl.textContent : null,
       }
     : null
@@ -5560,9 +5554,6 @@ function readingListClock(build) {
   }
 }
 
-// ── triage mode: step through the needs-input set one card at a time ──
-let triageDeck = null // { entries, index } while the lightbox is open
-let triageReturnFocus = null
 const rowDrafts = {}  // in-progress row annotations, surviving the poll rebuild
 const rowDraftKinds = {} // row id → answer|clarify|decline, surviving accordion remounts
 const rowDraftMeta = {} // row id → recovery labels/revision if its owner disappears
@@ -5854,31 +5845,10 @@ function restoreDraftFocus(bookmark) {
   return document.activeElement === input
 }
 
-// fix round 2 (I1): the deck used to run a SECOND attention predicate of its own
-// (`!i.reply` for questions, `status === 'blocked'` for rows), so it included
-// stale items and blocked rows the human had already annotated and the agent had
-// already seen — badge 0, calm panel saying "Nothing needs you", then a deck
-// reading "1 of 5". Spec §7 tenet 3 names the deck explicitly: the dock badge,
-// the rail badges, the Needs-you tab count AND the deck all derive from ONE
-// predicate. This was the last place that was untrue. Ordering (longest-waiting
-// questions first, blocked rows after) is presentation, not a predicate.
-// issue #32: the same suppressed set the badge reads. Tenet 3 names the deck
-// explicitly, so a closed project's items must not resurface here either.
-function buildDeck() {
-  const entries = attentionEntries(allView.countable(allItems(lastData.g)), allView.countable(lastData.boards), Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
-  const qs = entries.filter((e) => e.kind === 'item')
-    .sort((a, b) => (a.item.created_at < b.item.created_at ? -1 : 1))
-  const rows = entries.filter((e) => e.kind === 'row')
-  return [
-    ...qs.map((e) => ({ type: 'q', id: e.item.id })),
-    ...rows.map((e) => ({ type: 'row', boardId: e.board.id, rowId: e.row.id })),
-  ]
-}
-
-// resolve a deck entry against the LATEST data; null = no longer needs input.
-// Re-validated through the SAME shared predicates the deck was built from, so
-// an entry drops out exactly when it stops needing the human — answered,
-// resolved, dismissed, or (for a row) annotated and picked up.
+// Resolves a question (`{ type: 'q', id }`) or a plan row (`{ boardId, rowId }`) against the LATEST data; null = it no
+// longer needs the person. Re-validated through the SAME shared predicates the badge reads, so an entry drops out
+// exactly when it stops needing the person: answered, resolved, dismissed, or (for a row) annotated and picked up.
+// keyTargetItem reads the plan row in front through it.
 function findEntryData(e) {
   if (e.type === 'q') {
     const it = allItems(lastData.g).find((i) => i.id === e.id)
@@ -5887,253 +5857,6 @@ function findEntryData(e) {
   const b = lastData.boards.find((x) => x.id === e.boardId)
   const r = b?.rows.find((x) => x.id === e.rowId && isBlockedRowAttention(x))
   return r ? { b, r } : null
-}
-
-function captureTriageReturnFocus() {
-  const active = document.activeElement
-  if (!(active instanceof HTMLElement)) return { kind: 'triageButton' }
-  const queueRow = active.closest('#needsYouList .nrow[data-card-id]')
-  if (queueRow) {
-    return {
-      kind: 'queue',
-      id: queueRow.dataset.cardId,
-      control: active.matches('.nrow-asked') ? 'asked' : 'row',
-    }
-  }
-  if (active.id) return { kind: 'id', id: active.id }
-  const tab = active.closest('.tab[data-tab]')
-  if (tab) return { kind: 'tab', id: tab.dataset.tab }
-  if (active.closest('.triage-btn')) return { kind: 'triageButton' }
-  return { kind: 'triageButton' }
-}
-
-function restoreTriageReturnFocus(bookmark) {
-  let target = null
-  if (bookmark?.kind === 'queue') {
-    const queueRow = needsYouRowEl(bookmark.id)
-    target = bookmark.control === 'asked' ? queueRow?.querySelector('.nrow-asked') : queueRow
-  } else if (bookmark?.kind === 'id') {
-    target = document.getElementById(bookmark.id)
-  } else if (bookmark?.kind === 'tab') {
-    target = document.querySelector(`.tab[data-tab="${CSS.escape(bookmark.id)}"]`)
-  } else if (bookmark?.kind === 'triageButton') {
-    target = document.querySelector('.triage-btn')
-  }
-  target ??= needsYouRowEl(selectedId) ?? document.querySelector('.triage-btn')
-  // the Review queue button rests out of sight: show the tools before it takes focus
-  focusQueueControl(target)
-}
-
-// Issue #407: the unsent responses that hold the Review queue back. The hold
-// exists so an unsent response is never hidden behind a deck that asks for the
-// same target (bbc3d886): the deck would offer a second editor for an ask whose
-// earlier answer still waits in the unsent responses, and a row recovery on the
-// row's current revision is even copied into the deck's own editor. Only an
-// entry whose target the deck shows can do that: a question recovery or Note
-// attempt whose open question is in the deck, and a row recovery whose row is
-// in the deck on the same action (same revision, or same action_version when
-// the entry recorded one). Entries for a closed, gone or since-changed target
-// (most "this question is closed" / "this action changed" entries) never meet
-// the deck, so they stay listed and the queue opens.
-function heldDraftRecoveries(deck = buildDeck()) {
-  const questions = new Set(deck.filter((entry) => entry.type === 'q').map((entry) => entry.id))
-  const rows = new Map(deck.filter((entry) => entry.type === 'row')
-    .map((entry) => [entry.rowId, currentRow(entry.rowId)]))
-  const held = []
-  for (const [key, draft] of Object.entries(staleItemDrafts)) {
-    if (questions.has(draft.itemId)) held.push({ line: key })
-  }
-  for (const [key, draft] of Object.entries(staleRowDrafts)) {
-    const owner = rows.get(draft.rowId)
-    if (!owner || draft.choice) continue
-    const inline = owner.row.revision === draft.revision
-    const sameAction = draft.actionVersion != null && draft.actionVersion === owner.row.action_version
-    if (inline || sameAction) {
-      held.push({
-        line: key,
-        inline: inline ? { rowId: draft.rowId, revision: draft.revision, project: owner.board.project } : null,
-      })
-    }
-  }
-  for (const [id, draft] of Object.entries(itemNoteDrafts)) {
-    if (!draft.pending && questions.has(id)) held.push({ line: `note:${id}` })
-  }
-  return held
-}
-
-// Set when the Review queue was held back, so the Inbox header says why; it
-// lasts until the queue opens, the held entries are gone, or the human leaves
-// the Inbox.
-let triageHeld = false
-
-function triageHoldText(count) {
-  return count === 1
-    ? 'Finish or discard the 1 unsent response first.'
-    : `Finish or discard the ${count} unsent responses first.`
-}
-
-// Writes the hold line in the Needs-you header, which is never rebuilt, so a
-// Discard can update it even while the list's own rebuild is held back.
-function paintTriageHold() {
-  const count = triageHeld ? heldDraftRecoveries().length : 0
-  if (!count) triageHeld = false
-  const hold = needsYouQueueNode?.querySelector('.triage-hold')
-  if (!hold) return
-  const text = hold.querySelector('.triage-hold-text')
-  const message = count ? triageHoldText(count) : ''
-  if (text.textContent !== message) text.textContent = message
-  const show = hold.querySelector('.triage-hold-show')
-  const label = count === 1 ? 'Show it' : 'Show them'
-  if (show.textContent !== label) show.textContent = label
-  // hiding the focused Show would drop focus to <body>
-  const hadFocus = !count && !show.hidden && document.activeElement === show && document.hasFocus()
-  show.hidden = !count
-  if (hadFocus) {
-    const next = document.querySelector('.stale-drafts-fold summary') ?? document.querySelector('.triage-btn')
-    focusQueueControl(next)
-  }
-  hold.classList.toggle('active', Boolean(count))
-}
-
-function holdTriage() {
-  triageHeld = true
-  // nothing passive moves focus to the off-screen fold; the hold line does
-  draftRecoveryFocusPending = false
-  if (triageDeck) closeTriage({ restoreFocus: false })
-  if (missionBoardId) closeMission({ restoreFocus: false })
-  selectTab('dashboard', { paint: false })
-  forceRender()
-  paintTriageHold()
-  const show = needsYouQueueNode?.querySelector('.triage-hold-show')
-  if (show && !show.hidden && document.hasFocus()) {
-    show.focus({ preventScroll: true })
-    show.closest('.triage-hold')?.scrollIntoView({ behavior: motion.scrollBehavior(), block: 'nearest' })
-  }
-}
-
-// The hold line's control: an explicit navigation, so it reveals and focuses
-// the first held response (#407), never through passive focus restoration.
-function revealHeldDraft() {
-  const first = heldDraftRecoveries()[0]
-  if (!first) {
-    paintTriageHold()
-    focusQueueControl(document.querySelector('.triage-btn'))
-    return
-  }
-  if (first.inline) {
-    requestDraftRecovery(first.inline)
-    draftRecoveryFocusPending = false
-  }
-  forceRender()
-  const target = (first.inline
-    ? needsYouRowEl(first.inline.rowId)?.querySelector('.reply-input[data-recovered-draft="1"]')
-    : null)
-    ?? document.querySelector(`.stale-drafts-fold .stale-draft-line[data-recovery-line="${CSS.escape(first.line)}"]`)
-    // a row's kept text shows beside its editor while its card is open (#636), as the ask in front's is
-    ?? document.querySelector(`#needsYouList .nrow-card .row-recovery[data-recovery-line="${CSS.escape(first.line)}"]`)
-    ?? document.querySelector('.stale-drafts-fold summary')
-  if (!target) return
-  revealDetailsAncestors(target)
-  revealControl(target, document.getElementById('needsYou'))
-  ;(target.closest('.nrow') ?? target).scrollIntoView({ behavior: motion.scrollBehavior(), block: 'center' })
-  target.focus({ preventScroll: true })
-}
-
-function openTriage() {
-  const entries = buildDeck()
-  if (heldDraftRecoveries(entries).length) {
-    holdTriage()
-    return
-  }
-  triageHeld = false
-  paintTriageHold()
-  triageReturnFocus = captureTriageReturnFocus()
-  if (missionBoardId) closeMission({ restoreFocus: false })
-  triageDeck = { entries, index: 0 }
-  renderTriage()
-  document.querySelector('#lightbox .lb-panel')?.focus({ preventScroll: true })
-}
-
-function closeTriage({ restoreFocus = true } = {}) {
-  const returnFocus = triageReturnFocus
-  const lightbox = document.getElementById('lightbox')
-  // A draft edited in the deck may be newer than a held copy of its editor on
-  // the page (the session panel, an Inbox card): repaint so none is stale.
-  // Only on the human's own close; recovery closes from inside a render.
-  const heldDraft = restoreFocus
-    && [...lightbox.querySelectorAll('textarea.reply-input')].some((input) => input.value.trim() !== '')
-  triageDeck = null
-  triageReturnFocus = null
-  lightbox.hidden = true
-  if (heldDraft) forceRender()
-  if (restoreFocus) restoreTriageReturnFocus(returnFocus)
-}
-
-function triageRemoveEntry(deck, entryKey) {
-  if (triageDeck !== deck) return
-  const focusBookmark = captureTriageFocus()
-  const removedDisplayedEntry = triageEntryKey(
-    deckEntryAt(triageDeck.entries, triageDeck.index),
-  ) === entryKey
-  const index = triageDeck.entries.findIndex((entry) => triageEntryKey(entry) === entryKey)
-  if (index < 0) return
-  triageDeck.entries.splice(index, 1)
-  if (index < triageDeck.index) triageDeck.index--
-  renderTriage({ focusBookmark, forcePanelFocus: removedDisplayedEntry })
-}
-
-function triageEntryKey(entry) {
-  if (!entry) return ''
-  return entry.type === 'q'
-    ? `q:${entry.id}`
-    : `row:${entry.boardId}:${entry.rowId}`
-}
-
-function captureTriageFocus() {
-  if (!triageDeck) return null
-  const card = document.querySelector('#lightbox .lb-card')
-  const active = activeFocusElement()
-  if (!card || !active || !card.contains(active)) return null
-  const targets = cardFocusTargets(card)
-  if (!targets.includes(active)) return null
-  const key = cardFocusKey(active)
-  return {
-    entry: triageEntryKey(deckEntryAt(triageDeck.entries, triageDeck.index)),
-    key,
-    ordinal: targets.filter((target) => cardFocusKey(target) === key).indexOf(active),
-  }
-}
-
-function restoreTriageFocus(bookmark) {
-  if (!bookmark || !triageDeck) return false
-  const card = document.querySelector('#lightbox .lb-card')
-  const sameEntry = bookmark.entry === triageEntryKey(deckEntryAt(triageDeck.entries, triageDeck.index))
-  if (card && sameEntry) {
-    const targets = cardFocusTargets(card)
-    const matches = targets.filter((target) => cardFocusKey(target) === bookmark.key)
-    const target = matches[bookmark.ordinal]
-    if (target && !target.closest('[hidden], details:not([open])')) {
-      target.focus({ preventScroll: true })
-      if (document.activeElement === target) return true
-    }
-  }
-  const panel = document.querySelector('#lightbox .lb-panel')
-  panel?.focus({ preventScroll: true })
-  return document.activeElement === panel
-}
-
-function triageActionMix(entries) {
-  let decisions = 0
-  let tasks = 0
-  for (const entry of entries) {
-    const data = findEntryData(entry)
-    if (!data) continue
-    const entity = data.it ?? data.r
-    if (actionCategory(entity) === 'task') tasks++
-    else decisions++
-  }
-  const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
-  return `${plural(decisions, 'decision')} · ${plural(tasks, 'task')} remaining`
 }
 
 // rows the user expanded in the matrix (context + answer panel), by row id —
@@ -6262,7 +5985,7 @@ const ROW_CHANGED_REFUSAL = 'This step changed before your click, so nothing was
 const ITEM_CHANGED_REFUSAL = 'This question changed before your click, so nothing was applied. Check it and try again.'
 
 // The snooze and pin writes for one ask, shared by every card that offers them:
-// the Inbox and Review queue cards, the plan panel and the session panel (#454).
+// the Inbox card, the plan panel and the session panel (#454).
 function snoozeAsk(entry, until, { onSaved = null } = {}) {
   if (entry.kind === 'item') return deferAsk(entry, `/api/items/${entry.item.id}/snooze`, { until })
   const { row: r, board: b } = entry
@@ -6296,17 +6019,10 @@ function holdsDraft(id) {
 }
 
 // Give the deferred ask the open card, as opening its row would; its fold then
-// renders open. From the Review queue or a plan panel it was not the open card,
-// and those ignore the list's filters, so widen any filter that would hide it.
-// A Review queue opened with `t` on another tab would return there when it
-// closes, so Home becomes the visible page and the queue returns to its
-// Review queue button instead; nothing is focused now.
+// renders open. From a plan panel it was not the open card, and a plan panel
+// ignores the list's filters, so widen any filter that would hide it.
 // Returns whether it left a session page, so the caller can focus the draft once Home is painted.
 function keepDraftInView(entry) {
-  if (triageDeck && activeTab !== 'dashboard') {
-    selectTab('dashboard', { paint: false })
-    triageReturnFocus = { kind: 'triageButton' }
-  }
   // release 5 (S1): an ask set aside from the session page goes to its Inbox card on Home, the page closed (S3)
   const leftPage = Boolean(focusSession && activeTab === 'agents')
   if (leftPage) selectTab('dashboard', { paint: false })
@@ -6541,11 +6257,11 @@ function rowSetAsideEls(b, r, { surface = null, onSaved, onResponse } = {}) {
 }
 
 // The ONE write path for a row annotation — multiline editor, no window.prompt.
-// Shared by the boards matrix and the triage card (spec §7).
+// Shared by the boards matrix and Home's card (spec §7).
 //
-// It also carries #36's lever, so all THREE surfaces that let a human act on a
-// blocked row — the Needs-you accordion card, the triage deck (both via
-// rowCardEl) and the boards matrix panel (rowPanelEl) — get it from one call
+// It also carries #36's lever, so both surfaces that let a human act on a
+// blocked row — Home's card (via rowCardEl) and the boards matrix panel
+// (rowPanelEl) — get it from one call
 // site and cannot drift apart. They belong in one control row because they are
 // the two answers to one question ("what do you want to tell the agent?"), and
 // because the single `.write-error` slot below is then where a refusal on EITHER
@@ -6887,7 +6603,6 @@ function rowRecoveryEl(key, draft) {
     const scopeId = event.currentTarget.closest('[id]')?.id ?? null
     discardRowRecovery(key, draft)
     forceRender()
-    paintTriageHold()
     // the keyboard goes back to the row it was beside
     restoreDraftFocus({ key: `row:${draft.rowId}`, scopeId })
   }))
@@ -6949,7 +6664,6 @@ function useRowRecovery(key, draft, button) {
   // no card in the Inbox shows a step that asks nothing: its Plans panel does
   else if (!scopeId) showPlanRow(owner)
   forceRender()
-  paintTriageHold()
   const focusEditor = () => {
     const editor = scopeId
       ? document.getElementById(scopeId)?.querySelector(`[data-draft-focus-key="${CSS.escape(`row:${id}`)}"]`)
@@ -7011,7 +6725,7 @@ function itemAnnotationHtml(receipt) {
 // collected annotation sitting beside an uncollected mark must never read as
 // "delivered". That half-delivered case is exactly the lie #37 exists to prevent.
 //
-// One function, so the matrix, the accordion card and the triage card cannot
+// One function, so the matrix and Home's card cannot
 // drift apart about what any of this means; and every branch is gated on the
 // field it describes, so no marker can be printed for a fact that is not there.
 function rowHumanStateHtml(r, project) {
@@ -7096,7 +6810,6 @@ function bindIssueActivity(root) {
 }
 
 function openIssueActivity(id, rowId) {
-  if (triageDeck) closeTriage({ restoreFocus: false })
   if (missionBoardId) closeMission({ restoreFocus: false })
   focusItem(id, rowId ? { rowId } : null)
 }
@@ -7247,12 +6960,7 @@ function rowPanelEl(b, r, readOnly = false) {
   return wrap
 }
 
-// `rowCardEl` mounts in TWO places: the triage lightbox (where `triageDeck` is
-// open) and, since Task 11, the inline Needs-you accordion (where it is `null`).
-// Guard the onSaved callback here, at the definition, so neither call site has
-// to know which context it is in — answering a blocked row from the list must
-// not throw just because there is no deck to remove it from.
-function rowCardEl(b, r, onSaved, { includeAsked = true, header = true, home = false } = {}) {
+function rowCardEl(b, r, { includeAsked = true, header = true, home = false } = {}) {
   const wrap = document.createElement('div')
   wrap.className = 'lb-row-card'
   setHintOwner(wrap, r, b)
@@ -7266,70 +6974,8 @@ function rowCardEl(b, r, onSaved, { includeAsked = true, header = true, home = f
     ${outcomeHtml(r.outcome, r.outcome_at, textContext(b, r))}
     ${cardDetailsHtml(r, b, `row:${r.id}`, presentation, { includeAsked })}`
   bindContextDisclosures(wrap)
-  wrap.appendChild(rowAnswerEl(b, r, onSaved, { home }))
+  wrap.appendChild(rowAnswerEl(b, r, null, { home }))
   return wrap
-}
-
-function renderTriage({
-  focusBookmark = captureTriageFocus(),
-  forcePanelFocus = false,
-} = {}) {
-  if (!triageDeck) return
-  if (reconcileDraftOwners()) {
-    forceRender()
-    return
-  }
-  const lb = document.getElementById('lightbox')
-  // drop entries resolved elsewhere (or answered in a previous card)
-  triageDeck.entries = triageDeck.entries.filter((e) => findEntryData(e))
-  const n = triageDeck.entries.length
-  triageDeck.index = Math.max(0, Math.min(triageDeck.index, n - 1))
-  const card = lb.querySelector('.lb-card')
-  const owner = lb.querySelector('.lb-owner')
-  const progress = lb.querySelector('.lb-progress-fill')
-  card.innerHTML = ''
-  if (n === 0) {
-    lb.querySelector('.lb-count').textContent = 'all clear'
-    lb.querySelector('.lb-mix').textContent = 'Review complete'
-    owner.textContent = ''
-    progress.style.transform = 'scaleX(1)'
-    card.innerHTML = '<div class="lb-clear">All clear. There is nothing left to review.</div>'
-  } else {
-    lb.querySelector('.lb-count').textContent = `${triageDeck.index + 1} of ${n}`
-    lb.querySelector('.lb-mix').textContent = triageActionMix(triageDeck.entries)
-    progress.style.transform = `scaleX(${(triageDeck.index + 1) / n})`
-    const data = findEntryData(triageDeck.entries[triageDeck.index])
-    const renderedDeck = triageDeck
-    const renderedEntryKey = triageEntryKey(triageDeck.entries[triageDeck.index])
-    owner.textContent = actionOwnerLabel(data.it ?? data.r)
-    if (data.it) {
-      card.appendChild(itemCardEl(data.it, {
-        nowMs: Date.now(),
-        liveness: classifyLiveness(data.it, Date.now(), liveSessionIds()),
-      }))
-    } else {
-      card.appendChild(rowCardEl(
-        data.b,
-        data.r,
-        () => triageRemoveEntry(renderedDeck, renderedEntryKey),
-      ))
-    }
-  }
-  lb.querySelector('.lb-prev').disabled = triageDeck.index <= 0
-  lb.querySelector('.lb-next').disabled = triageDeck.index >= n - 1
-  lb.hidden = false
-  if (forcePanelFocus) lb.querySelector('.lb-panel')?.focus({ preventScroll: true })
-  else restoreTriageFocus(focusBookmark)
-}
-
-function initTriage() {
-  const lb = document.getElementById('lightbox')
-  lb.querySelector('.lb-close').addEventListener('click', () => closeTriage())
-  lb.querySelector('.lb-backdrop').addEventListener('click', () => closeTriage())
-  lb.querySelector('.lb-prev').addEventListener('click', () => { triageDeck.index--; renderTriage() })
-  lb.querySelector('.lb-next').addEventListener('click', () => { triageDeck.index++; renderTriage() })
-  // keyboard (Esc/ArrowLeft/ArrowRight/t) is owned by initKeys (Task 17) —
-  // one handler for the list AND the deck so the two can never drift apart
 }
 
 let missionBoardId = null
@@ -7415,7 +7061,6 @@ function restoreMissionDetailReturnFocus(bookmark) {
 }
 
 function openMission(board) {
-  if (triageDeck) closeTriage()
   missionReturnFocus = pagedCardFocusBookmark()
   missionBoardId = board.id
   renderMission({ restoreFocus: false })
@@ -7632,8 +7277,6 @@ function selectTab(id, { paint = true, open = true, keepSession = false } = {}) 
   railTip?.hide()
   activeTab = id
   if (id === 'find' && from !== 'find') enterFind()
-  // the Review queue's hold line is in Home's list header: leaving Home ends it
-  if (id !== 'dashboard') triageHeld = false
   // W73: off Home nothing waits on Home's page; paintQueueCount sets it again there
   if (id !== 'dashboard') document.body.classList.remove('home-waits')
   // Release 6 (L2): entering Home measures row 1 again
@@ -7815,8 +7458,7 @@ function initResponsive() {
 function higherPriorityEscapeSurfaceOpen() {
   const visibleModal = keyboardScope() !== document
   return !!(
-    triageDeck
-    || missionDetailRowId
+    missionDetailRowId
     || missionBoardId
     || document.body.classList.contains('settings-open')
     || visibleModal
@@ -8129,7 +7771,7 @@ function renderClosedBanner() {
   bar.className = 'closed-banner'
   const text = document.createElement('span')
   // textContent — project names are agent-authored
-  text.textContent = `${name} is closed — these items are not included in your Needs you count or Review queue.`
+  text.textContent = `${name} is closed — these items are not included in your Needs you count.`
   const reopen = btn('Reopen', () => reopenProjectAction(name))
   reopen.className = 'closed-reopen'
   bar.append(text, reopen)
@@ -9303,7 +8945,7 @@ function initStagedFlush() {
 }
 
 // Release 6 (L11, L12): Home's queue head, the figure ("8 waiting on you") and one Priority menu holding the
-// order and the kinds shown. The old Filter, Sort, Handoffs and Review queue controls are gone (D1).
+// order and the kinds shown. The old Filter and Sort controls are gone (D1).
 let actionFilter = 'all'
 let changedOnly = false
 let askSort = savedAskSort()
@@ -9396,7 +9038,6 @@ function syncNeedsYouHeader(head) {
     const on = radio.name === 'queueOrder' ? radio.value === askSort : radio.value === show
     if (radio.checked !== on) radio.checked = on
   }
-  paintTriageHold()
 }
 
 // Open and close the Priority panel (B3 and the launcher's Priority action call these by name)
@@ -9948,7 +9589,7 @@ function renderOrphanedDrafts(host) {
     const line = document.createElement('div')
     line.className = 'stale-draft-line'
     line.dataset.recoveryLine = entry.id
-    line.tabIndex = -1 // the Review queue's hold line can take the human here (#407)
+    line.tabIndex = -1 // a cleared neighbour hands focus here
     if (entry.textClass) {
       const text = document.createElement('span')
       text.className = entry.textClass
@@ -9990,11 +9631,10 @@ function renderOrphanedDrafts(host) {
       if (remaining) summary.textContent = `unsent responses (${remaining})`
       else fold.remove()
       if (hadFocus) {
-        // release 6: the queue head's Priority button stands where the deck's door stood
+        // release 6: the queue head's Priority button takes focus when no line is left beside it
         const target = next ?? (fold.isConnected ? summary : null) ?? document.getElementById('priorityMenu')
         focusQueueControl(target)
       }
-      paintTriageHold()
       renderIfIdle()
     })
     clear.className = 'undo-btn'
@@ -10371,7 +10011,7 @@ function rowCardBodyEl(entry, m, nowMs, { place = null, fold = null, measure = f
   // hide the answer surface again). Same freshItem() precedent as the star's
   // Undo fallback. Resolved in place: `entry.item` is undefined for board rows.
   const card = entry.kind === 'row'
-    ? rowCardEl(entry.board, entry.row, undefined, { includeAsked: false, header: false, home: true })
+    ? rowCardEl(entry.board, entry.row, { includeAsked: false, header: false, home: true })
     : itemCardEl(freshItem(entry.item.id) ?? entry.item, {
         nowMs,
         liveness: m.liveness,
@@ -12405,7 +12045,6 @@ function requestDraftRecovery(target = draftRecoveryTarget) {
     setOpenRow(target.rowId)
     selectRow(target.rowId)
   }
-  if (triageDeck) closeTriage({ restoreFocus: false })
   if (missionBoardId) closeMission({ restoreFocus: false })
   selectTab('dashboard', { paint: false })
 }
@@ -12459,8 +12098,8 @@ function itemDraftOwned(item) {
 // Moves every draft whose target moved to the unsent responses. A frame the
 // human asked for then switches to the Inbox and focuses it; the poll's frame
 // only sets it aside (still durable, listed in the unsent responses) and leaves
-// the navigation to the next human frame, so a poll never switches tabs, closes
-// the Review queue or moves focus (#563). Returns whether the caller must repaint.
+// the navigation to the next human frame, so a poll never switches tabs or moves
+// focus (#563). Returns whether the caller must repaint.
 function reconcileDraftOwners() {
   let recovered = false
   const itemIds = new Set([...Object.keys(draftReplies), ...Object.keys(draftReplyContexts)])
@@ -13644,7 +13283,7 @@ async function submitItemReply(
   }
   showWriteError(id, '')
   // issue #38, the reported surface. Also the entry for the option pills, the ★'s
-  // staged send, the editor shortcut and the triage card — all of them were silent.
+  // staged send and the editor shortcut — all of them were silent.
   await reloadAndPaint()
 }
 
@@ -13926,7 +13565,7 @@ function itemNoteEditorEl(it) {
   bindReplyEditor(input, save)
   actions.appendChild(btn('Save', save))
   actions.appendChild(btn('Cancel', (event) => {
-    // the surface the press was made in (Home, Find, the Review queue), found again after the rebuild
+    // the surface the press was made in (Home, Find), found again after the rebuild
     const scopeId = event.currentTarget?.closest?.('[id]')?.id ?? null
     keepFindRowOpen(it.id)
     delete itemNoteEditors[it.id]
@@ -13971,7 +13610,7 @@ function saveItemNote(it) {
 }
 
 // THE card (§4): meta → title → detail → labeled CONTEXT → options → answer →
-// actions. Mounted inline by the Needs-you accordion and by the triage lightbox.
+// actions. Mounted inline by Home's card.
 function itemCardEl(it, {
   done = false,
   nowMs = Date.now(),
@@ -14111,8 +13750,7 @@ async function changeAnswer(it, msgEl) {
 }
 
 // ── keyboard (spec §13) ─────────────────────────────────────────────────────
-// ONE handler for the list and the triage deck, so the deck's keys and the
-// list's keys can never drift apart.
+// ONE handler for every page's keys.
 let selectedId = null // the row the keyboard is on
 
 function allRowEls() {
@@ -14189,26 +13827,10 @@ function restoreRowSelection(focusIt, order) {
   }
 }
 
-// The keyboard's reply target. `selectedId` is the LIST's selection — while the
-// triage deck is open that is a different row than whatever the lightbox is
-// showing, so a bare selected-id lookup would let '1'-'4' (and dismiss/resolve)
-// answer the WRONG item. While the deck is open, the target is always the entry
-// currently on screen in it. `deckEntryAt` (public/keys.js) is the guarded,
-// unit-tested lookup — the deck's "all clear" state (entries: [] while
-// triageDeck is still non-null) would otherwise make `triageDeck.entries[i]`
-// undefined and findEntryData(undefined) throw, and initKeys evaluates this on
-// every keydown the deck is open. Outside the deck, target only an operable
-// queue row: actual focus first, then the roving selection, then a visible open
-// inspector as a fallback. Hidden tabs and closed folds therefore cannot retain
-// destructive shortcut ownership.
+// The keyboard's reply target: only an operable queue row — actual focus first, then the roving selection, then a
+// visible open inspector as a fallback. Hidden tabs and closed folds therefore cannot retain destructive shortcut
+// ownership.
 function keyTargetItem() {
-  if (triageDeck) {
-    const entry = deckEntryAt(triageDeck.entries, triageDeck.index)
-    const data = entry ? findEntryData(entry) : null
-    if (data?.it) return { kind: 'item', item: data.it, options: data.it.options }
-    if (data?.r) return { kind: 'row', board: data.b, row: data.r, options: data.r.options }
-    return null
-  }
   if (lanesHoldFocus()) return null
   // K6: a plan step in front on Home is a target too: 1-4 answer it, S and P act, E and X do nothing (homeKeyInert)
   const front = activeTab === 'dashboard' && openRowId ? needsYouRowEl(openRowId) : null
@@ -14223,10 +13845,9 @@ function keyTargetItem() {
   return item ? { kind: 'item', item, options: item.options } : null
 }
 
-// keyTargetItem's queue row outside the deck: actual focus first, then the roving selection, then the open row; null in
-// the deck and while the lanes hold focus. Release 4's launcher reads it for an ask's row that holds no item (ruling 22).
+// keyTargetItem's queue row: actual focus first, then the roving selection, then the open row; null while the lanes
+// hold focus. Release 4's launcher reads it for an ask's row that holds no item (ruling 22).
 function keyTargetRowEl() {
-  if (triageDeck) return null
   // Home shows the list and the lanes together (UX pass, slice 2): while focus is in the
   // lanes or the session panel, a key never reaches across to the list's selected ask.
   if (lanesHoldFocus()) return null
@@ -14320,17 +13941,6 @@ function runIntent(intent) {
       return
     case 'blur':
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur()
-      return
-    case 'deckPrev':
-      triageDeck.index = Math.max(0, triageDeck.index - 1)
-      renderTriage()
-      return
-    case 'deckNext':
-      triageDeck.index = Math.min(triageDeck.entries.length - 1, triageDeck.index + 1)
-      renderTriage()
-      return
-    case 'closeDeck':
-      closeTriage()
       return
   }
 }
@@ -14434,18 +14044,13 @@ function initKeys() {
     if (e.repeat && !['j', 'k', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
     const t = e.target
     const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
-    const triageOwnsKey = !!triageDeck
-      && !typing
-      && (e.key === 'Escape'
-        || /^[1-4]$/.test(e.key)
-        || ['j', 'k', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key))
     // K3 (W48): Space on a tile of the ask in front opens Details, and never answers by the tile
     if (e.key === ' ' && !e.shiftKey && !typing && e.target instanceof Element && e.target.closest('#needsYouList .nrow-card .opt-pill')) {
       e.preventDefault()
       runIntent({ type: 'details' })
       return
     }
-    if (!triageOwnsKey && nativeKeyOwner(e)) return
+    if (nativeKeyOwner(e)) return
     if (e.key === ',' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
       e.preventDefault()
       if (keyboardScope() !== document) return
@@ -14464,22 +14069,20 @@ function initKeys() {
       return
     }
     const activeScope = keyboardScope()
-    if (!triageDeck && activeScope !== document && e.key !== 'Escape') return
+    if (activeScope !== document && e.key !== 'Escape') return
     // The row's own keydown listener (needsRowEl) already handles Enter/Escape
     // when the row itself has focus and calls preventDefault() — don't run the
     // action twice.
     if (e.defaultPrevented) return
-    // Esc precedence, explicit (topmost/innermost first): the triage deck (an
-    // actual lightbox) wins via keyAction's own ladder below (deckOpen is
-    // checked first, ahead of 'expanded'/clearSelection). The session panel is
-    // its own Esc consumer (its keydown stops propagation).
-    if (e.key === 'Escape' && !triageDeck && closeSettings({ restoreFocus: true, back: true })) {
+    // Esc precedence, explicit (topmost/innermost first): Settings here, then keyAction's
+    // own ladder below. The session panel is its own Esc consumer (its keydown stops propagation).
+    if (e.key === 'Escape' && closeSettings({ restoreFocus: true, back: true })) {
       e.preventDefault()
       e.stopImmediatePropagation()
       return
     }
     // Agent cards step 1 (D3): Escape on an agent's page goes back to the grid, unless focus is in a field
-    if (e.key === 'Escape' && !typing && !triageDeck && activeTab === 'cards' && (meshSetup.open() || meshAgentPage.current()) && activeScope === document) {
+    if (e.key === 'Escape' && !typing && activeTab === 'cards' && (meshSetup.open() || meshAgentPage.current()) && activeScope === document) {
       e.preventDefault()
       // a set-up page goes back where it came from (step 2b, D3)
       if (!(meshSetup.open() && meshSetup.back())) closeMeshAgent()
@@ -14494,13 +14097,11 @@ function initKeys() {
     // C73 (QA-5): Shift+Space is the page's scroll up, never Details
     if (e.key === ' ' && e.shiftKey) return
     // optionCount must come from the SAME target runIntent will answer: the
-    // deck entry while it's open, the ask in front otherwise. If not, a keyboard
-    // '1'-'4' can validate against one item and answer another (see
-    // keyTargetItem).
+    // keyboard's reply target. If not, a keyboard '1'-'4' can validate against
+    // one item and answer another (see keyTargetItem).
     const priorityPanel = document.getElementById('priorityPanel')
     const intent = keyAction(e.key, {
       typing,
-      deckOpen: !!triageDeck,
       priorityOpen: !!priorityPanel && !priorityPanel.hidden,
       moreOpen: !!frontCard()?.querySelector('details.ask-more[open]'),
       detailsOpen: !!document.getElementById('askDetails')?.open,
@@ -14517,9 +14118,9 @@ function initKeys() {
     if (intent.type === 'clearSelection' && activeTab !== 'dashboard' && activeTab !== 'find') return
     // K6, K8 (W50): an inert key does nothing at all, native behaviour included
     if (homeKeyInert(intent)) return
-    // UX pass, slice 4: printable shortcuts that act elsewhere (Home's, the Review queue's) do
+    // UX pass, slice 4: printable shortcuts that act elsewhere (Home's) do
     // nothing on Find, and Escape inside Find leaves the peek and the selection alone
-    if (activeTab === 'find' && !triageDeck && keyboardScope() === document && intent.type !== 'search' && intent.type !== 'blur') {
+    if (activeTab === 'find' && keyboardScope() === document && intent.type !== 'search' && intent.type !== 'blur') {
       if (!['exitPeek', 'clearSelection'].includes(intent.type) || document.activeElement?.closest?.('#find')) return
     }
     e.preventDefault()
@@ -15954,7 +15555,7 @@ hubStrip = installHubStrip({
 // ── init ────────────────────────────────────────────────────────────────────
 // Canonical order for the finished app; later tasks add their one line at the
 // slot named here and never rewrite this block:
-//   initTabs → initTriage → initMission → initFind →
+//   initTabs → initMission → initFind →
 //   initResponsive → initQueuePointer → initProjectChip → installRailTip →
 //   initLauncher (release 4: its key listener runs before initKeys') → initKeys (Task 17) → initFocusHash (Task 17) → initStagedFlush →
 //   initDraftPersistence (#279) → initPressGuard (#38) → initScrollGuard → initIdleFrame (#298) → initAgentSelect →
@@ -15962,7 +15563,6 @@ hubStrip = installHubStrip({
 //   initLaunches (#412 step 3) → renderSetup → load →
 //   setInterval(load, 3000)
 initTabs()
-initTriage()
 initMission()
 initFind()
 initResponsive()

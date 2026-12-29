@@ -71,10 +71,11 @@ export function stripProblems(read) {
   for (const key of new Set(twice)) out.push(`strip item ${key} shows twice`)
   const listed = new Set([...read.sessions, ...read.launches])
   for (const key of new Set(keys)) if (!listed.has(key)) out.push(`strip item ${key} is not a listed session`)
-  const hidden = read.items.filter((item) => item.hidden).length
+  // "+N working" names the hidden working sessions; a hidden quiet one that asks is no working session
+  const hidden = read.items.filter((item) => item.hidden && item.working).length
   if (hidden > 0 && (read.more.hidden || read.more.text !== `+${hidden} working`)) {
-    out.push(`strip-more reads "${read.more.hidden ? '' : read.more.text}" with ${hidden} hidden`)
-  } else if (hidden === 0 && !read.more.hidden) out.push('strip-more shows with no item hidden')
+    out.push(`strip-more reads "${read.more.hidden ? '' : read.more.text}" with ${hidden} hidden working`)
+  } else if (hidden === 0 && !read.more.hidden) out.push('strip-more shows with no working item hidden')
   const working = read.items.filter((item) => item.working).length
   if (read.count !== String(working)) out.push(`the strip says ${read.count} working, but it holds ${working} working items`)
   return out

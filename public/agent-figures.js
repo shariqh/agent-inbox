@@ -207,6 +207,8 @@ function paintChart(tile, values, kind) {
   const shown = Array.isArray(values) && values.length > 0 && values.some((v) => v > 0)
   setAttr(chart, 'data-sum', Array.isArray(values) ? String(Math.round(values.reduce((total, v) => total + v, 0))) : null)
   setHidden(chart, !shown)
+  // the axis names the chart's hours, so it goes with it
+  setHidden(tile.el.querySelector('.stat-axis'), !shown)
   const says = shown ? `${kind}:${values.join(',')}` : ''
   if (tile.chartSays === says) return
   tile.chartSays = says

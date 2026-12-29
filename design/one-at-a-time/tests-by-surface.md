@@ -31,6 +31,7 @@ Other tests:
 - `test/dashboard-tokens.test.ts`: `dashboard-tokens.`
 - `test/dead-exports.test.ts`: `dead-exports.`
 - `test/electron-theme.test.ts`: `electron-theme.`
+- `test/look-agents-rules.test.ts`: `look-`
 - `test/look-controls.test.ts`: `look-`
 - `test/look-corners.test.ts`: `look-`
 - `test/look-depth.test.ts`: `look-`

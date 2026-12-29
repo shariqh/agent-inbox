@@ -96,7 +96,7 @@ describe("the live picture's measures (release 5)", () => {
   })
   it('keeps the tiles hidden until their first paint, though .stats is a grid', () => {
     expect(rule(flat, '.stats')).toMatch(/display: grid;/)
-    expect(rule(flat, '.stats[hidden], .usage-panel[hidden], .stat-chart[hidden], .ap-empty[hidden]')).toBe('display: none;')
+    expect(rule(flat, '.stats[hidden], .usage-panel[hidden], .stat-chart[hidden], .stat-axis[hidden], .ap-empty[hidden]')).toBe('display: none;')
   })
   it('gives the Sessions chart the right half of its tile, as its axis has', () => {
     expect(rule(flat, '.stat[data-figure="sessions"] .stat-chart')).toMatch(/width: calc\(50% - 12px\);/)

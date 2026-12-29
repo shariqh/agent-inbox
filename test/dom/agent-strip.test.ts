@@ -219,6 +219,63 @@ describe('the strip (release 5)', () => {
     expect(document.getElementById('agents')!.hidden).toBe(false)
   })
 
+  it('counts only the hidden working sessions in "+N working" (T6)', async () => {
+    widths(300)
+    db = freshDb()
+    for (const [s, p] of [['g1', 'garden'], ['o1', 'orchard'], ['c1', 'cellar']]) work(db, s!, p!, `Working in ${p}`)
+    for (const [s, p] of [['k1', 'kitchen'], ['k2', 'pantry']]) {
+      rest(db, s!, p!)
+      ask(db, s!, p!, 'Which shelf?')
+    }
+    await bootApp(db)
+    // 300 wide, 220 beside the control: one item stays; the three working ones and one quiet asking one are hidden
+    expect(shown()).toHaveLength(1)
+    const more = document.querySelector<HTMLElement>('#agentSlot .strip-more')!
+    expect(more.textContent).toBe('+3 working')
+    expect(more.hidden).toBe(false)
+    expect(more.getAttribute('aria-label') ?? more.textContent).toContain('3')
+    expect(more.getAttribute('title') ?? more.textContent).toContain('3')
+  })
+
+  it('shows no "+N working" when only quiet items are hidden (T6)', async () => {
+    widths()
+    db = freshDb()
+    for (const [s, p] of [['k1', 'kitchen'], ['k2', 'pantry'], ['k3', 'cellar']]) {
+      rest(db, s!, p!)
+      ask(db, s!, p!, 'Which shelf?')
+    }
+    await bootApp(db)
+    expect(shown()).toHaveLength(2)
+    expect(document.querySelector<HTMLElement>('#agentSlot .strip-more')!.hidden).toBe(true)
+    expect(text('#agentSlot .strip-quiet')).toBe('0 quiet')
+  })
+
+  it('labels a quiet item "Last reported: " and its task, the age left to its meta (T4)', async () => {
+    widths()
+    db = freshDb()
+    work(db, 'k1', 'kitchen', 'Boxing the books')
+    stop(db, 'k1', 'kitchen')
+    ask(db, 'k1', 'kitchen', 'Which shelf?')
+    await bootApp(db)
+    expect(item('k1').dataset.working).toBe('false')
+    expect(item('k1').querySelector('.ag-doing')!.textContent).toBe('Last reported: Boxing the books')
+    expect(item('k1').querySelector('.ag-meta')!.textContent).toBe('kitchen · now')
+    expect(item('k1').getAttribute('aria-label')).toBe('Last reported: Boxing the books, kitchen, now, asking you')
+  })
+
+  it('never leaves a separator before the ellipsis when a label is cut (T4)', async () => {
+    widths()
+    db = freshDb()
+    // 7 px a character, 220 px: "Last reported: Boxing books ·…" fits, the next word does not
+    work(db, 'k1', 'kitchen', 'Boxing books · the attic shelves')
+    stop(db, 'k1', 'kitchen')
+    ask(db, 'k1', 'kitchen', 'Which shelf?')
+    await bootApp(db)
+    const label = item('k1').querySelector('.ag-doing')!.textContent!
+    expect(label.endsWith('…')).toBe(true)
+    expect(label).not.toMatch(/[\s·,:\-–]…$/)
+  })
+
   it('fits again when the slot is resized, never on a timer (T6)', async () => {
     let resized: (() => void) | null = null
     const observed: Element[] = []

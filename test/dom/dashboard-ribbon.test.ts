@@ -106,8 +106,11 @@ describe('the Today ribbon (#305)', () => {
     expect([count.hidden, count.textContent]).toEqual([false, '1 landed'])
     expect(count.previousElementSibling?.tagName).toBe('H2')
     expect(document.querySelector('[data-ribbon-project="gamma"] .dash-ribbon-mark.ask.open')?.textContent).toBe('◆')
-    expect(document.querySelector('.dashboard-activity-total strong')?.textContent).toBe('50m')
-    expect(document.querySelector('.dashboard-activity-total strong .fig-unit')?.textContent).toBe('m')
+    // release 5 (A5): the figure is the Agent time tile's, which counts claim time (L3)
+    const time = document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure')!
+    expect(time.querySelector('.visually-hidden')?.textContent).toBe('50m')
+    expect([...time.querySelectorAll('.fig-unit')].map((el) => el.textContent)).toEqual(['m'])
+    expect(time.querySelectorAll('svg.dot-fig')).toHaveLength(1)
     // a mark's place is a custom property the stylesheet clamps to its track, not an inline left that can run past it
     const marks = [...document.querySelectorAll<HTMLElement>('.dash-ribbon-mark')]
     expect(marks.length).toBeGreaterThan(0)
@@ -159,7 +162,7 @@ describe('the Today ribbon (#305)', () => {
     await bootApp(d)
     const track = document.querySelector('.dash-ribbon-track')!
     const bar = track.firstElementChild
-    const figure = document.querySelector('.dashboard-activity-total strong')!
+    const figure = document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure')!
     const digits = figure.firstChild
     insertItem(d, { ...A, project: 'beta', kind: 'note', title: 'Unrelated' })
     await pollTick()

@@ -352,7 +352,7 @@ describe('Live Operations Desk dashboard', () => {
     await settle()
     expect(chip('needs')).toBe('5')
     expect(chip('working')).toBe('1')
-    expect(document.querySelector('.dashboard-activity-total strong')?.textContent).toBe('1m')
+    expect(document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure .visually-hidden')?.textContent).toBe('1m')
 
     advanceClock(60_000)
     insertItem(d, { project: 'alpha', stream: 'main', agent: 'copilot', kind: 'question', title: 'New decision' })
@@ -373,7 +373,7 @@ describe('Live Operations Desk dashboard', () => {
     expect(working()).toHaveLength(0)
     expect(cards().map((card) => card.querySelector('.sc-state')?.textContent)).toEqual(['Quiet'])
     expect(document.querySelector('.dashboard-outcome')?.textContent).toContain('Checks completed.')
-    expect(document.querySelector('.dashboard-activity-total strong')?.textContent).toBe('2m')
+    expect(document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure .visually-hidden')?.textContent).toBe('2m')
     expect(document.querySelector('.dash-ribbon-title')?.textContent).toBe('Last 7 days')
     expect(document.querySelector('.dash-ribbon-from')?.textContent).toBe('7d ago')
     expect(document.querySelectorAll('.dash-ribbon-lane')).toHaveLength(1)

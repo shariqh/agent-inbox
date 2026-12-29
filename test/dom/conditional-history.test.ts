@@ -18,7 +18,8 @@ const DAY = 24 * 60 * MINUTE
 interface Read { url: string; sent: string | null; tag: string | null; status: number }
 
 const isHistory = (input: RequestInfo | URL): boolean => String(input).split('?')[0] === '/api/activity/history'
-const total = (): string | null | undefined => document.querySelector('.dashboard-activity-total strong')?.textContent
+// release 5 (A5): the Agent time tile's figure, which counts claim time (L3)
+const total = (): string | null | undefined => document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure .visually-hidden')?.textContent
 const bars = (): string[] =>
   [...document.querySelectorAll<HTMLElement>('.dash-ribbon-bar')].map((bar) => `${bar.style.left} ${bar.style.width} ${bar.dataset.from} ${bar.dataset.to}`)
 

@@ -5,7 +5,7 @@ import {
 } from '/launcher.js'
 import { createLauncherPanel } from '/launcher-panel.js'
 import { cardForAsk, cardForKey, laneOf, sessionCards, stripModel } from '/sessions.js'
-import { fitLabel } from '/timeline.js'
+import { buildTimeline, fitLabel, installTimelineHover, paintTimeline } from '/timeline.js'
 import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
 } from '/rail.js'
@@ -50,9 +50,10 @@ import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
 import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
 import {
-  RANGE_KEYS, agentTime, blockTip, figureFor, figuresFor, formatDuration, laneSentence, laneTail, splitTitle, studioToolLine, sumText, tipPlacement, tokenMode, toolFigures, toolsLine,
+  RANGE_KEYS, agentTime, blockTip, figureFor, figuresFor, laneSentence, laneTail, splitTitle, studioToolLine, tipPlacement, tokenMode,
   totalFigure,
 } from '/dash-tokens.js'
+import { installAgentFigures, toolShape } from '/agent-figures.js'
 import { createDashUsage } from '/dash-usage.js'
 import { isChatsHash, titleView } from '/chats.js'
 import { createCopyOnSelect } from '/copy-on-select.js'
@@ -3637,6 +3638,86 @@ function paintAgentsHead() {
   }
 }
 
+// Release 5 (C2): the live picture's painters, made once (F5)
+let agentsFigures = null
+let timelineOrder = []
+let hoverReady = false
+
+// F7: the Tokens tile's "Turn on in Settings", which today's tools line held
+function openTokenSettings() {
+  openSettingsGroup('general')
+  const toggle = document.querySelector('#setup .count-tokens-toggle')
+  // the row, not the switch, so the label shows whole under the sticky top bar (style.css gives the row its margins);
+  // focusVisible makes the ring show after a click in the browsers that know it
+  toggle?.focus({ preventScroll: true, focusVisible: true })
+  toggle?.closest('.count-tokens-settings')?.scrollIntoView?.({ block: 'nearest' })
+}
+
+// L11, L13, L14, V2: one input for the timeline on Agents and on a session page. A session page's lane reads only its
+// own session's records, so its key (records plus the minute) moves with them alone and another session's poll writes
+// nothing on the page.
+function timelineInput(view, cards) {
+  const history = dashboardHistory()
+  const own = view === 'session' ? new Set(cards.flatMap((card) => card.sessions ?? [])) : null
+  const mine = (list) => (own ? list.filter((record) => own.has(record?.session)) : list)
+  const rows = mine(Array.isArray(lastData?.activity) ? lastData.activity : [])
+  // V2: the strip's own test (renderAgentStrip), so in All the quiet line counts online Macs only
+  const countable = new Set(allView.countable(rows))
+  const messages = lastData?.messages ?? null
+  return {
+    view,
+    nowMs: Date.now(),
+    spans: history.state === 'ready' ? (own ? mine(history.spans) : lensSpans(history)) : history.state === 'error' ? null : [],
+    historyError: history.state === 'error',
+    cards,
+    rows,
+    items: mine(lastData?.g ? allItems(lastData.g) : []),
+    messages: own && messages ? { ...messages, open: mine(messages.open ?? []), closed: mine(messages.closed ?? []) } : messages,
+    frontSession: null,
+    guest: Boolean(guestHub()),
+    macName: allView.on() ? (record) => (macOf(record) === 'this' ? null : allView.label(macOf(record)) ?? 'the other Mac') : undefined,
+    all: allView.on(),
+    grey: allView.on() ? (record) => macGrey(record) !== null : undefined,
+    countable: (card) => !card.row || countable.has(card.row),
+    order: view === 'agents' ? timelineOrder : [],
+  }
+}
+
+const timelineDeps = { slotOf: (project) => pcolor(project).slot, toolShape }
+
+function paintAgentsTimeline() {
+  const host = document.getElementById('agentsTimeline')
+  if (!host) return
+  const model = buildTimeline(timelineInput('agents', agentsHome.cards()))
+  paintTimeline(host, model, { ...timelineDeps, guest: Boolean(guestHub()), macLabel: 'This Mac' })
+  timelineOrder = model.lanes.map((lane) => lane.key)
+  if (!hoverReady) {
+    installTimelineHover(host, timelineHoverDeps(host))
+    hoverReady = true
+  }
+}
+
+// spec 4.3: a card that would cover the sticky header or the timeline's head (below Agents' range control) shows below
+// its target instead, and its bottom stays 8 px above the strip
+function timelineHoverDeps(host) {
+  const bottom = (el) => el?.getBoundingClientRect().bottom ?? 0
+  return {
+    avoid: () => Math.max(bottom(document.querySelector('header')), bottom(host.querySelector('.tl-head, .sp-lane-head'))),
+    floor: () => document.getElementById('agentSlot')?.getBoundingClientRect().top ?? window.innerHeight,
+  }
+}
+
+// part 3: the session page's lane, waiting line and log; it reads globalCards' card (S4), so the lens never hides it.
+// The page's one .sp-lane keeps its one hover card: installTimelineHover gives a host one card only.
+function paintSessionLane(aside, card) {
+  const host = aside.querySelector('.sp-lane')
+  if (!host) return
+  setHidden(host, !card)
+  if (!card) return
+  paintTimeline(host, buildTimeline(timelineInput('session', [card])), { ...timelineDeps, guest: Boolean(guestHub()), macLabel: 'This Mac' })
+  installTimelineHover(host, timelineHoverDeps(host))
+}
+
 function renderDashboardAmbient(model, { forced = false } = {}) {
   const host = document.querySelector('#dashboard .dashboard')
   if (!host?.querySelector('.dashboard-grid')) return
@@ -3659,6 +3740,7 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
   renderDashFocus(focusPanelEl, model, { forced })
   renderDashRibbon(document.querySelector('#agents .dashboard-activity'), model)
   paintAgentsHead()
+  paintAgentsTimeline()
   renderDashboardOutcomes(host.querySelector('.dashboard-outcome-list'), model.recentOutcomes, model.recentOutcomesComplete,
     model.recentOutcomesWait, model.recentOutcomesHidden)
 }
@@ -3675,12 +3757,6 @@ function setAttr(el, name, value) {
 
 function setHidden(el, hidden) {
   if (el.hidden !== hidden) el.hidden = hidden
-}
-
-// A display figure's text as HTML: each maximal run of ASCII letters (the units "h", "m", "M") is wrapped in
-// .fig-unit so the stylesheet can draw it small and grey. Spaces and figures stay text, so textContent is the input.
-function figureHtml(text) {
-  return String(text).split(/([A-Za-z]+)/).map((part, i) => i % 2 ? `<span class="fig-unit">${esc(part)}</span>` : esc(part)).join('')
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -4278,6 +4354,7 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
     setAttr(title, 'title', 'Session')
     setHidden(aside.querySelector('.sp-hint'), true)
     for (const el of aside.querySelectorAll('.dash-focus-part > div:not(.dash-focus-asks), .dash-focus-place, .dash-focus-desk')) setFocusPart(aside, el, '')
+    paintSessionLane(aside, null)
     paintPanelAsks(aside, null, { forced })
     paintMore(aside)
     return
@@ -4381,6 +4458,7 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
     fileOn: (link) => (studioLink(link) && !(hubFiles.available() && allView.live(macs.get(link.key))) ? allView.label(macs.get(link.key)) ?? 'the other Mac' : null),
     labelOf: (mac) => allView.label(mac),
   }))
+  paintSessionLane(aside, card)
   paintMore(aside)
 }
 
@@ -4604,9 +4682,7 @@ function dashRibbonEl() {
   const panel = document.createElement('section')
   panel.className = 'dashboard-card dashboard-activity'
   panel.innerHTML = `
-    <div class="dashboard-card-head"><h2 class="dash-ribbon-title"></h2></div>
-    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-sum"></span><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome"></span> landed</span></div>
-    <div class="dash-ribbon-tools"></div>
+    <div class="dashboard-card-head"><h2 class="dash-ribbon-title"></h2><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome"></span> landed</span></div>
     <div class="dash-ribbon"></div>
     <div class="dash-ribbon-axis"><span class="dash-ribbon-from" aria-hidden="true"></span><span class="dash-ribbon-note"></span><span aria-hidden="true">now</span></div>
     <div class="dash-ribbon-more" hidden></div>
@@ -4693,40 +4769,6 @@ function wireBlockTip(panel) {
   })
 }
 
-// The tools line is rebuilt only when its words change, so the Settings button keeps its node and focus.
-function renderDashTools(host, lines, off) {
-  const says = JSON.stringify([lines, off])
-  if (host.dataset.says === says) return
-  host.dataset.says = says
-  // an entry's `joiner` sits between its name and the rest ("studio: update to add its figures"); a space when it has none
-  host.replaceChildren(...lines.map(({ name, rest, joiner = ' ' }) => {
-    const el = document.createElement('span')
-    el.className = 'dash-ribbon-tool'
-    const label = document.createElement('span')
-    label.className = 'dash-ribbon-tool-name'
-    label.textContent = name
-    el.append(label, `${joiner}${rest}`)
-    return el
-  }))
-  if (!off) return
-  const el = document.createElement('span')
-  el.className = 'dash-ribbon-tool dash-ribbon-tokens-off'
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.className = 'dash-ribbon-settings chats-usage-settings'
-  button.textContent = 'Turn on in Settings'
-  button.addEventListener('click', () => {
-    openSettingsGroup('general')
-    const toggle = document.querySelector('#setup .count-tokens-toggle')
-    // the row, not the switch, so the label shows whole under the sticky top bar (style.css gives the row its margins);
-    // focusVisible makes the ring show after a click in the browsers that know it
-    toggle?.focus({ preventScroll: true, focusVisible: true })
-    toggle?.closest('.count-tokens-settings')?.scrollIntoView?.({ block: 'nearest' })
-  })
-  el.append('Tokens off · ', button)
-  host.append(el)
-}
-
 function paintDashUsage() {
   if (lastDashModel) renderDashRibbon(document.querySelector('#agents .dashboard-activity'), lastDashModel)
 }
@@ -4769,44 +4811,48 @@ function renderDashRibbon(panel, model) {
   }
   if (failed) setAttr(notice, 'title', history.message ?? '')
   panel.classList.toggle('is-empty', Boolean(kind))
-  for (const part of ['.dashboard-activity-total', '.dash-ribbon', '.dash-ribbon-axis']) setHidden(panel.querySelector(part), Boolean(kind))
-  const totalEl = panel.querySelector('.dashboard-activity-total strong')
-  const totalText = formatDuration(ribbon.totalMs)
-  if (totalEl.textContent !== totalText) totalEl.innerHTML = figureHtml(totalText)
+  // A5: the empty and error states hide the legend, the only key to the ribbon's marks
+  for (const part of ['.dash-ribbon-legend', '.dash-ribbon', '.dash-ribbon-axis']) setHidden(panel.querySelector(part), Boolean(kind))
   if (!kind) dashUsage.poke()
   const times = agentTime(spans, endMs - dashboardRangeMs, endMs)
   const { timeline, failed: readFailed } = dashUsage.view(RANGE_KEYS.get(dashboardRangeMs))
   const mode = tokenMode({ owner: ownerPage(), on: countTokensOn(localStorage), timeline, failed: readFailed })
   dashTokens = { mode, timeline, byProject: times.byProject }
-  // the total and the tools line count every chat in the range, with agent time or without, under the card's lens: a
+  // the Tokens tile and the by-tool legend count every chat in the range, with agent time or without, under the lens: a
   // project lens keeps its project, closed projects stay out, and an agent lens keeps the projects that agent has time in
   const closed = dashboardClosedSet()
   const include = (project) => !agentFilter && !closed.has(project) && (!projectFilter || project === projectFilter)
-  const { figure, uncounted } = totalFigure({ ...dashTokens, include })
-  // #787: in All the time covers both Macs. The tokens do when the reply added studio's: the sum names no Mac and its hover text
-  // splits it. Otherwise they are This Mac's alone, named so, and the tools line says why studio's are not in (a Mac not asked
-  // says nothing).
-  const sumEl = panel.querySelector('.dash-ribbon-sum')
+  const { figure } = totalFigure({ ...dashTokens, include })
+  // #787: in All the time covers both Macs. The tokens do when the reply added studio's: the Tokens tile names no Mac and its
+  // hover text splits it. Otherwise they are This Mac's alone, named so, and the by-tool legend says why studio's are not in
+  // (a Mac not asked says nothing).
   const macs = allView.on() ? timeline?.macs ?? [] : []
   const hubs = macs.filter((entry) => entry.mac !== 'this')
   const added = hubs.length > 0 && hubs.every((entry) => entry.added)
-  setText(sumEl, sumText(figure, { mac: allView.on() && !added ? 'This Mac' : null }))
-  // the split only where it can match the sum: a sum that shows tokens, and no agent lens (the sum then counts that agent's tool
-  // alone, while each Mac's tokens add every tool)
-  if (added && figure?.kind === 'tokens' && !agentFilter) setAttr(sumEl, 'title', splitTitle(macs, include, (mac) => allView.label(mac) ?? 'the other Mac'))
-  else if (sumEl.hasAttribute('title')) sumEl.removeAttribute('title')
-  const toolsHost = panel.querySelector('.dash-ribbon-tools')
-  // each tool's own figure on its line; the sum above adds them
-  const figures = toolFigures({ ...dashTokens, include })
-  const lines = toolsLine({ byTool: times.byTool, figure: figures.get('claude-code'), uncounted, mode, figures })
+  const extraLines = []
   if (mode !== 'off' && mode !== 'hidden') {
     for (const entry of hubs) {
       const line = studioToolLine(entry, allView.label(entry.mac) ?? 'the other Mac')
-      if (line) lines.push(line)
+      if (line) extraLines.push(line)
     }
   }
-  renderDashTools(toolsHost, lines, mode === 'off')
-  setHidden(toolsHost, Boolean(kind) || !toolsHost.childElementCount)
+  // Release 5 (F-D, F7): the tiles and the panel, at the page's range; today's total, sum and tools line are gone (A5)
+  agentsFigures ??= installAgentFigures({
+    stats: document.getElementById('agentsStats'),
+    usage: document.getElementById('agentsUsage'),
+    deps: { slotOf: (project) => pcolor(project).slot, openTokenSettings },
+  })
+  const scope = figureScope()
+  agentsFigures.paint({
+    range: RANGE_KEYS.get(dashboardRangeMs) ?? '24h', nowMs: endMs, spans: failed ? null : spans, error: failed,
+    rows: Array.isArray(lastData?.activity) ? lastData.activity : [], cards: agentsHome.cards(),
+    mode, timeline, include, place: scope.place, phrase: scope.phrase,
+    thisMacOnly: allView.on() && !added,
+    // the split only where it can match the figure: tokens shown, and no agent lens (the figure then counts that agent's
+    // tool alone, while each Mac's tokens add every tool)
+    split: added && figure?.kind === 'tokens' && !agentFilter ? splitTitle(macs, include, (mac) => allView.label(mac) ?? 'the other Mac') : null,
+    extraLines,
+  })
   setText(panel.querySelector('.dash-ribbon-from'), from)
   // Read aloud too: the axis labels are hidden from assistive tech, the note is not.
   // A read the range waits on that failed says so beside the note (#392).

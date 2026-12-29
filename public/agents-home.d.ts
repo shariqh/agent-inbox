@@ -1,6 +1,7 @@
 import type { AttentionEntry } from './attention.js'
 import type { ProjectColor } from './colors.js'
 import type { LaneActivity, LaneBoard } from './lanes.js'
+import type { SessionCard } from './sessions.js'
 
 export interface AgentsHomeInput {
   activity: LaneActivity[] | null | undefined
@@ -89,6 +90,8 @@ export function installAgentsHome(deps: AgentsHomeDeps): {
   newSessionElements(): { button: HTMLButtonElement; note: HTMLElement }
   /** the page head's Working and Quiet counts, each its lane's size, or null before the first activity read */
   counts(): { working: number; quiet: number } | null
+  /** Release 5 (R5): the last paint's cards, the lens's, for the timeline's lanes and quiet line. */
+  cards(): SessionCard[]
   /** a lane chip's jump: scrolls its lane in and focuses the lane's first card or row, else its heading */
   focusFirst(kind: 'working' | 'quiet'): void
   /** the window-local view state (the open folds), for frameInputs() */

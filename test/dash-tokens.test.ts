@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   CHART_RANGES, agentTimeSeries, sessionsSeries, RANGE_KEYS, TOOL_LABELS, agentTime, clipSpan, blockTip, bucketSum, figureFor, figuresFor, formatDuration, laneSentence, laneTail, projectBlocks, readTimelineBody, readUsageMacs,
-  shares, splitTitle, studioToolLine, sumText, tipPlacement, tokenMode, toolFigures, toolMode, toolOf, toolsLine, tokenSeries, totalFigure,
+  shares, splitTitle, studioToolLine, tipPlacement, tokenMode, toolFigures, toolMode, toolOf, toolsLine, tokenSeries, totalFigure,
 } from '../public/dash-tokens.js'
 import type { Tool } from '../public/dash-tokens.js'
 
@@ -261,14 +261,6 @@ describe('public/dash-tokens.js (#693)', () => {
   })
 
   describe('the owner-approved words', () => {
-    it('sumText', () => {
-      expect(sumText(tokens(2_000_000, 200_000))).toBe(' of agent time · 2.2M tokens')
-      expect(sumText({ kind: 'counting' })).toBe(' of agent time · calculating…')
-      expect(sumText({ kind: 'uncounted' })).toBe(' of agent time · not counted')
-      expect(sumText({ kind: 'none' })).toBe(' of agent time · no tokens counted')
-      for (const figure of [{ kind: 'off' as const }, { kind: 'hidden' as const }, null]) expect(sumText(figure)).toBe(' of agent time')
-    })
-
     describe('toolsLine', () => {
       const byTool = tools([['claude-code', 5 * H + 47 * M], ['copilot', H + 35 * M], ['opencode', 20 * M], ['other', 20 * M]])
       it('lists each tool in order with its words', () => {
@@ -283,7 +275,7 @@ describe('public/dash-tokens.js (#693)', () => {
       })
 
       it('says why Copilot or OpenCode has no tokens, and shows only their time without a figure (release 2)', () => {
-        const rest = (figures: Map<string, Parameters<typeof sumText>[0]>) => toolsLine({ byTool, figure: tokens(1, 0), uncounted: 0, mode: 'ready', figures: figures as never }).slice(1, 3).map((l) => l.rest)
+        const rest = (figures: Map<string, Parameters<typeof toolsLine>[0]['figure']>) => toolsLine({ byTool, figure: tokens(1, 0), uncounted: 0, mode: 'ready', figures: figures as never }).slice(1, 3).map((l) => l.rest)
         expect(rest(new Map([['copilot', { kind: 'none' }], ['opencode', { kind: 'none' }]]))).toEqual(['1h 35m · counted when chats end', '20m · no tokens counted'])
         expect(rest(new Map([['copilot', { kind: 'counting' }], ['opencode', { kind: 'uncounted' }]]))).toEqual(['1h 35m · calculating…', '20m · not counted'])
         expect(rest(new Map())).toEqual(['1h 35m', '20m'])
@@ -488,7 +480,6 @@ describe('public/dash-tokens.js (#693)', () => {
       it('puts a tool with tokens and no agent time on the tools line with its tokens only', () => {
         const figures = toolFigures({ mode: 'ready', timeline: week, byProject })
         const { figure, uncounted } = totalFigure({ mode: 'ready', timeline: week, byProject })
-        expect(sumText(figure)).toBe(' of agent time · 12M tokens')
         expect(toolsLine({ byTool, figure: figures.get('claude-code')!, uncounted, mode: 'ready', figures })).toEqual([
           { name: 'Claude Code', rest: '2h · 126 tokens · 1 chat not counted', tool: 'claude-code', time: '2h' },
           { name: 'Copilot', rest: '190k tokens', tool: 'copilot', time: '' },

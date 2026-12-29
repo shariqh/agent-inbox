@@ -85,8 +85,6 @@ export function figureFor(input: FigureInput): Figure
 /** `include`: which projects without time the figures may count (the card's lens); every project when left out. */
 export function toolFigures(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined; include?: (project: string) => boolean }): Map<Tool, Figure>
 export function totalFigure(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined; include?: (project: string) => boolean }): { figure: Figure | null; uncounted: number }
-/** `mac` (#787, All): the Mac whose tokens the figure counts, named before them */
-export function sumText(figure: Figure | null | undefined, opts?: { mac?: string | null }): string
 /** One tools-line entry: `tool` is its key and `time` its duration words, empty when the tool has no time. */
 export interface ToolLine { name: string; rest: string; joiner?: string; tool: string; time: string }
 export function toolsLine(input: { byTool: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; uncounted: number; mode: Mode | string; figures?: Map<Tool | string, Figure> }): ToolLine[]

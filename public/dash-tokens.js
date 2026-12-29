@@ -468,19 +468,6 @@ export function tokenSeries({ mode, timeline, byProject, include, chartBucketMs 
 
 const tokenTotal = (figure) => formatTokens(figure.in + figure.out)
 
-// `mac` (#787, All): the Mac whose tokens the figure counts, named before them
-export function sumText(figure, { mac = null } = {}) {
-  const head = ' of agent time'
-  const on = mac ? ` · ${mac}:` : ' ·'
-  switch (figure?.kind) {
-    case 'tokens': return `${head}${on} ${tokenTotal(figure)} tokens`
-    case 'counting': return `${head}${on} calculating…`
-    case 'uncounted': return `${head}${on} not counted`
-    case 'none': return `${head}${on} no tokens counted`
-    default: return head
-  }
-}
-
 const tokenWords = (figure) => {
   switch (figure?.kind) {
     case 'tokens': return `${tokenTotal(figure)} tokens`

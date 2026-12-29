@@ -9,6 +9,7 @@ import type Database from 'better-sqlite3'
 import { getBoard, insertItem, recordActivityCall, setActivityPlace, touchActivity, upsertActivity, upsertBoard } from '../../src/store.js'
 import { advanceClock, badgeCount, bootApp, click, freshDb, pollTick, rows, settle, showInbox, tabCount, useDomTest } from './harness.js'
 import { closeProject } from '../../src/store.js'
+import { installAgentsHome } from '../../public/agents-home.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -481,5 +482,25 @@ describe('Open desk on a card (#617 PR 4b)', () => {
     click(deskButton('session:p'))
     await settle()
     expect(card('session:p')!.querySelector('.desk-open-note')?.textContent).toBe('That session runs on a different machine.')
+  })
+})
+
+describe("the lanes' cards for the live picture (release 5, R5)", () => {
+  it('gives back the last paint\'s cards, the lens\'s, in the order the lanes were given them', () => {
+    const home = installAgentsHome({ openSession: () => {} })
+    document.body.append(home.element())
+    expect(home.cards()).toEqual([])
+    const nowMs = Date.parse('2026-12-28T12:00:00.000Z')
+    const at = (ms: number) => new Date(nowMs - ms).toISOString()
+    home.paint({
+      activity: [
+        { session: 'pear', project: 'orchard', stream: 'main', agent: 'claude-code', doing: 'Picking pears', idle: false, started_at: at(600_000), updated_at: at(60_000), last_call_at: at(60_000) },
+        { session: 'kale', project: 'garden', stream: 'main', agent: 'copilot', doing: 'open', idle: true, started_at: at(7_200_000), updated_at: at(3_600_000) },
+      ] as never,
+      nowMs,
+    })
+    expect(home.cards().map((card) => card.session)).toEqual(['pear', 'kale'])
+    home.paint({ activity: [], nowMs })
+    expect(home.cards()).toEqual([])
   })
 })

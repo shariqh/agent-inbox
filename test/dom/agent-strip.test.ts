@@ -224,7 +224,13 @@ describe('the strip (release 5)', () => {
   it('fits again when the slot is resized, never on a timer (T6)', async () => {
     let resized: (() => void) | null = null
     const observed: Element[] = []
-    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { resized = cb } observe(el: Element) { observed.push(el) } disconnect() {} unobserve() {} })
+    // the strip's own observer: Agents' timeline keeps one too (release 5), so the callback is the one watching the slot
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private cb: () => void) {}
+      observe(el: Element) { observed.push(el); if (el.id === 'agentSlot') resized = this.cb }
+      disconnect() {}
+      unobserve() {}
+    })
     widths()
     db = freshDb()
     for (const [s, p] of [['g1', 'garden'], ['k1', 'kitchen'], ['o1', 'orchard'], ['c1', 'cellar']]) work(db, s!, p!, `Working in ${p}`)

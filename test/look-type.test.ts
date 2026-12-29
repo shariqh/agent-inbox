@@ -87,10 +87,10 @@ describe('the activity figure (S37)', () => {
     expect(rule(flat, '.dashboard-activity-total .fig-unit')).toBe('')
     expect(css).not.toContain('.dashboard-activity-total')
   })
-  it('writes the figure through figureHtml', () => {
+  it('draws the figure through agent-figures.js (release 5)', () => {
     const app = readRepo('public/app.js')
-    expect(app).toMatch(/\nfunction figureHtml\(text\) \{/)
-    expect(app).not.toContain("setText(panel.querySelector('.dashboard-activity-total strong')")
+    expect(app).not.toMatch(/\nfunction figureHtml\(/)
+    expect(readRepo('public/agent-figures.js')).toContain("'fig-unit'")
   })
 })
 

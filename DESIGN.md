@@ -235,10 +235,13 @@ Home is one page. The first viewport contains, top to bottom:
 - **Just landed**: recent outcomes.
 
 **Agents** is its own place: a head with the page's name, a lead such as "3 working, 2 quiet on
-This Mac" and a Period control (24 hours, 7 days, 30 days), then Working and Quiet, the same
-lanes Home shows, then **Today**, the activity ribbon of local agent-claim history, with
-explicit empty and error states, last on the page. Everything on Agents follows the project and
-agent lens.
+This Mac" and a Period control (24 hours, 7 days, 30 days),
+then the last 30 minutes as a timeline (one lane per session, its claims as pills with quiet
+tails, a pink rail for each open ask, and marks for hand-overs, answers and messages),
+three tiles (Agent time, Tokens and Sessions now) with charts over the Period, and agent time by project and by tool,
+then Working and Quiet, the same lanes Home shows, then **Today**, the activity ribbon of local
+agent-claim history, with explicit empty and error states, last on the page. Everything on
+Agents follows the project and agent lens.
 
 The filters (All, Decisions, To do, Updates), Sort, Handoffs and Review queue rest out of
 sight behind **Filter**; an active filter or a sort other than the saved default keeps them
@@ -318,9 +321,11 @@ rail marks Agents. Its head row holds a back button that names the page it retur
 project and branch, and at the right Copy attach command and "…", which holds the session's
 other actions. The heading is the session's task, on one line. Below, two columns: the asks,
 the message box and the transcript on the left; the plan, a short facts list, outcomes and
-links on the right; one column at 1180px and narrower. The back button and Esc return to the
-page it was opened from, scrolled where it was, with focus on what opened it. The page reads
-every session, whatever the lens.
+links on the right; one column at 1180px and narrower.
+Under the facts, the session's last 30 minutes: its lane, a waiting line while it asks you, and a log
+of its claims, asks, answers, hand-overs and messages, newest first, which Tab reaches. The back
+button and Esc return to the page it was opened from, scrolled where it was, with focus on what
+opened it. The page reads every session, whatever the lens.
 
 Every summary is a working entry point into an existing view. Home's lane data never
 enters the attention predicate, badge count, or alert system.

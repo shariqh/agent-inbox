@@ -218,8 +218,10 @@ describe('Archive all, Chats and tokens in All', () => {
     // release 5 (A4, A9): the card and its usage read are on Agents
     await showAgents()
     expect(document.querySelector('#find [data-find-chip="chats"]')!.textContent).toBe('Chats')
-    expect(document.querySelector('.dash-ribbon-sum')!.textContent).toBe(' of agent time · This Mac: calculating…')
-    expect(document.querySelector('.dash-ribbon-tools')!.textContent).toContain('studio: update to add its figures')
+    // release 5 (A5, F7): the Tokens tile carries the sum, and the by-tool legend the studio line
+    const tokens = document.querySelector<HTMLElement>('#agentsStats .stat[data-figure="tokens"]')!
+    expect([tokens.querySelector('.stat-word')?.textContent, tokens.querySelector('.stat-sub')!.textContent]).toEqual(['calculating…', 'This Mac only'])
+    expect(document.querySelector('#agentsUsage .at-legend li[data-tool="mac"]')!.textContent).toBe('studio: update to add its figures')
   })
 
   it('keeps the plain words outside All', async () => {
@@ -227,7 +229,8 @@ describe('Archive all, Chats and tokens in All', () => {
     const studio = freshDb()
     await bootAll(laptop, studio, { mode: 'this' })
     expect(document.querySelector('#find [data-find-chip="chats"]')!.textContent).toBe('Chats')
-    expect(document.querySelector('.dash-ribbon-sum')!.textContent).not.toContain('This Mac')
+    // release 5 (A5, F7): only All's Tokens tile says This Mac only
+    expect(document.querySelector('#agentsStats .stat[data-figure="tokens"] .stat-sub')!.textContent).not.toBe('This Mac only')
   })
 })
 

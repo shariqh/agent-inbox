@@ -820,6 +820,14 @@ describe('the home view (release 6)', () => {
     expect(buildTimeline(input('agents')).lanes.some((lane) => 'tall' in lane)).toBe(false)
   })
 
+  it('keeps a lane tall while its card holds an answered plan row, which has no answer mark (H3)', () => {
+    const plain = cardOf('s3')
+    const rowCard = { ...cardOf('s4'), answered: [{ kind: 'row', row: { id: 'r1' } }] }
+    const withRow = { ...(input('home') as object), cards: [cards[0], plain, rowCard], items: [] } as never
+    const lanes = buildTimeline(withRow).lanes.filter((lane) => lane.key.startsWith('session:'))
+    expect(Object.fromEntries(lanes.map((lane) => [lane.session, lane.tall]))).toEqual({ s1: true, s3: false, s4: true })
+  })
+
   it('describes Home in the words of Agents', () => {
     expect(describeTimeline(buildTimeline(input('home')))).toBe('Last 30 minutes: 3 working, 1 waiting on you, 0 quiet.')
   })

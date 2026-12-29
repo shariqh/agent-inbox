@@ -476,8 +476,10 @@ export function buildTimeline(input) {
   if (view === 'home') {
     // H3: 6 px taller while the session has an open (a rail), answered (an answer mark) or held ask, so nothing jumps on an answer
     const held = items.filter((item) => item?.onHold === true)
+    // a plan row has no answer mark: its card's answered entry (not picked up yet) keeps the lane tall instead
+    const rowAnswered = new Set(cards.filter((card) => (card.answered ?? []).some((entry) => entry?.kind === 'row')).map((card) => card.id))
     for (const lane of ordered) {
-      lane.tall = lane.rails.length > 0 || lane.marks.some((mark) => mark.mark === 'answer') || held.some((item) => lane.sessions.includes(item.session))
+      lane.tall = lane.rails.length > 0 || lane.marks.some((mark) => mark.mark === 'answer') || rowAnswered.has(lane.key) || held.some((item) => lane.sessions.includes(item.session))
       lane.wait = null
     }
   }

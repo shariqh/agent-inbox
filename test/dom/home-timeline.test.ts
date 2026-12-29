@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { agentTimeSeries } from '../../public/dash-tokens.js'
-import { endActivity, insertItem, listActivitySpans, recordActivityCall, touchActivity, upsertActivity } from '../../src/store.js'
+import { endActivity, insertItem, listActivitySpans, recordActivityCall, touchActivity, upsertActivity, upsertBoard } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import { scratchDir } from '../scratch.js'
 import { freshDb as allDb, session } from '../all-fixtures.js'
@@ -344,6 +344,33 @@ describe('the stage under the ask (H2, U9, L4)', () => {
     await settle()
     await pollTick()
     expect(garden()?.dataset.tall).toBe('true')
+  })
+
+  it('keeps a lane tall when its plan-row ask is answered, so the lanes under it do not move up (H3)', async () => {
+    setViewport(1440)
+    tall(400)
+    const d = open()
+    claim(d, 'g1', T0 - 16 * MIN, 'Weeding the beds')
+    call(d, 'g1', T0 - 2 * MIN)
+    claim(d, 'k1', T0 - 12 * MIN, 'Sorting the spice rack', { project: 'kitchen' })
+    call(d, 'k1', T0 - MIN)
+    advanceClock()
+    upsertBoard(d, { ...G, session: 'g1', title: 'Plan for the beds', rows: [{ label: 'Pick the soil', status: 'blocked', note: 'Pick one.', next_step: 'Pick the soil.', action_owner: 'approval', impact: 'Unblocks the beds.', options: [{ label: 'Loam' }, { label: 'Clay' }] }] })
+    vi.setSystemTime(T0)
+    await bootApp(d)
+    const lane = (key: string) => section().querySelector<HTMLElement>(`.tl-row[data-lane="${key}"]`)
+    expect(lane('session:g1')?.dataset.state).toBe('waiting')
+    expect(lane('session:g1')?.dataset.tall).toBe('true')
+    expect(lane('session:k1')?.dataset.tall).toBeUndefined()
+    click(document.querySelector('#needsYouList .nrow-card .opt-pill'))
+    await settle()
+    // the rail left with the ask, and a row has no answer mark: the card's answered entry is what keeps the 6 px
+    expect(lane('session:g1')?.dataset.state).toBe('working')
+    expect(lane('session:g1')?.querySelector('.tl-rail')).toBeNull()
+    expect(lane('session:g1')?.dataset.tall).toBe('true')
+    await pollTick()
+    expect(lane('session:g1')?.dataset.tall).toBe('true')
+    expect(lane('session:k1')?.dataset.tall).toBeUndefined()
   })
 
   it('counts the undo line whatever --undo-room reads, and its gap is the CSS’s', () => {

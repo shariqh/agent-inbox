@@ -104,6 +104,9 @@ const QUEUE_AS_DESIGNED = [
 // steps 20 and 21 (decline-hover, send-hover, rec-hover, keys-shown) find nothing either. In home at 1440x900 it
 // finds the queue as designed (QUEUE_AS_DESIGNED); at 1000x700 the queue is the one compact line
 const HOME_QUEUE = inStates(['home'], ...QUEUE_AS_DESIGNED)
+// the queue's figure as designed, its first two lines: a case whose queue lines' titles all fit finds only these, in each
+// state it measures over Home's queue head at 1440x900
+const QUEUE_FIGURE = QUEUE_AS_DESIGNED.slice(0, 2)
 const HOME: Record<string, string[]> = { 'dark-1440x900': HOME_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_QUEUE, 'light-1000x700': [] }
 // look-home-ask: twenty asks, four shapes in front in turn (queue, long, step, task), an answer focused by Tab with the context editor in (answer), Details open by Space (details), Priority measured alone (priority, 1440x900 only), a footer line's ask in front (fold) and More open as a menu (more); at 1440x900 the three states measured over the queue (queue, fold, more) find the queue as designed (QUEUE_AS_DESIGNED), and nothing else is found
 const HOME_ASK_QUEUE = inStates(['queue', 'fold', 'more'], ...QUEUE_AS_DESIGNED)
@@ -178,10 +181,13 @@ const STRIP_QUIET_ROWS = inStates(['strip'],
   `clip ${QUIET_ROW} > span.qt-caption > span.sc-doing.was`,
   `clip ${QUIET_ROW} > span.qt-caption > span.sc-place`,
   `clip ${QUIET_ROW} > span.qt-since > span.sc-when`)
+// Home's strip state, with kitchen's and attic's asks waiting, measures the queue's head at 1440x900 too, and finds its
+// figure as designed (QUEUE_FIGURE)
+const STRIP_QUEUE = [...STRIP_QUIET_ROWS, ...inStates(['strip'], ...QUEUE_FIGURE)]
 const STRIP_TODAY: Record<string, string[]> = {
-  'dark-1440x900': STRIP_QUIET_ROWS,
+  'dark-1440x900': STRIP_QUEUE,
   'dark-1000x700': STRIP_QUIET_ROWS,
-  'light-1440x900': STRIP_QUIET_ROWS,
+  'light-1440x900': STRIP_QUEUE,
   'light-1000x700': STRIP_QUIET_ROWS,
 }
 const STRIP_GUEST: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
@@ -194,9 +200,15 @@ const EMPTY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // release 2's frame: look-rail-few (three marks: the tip, the chip, every project again), look-rail-many (fifteen marks,
 // the rail scrolled, the last mark chosen and, since release 4, the archived projects in the launcher) and look-keys
-// (each G key, F and ?) find nothing. A finding the frame causes is fixed in the frame, never listed here
-const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
-const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// (each G key, F and ?) find nothing of the frame's. A finding the frame causes is fixed in the frame, never listed here.
+// Since release 6 Home draws its queue beside the ask in front at 1440x900, so a state measured over the whole page
+// while an ask waits there finds the queue's figure as designed (QUEUE_FIGURE): look-rail-few's filtered (garden, which
+// holds the ask) and every, in every view, and look-rail-many's rail (cellar's ask); its last mark's project holds no
+// ask, so its queue head is hidden
+const RAIL_FEW_QUEUE = inStates(['filtered', 'every'], ...QUEUE_FIGURE)
+const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': RAIL_FEW_QUEUE, 'dark-1000x700': [], 'light-1440x900': RAIL_FEW_QUEUE, 'light-1000x700': [] }
+const RAIL_MANY_QUEUE = inStates(['rail'], ...QUEUE_FIGURE)
+const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': RAIL_MANY_QUEUE, 'dark-1000x700': [], 'light-1440x900': RAIL_MANY_QUEUE, 'light-1000x700': [] }
 const KEYS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // release 4: look-launcher (the launcher empty, with the second tile chosen, with results, over the archived projects
 // and asking before it leaves New session, each measured alone) finds nothing. A finding the launcher causes is fixed
@@ -1364,7 +1376,7 @@ describe('TODAY', () => {
     expect(readmeCounts(README)).toEqual(Object.fromEntries(CASES.map((name) => [name, lines(name)])))
   })
 
-  it('every TODAY list is empty but look-strip\'s and look-timeline\'s, which hold the cuts of Home\'s Quiet rows in the owner\'s views, and Home\'s queue as designed at 1440x900', () => {
+  it('every TODAY list is empty but look-strip\'s and look-timeline\'s, which hold the cuts of Home\'s Quiet rows in the owner\'s views, and Home\'s queue as designed at 1440x900, whole or its figure alone', () => {
     const owners = expandCase(LOADED['look-strip']!).filter((x) => x.view !== 'guest').map((x) => x.id)
     expect(owners).toHaveLength(8)
     const quiet = (state: string) => [
@@ -1376,21 +1388,29 @@ describe('TODAY', () => {
     const timeline = expandCase(LOADED['look-timeline']!).filter((x) => x.view !== 'guest')
     expect(timeline).toHaveLength(8)
     // Home's queue at 1440x900 as the design draws it: home-today and the guest's look-dialogs in home, look-home-ask
-    // in the three states measured over the queue
-    const queue = (states: string[]) => states.flatMap((state) => [
+    // in the three states measured over the queue; the queue's figure alone (its first two lines) in look-rail-few's
+    // filtered and every, look-rail-many's rail and the owner's look-strip in strip, whose queue lines' titles fit
+    const figure = (states: string[]) => states.flatMap((state) => [
       `${state}: clip div#needsYouList.rows > div.queue > div.queue-head > h2#needsYouTitle.queue-figure`,
       `${state}: clip div.queue > div.queue-head > h2#needsYouTitle.queue-figure > b.queue-count`,
+    ])
+    const queue = (states: string[]) => states.flatMap((state) => [
+      ...figure([state]),
       `${state}: clip div.nrow.nrow-item > div.nrow-l1 > div.nrow-primary > span.nrow-title`,
     ])
     const wide = (name: string, views?: string[]) => expandCase(LOADED[name]!).filter((x) => x.width === 1440 && (!views || views.includes(x.view)))
     expect(wide('home-today')).toHaveLength(6)
     expect(wide('look-home-ask')).toHaveLength(6)
     expect(wide('look-dialogs', ['guest'])).toHaveLength(2)
+    expect(wide('look-rail-few')).toHaveLength(6)
+    expect(wide('look-rail-many')).toHaveLength(4)
     expect(Object.fromEntries(Object.entries(TODAY).filter(([, list]) => list.length > 0))).toEqual({
       ...Object.fromEntries(wide('home-today').map((x) => [x.id, queue(['home'])])),
       ...Object.fromEntries(wide('look-home-ask').map((x) => [x.id, queue(['queue', 'fold', 'more'])])),
       ...Object.fromEntries(wide('look-dialogs', ['guest']).map((x) => [x.id, queue(['home'])])),
-      ...Object.fromEntries(owners.map((id) => [id, quiet('strip')])),
+      ...Object.fromEntries(wide('look-rail-few').map((x) => [x.id, figure(['filtered', 'every'])])),
+      ...Object.fromEntries(wide('look-rail-many').map((x) => [x.id, figure(['rail'])])),
+      ...Object.fromEntries(owners.map((id) => [id, id.endsWith('1440x900') ? [...quiet('strip'), ...figure(['strip'])] : quiet('strip')])),
       ...Object.fromEntries(timeline.map((x) => [x.id, x.view === 'other-mac' && x.width === 1440
         ? quiet('agents').filter((line) => !line.endsWith('span.sc-place'))
         : quiet('agents')])),

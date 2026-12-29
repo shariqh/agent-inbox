@@ -589,9 +589,12 @@ has no fill the tool can measure, so a person checks it in the pictures.
 - **Contrast, the session page**, in `session`, light theme, in the owner's views: the message box's
   send button, disabled while the box is empty, 3.54 to 1. A kept dim (disabled control), listed in
   `KEPT_DIMS`, as in `look-agents`. A guest's page has no message box.
+- **Clipping, Home's queue as designed**: in `strip` at 1440x900, in the owner's views, the page is
+  measured with kitchen's and attic's asks waiting, so it finds the queue's figure as designed (see
+  home-today and look-rail-few): two lines. A guest has no ask, so no queue head.
 - **Contrast, clipping and overlaps**: nothing else, in every view.
 
-Lines in `TODAY`: 24.
+Lines in `TODAY`: 32.
 
 ### look-cards
 
@@ -799,9 +802,13 @@ Its one exception, with its reason in the case file, is an `overlap` one: the ar
 (`.rail-close`) sits inside the selected mark's row at its top right and shows only while that mark
 is hovered or focused, by design (R15).
 
-- **Contrast, clipping and overlaps**: nothing, in every view and state.
+- **Clipping, Home's queue as designed**: in `filtered` and `every` at 1440x900, in every view, the
+  page is measured with garden's ask waiting, so it finds the queue's figure as designed (see
+  home-today), its first two lines: `clip` on `h2#needsYouTitle.queue-figure` and on its
+  `b.queue-count`. The queue lines' titles fit, so the third line is not found.
+- **Contrast, clipping and overlaps**: nothing else, in every view and state.
 
-Lines in `TODAY`: 0.
+Lines in `TODAY`: 24.
 
 ### look-rail-many
 
@@ -822,9 +829,12 @@ Archived trigger and sees the launcher open on "Archived projects (1)", attic's 
 the launcher measured alone). It lists the archive
 cross as an overlap exception, as look-rail-few does.
 
-- **Contrast, clipping and overlaps**: nothing, in either view.
+- **Clipping, Home's queue as designed**: in `rail` at 1440x900, in either view, the page is measured
+  with cellar's ask waiting, so it finds the queue's figure as designed (see home-today and
+  look-rail-few): two lines. In `last` the chosen project holds no ask, so Home draws no queue head.
+- **Contrast, clipping and overlaps**: nothing else, in either view.
 
-Lines in `TODAY`: 0.
+Lines in `TODAY`: 8.
 
 ### look-keys
 

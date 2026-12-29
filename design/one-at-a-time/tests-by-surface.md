@@ -126,7 +126,15 @@ DOM tests (`test/dom`):
 - `test/dom/history-ledger.test.ts`: `.tab[data-tab=`
 - `test/dom/home-ask.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/home-keeps-place.test.ts`: `.tab[data-tab=`, `#tabs`
+- `test/dom/home-keys-actions.test.ts`: `showInbox(`
+- `test/dom/home-keys-approval.test.ts`: `showInbox(`
+- `test/dom/home-keys-move.test.ts`: `showInbox(`
+- `test/dom/home-keys-panels.test.ts`: `showInbox(`
+- `test/dom/home-keys-settings.test.ts`: `showInbox(`
+- `test/dom/home-keys-shift-space.test.ts`: `showInbox(`
+- `test/dom/home-keys-space.test.ts`: `showInbox(`
 - `test/dom/home-launcher-dismiss.test.ts`: `showInbox(`
+- `test/dom/home-launcher-row.test.ts`: `showInbox(`
 - `test/dom/home-x-key.test.ts`: `showInbox(`
 - `test/dom/hub-mode.test.ts`: `.tab[data-tab=`
 - `test/dom/hub-strip-keys.test.ts`: `showInbox(`
@@ -199,7 +207,8 @@ DOM tests (`test/dom`):
 - `test/dom/structured-text.test.ts`: `.tab[data-tab=`
 - `test/dom/tablet-projects.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/text-selection.test.ts`: `.tab[data-tab=`, `tabCount(`, `showInbox(`
-- `test/dom/toggle-row.test.ts`: `#pauseHint`, `showInbox(`
+- `test/dom/toggle-row-2.test.ts`: `showInbox(`
+- `test/dom/toggle-row.test.ts`: `#pauseHint`
 - `test/dom/updates.test.ts`: `tabCount(`
 - `test/dom/ux-ask-keys.test.ts`: `showInbox(`
 - `test/dom/ux-ask.test.ts`: `showInbox(`
@@ -212,6 +221,8 @@ DOM tests (`test/dom`):
 - `test/dom/ux-find-followups-waiting-3.test.ts`: `.tab[data-tab=`
 - `test/dom/ux-find-keys.test.ts`: `.tab[data-tab=`
 - `test/dom/ux-find.test.ts`: `.tab[data-tab=`, `#tabs`, `.floating-search`, `#projectChip`, `tabCount(`
+- `test/dom/ux-home-2.test.ts`: `.tab[data-tab=`
+- `test/dom/ux-home-keys.test.ts`: `showInbox(`
 - `test/dom/ux-home.test.ts`: `.tab[data-tab=`, `#tabs`, `tabCount(`, `showInbox(`
 - `test/dom/ux-plans-followups.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/ux-plans.test.ts`: `.tab[data-tab=`, `showInbox(`
@@ -257,7 +268,8 @@ DOM tests (`test/dom`):
 - `test/dom/all-joins.test.ts`: `data-card-id`
 - `test/dom/all-offline.test.ts`: `#needsYouList`, `.nrow-card`, `data-card-id`, `.queue-list`, `row(`
 - `test/dom/all-reads.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`, `.nrow-title`, `rowTitles(`
-- `test/dom/all-strip.test.ts`: `.nrow-card`, `rows(`
+- `test/dom/all-strip-2.test.ts`: `rows(`
+- `test/dom/all-strip.test.ts`: `.nrow-card`
 - `test/dom/all-writes.test.ts`: `row(`
 - `test/dom/annotation-pickup.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
 - `test/dom/archived-plans-deeplink.test.ts`: `data-card-id`
@@ -290,6 +302,14 @@ DOM tests (`test/dom`):
 - `test/dom/harness.test.ts`: `row(`, `rowTitles(`, `frontId(`
 - `test/dom/home-ask.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.calm-panel`, `.queue-list`, `.ask-title`, `.queue-footer`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/home-keeps-place.test.ts`: `#needsYouList`, `.nrow`, `rows(`, `row(`, `queueLines(`
+- `test/dom/home-keys-actions.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`, `frontId(`, `queueLines(`
+- `test/dom/home-keys-approval.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`, `row(`, `frontId(`
+- `test/dom/home-keys-guest.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `frontId(`
+- `test/dom/home-keys-move.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `frontId(`, `queueLines(`
+- `test/dom/home-keys-panels.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `frontId(`
+- `test/dom/home-keys-shift-space.test.ts`: `frontId(`
+- `test/dom/home-keys-space.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
+- `test/dom/home-launcher-row.test.ts`: `#needsYouList`, `.nrow`
 - `test/dom/hub-strip-keys.test.ts`: `row(`
 - `test/dom/idle-frame.test.ts`: `#needsYouList`, `.nrow-card`, `row(`, `rowTitles(`
 - `test/dom/idle-panes.test.ts`: `data-card-id`
@@ -299,7 +319,7 @@ DOM tests (`test/dom`):
 - `test/dom/issue-attention.test.ts`: `#needsYouList`, `rows(`
 - `test/dom/issue-relations.test.ts`: `.nrow-card`, `data-card-id`, `row(`, `frontId(`
 - `test/dom/item-annotation-feedback.test.ts`: `data-card-id`
-- `test/dom/keyboard-first.test.ts`: `.nrow`, `.nrow-card`, `row(`, `frontId(`
+- `test/dom/keyboard-first.test.ts`: `.nrow`, `.nrow-card`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/later-dimming.test.ts`: `#needsYouList`, `.nrow-card`, `row(`
 - `test/dom/later-section.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-footer`, `rows(`, `row(`
 - `test/dom/launch-ask-refusal.test.ts`: `row(`
@@ -315,8 +335,8 @@ DOM tests (`test/dom`):
 - `test/dom/note-editor.test.ts`: `#needsYouList`, `.nrow-card`, `row(`
 - `test/dom/open-card-keeps-scroll.test.ts`: `.nrow-card`, `row(`
 - `test/dom/option-details.test.ts`: `row(`
-- `test/dom/page-scroll.test.ts`: `row(`
-- `test/dom/phone-keyboard.test.ts`: `.nrow-card`, `row(`
+- `test/dom/page-scroll.test.ts`: `row(`, `frontId(`
+- `test/dom/phone-keyboard.test.ts`: `.nrow-title`, `row(`, `frontId(`
 - `test/dom/pin-for-later.test.ts`: `#needsYouList`, `.nrow-card`, `rows(`, `row(`
 - `test/dom/plan-dependencies.test.ts`: `data-card-id`
 - `test/dom/plan-grouping.test.ts`: `data-card-id`, `row(`
@@ -329,7 +349,7 @@ DOM tests (`test/dom`):
 - `test/dom/press-reason-state.test.ts`: `.nrow-card`, `row(`
 - `test/dom/press-rows.test.ts`: `.nrow-card`, `row(`
 - `test/dom/press-typed-draft.test.ts`: `.nrow-card`, `row(`
-- `test/dom/queue-actions.test.ts`: `#needsYouList`, `.nrow-card`, `row(`
+- `test/dom/queue-actions.test.ts`: `#needsYouList`, `.nrow-card`, `.nrow-title`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/queue-deeplink-lenses.test.ts`: `row(`, `rowTitles(`
 - `test/dom/queue-deeplink-selection.test.ts`: `.nrow-card`, `.queue-footer`, `row(`, `frontId(`
 - `test/dom/queue-draft-multiple-revisions.test.ts`: `#needsYouList`, `data-card-id`
@@ -337,7 +357,7 @@ DOM tests (`test/dom`):
 - `test/dom/queue-draft-revision.test.ts`: `#needsYouList`, `row(`
 - `test/dom/queue-existence.test.ts`: `.nrow-card`, `row(`
 - `test/dom/queue-hidden-target.test.ts`: `row(`
-- `test/dom/queue-roving.test.ts`: `#needsYouList`, `.nrow`, `.nrow-title`, `row(`
+- `test/dom/queue-roving.test.ts`: `#needsYouList`, `.nrow`, `.nrow-title`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/recovery-mission-visibility.test.ts`: `#needsYouList`
 - `test/dom/recovery-plans-visibility.test.ts`: `row(`
 - `test/dom/recovery-triage-visibility.test.ts`: `row(`
@@ -349,6 +369,7 @@ DOM tests (`test/dom`):
 - `test/dom/row-dismiss.test.ts`: `#needsYouList`, `row(`, `rowTitles(`
 - `test/dom/row-handled.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
 - `test/dom/search-index.test.ts`: `.nrow-title`, `row(`, `rowTitles(`
+- `test/dom/search-shortcut-2.test.ts`: `rows(`, `row(`, `frontId(`
 - `test/dom/search-shortcut.test.ts`: `.nrow-card`, `data-card-id`, `rows(`, `row(`
 - `test/dom/session-decay.test.ts`: `rows(`
 - `test/dom/session-messages.test.ts`: `#needsYouList`, `.nrow-card`, `.nrow-title`, `rows(`
@@ -362,12 +383,14 @@ DOM tests (`test/dom`):
 - `test/dom/tablet-projects.test.ts`: `rows(`, `rowTitles(`
 - `test/dom/text-selection.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.ask-title`, `row(`
 - `test/dom/theme.test.ts`: `row(`
+- `test/dom/toggle-row-2.test.ts`: `.nrow-title`, `row(`, `frontId(`
 - `test/dom/toggle-row.test.ts`: `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`, `rowTitles(`
 - `test/dom/updates.test.ts`: `rowTitles(`
-- `test/dom/ux-ask-keys.test.ts`: `.nrow-card`, `row(`
+- `test/dom/ux-ask-keys.test.ts`: `.nrow-card`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/ux-ask.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `row(`
 - `test/dom/ux-find.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-footer`
-- `test/dom/ux-home-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `row(`
+- `test/dom/ux-home-2.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `row(`, `frontId(`, `queueLines(`
+- `test/dom/ux-home-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `frontId(`, `queueLines(`
 - `test/dom/ux-home-panel-keys.test.ts`: `#needsYouList`, `.nrow`, `row(`
 - `test/dom/ux-home.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-figure`, `.queue-footer`, `rows(`, `row(`
 - `test/dom/ux-plans-followups.test.ts`: `data-card-id`
@@ -428,6 +451,8 @@ DOM tests (`test/dom`):
 - `test/dom/guest-controls.test.ts`: `.opt-pill`, `.reply-input`, `data-press-control`
 - `test/dom/guest-hub.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/home-ask.test.ts`: `.opt-pill`, `.opt-detail`, `.reply-input`, `.reply-row`, `data-press-control`
+- `test/dom/home-keys-actions.test.ts`: `data-press-control`
+- `test/dom/home-keys-space.test.ts`: `.opt-pill`
 - `test/dom/idle-frame.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`
 - `test/dom/inspector-scroll.test.ts`: `.opt-pill`
 - `test/dom/issue-31.test.ts`: `answerInput(`
@@ -597,6 +622,7 @@ DOM tests (`test/dom`):
 - `test/dom/dashboard.test.ts`: `.sc-doing`, `.dash-ribbon-bar`, `#agentsStats .stat`, `data-session-card`, `#agents`, `#agentsRange`, `.strip-quiet`, `showAgents(`
 - `test/dom/driven-sessions.test.ts`: `.sc-doing`, `.dash-focus-close`, `#dashFocus`, `data-session-card`, `.sp-back`, `#dashFocusMore`
 - `test/dom/guest-controls.test.ts`: `#dashFocus`, `showAgents(`
+- `test/dom/home-ask.test.ts`: `data-session-card`
 - `test/dom/home-keeps-place.test.ts`: `data-session-card`
 - `test/dom/idle-frame.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `#agents`, `.strip-quiet`, `showAgents(`
 - `test/dom/launcher-actions.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
@@ -769,6 +795,7 @@ DOM tests (`test/dom`):
 - `test/dom/harness-strict.test.ts`: `data-tab="find"`, `searchFor(`, `findFor(`
 - `test/dom/history-ledger.test.ts`: `data-tab="find"`, `.find-row`, `findFor(`, `findRowFor(`
 - `test/dom/home-launcher-dismiss.test.ts`: `#searchResults`, `searchFor(`
+- `test/dom/home-launcher-row.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/hub-mode.test.ts`: `#find`, `data-tab="find"`, `data-find-chip`
 - `test/dom/idle-frame.test.ts`: `data-tab="find"`
 - `test/dom/idle-panes.test.ts`: `#find`, `searchFor(`
@@ -801,7 +828,8 @@ DOM tests (`test/dom`):
 - `test/dom/ux-find-followups-waiting-3.test.ts`: `data-tab="find"`, `.find-row`
 - `test/dom/ux-find-keys.test.ts`: `data-tab="find"`, `.find-row`
 - `test/dom/ux-find.test.ts`: `#launcher`, `#find`, `data-tab="find"`, `.find-row`, `data-find-chip`, `findFor(`
-- `test/dom/ux-home.test.ts`: `#searchResults`, `searchFor(`, `openOnFind(`
+- `test/dom/ux-home-2.test.ts`: `#searchResults`, `searchFor(`
+- `test/dom/ux-home.test.ts`: `openOnFind(`
 - `test/dom/ux-plans.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/viewer-restart.test.ts`: `data-tab="find"`
 

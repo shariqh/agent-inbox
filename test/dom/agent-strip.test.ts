@@ -47,6 +47,8 @@ describe('the strip (release 5)', () => {
     expect(text('#sessionsIndicator .si-k')).toBe('0')
     expect(text('#sessionsIndicator .si-v')).toBe('working')
     expect(text('#agentSlot .strip-quiet')).toBe('0 quiet')
+    // shown at 0, not only written: the count keeps its slot (T7)
+    expect(document.querySelector<HTMLElement>('#agentSlot .strip-quiet')!.hidden).toBe(false)
     expect(document.getElementById('sessionsIndicator')!.getAttribute('aria-label')).toBe('0 working, show Agents')
     expect(document.getElementById('sessionsIndicator')!.hasAttribute('title')).toBe(false)
     expect(keys()).toEqual([])

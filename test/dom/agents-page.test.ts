@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, recordActivityCall, upsertActivity } from '../../src/store.js'
-import { advanceClock, bootApp, click, freshDb, settle, showAgents, showInbox, useDomTest } from './harness.js'
+import { advanceClock, bootApp, click, freshDb, pollTick, settle, showAgents, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -104,5 +104,21 @@ describe('the Period control (A6)', () => {
     expect(document.querySelector('#agents .dash-ribbon-title')!.textContent).toBe('Today')
     expect(document.querySelector('[data-session-card][tabindex="0"]')).toBe(stop)
     expect(document.querySelector('select.dashboard-range')).toBeNull()
+  })
+})
+
+describe('what moved to Agents (A9)', () => {
+  it('pulses a working card once on a new call while Agents is shown', async () => {
+    db = freshDb()
+    work(db, 'g1', 'garden', 'Weeding the beds')
+    work(db, 'k1', 'kitchen', 'Sorting the spice rack')
+    await bootApp(db)
+    await showAgents()
+    expect(document.getElementById('dashboard')!.hidden).toBe(true)
+    recordActivityCall(db, 'k1')
+    advanceClock()
+    await pollTick()
+    const card = document.querySelector<HTMLElement>('#agents [data-session-card="session:k1"]')!
+    expect(card.classList.contains('pulse')).toBe(true)
   })
 })

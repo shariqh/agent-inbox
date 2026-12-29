@@ -42,12 +42,11 @@ describe('Needs-you row accessibility', () => {
     first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     await settle()
 
+    // release 6 (L9): the arrow brings the next ask forward, focus on its title inside its line
     const second = row(secondId)!
-    expect(document.activeElement).toBe(second)
-    expect(second.getAttribute('aria-current')).toBe('true')
-
-    second.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    await settle()
     expect(frontId()).toBe(secondId)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(second.contains(document.activeElement)).toBe(true)
+    expect(second.getAttribute('aria-current')).toBe('true')
   })
 })

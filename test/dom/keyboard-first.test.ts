@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { advanceBoardRow, closeProject, getBoard, getItem, insertItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, click, freshDb, pollTick, row, settle, showInbox, type, useDomTest, frontId } from './harness.js'
+  advanceClock, answerInput, bootApp, click, freshDb, pollTick, queueLines, row, settle, showInbox, type, useDomTest, frontId } from './harness.js'
 import { agent, fakeMesh } from './agent-cards-fake.js'
 
 useDomTest()
@@ -95,10 +95,14 @@ describe('keyboard-first workspace', () => {
     await bootApp(d)
     press('g')
     press('i')
-    expect(document.activeElement).toBe(row(id))
+    // release 6 (W74): G I brings the first queue ask forward, focus on its title
+    expect(frontId()).toBe(queueLines()[0]!.dataset.cardId)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    // Enter on the title changes nothing (K1)
     press('Enter')
     await settle()
     expect(frontId()).toBe(id)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
     press('r')
     expect(document.activeElement).toBe(answerInput(id))
   })

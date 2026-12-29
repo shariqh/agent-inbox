@@ -64,19 +64,6 @@ describe('the strip in All', () => {
     expect(connect.show.mock.calls.map(([to]) => to)).toEqual(['all', HUB, null])
   })
 
-  it('leaves the page live in All', async () => {
-    const { laptop, studio } = seed()
-    await bootAll(laptop, studio)
-    await settle()
-    expect(strip()).not.toBeNull()
-    expect(document.querySelector('[inert]:not(#askMeasure)')).toBeNull()
-    const event = new KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true })
-    document.dispatchEvent(event)
-    await settle()
-    expect(event.defaultPrevented).toBe(true)
-    expect(rows()).toContain(document.activeElement)
-  })
-
   it('has no title text', async () => {
     const { laptop, studio } = seed()
     await bootAll(laptop, studio)

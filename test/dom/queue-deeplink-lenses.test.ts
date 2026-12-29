@@ -81,6 +81,8 @@ describe('Needs-you deep-link lens reconciliation', () => {
     expect(rowTitles()).toContain('Explicit target')
     expect(row(target)?.dataset.open).toBe('1')
     expect(row(target)?.classList.contains('selected')).toBe(true)
-    expect(document.activeElement).toBe(row(target))
+    // release 6 (L9): a link brings its ask forward, focus on its title inside its line
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(row(target)!.contains(document.activeElement)).toBe(true)
   })
 })

@@ -119,7 +119,9 @@ describe('the ask in front leaves: the next one takes its place (wide)', () => {
     const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     resolveItem(db, ids[2]!)
     await pollTick()
-    expect(document.activeElement).toBe(row(ids[3]!))
+    // release 6 (L9, W54): focus goes to the new ask's title, inside its line
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(row(ids[3]!)!.contains(document.activeElement)).toBe(true)
     expect(focus.mock.calls.length).toBeGreaterThan(0)
     for (const call of focus.mock.calls) expect(call[0]).toEqual({ preventScroll: true })
     focus.mockClear()
@@ -218,54 +220,6 @@ describe('the window stays put', () => {
     expect(win.page.y).toBe(600)
   })
 
-  it('puts the scroll back when keyboard focus is on a row and no ask is open (narrow)', async () => {
-    setViewport('narrow')
-    db = freshDb()
-    const ids = asks(db, 5)
-    const win = windowModel(1430)
-    await bootApp(db)
-    expect(openIds()).toEqual([])
-    // the row toggle opens and closes the inline card; the row stays selected, and focus rests on it
-    click(row(ids[2]!))
-    await settle()
-    click(row(ids[2]!))
-    await settle()
-    expect(openIds()).toEqual([])
-    row(ids[2]!)!.focus()
-    // the close itself took the focused card out (the model moved the window): the person scrolls back
-    win.page.y = 1430
-    await changedPollTick(db)
-    expect(document.activeElement).toBe(row(ids[2]!))
-    expect(selectedIds()).toEqual([ids[2]])
-    expect(win.page.y).toBe(1430)
-    expect(win.scrollTo).toHaveBeenCalledWith(0, 1430)
-    win.scrollTo.mockClear()
-    ;(document.activeElement as HTMLElement).blur()
-    await changedPollTick(db)
-    expect(win.scrollTo).not.toHaveBeenCalled()
-  })
-  it('puts the scroll back when a row held focus in a window in the background, and moves no focus', async () => {
-    setViewport('narrow')
-    db = freshDb()
-    const ids = asks(db, 5)
-    const win = windowModel(1430)
-    await bootApp(db)
-    click(row(ids[2]!))
-    await settle()
-    click(row(ids[2]!))
-    await settle()
-    expect(openIds()).toEqual([])
-    row(ids[2]!)!.focus()
-    win.page.y = 1430
-    win.scrollTo.mockClear()
-    // the person went to another window: the page keeps its focused row but no longer has the window's focus
-    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
-    await changedPollTick(db)
-    expect(win.page.y).toBe(1430)
-    expect(win.scrollTo).toHaveBeenCalledWith(0, 1430)
-    expect(selectedIds()).toEqual([ids[2]])
-    expect(document.activeElement, 'focus is not put back in a window in the background').toBe(document.body)
-  })
   it('leaves the scroll to Plans when the ask Home kept open leaves while Plans shows', async () => {
     db = freshDb()
     const ids = asks(db, 5)
@@ -320,7 +274,7 @@ describe('the window stays put', () => {
 })
 
 describe('narrow: the open row leaves', () => {
-  it('selects the row that followed it, opens no card by itself, and keeps the scroll', async () => {
+  it('brings forward the row that followed it, as on a wide window (L9), and keeps the scroll', async () => {
     setViewport('narrow')
     db = freshDb()
     const ids = asks(db, 5)
@@ -332,9 +286,10 @@ describe('narrow: the open row leaves', () => {
     sendIn(ids[2]!).focus()
     resolveItem(db, ids[2]!)
     await pollTick()
-    expect(openIds()).toEqual([])
+    expect(openIds()).toEqual([ids[3]])
     expect(selectedIds()).toEqual([ids[3]])
-    expect(document.activeElement).toBe(row(ids[3]!))
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(row(ids[3]!)!.contains(document.activeElement)).toBe(true)
     expect(win.page.y).toBe(1430)
   })
 

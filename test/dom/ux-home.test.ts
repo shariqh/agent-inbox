@@ -293,39 +293,6 @@ describe('one Home (step 1)', () => {
     expect([list.hidden, lanes.hidden]).toEqual([true, true])
   })
 
-  it('lands a deep link, a search result and G I on Home with the ask open (G I: the first row focused), from Plans too', async () => {
-    db = freshDb()
-    question(db, 'First ask')
-    const second = question(db, 'Second ask about the harbor')
-    const third = question(db, 'Third ask')
-    await bootApp(db)
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    navigateToHash(`#item/${second}`)
-    await settle()
-    expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(openIds()).toEqual([second])
-    expect(row(second)?.querySelector('.nrow-card')).not.toBeNull()
-
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    await searchFor('Third ask')
-    click(document.querySelector(`#searchResults [role="option"][data-search-target="${third}"]`))
-    await settle()
-    expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(openIds()).toEqual([third])
-
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    ;(document.activeElement as HTMLElement | null)?.blur()
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true, cancelable: true }))
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true, cancelable: true }))
-    await settle()
-    expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(document.activeElement).toBe(rows()[0])
-  })
 })
 
 describe('the ask in front (step 4)', () => {
@@ -365,19 +332,20 @@ describe('the ask in front (step 4)', () => {
     expect(openIds()).toEqual([])
   })
 
-  it('opens nothing by itself on a narrow window, and never sets the class', async () => {
+  // release 6 (L9): one ask is in front at every width while any waits
+  it('brings the first waiting ask forward on a narrow window too, and sets the class', async () => {
     setViewport('narrow')
     db = freshDb()
     const id = question(db, 'Narrow ask')
     await bootApp(db)
-    expect(openIds()).toEqual([])
-    expect(front()).toBe(false)
+    expect(openIds()).toEqual([id])
+    expect(front()).toBe(true)
     await changedPollTick(db)
-    expect(openIds()).toEqual([])
+    expect(openIds()).toEqual([id])
     click(row(id))
     await settle()
     expect(openIds()).toEqual([id])
-    expect(front(), 'the inline card is not the ask in front').toBe(false)
+    expect(front()).toBe(true)
     setViewport('wide')
   })
 
@@ -461,7 +429,8 @@ describe('the ask in front (step 4)', () => {
 
   // release 5 (S9): a session is a page in Agents; the split, its placement and the panel-ask swap are gone
 
-  it('closes an ask that came forward by itself when the window turns narrow, and keeps one the person opened', async () => {
+  // release 6 (L9): a narrow window keeps the ask in front, whoever brought it forward
+  it('keeps the ask in front when the window turns narrow, whether it came forward by itself or the person brought it', async () => {
     db = freshDb()
     const first = question(db, 'First ask')
     const second = question(db, 'Second ask')
@@ -469,7 +438,7 @@ describe('the ask in front (step 4)', () => {
     expect(openIds()).toEqual([first])
     setViewport('narrow')
     await settle()
-    expect(openIds(), 'nobody asked for an inline card or a phone sheet').toEqual([])
+    expect(openIds()).toEqual([first])
     setViewport('wide')
     await settle()
     click(row(second))
@@ -477,7 +446,7 @@ describe('the ask in front (step 4)', () => {
     expect(openIds()).toEqual([second])
     setViewport('narrow')
     await settle()
-    expect(openIds(), 'the person opened this one').toEqual([second])
+    expect(openIds()).toEqual([second])
     setViewport('wide')
   })
 

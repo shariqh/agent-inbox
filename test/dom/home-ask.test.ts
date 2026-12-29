@@ -3,10 +3,10 @@
 // footer lines, Priority, More, Enter in Home's reply field, row 1's height.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem, listBoards, pinItem, replyItem, upsertBoard } from '../../src/store.js'
+import { insertItem, listBoards, pinItem, replyItem, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, click, freshDb, frontId, pollTick, queueLines, row, settle, setViewport,
-  showInbox, type, useDomTest,
+  advanceClock, bootApp, buttonLabelled, click, freshDb, frontId, navigateToHash, pollTick, queueLines, row, settle,
+  setViewport, showInbox, type, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -526,5 +526,97 @@ describe('the inspector’s width is retired (L15)', () => {
     await home(db)
     expect(localStorage.getItem('agent-inbox-inspector-width')).toBeNull()
     expect(document.documentElement.style.getPropertyValue('--inspector-width')).toBe('')
+  })
+})
+
+describe('the ask in front stays (L9, L10)', () => {
+  it('keeps the ask on a click on its card’s text at 1000 px', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path', { detail: 'The old path floods in spring.' })
+    ask(db, 'Water the garden today?')
+    await home(db, 1000)
+    const front = frontId()
+    click(card()!.querySelector('.ask-title'))
+    click(card()!.querySelector('.nrow-card-scroll'))
+    await settle()
+    expect(frontId()).toBe(front)
+    expect(document.body.classList.contains('ask-front')).toBe(true)
+  })
+
+  it('brings a line’s ask forward on a click, with the fade and focus on its title', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?')
+    await home(db)
+    const second = queueLines()[1]!
+    click(second.querySelector('.nrow-title'))
+    await settle()
+    expect(frontId()).toBe(second.dataset.cardId)
+    expect(card()!.classList.contains('enter')).toBe(true)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+  })
+
+  it('brings the first ask forward when a fold whose ask is in front closes, moving no focus', async () => {
+    db = freshDb()
+    const answered = ask(db, 'Paint the gate green?')
+    replyItem(db, answered, 'Yes')
+    ask(db, 'Pick the orchard path')
+    await home(db)
+    // a render replaces the fold element, so it is found afresh each time
+    const fold = () => document.querySelector<HTMLDetailsElement>('#needsYouList details[data-deferred-fold="with-agent"]')!
+    click(fold().querySelector('summary')); await settle()
+    click(fold().querySelector(`.nrow[data-card-id="${answered}"] .nrow-title`)); await settle()
+    expect(frontId()).toBe(answered)
+    // a press on a summary focuses it, as a browser does
+    fold().querySelector<HTMLElement>('summary')!.focus()
+    const before = document.activeElement
+    click(fold().querySelector('summary')); await settle()
+    expect(frontId()).toBe(queueLines()[0]!.dataset.cardId)
+    expect(document.activeElement).toBe(before)
+  })
+
+  it('leaves the queue alone under the pointer through a poll, applies the person’s own handling at once, and draws it on leave (L10)', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?'); ask(db, 'Sweep the kitchen floor?')
+    await home(db)
+    const [first, second, third] = queueLines().map((line) => line.dataset.cardId!)
+    queueLines()[1]!.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true }))
+    ask(db, 'Mend the kitchen shelf?')
+    resolveItem(db, third!)
+    await pollTick(); await settle()
+    // an arrival and a departure made elsewhere both wait while the pointer is over the queue
+    expect(queueLines().map((line) => line.dataset.cardId)).toEqual([first, second, third])
+    click(card()!.querySelector('.ask-more > summary')); await settle()
+    click(buttonLabelled('Dismiss', card()!.querySelector('.ask-more')!)); await settle()
+    expect(frontId()).toBe(second) // the person's own handling applies at once
+    document.getElementById('needsYouList')!.dispatchEvent(new window.PointerEvent('pointerleave'))
+    await settle()
+    expect(queueLines().map((line) => line.dataset.cardId)).not.toContain(third)
+    expect(queueLines().map((line) => line.querySelector('.nrow-title')!.textContent)).toContain('Mend the kitchen shelf?')
+  })
+
+  it('brings an ask forward from a link to it, focus on its title (focusItem, L9)', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?')
+    await home(db)
+    const second = queueLines()[1]!.dataset.cardId!
+    navigateToHash(`#item/${second}`)
+    await settle()
+    expect(frontId()).toBe(second)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+  })
+
+  it('takes a new ask in front on calm Home only once the lanes are not in use (L10)', async () => {
+    db = freshDb()
+    upsertActivity(db, { session: 's1', project: 'garden', stream: '', agent: 'claude-code', doing: 'Weeding the beds', host: 'claude-code' } as never)
+    await home(db)
+    expect(frontId()).toBeNull()
+    document.querySelector<HTMLElement>('#dashboard [data-session-card]')!.focus()
+    ask(db, 'Pick the orchard path')
+    await pollTick(); await settle()
+    expect(frontId()).toBeNull()
+    ;(document.activeElement as HTMLElement).blur()
+    await pollTick(); await settle()
+    expect(frontId()).toBe(queueLines()[0]!.dataset.cardId)
+    expect(document.body.classList.contains('ask-front')).toBe(true)
   })
 })

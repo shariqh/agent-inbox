@@ -168,17 +168,23 @@ describe('app.js wiring — deck-open keyboard options target the deck entry, no
     }
   })
 
-  // The Now strip's own "Triage →" button is gone (Task 6); 't' → keyAction's
-  // `openDeck` intent is the deck's only remaining door, so runIntent's
-  // 'openDeck' case is what must actually open it. shell.test.ts's surviving
-  // `expect(js).toContain('openTriage()')` is too loose to catch this wiring
-  // going missing on its own — it's already satisfied by `function openTriage()
-  // {`'s own definition line, without runIntent ever calling it.
-  it("runIntent's 'openDeck' case calls openTriage()", () => {
-    const start = js.indexOf('function runIntent')
-    const body = js.slice(start, js.indexOf('function initKeys'))
-    const openDeckCase = body.slice(body.indexOf("case 'openDeck'"))
-    expect(openDeckCase, "no case 'openDeck' found in runIntent").toContain('openTriage()')
+  it('T brings the first queue ask forward on Home and never opens the deck (K4)', () => {
+    const body = js.slice(js.indexOf('function runIntent'), js.indexOf('function initKeys'))
+    const first = body.slice(body.indexOf("case 'first'"), body.indexOf('case', body.indexOf("case 'first'") + 5))
+    expect(first).toContain('queueIds()[0]')
+    expect(body).not.toContain("case 'openDeck'")
+    expect(body).not.toContain("case 'expand'")
+    expect(body).not.toContain("case 'collapse'")
+  })
+
+  it('leaves E and X inert on a launch ask and on a plan row, and Home-only keys off Home (K6, K8)', () => {
+    const keys = js.slice(js.indexOf('function homeKeyInert'), js.indexOf('function initKeys'))
+    expect(keys).toContain('isLaunchAskItem')
+    expect(keys).toContain("kind === 'row'")
+    expect(keys).toContain('guestHub()')
+    const init = js.slice(js.indexOf('function initKeys'))
+    expect(init.indexOf('HOME_ONLY_INTENTS.has(')).toBeGreaterThan(-1)
+    expect(init.indexOf('homeKeyInert(')).toBeLessThan(init.indexOf('e.preventDefault()', init.indexOf('keyAction(')))
   })
 })
 

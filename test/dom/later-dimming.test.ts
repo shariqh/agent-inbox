@@ -48,13 +48,16 @@ describe('dimming folded rows, never the open card (#247)', () => {
     else advanceClock(73 * 60 * 60_000)
     await bootApp(db)
     await showInbox()
-    const container = document.querySelector<HTMLDetailsElement>(`#needsYouList ${selector}`)!
-    container.open = true
-    container.dispatchEvent(new Event('toggle'))
+    const fold = document.querySelector<HTMLDetailsElement>(`#needsYouList ${selector}`)!
+    fold.open = true
+    fold.dispatchEvent(new Event('toggle'))
     click(row(id))
     await settle()
 
+    // release 6 (L9): a line's ask comes forward through a render, which draws the fold anew
+    const container = document.querySelector<HTMLDetailsElement>(`#needsYouList ${selector}`)!
     expect(row(id)?.closest('details')).toBe(container)
+    expect(container.open).toBe(true)
     expect(getComputedStyle(container).opacity, 'no opacity, so no stacking context, on the fold').toBe('1')
     expect(effectiveOpacity(row(id)?.querySelector('.nrow-card'))).toBe(1)
     expect(effectiveOpacity(row(id)?.querySelector('.nrow-l1'))).toBeCloseTo(dim)

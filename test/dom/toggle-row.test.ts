@@ -83,79 +83,8 @@ describe('Needs-you row selection is idempotent and single-open', () => {
     expect(answerInput(id)).toBe(input)
     expect(answerInput(id)?.value).toBe('unfinished answer')
     expect(card.scrollTop).toBe(180)
-    expect(document.activeElement).toBe(input)
-  })
-
-  it('reselects an already-open row without remounting it after roving selection moved away', async () => {
-    const d = open()
-    const first = insertItem(d, { ...AGENT, kind: 'question', title: 'first' })
-    advanceClock()
-    const second = insertItem(d, { ...AGENT, kind: 'question', title: 'second' })
-    await bootApp(d)
-    await showInbox()
-
-    click(row(first))
-    await settle()
-    const card = row(first)!.querySelector('.nrow-card')
-    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', bubbles: true }))
-    await settle()
-    expect(row(first)?.classList.contains('selected')).toBe(false)
-    expect(document.activeElement).not.toBe(row(first))
-
-    const down = new window.MouseEvent('mousedown', {
-      button: 0,
-      bubbles: true,
-      cancelable: true,
-    })
-    row(first)!.dispatchEvent(down)
-    expect(down.defaultPrevented).toBe(false)
-    click(row(first))
-    await settle()
-
-    expect(row(first)?.classList.contains('selected')).toBe(true)
-    expect(row(first)?.querySelector('.nrow-card')).toBe(card)
-    expect(document.activeElement).toBe(row(first))
-
-    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'e', bubbles: true }))
-    await settle()
-    expect(listItems(d).find((item) => item.id === first)?.status).toBe('resolved')
-    expect(listItems(d).find((item) => item.id === second)?.status).toBe('open')
-  })
-
-  it('keeps the real multiline editor mounted and focused when its open row is reselected', async () => {
-    setViewport('wide')
-    const d = open()
-    const first = insertItem(d, { ...AGENT, kind: 'question', title: 'first' })
-    advanceClock()
-    insertItem(d, { ...AGENT, kind: 'question', title: 'second' })
-    await bootApp(d)
-    await showInbox()
-
-    click(row(first))
-    await settle()
-    const card = row(first)!.querySelector('.nrow-card')!
-    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', bubbles: true }))
-    await settle()
-    expect(row(first)?.classList.contains('selected')).toBe(false)
-
-    const editor = answerInput(first)!
-    editor.focus()
-    type(editor, 'line one\nline two')
-    const down = new window.MouseEvent('mousedown', {
-      button: 0,
-      bubbles: true,
-      cancelable: true,
-    })
-    row(first)!.dispatchEvent(down)
-    expect(down.defaultPrevented).toBe(true)
-    click(row(first))
-    await settle()
-
-    expect(document.activeElement).toBe(editor)
-    expect(editor.value).toBe('line one\nline two')
-    expect(row(first)?.classList.contains('selected')).toBe(true)
-    expect(row(first)?.querySelector('.nrow-card')).toBe(card)
-    expect(answerInput(first)).toBe(editor)
+    // release 6 (L9): a press on the front ask's own line moves focus to its title
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
   })
 
   it('keeps the exact desktop card mounted when Enter reactivates the selected row', async () => {
@@ -184,7 +113,8 @@ describe('Needs-you row selection is idempotent and single-open', () => {
 
     expect(row(id)?.dataset['open']).toBe('1')
     expect(row(id)?.querySelector('.nrow-card')).toBe(card)
-    expect(document.activeElement).toBe(row(id))
+    // release 6 (L9, K1): the ask stays in front, focus on its title
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
   })
 
   it('keeps the compact multiline editor open when its interactive surface is used', async () => {
@@ -214,54 +144,8 @@ describe('Needs-you row selection is idempotent and single-open', () => {
     expect(document.activeElement).toBe(editor)
   })
 
-  it('collapses the compact inline card on repeated pointer activation', async () => {
-    setViewport('narrow')
-    const d = open()
-    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'compact pointer' })
-    await bootApp(d)
-    await showInbox()
-
-    click(row(id))
-    await settle()
-    expect(row(id)?.dataset['open']).toBe('1')
-
-    click(row(id))
-    await settle()
-
-    expect(row(id)?.hasAttribute('data-open')).toBe(false)
-    expect(row(id)?.querySelector('.nrow-card')).toBeNull()
-    expect(document.activeElement).toBe(row(id))
-  })
-
-  it('collapses the compact inline card when Enter reactivates its row', async () => {
-    setViewport('narrow')
-    const d = open()
-    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'compact keyboard' })
-    await bootApp(d)
-    await showInbox()
-
-    row(id)!.focus()
-    row(id)!.dispatchEvent(new window.KeyboardEvent('keydown', {
-      key: 'Enter',
-      bubbles: true,
-      cancelable: true,
-    }))
-    await settle()
-    row(id)!.focus()
-
-    row(id)!.dispatchEvent(new window.KeyboardEvent('keydown', {
-      key: 'Enter',
-      bubbles: true,
-      cancelable: true,
-    }))
-    await settle()
-
-    expect(row(id)?.hasAttribute('data-open')).toBe(false)
-    expect(row(id)?.querySelector('.nrow-card')).toBeNull()
-    expect(document.activeElement).toBe(row(id))
-  })
-
-  it('uses the current responsive mode when an open row crosses the breakpoint', async () => {
+  // release 6 (L9): nothing closes the ask in front at any width, so a press on its line keeps it as it is
+  it('keeps the ask in front, and its card, when an open row crosses the breakpoint', async () => {
     setViewport('wide')
     const d = open()
     const id = insertItem(d, { ...AGENT, kind: 'question', title: 'responsive activation' })
@@ -273,12 +157,12 @@ describe('Needs-you row selection is idempotent and single-open', () => {
     await settle()
     expect(row(id)?.dataset['open']).toBe('1')
 
+    const card = row(id)?.querySelector('.nrow-card')
     click(row(id))
     await settle()
-    expect(row(id)?.hasAttribute('data-open')).toBe(false)
+    expect(row(id)?.dataset['open']).toBe('1')
+    expect(row(id)?.querySelector('.nrow-card')).toBe(card)
 
-    click(row(id))
-    await settle()
     setViewport('wide')
     await settle()
     const desktopCard = row(id)?.querySelector('.nrow-card')

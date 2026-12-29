@@ -23,7 +23,7 @@ import {
 import {
   agentCounts, handledUndoRefusal, laterBreakdown, needsYouEntries, relMs, repliedEntries, rowModel,
   rowPickup, runsAnswerWatcher, staleFoldLabel, streamCounts, undoRefusal, urgencyChip,
-  ASK_SORT_OPTIONS, askTimeModel, shortAge, sortLaterEntries, sortNeedsYouByAsk,
+  ASK_SORT_OPTIONS, askTimeModel, nextFront, shortAge, sortLaterEntries, sortNeedsYouByAsk,
 } from '/rowview.js'
 import { cardSections, optionOrder, actionPresentation, firstSentence } from '/card.js'
 import { KEYBOARD_COMMANDS, keyAction, rovingIndex, deckEntryAt } from '/keys.js'
@@ -730,28 +730,48 @@ function setOpenRow(id, { resume = true } = {}) {
     contextEditorFor = null // each ask opens at rest (answerEl)
   }
   openRowId = id
-  // only the frame that brought an ask to the front marks it so (bringAskToFront)
-  frontAutoId = null
-  if (id !== null) {
-    // UX pass, slice 2: a row opened by any path is the ask in front again
-    frontClosed = false
-  }
   syncAskFront()
   if (resume) resumeRender()
   else showPauseHint()
 }
 
-// ── the ask in front (UX pass, slice 2) ─────────────────────────────────────
-// The person closed the open card on a wide window (its ✕ or Esc): no waiting
-// ask comes to the front by itself until they open a row again, Home is
-// entered from another tab, or a paint finds nothing waiting.
-let frontClosed = false
-// The row that came to the front by itself and has not been clicked since: the
-// person's first click or Enter on it opens it as theirs, focus into its card.
-let frontAutoId = null
+/** The card of the ask in front, or null when nothing is in front. */
+function frontCard() {
+  // Settings covers Home without changing activeTab (showPanel('setup') hides main > .panel), so the keys must not reach the card
+  if (!openRowId || settingsOpen()) return null
+  const card = needsYouRowEl(openRowId)?.querySelector(':scope > .nrow-card') ?? null
+  return card && !card.closest('[hidden]') ? card : null
+}
+
+/**
+ * A person's change of the ask in front (L9): J, K, T, a line, a footer line or focusItem. The new card fades in
+ * (L17, the `.enter` class, instant under reduced motion by style.css's reduced-motion rule) and focus goes to its
+ * title. Never sets homeAskStale: row 1 keeps its height (L2). False when `id` has no line on Home.
+ */
+function showFront(id, { focus = true, enter = true } = {}) {
+  if (!id || activeTab !== 'dashboard' || !needsYouRowEl(id)) return false
+  const moved = id !== openRowId
+  selectedId = id
+  setOpenRow(id)
+  if (moved) forceRender()
+  markSelectedRow(id)
+  const card = frontCard()
+  if (moved && enter && card) {
+    card.classList.add('enter')
+    card.addEventListener('animationend', () => card.classList.remove('enter'), { once: true })
+  }
+  if (focus) document.getElementById('askTitle')?.focus({ preventScroll: true })
+  return true
+}
+
+// ── the ask in front (UX pass, slice 2; release 6, L9) ──────────────────────
+// One ask is always in front while any waits: nothing closes it (no ✕, no Esc).
 // Home's list as this frame found it, before renderNeedsYou rebuilt it: the operable rows' ids in
 // order and the ask that was open. Only the frame that captured it reads it (render resets it).
 let framePlace = null
+// The ask in front that the person set aside (deferAsk), which left the front before the frame that
+// draws its leaving: that frame brings the ask in its place forward, as when it leaves the queue in front.
+let frontLeftId = null
 // The model and entry each list row was drawn from, so a frame can draw the
 // card of the ask it brings to the front (bringAskToFront).
 const rowBuilds = new WeakMap()
@@ -762,63 +782,64 @@ let frontWaitsOnLanes = false
 const lanesHoldFocus = () => Boolean(activeFocusElement()?.closest?.('#dashboard, #agents'))
 const lanesUnderPointer = () => Boolean(document.querySelector('#needsYou:hover, #dashboard:hover, #agents:hover'))
 const lanesInUse = () => lanesHoldFocus() || (pollPaint && editablePanesPainted && lanesUnderPointer())
+// L10: a poll leaves the queue's lines alone while the pointer is over them, and they are drawn on leave
+let queuePointer = false
+let queueListStale = false
+function initQueuePointer() {
+  const list = document.getElementById('needsYouList')
+  if (!list) return
+  list.addEventListener('pointerover', (e) => {
+    queuePointer = !!e.target?.closest?.('.queue-list')
+    if (!queuePointer && queueListStale) { queueListStale = false; forceRender() }
+  })
+  list.addEventListener('pointerleave', () => {
+    queuePointer = false
+    if (queueListStale) { queueListStale = false; forceRender() }
+  })
+}
 
-// body.ask-front: exactly while the window is wide, Home is showing and a row is
-// open and drawn in the list (not in a closed fold). The CSS keeps the list and
-// the lanes clear of the fixed card only then.
+// body.ask-front: exactly while Home is showing and a row is open and drawn in the
+// list (not in a closed fold), at every width (release 6, L9). The CSS places the
+// card in row 1 under it; the lanes hide on body.home-waits instead (W73).
 function syncAskFront() {
   const row = openRowId ? needsYouRowEl(openRowId) : null
-  const on = layout === 'wide' && activeTab === 'dashboard' && !settingsOpen()
+  const on = activeTab === 'dashboard' && !settingsOpen()
     && Boolean(row) && !row.closest('[hidden], details:not([open])')
   document.body.classList.toggle('ask-front', on)
 }
 
-// From render(), after the list is painted and reconciled, so never while a
-// frame is held and never from the ambient painter: on a wide window with Home
-// showing and nothing in front (no open row, no session panel, no modal), the
-// first row drawn outside a closed fold that still waits on the person opens,
-// its card drawn in this frame. It moves no focus, scrolls nothing and writes
-// nothing, except that a keyboard user already in the list lands on that row.
-// While the page is in use it waits (lanesInUse: focus rests in the lanes, or the
-// pointer is over the list or the lanes on a later poll's frame): an ask coming
-// forward narrows them under whatever the person is using there. One exception:
-// `steady`, the ask in front left the list in this frame, so the next one
-// takes its place without moving anything beside it: the waiting ask that followed
-// it in `place` (framePlace), else the nearest before it.
-function bringAskToFront({ steady = false, place = null } = {}) {
+// From render(), after the list is painted and reconciled, so never while a frame is held and never from the
+// ambient painter: with Home showing and nothing in front, an ask comes forward, its card drawn in this frame
+// (release 6, L9: one ask is always in front while any waits, at every width). It scrolls nothing, writes nothing
+// and adds no fade (L17 fades only a person's change). `steady`: an ask was in front when this frame began and
+// left, so the one that takes its place in `place` (framePlace) comes forward at once (nextFront). Otherwise the
+// queue's first ask comes forward, except while the page is in use (lanesInUse: focus rests in the lanes, or, on
+// a poll's frame, the pointer is over Home): then it waits for a later frame (L10). Focus moves to the new title
+// only when it was inside the list before the render rebuilt it (W54).
+function bringAskToFront({ steady = false, place = null, frontHadFocus = false } = {}) {
   frontWaitsOnLanes = false
-  if (layout !== 'wide' || activeTab !== 'dashboard' || settingsOpen()) return
-  const waiting = new Set(attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
-    .map(needsEntryId))
-  // the person's close holds until nothing waits anywhere: a lens or a filter that shows no
-  // waiting ask must not bring back, on the way out of it, the ask they closed
-  if (!waiting.size) frontClosed = false
-  const eligible = rowEls().filter((el) => waiting.has(el.dataset.cardId))
-  const first = (steady && place ? rowInPlaceOf(place.openId, place.order, eligible) : null) ?? eligible[0]
-  if (!first) return
-  if (openRowId !== null || focusSession || frontClosed) return
+  if (activeTab !== 'dashboard' || settingsOpen()) return
+  if (openRowId !== null || focusSession) return
+  const ids = queueIds()
+  if (!ids.length) return
   // a native dialog (New session…) carries no aria-modal, so keyboardScope() does not see it
   if (triageDeck || relayOpen || missionBoardId || missionDetailRowId || keyboardScope() !== document
     || document.querySelector('dialog[open]')) return
-  // The page is in use: focus rests in the lanes, or, on a poll's frame after the first, the
-  // pointer is over the list or the lanes (an ask coming forward narrows both under the pointer
-  // before a press). `steady`: an ask was in front when this frame began and left the list, so
-  // the next one takes its place and nothing beside it moves.
-  if (!steady && lanesInUse()) {
+  const left = steady && place?.openId ? nextFront(place.order, place.openId, ids) : null
+  if (!left && lanesInUse()) {
     frontWaitsOnLanes = true
     return
   }
-  const build = rowBuilds.get(first)
+  const id = left ?? ids[0]
+  const first = needsYouRowEl(id)
+  const build = first ? rowBuilds.get(first) : null
   if (!build) return
-  const id = first.dataset.cardId
-  const listFocus = Boolean(activeFocusElement()?.closest?.('#needsYouList .nrow[data-card-id]'))
   selectedId = id
   setOpenRow(id, { resume: false })
-  frontAutoId = id
   first.dataset.open = '1'
   first.appendChild(readingListClock(() => rowCardBodyEl(build.entry, build.m, build.nowMs, { place: build.place, fold: build.fold })))
   markSelectedRow(id)
-  if (listFocus && document.activeElement !== first) first.focus({ preventScroll: true })
+  if (frontHadFocus) document.getElementById('askTitle')?.focus({ preventScroll: true })
   syncAskFront()
 }
 
@@ -2138,10 +2159,9 @@ function focusItem(id, source = null) {
   const queueTarget = needsYouRowEl(id)
   if (queueTarget) {
     revealDetailsAncestors(queueTarget)
-    selectRow(id)
+    // release 6 (L9): a way in to an ask on Home brings it forward, focus on its title
+    showFront(id)
   }
-  if (queueTarget) setOpenRow(id)
-  if (queueTarget) forceRender()
   requestAnimationFrame(() => {
     const el = cardNodeFor(id)
     if (!el) return
@@ -2159,6 +2179,12 @@ function focusItem(id, source = null) {
     revealDetailsAncestors(scrollTarget)
     scrollTarget.scrollIntoView({ behavior: motion.scrollBehavior(), block: 'center' })
     const contextSummary = sourceEl?.closest('.card-context')?.querySelector(':scope > summary')
+    // the ask in front on Home: its title takes focus, keeping its tabindex of -1 (L9)
+    const askTitle = !contextSummary && el.matches('#needsYouList .nrow') && openRowId === id ? document.getElementById('askTitle') : null
+    if (askTitle) {
+      askTitle.focus({ preventScroll: true })
+      return
+    }
     const focusTarget = contextSummary
       ?? (el.matches('details') ? el.querySelector(':scope > summary')
         : el.matches('.find-row') ? el.querySelector(':scope > .find-row-main') : el)
@@ -5460,8 +5486,13 @@ function render() {
   reconcileDraftOwners()
   requestedDraftFocusBookmark = null
   const hadFront = document.body.classList.contains('ask-front')
+  // W54: an automatic change of the ask in front takes focus only from inside the list
+  const frontHadFocus = !!document.activeElement?.closest?.('#needsYouList')
   const restoreQueueView = paintEditableSurfaces(frame)
-  bringAskToFront({ steady: hadFront, place: framePlace })
+  // an ask set aside from the front (deferAsk): once it has left the queue, the one in its place comes forward
+  const left = frontLeftId && openRowId === null && !queueIds().includes(frontLeftId) ? frontLeftId : null
+  if (left || openRowId !== null) frontLeftId = null
+  bringAskToFront({ steady: hadFront || left !== null, place: left && framePlace ? { ...framePlace, openId: left } : framePlace, frontHadFocus })
   pagedFocusId = null
   if (ownsFocus) {
     if (missionFocus && missionBoardId) {
@@ -6193,7 +6224,11 @@ async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {})
   let leftPage = false
   if (res.ok) {
     if (holdsDraft(ask.id)) leftPage = keepDraftInView(entry)
-    else if (openRowId === ask.id) setOpenRow(null, { resume: false })
+    else if (openRowId === ask.id) {
+      // release 6 (L9): on Home the ask in its place comes forward once it has left the queue (render)
+      frontLeftId = ask.id
+      setOpenRow(null, { resume: false })
+    }
     onSaved?.()
   }
   await reloadAndPaint()
@@ -7757,8 +7792,6 @@ function selectTab(id, { paint = true, open = true, keepSession = false } = {}) 
   if (id !== 'dashboard') triageHeld = false
   // W73: off Home nothing waits on Home's page; paintQueueCount sets it again there
   if (id !== 'dashboard') document.body.classList.remove('home-waits')
-  // entering Home from another tab brings the first waiting ask forward again
-  if (id === 'dashboard' && from !== 'dashboard') frontClosed = false
   // Release 6 (L2): entering Home measures row 1 again
   if (id === 'dashboard') homeAskStale = true
   for (const t of document.querySelectorAll('#tabs .tab')) {
@@ -7923,11 +7956,6 @@ function initResponsive() {
   const apply = () => {
     const next = mq.matches ? 'narrow' : 'wide'
     if (next === layout) return
-    // An ask that came to the front by itself and that the person has not touched (no click on
-    // its row, no focus in it, no unsent answer) does not stay open as an inline card or a
-    // phone sheet nobody asked for when the window turns narrow.
-    if (next === 'narrow' && frontAutoId !== null && openRowId === frontAutoId && !holdsDraft(frontAutoId)
-      && !needsYouRowEl(frontAutoId)?.contains(activeFocusElement())) setOpenRow(null, { resume: false })
     layout = next
     syncAskFront()
     if (lastData) forceRender() // the ask in front moves inline or back, so the frame repaints
@@ -9813,8 +9841,7 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const scrollOwnerId = openRowId
   const openQueueRow = openRowId ? needsYouRowEl(openRowId) : null
   const openCard = openQueueRow?.querySelector('.nrow-card') ?? null
-  const openRowViewportTop = openQueueRow ? openQueueRow.getBoundingClientRect().top : reloadRowTop
-  reloadRowTop = null
+  const openRowViewportTop = openQueueRow ? openQueueRow.getBoundingClientRect().top : null
   const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
   // A hidden panel gives its card no layout: it reads 0 and ignores writes, and when Home shows
   // again the card still reads 0. Keep the saved offsets and restore them on the first visible paint.
@@ -9831,6 +9858,13 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   framePlace = { order: rowEls().map((el) => el.dataset.cardId), openId: scrollOwnerId }
   const queue = needsYouQueue()
   const head = needsYouHeader()
+  // L10 (W51): a poll's frame keeps the queue's lines while the pointer is over them; they are drawn on leave
+  const shownList = queue.querySelector(':scope > .queue-list')
+  const keptList = mayKeep && queuePointer && entries.length && shownList?.querySelector(':scope > .nrow[data-card-id]')
+    ? shownList
+    : null
+  if (keptList) queueListStale = true
+  const keptClock = keptList ? listClock : null
   listClock = []
   clockReads = listClock
   // Release 6 (L7): the queue keeps its head (focus inside it survives a render) and rebuilds the rest
@@ -9841,11 +9875,17 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
     renderEmptyState(queue, laterSection ? later.length : 0)
   }
   // Release 6 (L6, L19): every waiting ask is one line of the list; nothing pages
-  const list = document.createElement('div')
-  list.className = 'queue-list'
-  list.setAttribute('role', 'list')
-  list.setAttribute('aria-label', 'Items needing attention')
-  entries.forEach((e, i) => list.appendChild(needsRowEl(rowModel(e, opts), e, nowMs, { place: { pos: i + 1, total: entries.length } })))
+  let list = keptList
+  if (list) {
+    // the kept lines' clock reads stay the list's, so the next frame ages them as before
+    listClock.push(...keptClock)
+  } else {
+    list = document.createElement('div')
+    list.className = 'queue-list'
+    list.setAttribute('role', 'list')
+    list.setAttribute('aria-label', 'Items needing attention')
+    entries.forEach((e, i) => list.appendChild(needsRowEl(rowModel(e, opts), e, nowMs, { place: { pos: i + 1, total: entries.length } })))
+  }
   const footer = document.createElement('div')
   footer.className = 'queue-footer'
   queue.append(list, footer)
@@ -10132,14 +10172,28 @@ function revealDetailsAncestors(target) {
 }
 
 // A fold under the queue renders open while it holds the open card, so the
-// human closing one closes that card too; otherwise the next frame would open
-// the fold again under them. A draft in it is kept, as when any card is closed.
+// human closing one takes that card out of view too; otherwise the next frame would open
+// the fold again under them. A draft in it is kept, as when any card leaves the front.
+// Release 6 (L9, W46): the queue's first ask comes forward in its place, with no fade and
+// no focus move; nothing is in front only when the queue is empty. It is drawn in place,
+// as bringAskToFront draws, so the fold and its summary (where the person's focus is) stay.
 function closeCardIn(fold) {
   const row = openRowId ? needsYouRowEl(openRowId) : null
   if (!row || !fold.contains(row)) return
-  setOpenRow(null, { resume: false })
   row.removeAttribute('data-open')
   row.querySelector('.nrow-card')?.remove()
+  const first = queueLineEls()[0] ?? null
+  const build = first ? rowBuilds.get(first) : null
+  if (!build) {
+    setOpenRow(null, { resume: false })
+    return
+  }
+  const id = first.dataset.cardId
+  selectedId = id
+  setOpenRow(id, { resume: false })
+  first.dataset.open = '1'
+  first.appendChild(readingListClock(() => rowCardBodyEl(build.entry, build.m, build.nowMs, { place: build.place, fold: build.fold })))
+  markSelectedRow(id)
 }
 
 // Asks the human set aside: out of every count, but one click away, each with
@@ -10275,6 +10329,8 @@ function needsRowEl(m, entry, nowMs, { place = null, fold = null } = {}) {
     ev.preventDefault()
   })
   el.addEventListener('click', (ev) => {
+    // W43: a click on the card's own text, controls or scroll body never reaches activateRow
+    if (ev.target instanceof Element && ev.target.closest('.nrow-card')) return
     if (rowInteractiveDescendant(ev.target, el)) return
     activateRow(el, m, entry, nowMs)
   })
@@ -10319,6 +10375,8 @@ function wakeButtonEl(entry, m) {
 
 // Release 6 (L14): More, in the card's foot, holds every way to set the ask aside, answer it in words, note,
 // resolve, dismiss and show it on Agents, in this order. The menu the answer builders made becomes More (W10).
+// K5 (W49): More's items, as its keys move among them
+const MORE_ITEMS = ':scope > .disposition-actions > button, :scope > .disposition-actions > details > summary'
 const MORE_ORDER = ['snooze:Not now · 4h', 'snooze:Tomorrow', 'snooze:Next week', 'pin', 'clarify', 'decline', 'note', 'wait', 'resolve', 'dismiss', 'show']
 const moreKey = (el) => el.matches('[data-note-item]') ? 'note'
   : el.matches('.wait-menu') ? 'wait'
@@ -10373,6 +10431,22 @@ function askMoreEl(card, entry, m) {
     return at < 0 ? MORE_ORDER.length : at
   }
   children.map((el, i) => [el, i]).sort(([a, i], [b, j]) => rank(a) - rank(b) || i - j).forEach(([el]) => list.appendChild(el))
+  // K5: More owns Esc, the arrows, J and K, so initKeys never sees them while focus is inside
+  menu.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation()
+      menu.open = false
+      menu.querySelector(':scope > summary')?.focus()
+      return
+    }
+    const step = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0
+    if (!step || !menu.open) return
+    e.preventDefault(); e.stopPropagation()
+    const items = [...menu.querySelectorAll(MORE_ITEMS)].filter((el) => !el.closest('[hidden]') && getComputedStyle(el).display !== 'none')
+    const at = items.indexOf(document.activeElement)
+    items[Math.min(items.length - 1, Math.max(0, at + step))]?.focus()
+  })
   foot.appendChild(menu)
   return menu
 }
@@ -10521,71 +10595,11 @@ function rowInteractiveDescendant(target, row) {
   return owner !== null && owner !== row
 }
 
-// The fixed desktop inspector is selection, while the compact inline card keeps
-// its accordion toggle. `setOpenRow` remains the only writer of logical state.
+// A line's click or Enter (K1): its ask comes forward, or, already in front, focus goes to its title (L9). Nothing
+// closes the ask in front.
 function activateRow(el, m, entry, nowMs) {
-  if (openRowId === m.id && frontAutoId === m.id && layout === 'wide') {
-    // the ask that came to the front by itself: this click opens it, as on any row
-    frontAutoId = null
-    selectedId = m.id
-    markSelectedRow(m.id)
-    focusOpenCard(m.id)
-    return
-  }
-  if (openRowId === m.id) {
-    if (layout !== 'wide') {
-      collapseRow(m.id)
-      return
-    }
-    if (selectedId !== m.id) {
-      selectedId = m.id
-      markSelectedRow(m.id)
-      const card = el.querySelector('.nrow-card')
-      if (!card?.contains(document.activeElement)) el.focus({ preventScroll: true })
-    }
-    return
-  }
-  selectedId = m.id
-  markSelectedRow(m.id)
-  setOpenRow(m.id, { resume: false })
-  for (const other of document.querySelectorAll('.nrow[data-open="1"]')) {
-    other.removeAttribute('data-open')
-    const card = other.querySelector('.nrow-card')
-    if (card) card.remove()
-  }
-  const liveEl = needsYouRowEl(m.id) ?? el
-  liveEl.dataset.open = '1'
-  liveEl.appendChild(rowCardBodyEl(entry, m, nowMs, { place: rowBuilds.get(liveEl)?.place ?? null, fold: rowBuilds.get(liveEl)?.fold ?? null }))
-  resumeRender()
-  focusOpenCard(m.id)
-}
-
-function focusOpenCard(id) {
-  requestAnimationFrame(() => {
-    const card = needsYouRowEl(id)?.querySelector('.nrow-card')
-    if (card && !card.contains(document.activeElement)) {
-      card.tabIndex = -1
-      card.focus({ preventScroll: true }) // focus moves into the card (spec §13)
-    }
-  })
-}
-
-// Explicit collapse is separate from activation so pointer/Enter re-selection is
-// idempotent while Escape still closes and restores focus to the owning row.
-// `explicit`: the person closed the card (Esc or its ✕), never the narrow row toggle.
-function collapseRow(id, { explicit = false } = {}) {
-  if (openRowId !== id) return
-  // closed by the person on a wide window: nothing comes to the front by itself
-  const closesFront = explicit && layout === 'wide'
-  selectedId = id
-  markSelectedRow(id)
-  setOpenRow(null)
-  const el = needsYouRowEl(id)
-  el?.removeAttribute('data-open')
-  el?.querySelector('.nrow-card')?.remove()
-  if (closesFront) frontClosed = true
-  renderIfIdle()
-  requestAnimationFrame(() => selectRow(id))
+  if (m.id === openRowId) document.getElementById('askTitle')?.focus({ preventScroll: true })
+  else showFront(m.id)
 }
 
 // notes keep a card list, but flat: no project h3, no agent h4 (§15)
@@ -13296,9 +13310,6 @@ let reloadView = (() => {
     return null
   }
 })()
-// where the reopened row sat in the viewport, for the first frame that draws it
-let reloadRowTop = null
-
 function placeReloadView() {
   const view = reloadView
   reloadView = null
@@ -13312,14 +13323,9 @@ function placeReloadView() {
     ...laterEntries(items, lastData.boards, nowMs, closedSet()),
   ].some((entry) => needsEntryId(entry) === view.id)
   if (!waiting) return false
+  // W71: the ask in front comes back by its id only; its offsets, top and open Details are stored but not restored
   selectedId = view.id
   setOpenRow(view.id, { resume: false })
-  for (const key of view.open) openContexts.add(key)
-  openRowScrollTop = view.scroll
-  openRowHeadScrollTop = view.head
-  openRowComposeScrollTop = view.compose
-  openRowCardScrollTop = view.card
-  reloadRowTop = view.top
   noteOutsideChange()
   return true
 }
@@ -14266,6 +14272,8 @@ function markSelectedRow(id) {
 }
 
 function selectRow(id) {
+  // release 6 (L9): on Home a line's selection is the ask in front
+  if (id && activeTab === 'dashboard' && needsYouRowEl(id)) return showFront(id)
   selectedId = id
   markSelectedRow(id)
   if (id) rowEls().find((el) => el.dataset.cardId === id)?.focus({ preventScroll: false })
@@ -14336,6 +14344,14 @@ function keyTargetItem() {
     if (data?.r) return { kind: 'row', board: data.b, row: data.r, options: data.r.options }
     return null
   }
+  if (lanesHoldFocus()) return null
+  // K6: a plan step in front on Home is a target too: 1-4 answer it, S and P act, E and X do nothing (homeKeyInert)
+  const front = activeTab === 'dashboard' && openRowId ? needsYouRowEl(openRowId) : null
+  if (front?.classList.contains('nrow-row')) {
+    const e = rowBuilds.get(front)?.entry
+    const found = e?.board && e?.row ? findEntryData({ boardId: e.board.id, rowId: e.row.id }) : null
+    return found ? { kind: 'row', board: found.b, row: found.r, options: found.r.options ?? [] } : null
+  }
   const id = keyTargetRowEl()?.dataset.cardId
   if (!id || !lastData) return null
   const item = allItems(lastData.g).find((candidate) => candidate.id === id)
@@ -14358,29 +14374,46 @@ function keyTargetRowEl() {
 }
 
 function runIntent(intent) {
-  const ids = rowEls().map((el) => el.dataset.cardId)
   const target = keyTargetItem()
   const it = target?.kind === 'item' ? target.item : null
   switch (intent.type) {
     case 'move': {
-      // the lanes own their keys: J, K and Enter from there never move or open the list's ask
-      if (!ids.length || lanesHoldFocus()) return
-      const at = ids.indexOf(selectedId)
-      const from = at < 0 ? (intent.delta > 0 ? -1 : ids.length) : at
-      selectRow(ids[Math.max(0, Math.min(ids.length - 1, from + intent.delta))])
-      return
+      // the lanes own their keys: J and K from there never move the list's ask
+      if (lanesHoldFocus()) return
+      // release 6 (L9, W44): J and K move the ask in front through the queue and stop at its ends
+      const ids = queueIds()
+      if (!ids.length) break
+      const at = ids.indexOf(openRowId)
+      const next = at < 0 ? (intent.delta > 0 ? ids[0] : ids[ids.length - 1]) : ids[Math.min(ids.length - 1, Math.max(0, at + intent.delta))]
+      if (next === openRowId) document.getElementById('askTitle')?.focus({ preventScroll: true })
+      else showFront(next)
+      break
     }
-    case 'expand': {
-      // A real row click shares pointer activation and focus-into-card behavior.
-      if (!selectedId || lanesHoldFocus()) return
-      rowEls().find((el) => el.dataset.cardId === selectedId)?.click()
-      return
+    case 'first': {
+      // K4: T, like G I, brings the queue's first ask forward (W45: on Home only, initKeys' filter)
+      const id = queueIds()[0]
+      if (id === openRowId) document.getElementById('askTitle')?.focus({ preventScroll: true })
+      else if (id) showFront(id)
+      break
     }
-    case 'collapse': {
-      if (!openRowId) return
-      collapseRow(openRowId, { explicit: true })
-      return
+    case 'snooze': frontCard()?.querySelector('[data-press-control="snooze:Not now · 4h"]')?.click(); break
+    case 'pin': frontCard()?.querySelector('[data-press-control="pin"]')?.click(); break
+    case 'details': frontCard()?.querySelector('.ask-details')?.click(); break
+    case 'note': frontCard()?.querySelector('[data-note-item]')?.click(); break
+    case 'more': {
+      const more = frontCard()?.querySelector('details.ask-more')
+      if (!more) break
+      more.open = true
+      more.querySelector(MORE_ITEMS)?.focus()
+      break
     }
+    case 'closePriority': closePriorityPanel(); document.getElementById('priorityMenu')?.focus(); break
+    case 'closeMore': {
+      const more = frontCard()?.querySelector('details.ask-more[open]')
+      if (more) { more.open = false; more.querySelector(':scope > summary')?.focus() }
+      break
+    }
+    case 'closeDetails': if (document.getElementById('askDetails')?.open) frontCard()?.querySelector('.ask-details')?.click(); break
     case 'exitPeek': {
       if (!projectFilter || !closedSet().has(projectFilter)) return
       projectFilter = null
@@ -14393,13 +14426,16 @@ function runIntent(intent) {
       return
     }
     case 'clearSelection':
+      // the ask in front stays in front (K7)
+      if (frontCard()) return
       selectRow(null)
       return
     case 'option': {
       const entity = target?.kind === 'row' ? target.row : it
       const o = optionOrder(entity?.options)[intent.index]
       if (o && target?.kind === 'row') {
-        document.querySelectorAll('#lightbox .lb-card .row-options .opt-pill')[intent.index]?.click()
+        // K6: the plan step in front answers by its own tile
+        frontCard()?.querySelectorAll('.row-options .opt-pill')[intent.index]?.click()
       } else if (o && it && !othersApproval(people(), it)) {
         // the same press as its pill (#669)
         press(itemPressScope(it), `option:${o.label}`, () => sendOption(it, o.label))
@@ -14431,10 +14467,21 @@ function runIntent(intent) {
     case 'closeDeck':
       closeTriage()
       return
-    case 'openDeck':
-      openTriage() // the Now strip's button is gone (Task 6) — 't' is the deck's door now
-      return
   }
+}
+
+const HOME_ONLY_INTENTS = new Set(['move', 'first', 'snooze', 'pin', 'details', 'more', 'note', 'closePriority', 'closeMore', 'closeDetails'])
+
+/** K8 and K6: a key the ask in front does not take. Checked before preventDefault, so the key stays native. */
+function homeKeyInert(intent) {
+  const t = intent.type
+  if (guestHub() && ['resolve', 'dismiss', 'snooze', 'pin'].includes(t)) return true
+  const target = keyTargetItem()
+  if (lanesHoldFocus() && ['resolve', 'dismiss', 'snooze', 'pin', 'more', 'note', 'option'].includes(t)) return true
+  if (target?.kind === 'item' && othersApproval(people(), target.item) && ['resolve', 'dismiss', 'snooze', 'pin', 'more', 'note', 'option'].includes(t)) return true
+  if (target?.kind === 'item' && isLaunchAskItem(target.item) && (t === 'resolve' || t === 'dismiss')) return true
+  if (target?.kind === 'row' && (t === 'resolve' || t === 'dismiss')) return true
+  return false
 }
 
 function keyboardScope() {
@@ -14442,10 +14489,7 @@ function keyboardScope() {
     .filter((dialog) => !dialog.closest('[hidden], [inert]'))
   const dialog = dialogs.at(-1)
   if (dialog) return dialog
-  if (layout === 'narrow' && openRowId) {
-    const card = needsYouRowEl(openRowId)?.querySelector('.nrow-card')
-    if (card && !card.closest('[hidden]') && getComputedStyle(card).position === 'fixed') return card
-  }
+  // release 6 (L5): no width makes the ask in front a modal scope
   return document
 }
 
@@ -14487,7 +14531,11 @@ function navigateKeyboard(destination) {
   } else if (destination === 'needsYou') {
     // G I: the asks on Home, no longer a tab of their own
     selectTab('dashboard')
-    if (activeTab === 'dashboard') focusKeyboardPanel('needsYou')
+    // W74: G I runs T's body, the first queue ask forward with focus on its title; with nothing waiting, the panel
+    if (activeTab === 'dashboard') {
+      if (queueIds().length) runIntent({ type: 'first' })
+      else focusKeyboardPanel('needsYou')
+    }
   } else if (destination === 'find') {
     openFind({ focus: 'field' })
   } else if (destination === 'findNotes') {
@@ -14526,6 +14574,12 @@ function initKeys() {
       && (e.key === 'Escape'
         || /^[1-4]$/.test(e.key)
         || ['j', 'k', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key))
+    // K3 (W48): Space on a tile of the ask in front opens Details, and never answers by the tile
+    if (e.key === ' ' && !e.shiftKey && !typing && e.target instanceof Element && e.target.closest('#needsYouList .nrow-card .opt-pill')) {
+      e.preventDefault()
+      runIntent({ type: 'details' })
+      return
+    }
     if (!triageOwnsKey && nativeKeyOwner(e)) return
     if (e.key === ',' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
       e.preventDefault()
@@ -14550,11 +14604,7 @@ function initKeys() {
       return
     }
     const activeScope = keyboardScope()
-    if (!triageDeck && activeScope !== document && e.key !== 'Escape') {
-      const currentCardAction = activeScope.matches('.nrow-card')
-        && activeScope.contains(e.target) && ['e', 'x'].includes(e.key)
-      if (!currentCardAction) return
-    }
+    if (!triageDeck && activeScope !== document && e.key !== 'Escape') return
     // The row's own keydown listener (needsRowEl) already handles Enter/Escape
     // when the row itself has focus and calls preventDefault() — don't run the
     // action twice.
@@ -14581,26 +14631,32 @@ function initKeys() {
       escapeSessionPage()
       return
     }
-    // optionCount must come from the SAME target runIntent will answer — the
-    // deck entry while it's open, the list selection otherwise — or a keyboard
+    // C73 (QA-5): Shift+Space is the page's scroll up, never Details
+    if (e.key === ' ' && e.shiftKey) return
+    // optionCount must come from the SAME target runIntent will answer: the
+    // deck entry while it's open, the ask in front otherwise. If not, a keyboard
     // '1'-'4' can validate against one item and answer another (see
     // keyTargetItem).
+    const priorityPanel = document.getElementById('priorityPanel')
     const intent = keyAction(e.key, {
       typing,
       deckOpen: !!triageDeck,
-      // from the lanes or the session panel, Esc never closes the list's ask in front (keyTargetItem)
-      expanded: openRowId != null && !lanesHoldFocus(),
+      priorityOpen: !!priorityPanel && !priorityPanel.hidden,
+      moreOpen: !!frontCard()?.querySelector('details.ask-more[open]'),
+      detailsOpen: !!document.getElementById('askDetails')?.open,
       peeking: !!projectFilter && closedSet().has(projectFilter),
       optionCount: optionOrder(keyTargetItem()?.options).length,
     })
     if (!intent) return
     // A6: arrows in a radiogroup move its radio, never a lane
     if (intent.type === 'move' && e.target instanceof Element && e.target.closest('[role="radiogroup"]')) return
-    // only Home has rows to move through and an ask to close: elsewhere the arrows scroll the page
-    // and Escape is left alone
-    // P18: with Settings open, the arrows, J and K scroll the page, never Home's hidden list
-    if (intent.type === 'move' && settingsOpen()) return
-    if ((intent.type === 'move' || intent.type === 'collapse') && activeTab !== 'dashboard') return
+    // only Home has an ask in front and its keys: elsewhere the arrows scroll the page, and T, S, P, Space, M and N
+    // are the page's. P18 and W77: with Settings open over Home, they are the page's too.
+    if (HOME_ONLY_INTENTS.has(intent.type) && (activeTab !== 'dashboard' || settingsOpen())) return
+    // C73 (QA-1): off Home and Find, Escape with nothing open is the page's
+    if (intent.type === 'clearSelection' && activeTab !== 'dashboard' && activeTab !== 'find') return
+    // K6, K8 (W50): an inert key does nothing at all, native behaviour included
+    if (homeKeyInert(intent)) return
     // UX pass, slice 4: printable shortcuts that act elsewhere (Home's, the Review queue's) do
     // nothing on Find, and Escape inside Find leaves the peek and the selection alone
     if (activeTab === 'find' && !triageDeck && keyboardScope() === document && intent.type !== 'search' && intent.type !== 'blur') {
@@ -14608,6 +14664,10 @@ function initKeys() {
     }
     e.preventDefault()
     runIntent(intent)
+  })
+  // K3 (W48): a button clicks on Space's keyup, so a tile of the ask in front never answers by Space
+  document.addEventListener('keyup', (e) => {
+    if (e.key === ' ' && e.target instanceof Element && e.target.closest('#needsYouList .nrow-card .opt-pill')) e.preventDefault()
   })
 }
 
@@ -16035,7 +16095,7 @@ hubStrip = installHubStrip({
 // Canonical order for the finished app; later tasks add their one line at the
 // slot named here and never rewrite this block:
 //   initTabs → initTriage → initRelay → initMission → initFind →
-//   initResponsive → initProjectChip → installRailTip →
+//   initResponsive → initQueuePointer → initProjectChip → installRailTip →
 //   initLauncher (release 4: its key listener runs before initKeys') → initKeys (Task 17) → initFocusHash (Task 17) → initStagedFlush →
 //   initDraftPersistence (#279) → initPressGuard (#38) → initScrollGuard → initIdleFrame (#298) → initAgentSelect →
 //   initStructuredTextCopy → initLinkOpening → initCopyOnSelect → initViewPreferences → initGear → initSessionsIndicator →
@@ -16047,6 +16107,7 @@ initRelay()
 initMission()
 initFind()
 initResponsive()
+initQueuePointer()
 initProjectChip()
 railTip = installRailTip({ rail: document.querySelector('.sidebar-shell'), tip: document.getElementById('railTip') })
 initLauncher()

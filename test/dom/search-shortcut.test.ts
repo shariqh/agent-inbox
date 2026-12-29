@@ -220,23 +220,6 @@ describe('the launcher\'s keys', () => {
     expect(shown('setup')).toBe(false)
   })
 
-  it('after Escape the launcher is gone and J moves the queue', async () => {
-    const d = open()
-    insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Which bed first?' })
-    advanceClock()
-    insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Which hose?' })
-    await bootApp(d)
-    const [, second] = rows()
-    commandK()
-    key(field(), { key: 'Escape' })
-    expect(launcher()).toBeNull()
-    // no layer is left open (the page's dialogs carry aria-modal while hidden)
-    expect([...document.querySelectorAll('[aria-modal="true"]')].filter((el) => !el.closest('[hidden]'))).toEqual([])
-    key(here(), { key: 'j' })
-    key(here(), { key: 'j' })
-    expect(document.activeElement).toBe(row(second!.dataset.cardId!))
-  })
-
   it('⌘K from Find\'s field and back returns focus to it', async () => {
     await bootApp(open())
     click(document.querySelector('.tab[data-tab="find"]'))

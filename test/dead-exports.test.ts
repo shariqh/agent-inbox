@@ -59,8 +59,6 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
   // release 6 pull request 2: kept for pull request 4, which replaces it
   ['star.js:createStagedSend', 'release 6 pull request 4 replaces it with createHolds, the hold for every answer (U2); kept until then (W17)'],
-  // release 6 pull request 2 builds this in wave A; task B3 is its consumer and drops this line
-  ['rowview.js:nextFront', 'release 6 pull request 2, task B3: the next ask in front (L9)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is

@@ -41,7 +41,9 @@ describe('Needs-you deep-link selection ownership', () => {
     await pollTick()
     expect(row(linked)?.classList.contains('selected')).toBe(true)
     expect(row(linked)?.tabIndex).toBe(0)
-    expect(document.activeElement).toBe(row(linked))
+    // release 6 (L9): a link brings its ask forward, focus on its title inside its line
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(row(linked)!.contains(document.activeElement)).toBe(true)
     press('e')
     await settle()
     expect(listItems(db).find((item) => item.id === linked)?.status).toBe('resolved')

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem } from '../../src/store.js'
-import { bootApp, click, freshDb, row, settle, setViewport, T0, useDomTest } from './harness.js'
+import { insertItem, pinItem } from '../../src/store.js'
+import { bootApp, click, freshDb, frontId, row, settle, T0, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -63,11 +63,13 @@ it('keeps polling normally during page scrolling when no row is expanded', async
     title: 'Keep the closed queue current',
   })
 
-  // release 6 (L9): a wide window always has an ask in front and no close, so the window is narrow,
-  // where nothing comes forward by itself and no row is expanded
-  setViewport('narrow')
+  // release 6 (L9): one ask is always in front while any waits, at every width, so the only ask is set aside:
+  // it is a line in the closed Later fold, and nothing is in front
+  pinItem(db, id, true)
   await bootApp(db)
+  expect(row(id)).not.toBeNull()
   expect(row(id)?.dataset['open']).toBeUndefined()
+  expect(frontId()).toBeNull()
   const before = row(id)
 
   // The tick has fresh data to paint, so only the scroll guard can hold it (#298).

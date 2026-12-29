@@ -2770,7 +2770,6 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 /* #454 A.3 V1–V5: one quiet meta line, what it is doing leading, pink only for
    asks and green only for the working dot, one visible action as a text button */
 .sc { position: relative; display: flex; min-width: 0; flex-direction: column; gap: var(--sp-1); overflow: hidden; padding: var(--sp-3) var(--sp-3); border: 0; border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); font-size: var(--fs-meta); cursor: default; }
-.sc.sel { outline: 2px solid var(--app-focus); outline-offset: -1px; }
 .sc:focus { outline: none; }
 .sc:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 /* a Quiet row carries the same tones as a card (dashboard lanes design §3.4) */
@@ -2830,7 +2829,6 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .sc-subs-list { margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-3); list-style: none; color: var(--app-text-soft); font-size: var(--fs-meta); }
 .sc-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-sub.working { color: var(--app-text); }
-.sc-sub.sel { color: var(--app-text); font-weight: 600; }
 .sc-plan-text { overflow: hidden; text-overflow: ellipsis; }
 .sc-bar { display: inline-flex; width: 74px; height: 6px; flex: none; gap: 1px; overflow: hidden; border-radius: var(--radius-pill); }
 .sc-spark { width: 60px; height: 14px; flex: none; }
@@ -2860,7 +2858,6 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .qt-head > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qt-row { border-top: 1px solid var(--app-border); color: var(--app-text); font-size: var(--fs-body); cursor: default; }
 .qt-row:hover { background: var(--app-inset); }
-.qt-row.sel { outline: 2px solid var(--app-focus); outline-offset: -2px; }
 .qt-row:focus { outline: none; }
 .qt-row:focus-visible { outline: 2px solid var(--app-focus); outline-offset: -2px; }
 .qt-state, .qt-session, .qt-branch, .qt-caption, .qt-since { display: flex; min-width: 0; align-items: center; gap: var(--sp-2); overflow: hidden; white-space: nowrap; }

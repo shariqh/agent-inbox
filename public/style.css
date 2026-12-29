@@ -2345,6 +2345,9 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl[data-view="session"] .tl-track:has(.tl-rail) { height: 36px; }
 .tl[data-view="session"] .tl-pill { top: 3px; }
 .tl[data-view="session"] .tl-rail { top: 29px; }
+/* an answer under the pill: 6 px taller, as with a rail, and its line 5 px under the pill's 27 px */
+.tl[data-view="session"] .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track { height: 36px; }
+.tl[data-view="session"] .tl-mark[data-mark="answer"][data-place="under"] { top: 32px; }
 .tl-log { margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
 .tl-log-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 44px; align-items: center; gap: var(--sp-2); min-height: 28px; color: var(--app-muted); font-size: var(--fs-meta); }
 .tl-log-row > i { width: 18px; height: 8px; border-radius: var(--radius-seg); background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 3px 0 0 var(--slot, var(--app-p-stone)); }

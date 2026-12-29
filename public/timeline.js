@@ -993,6 +993,11 @@ function fit(state) {
       if (mark.mark !== 'answer') continue
       const wordsEl = rowParts.words.get(markKey(mark))
       if (!wordsEl) continue
+      // under a pill the pill holds the place above the line, and the lane is only 6 px taller: no words there
+      if (mark.place === 'under') {
+        setHidden(wordsEl, true)
+        continue
+      }
       const gap = pxOf(Math.max(0, Math.min(mark.at, model.endMs) - Math.min(Math.max(mark.from, model.startMs), model.endMs)))
       // LP Answered ask: the words show only when the gap leaves 22 px to spare after them and the two 7 px ends.
       const fits = (text) => gap - 14 - measure(text) >= 22

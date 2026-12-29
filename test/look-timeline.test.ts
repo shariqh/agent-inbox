@@ -54,7 +54,9 @@ describe("the answered ask's line and words (proof findings A and B)", () => {
     expectRule('.tl-mark:hover + .tl-mark-words, .tl-mark-words:hover', ['color: var(--app-muted);'])
   })
 
-})
+  it('keeps a line under a pill inside its taller track and clear of the pill, on Agents and on a session page', () => {
+    // a dot is 7 px, centred on the 1 px line: 3 px above it, 4 px down from its top
+    const reach = (top: number) => ({ above: top - 3, below: top + 4 })
     const agents = reach(pxOf('.tl-mark[data-mark="answer"][data-place="under"]', 'top'))
     const agentsTrack = pxOf('.tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track', 'height')
     expect(agents.below).toBeLessThanOrEqual(agentsTrack)

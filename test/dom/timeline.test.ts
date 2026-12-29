@@ -297,6 +297,14 @@ describe('the parts the width decides, and the rest of the hover (release 5, L-C
     expect(words.hidden).toBe(true)
   })
 
+  it('gives an answer under its pill no words, since the pill holds the place above its line (proof finding B)', () => {
+    const answered = { id: 'q2', kind: 'question', title: 'Water the pears?', session: 'g1', agent: 'claude-code', created_at: iso('14:35'), status: 'resolved', reply: 'Yes', replied_at: iso('14:45') }
+    paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [answered], spans: [sp('g1', '14:34', '14:59')] }), deps)
+    const mark = host.querySelector<HTMLElement>('.tl-mark[data-mark="answer"]')!
+    const words = mark.nextElementSibling as HTMLElement
+    expect([mark.dataset.place, words.className, words.hidden]).toEqual(['under', 'tl-mark-words', true])
+  })
+
   it("opens the answer's card from its words too", () => {
     const answered = { id: 'q2', kind: 'question', title: 'Water the pears?', session: 'g1', agent: 'claude-code', created_at: iso('14:35'), status: 'resolved', reply: 'Yes', replied_at: iso('14:45') }
     paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [answered], spans: [sp('g1', '14:30', '14:36', '14:36'), sp('g1', '14:50', '14:59')] }), deps)

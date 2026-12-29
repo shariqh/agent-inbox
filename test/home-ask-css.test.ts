@@ -137,6 +137,8 @@ describe('the 1180 fold (L4, L5, W4)', () => {
   })
   it('shows the hidden head while its Priority panel is open, for pull request 3’s launcher (W79)', () => {
     expect(body('body.home-one-line .queue-head:has(> .priority-panel:not([hidden]))')).toMatch(/display: flex/)
+    // drawn over the card (z-index 2) when the narrow head shows it
+    expect(body('.priority-panel')).toMatch(/z-index: 30/)
   })
 })
 

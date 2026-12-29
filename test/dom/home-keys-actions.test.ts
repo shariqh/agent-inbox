@@ -73,7 +73,9 @@ describe('N, P, S, 1 and Enter on the ask in front (K1, K5, K6)', () => {
     const seeds = line('Order seeds')
     click(seeds.querySelector('.nrow-title')); await settle()
     expect(frontId()).toBe(seeds.dataset.cardId)
-    key(title()!, 'e'); key(title()!, 'x'); await settle()
+    // W50: inert, so not prevented either
+    for (const k of ['e', 'x']) expect(key(title()!, k).defaultPrevented, k).toBe(false)
+    await settle()
     expect(bridge.posts.filter((p) => /\/(resolve|dismiss)$/.test(p.url))).toEqual([]) // E and X do nothing on a plan row (K6)
     key(title()!, '1'); await settle()
     expect(bridge.posts.filter((p) => p.url.includes('/rows/') && p.url.endsWith('/annotate'))).toHaveLength(1) // 1 answers the row's first tile, once (K6)

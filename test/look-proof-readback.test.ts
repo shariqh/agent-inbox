@@ -136,6 +136,31 @@ describe('pillProblems, railProblems and figureProblems (release 5, P2)', () => 
       'rail q2 does not reach now',
     ])
   })
+  // C106: the asks are moved back, so a rail runs for minutes and its start and its end can be wrong apart
+  const askedNine = [{ id: 'q1', session: 'k1', created_at: iso(at(21)) }]
+  const xAt = (min: number) => track.x + (min / 30) * track.width
+  const nine = { ask: 'q1', row: 'session:k1', from: at(21), track, box: { x: xAt(21), y: 131, width: (9 / 30) * 600, height: 2 } }
+  it('passes a rail of nine minutes that starts at its ask and reaches now (C106)', () => {
+    expect(railProblems({ now, win, lanes: ['session:k1'], asks: askedNine, rails: [nine] })).toEqual([])
+  })
+  it('names a long rail that stops short of now (C106)', () => {
+    const short = { ...nine, box: { ...nine.box, width: (7 / 30) * 600 } }
+    expect(railProblems({ now, win, lanes: ['session:k1'], asks: askedNine, rails: [short] })).toEqual(['rail q1 does not reach now'])
+  })
+  it('names a long rail that starts late, by its time or by its box (C106)', () => {
+    // its time says minute 24, three minutes after the ask; box and time agree with each other, not with the ask
+    const lateTime = { ...nine, from: at(24), box: { ...nine.box, x: xAt(24), width: (6 / 30) * 600 } }
+    expect(railProblems({ now, win, lanes: ['session:k1'], asks: askedNine, rails: [lateTime] })).toEqual(['rail q1 starts at the wrong time'])
+    // its time is right, but it is drawn from minute 23, 40 px late, and still reaches now
+    const lateBox = { ...nine, box: { ...nine.box, x: xAt(23), width: (7 / 30) * 600 } }
+    expect(railProblems({ now, win, lanes: ['session:k1'], asks: askedNine, rails: [lateBox] })).toEqual(['rail q1 is drawn 40 px from its time'])
+  })
+  it('readback gives each rail\'s length in px and in minutes (C106)', async () => {
+    const page = { evaluate: async () => ({ now, win, lanes: ['session:k1'], asks: askedNine, rails: [nine] }) }
+    expect(await readback(page as never, 'rails')).toEqual({
+      problems: [], mode: 'rails', selector: '#agentsTimeline', items: 1, rails: [{ ask: 'q1', px: 180, minutes: 9 }],
+    })
+  })
   it('checks the time tile against its words, history and its parts', () => {
     const read = { checked: '24h', tiles: [{ figure: 'time', range: '24h', endMs: now, ms: 9_000_000, said: '2h 30m', word: '', sum: 7_800_000 }], history: 9_000_000, blocks: [{ share: 80, ms: 7_200_000 }, { share: 20, ms: 1_800_000 }], tools: [{ ms: 9_000_000 }] }
     expect(figureProblems(read)).toEqual([])

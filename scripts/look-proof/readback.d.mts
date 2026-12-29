@@ -60,7 +60,14 @@ export type FigureRead = {
   tools: Array<{ ms: number }>
 }
 
-export type ReadbackResult = { problems: string[]; mode: ReadbackMode; selector: string; items: number }
+export type ReadbackResult = {
+  problems: string[]
+  mode: ReadbackMode
+  selector: string
+  items: number
+  /** Mode rails, when something was read: each rail's length in px and in minutes to the timeline's now (ruling C106). */
+  rails?: Array<{ ask: string | null; px: number; minutes: number }>
+}
 
 /** The in-page reader, sent as `(${fn})(window, selector)`; null when nothing matches `selector`. */
 export function readStrip(win: Window & typeof globalThis, selector: string): Promise<StripRead | null>

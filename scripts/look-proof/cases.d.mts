@@ -60,6 +60,14 @@ export type SeedOp =
   | { op: 'past'; session: string; project: string; agent?: 'claude-code' | 'copilot' | 'opencode'; doing: string; ago: number; minutes: number }
   /** Release 5, P1: a message to a seeded session through the viewer's own route, as the owner's page sends it. */
   | { op: 'message'; session: string; text: string }
+  /**
+   * Ruling C106: moves one seeded thing back `minutes` (1 to 29) by direct SQL, the second op that writes what no real
+   * call can: the flag seeded as `ref` (an ask or a done note), with `answered` its answer too (1 to minutes - 1, after
+   * the ask); the message with text `message` to `session`; or `session`'s blocked row `label` on `board` (its ask).
+   */
+  | { op: 'back'; ref: string; minutes: number; answered?: number }
+  | { op: 'back'; session: string; message: string; minutes: number }
+  | { op: 'back'; session: string; board: string; label: string; minutes: number }
 
 export type Check = 'overlap' | 'clip' | 'contrast' | 'colours' | 'cvd'
 
@@ -78,7 +86,11 @@ export type Step = Limited &
     | { do: 'blur' }
     | { do: 'wait'; polls: number }
     | { do: 'picture'; name: string; vision?: 'protanopia' | 'deuteranopia' }
-    | { do: 'measure'; scope: string; checks: Check[] }
+    /**
+     * `boxed` (ruling C106): marks of the case every match of which must be measured; a match with no box is a problem.
+     * Needs `contrast` and the pointer at rest.
+     */
+    | { do: 'measure'; scope: string; checks: Check[]; boxed?: string[] }
     | { do: 'still'; selectors: string[]; polls: number; during: Step[] }
     | { do: 'see'; selector: string; text?: string; exact?: boolean }
     | { do: 'gone'; selector: string }

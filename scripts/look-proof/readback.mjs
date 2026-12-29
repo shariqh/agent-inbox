@@ -221,7 +221,8 @@ export async function readRails(win, selector) {
 }
 
 /**
- * The rails' problems, one line each, rail by rail (an ask that is not open, a wrong start, a rail short of now),
+ * The rails' problems, one line each, rail by rail (an ask that is not open, a wrong start, a box away from its start,
+ * a rail short of now),
  * then each open ask whose session has a drawn lane and no rail.
  */
 export function railProblems(read) {
@@ -232,6 +233,9 @@ export function railProblems(read) {
     const ask = asks.get(rail.ask)
     if (!ask) out.push(`rail ${rail.ask} is not an open ask`)
     else if (Math.abs(rail.from - Math.max(Date.parse(ask.created_at), now - win)) > T) out.push(`rail ${rail.ask} starts at the wrong time`)
+    // its box starts where its own time puts it, as a pill's does (ruling C106: a rail now runs for minutes)
+    const dx = Math.abs(rail.box.x - (rail.track.x + ((rail.from - (now - win)) / win) * rail.track.width))
+    if (dx > PX) out.push(`rail ${rail.ask} is drawn ${Math.round(dx)} px from its time`)
     if (Math.abs(rail.box.x + rail.box.width - (rail.track.x + rail.track.width)) > PX) out.push(`rail ${rail.ask} does not reach now`)
   }
   const railed = new Set(read.rails.map((rail) => rail.ask))
@@ -340,13 +344,17 @@ export function figureProblems(read) {
 const MODES = {
   strip: { reader: readStrip, problems: stripProblems, selector: '#agentSlot', count: (read) => read.items.length },
   pills: { reader: readPills, problems: pillProblems, selector: '#agentsTimeline', count: (read) => read.pills.length },
-  rails: { reader: readRails, problems: railProblems, selector: '#agentsTimeline', count: (read) => read.rails.length },
+  rails: {
+    reader: readRails, problems: railProblems, selector: '#agentsTimeline', count: (read) => read.rails.length,
+    // each rail's length, for the report: px on the page and minutes from its start to the timeline's now
+    detail: (read) => ({ rails: read.rails.map((rail) => ({ ask: rail.ask, px: Math.round(rail.box.width * 10) / 10, minutes: Math.round((read.now - rail.from) / 6_000) / 10 })) }),
+  },
   figures: { reader: readFigures, problems: figureProblems, selector: '#agentsStats', count: (read) => read.tiles.length },
 }
 
 /**
  * The step: reads `mode` under `selector` (the mode's own when none is given) in the page and reports its problems,
- * with the number of items read (strip items, pills, rails or tiles).
+ * with the number of items read (strip items, pills, rails or tiles), and for rails each one's length.
  */
 export async function readback(page, mode, selector) {
   const one = Object.hasOwn(MODES, mode) ? MODES[mode] : null
@@ -354,5 +362,5 @@ export async function readback(page, mode, selector) {
   const where = selector ?? one.selector
   const read = await page.evaluate(one.reader, where)
   if (read === null) return { problems: [`nothing matches ${where}`], mode, selector: where, items: 0 }
-  return { problems: one.problems(read), mode, selector: where, items: one.count(read) }
+  return { problems: one.problems(read), mode, selector: where, items: one.count(read), ...(one.detail ? one.detail(read) : {}) }
 }

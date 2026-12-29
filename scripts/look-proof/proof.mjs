@@ -443,6 +443,10 @@ const textOf = (win, selector) => {
   return String(el.innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 const countOf = (win, selector) => win.document.querySelectorAll(selector).length
+// ruling C106, a boxed mark: the matches of `selector` the page draws (not under display: none, as the browser's own
+// checkVisibility says), and the width of each, to a tenth of a px
+const drawnOf = (win, selector) => [...win.document.querySelectorAll(selector)].filter((el) => typeof el.checkVisibility !== 'function' || el.checkVisibility())
+  .map((el) => Math.round(el.getBoundingClientRect().width * 10) / 10)
 // The scroller of the first match of `selector`: the element or its nearest ancestor below body whose computed
 // overflow-y is auto or scroll and that has more to scroll, else the page. It marks the scroller (clearing older
 // marks; the page is marked on its scrolling element), names it as pathOf names a control, or `document`, and aims
@@ -670,6 +674,22 @@ export const STEPS = {
     // marks and pairs are read at rest (P6): after a hover the pointer is still on its element, which may restyle a mark
     const atRest = ctx.hovering === null
     const pairProblems = []
+    // ruling C106: each boxed mark's matches, how many of them were measured and their widths
+    const boxProblems = []
+    let boxed
+    if (step.boxed?.length && checks.includes('contrast')) {
+      if (!atRest) boxProblems.push(`boxed marks were not read: the pointer is on ${ctx.hovering}`)
+      else {
+        boxed = []
+        for (const selector of step.boxed) {
+          const widths = await page.evaluate(drawnOf, selector)
+          const found = widths.length
+          const measured = (await page.evaluate(collectMarks, [selector])).length
+          boxed.push({ selector, found, measured, widths })
+          if (measured < found) boxProblems.push(`mark ${selector}: ${measured} of ${found} measured; a mark with no box is not measured`)
+        }
+      }
+    }
     if (checks.includes('contrast')) {
       const text = contrastFailures(texts)
       failures.contrast = text.failures
@@ -721,7 +741,7 @@ export const STEPS = {
       for (const f of failures.cvd) problems.push(`cvd ${f.a} and ${f.b} ${f.distance} ${f.vision}, under ${f.target}`)
     }
     // the step's own problems come first, then one per failure: contrast, marks, colours, cvd, overlap, clip
-    problems.unshift(...emptyMeasure(empty), ...pairProblems)
+    problems.unshift(...boxProblems, ...emptyMeasure(empty), ...pairProblems)
     if (checks.includes('overlap')) {
       failures.overlap = overlappingPairs(controls)
       for (const p of failures.overlap) problems.push(`${p.a} overlaps ${p.b} by ${round(p.width)} x ${round(p.height)} px`)
@@ -730,7 +750,7 @@ export const STEPS = {
       failures.clip = clippedText(clips)
       for (const c of failures.clip) problems.push(`${c.path} is clipped (${c.axes.join(' and ')})`)
     }
-    return { problems, scope, atRest, ...counts, failures, unmeasured }
+    return { problems, scope, atRest, ...counts, ...(boxed ? { boxed } : {}), failures, unmeasured }
   },
   async still(step, ctx) {
     const { page } = ctx

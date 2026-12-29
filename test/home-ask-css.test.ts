@@ -1,6 +1,6 @@
 // Release 6, pull request 2: Home, one ask at a time. The rules that place the ask in front and its queue.
 import { describe, expect, it } from 'vitest'
-import { allRules, readRepo, stripComments } from './look-css.js'
+import { allRules, readRepo, splitSelectors, stripComments } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const html = readRepo('public/index.html')
@@ -20,6 +20,18 @@ describe('row 1 and the ask in front (L1, L2, L3)', () => {
     for (const selector of ['.queue', '.queue-list', '.queue-list .nrow', '.queue-footer', '.queue-footer .nrow', '.queue-footer > details']) {
       expect(body(selector), selector).not.toMatch(/position: (?:relative|absolute|sticky|fixed)/)
     }
+  })
+  it('positions, transforms or contains nothing between the card and #needsYouList, under any selector', () => {
+    // the boxes between them: the queue, its list and footer, a line, and a footer fold (a details element)
+    const between = /\.(?:queue|queue-list|queue-footer|nrow|later-section|stale-fold)(?![\w-])|^details(?![\w-])/
+    const contains = /(?:^|;)\s*(?:position:\s*(?!static)[\w-]+|transform:\s*(?!none)|filter:\s*(?!none)|backdrop-filter:\s*(?!none)|perspective:\s*(?!none)|contain:\s*(?!none)|will-change:|container-type:)/
+    const offenders = allRules(css).flatMap((rule) => splitSelectors(rule.selector).filter((selector) => {
+      let flat = selector
+      while (/\([^()]*\)/.test(flat)) flat = flat.replace(/\([^()]*\)/g, '')
+      const last = flat.split(/\s*[\s>+~]\s*/).filter(Boolean).at(-1) ?? ''
+      return between.test(last) && contains.test(rule.body)
+    }))
+    expect(offenders).toEqual([])
   })
   it('places the card against #needsYouList, left of the queue, at row 1’s height, from a queue line or a footer line', () => {
     const card = body('body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card')

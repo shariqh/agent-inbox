@@ -64,6 +64,8 @@ describe('Space, M, J in More and the Esc order (K5, K7)', () => {
     key(document.getElementById('priorityMenu')!, 'Escape'); await settle()
     expect(frontId()).toBe(front)
     expect(document.body.classList.contains('ask-front')).toBe(true)
+    // the selection stays too: the front line keeps the queue's one tab stop (L19)
+    expect(document.querySelector<HTMLElement>(`#needsYouList .queue-list > .nrow[data-card-id="${front}"]`)!.tabIndex).toBe(0)
     expect(bridge.posts).toEqual([])
   })
 })

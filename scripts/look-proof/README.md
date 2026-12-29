@@ -831,15 +831,17 @@ launcher, landing on the top bar's "Go to or do anything" button (`#search`).
 The live picture on Agents (release 5), in all three views. Garden's session works with a sentence
 (`Two beds left.`) and a helper, and a message to it waits, not yet picked up. Kitchen's asks, with
 one open ask and one answered. Orchard's has a blocked plan row and an open ask, and is quiet: its
-last activity is 20 minutes back. Cellar's wrote a done note and ended. The timeline's now is the
+last activity is 20 minutes back. Cellar's asked, was answered, wrote a done note and ended. The timeline's now is the
 minute, so a claim that started this minute draws no bar: each claim is moved back after its
 session's last call, garden's 14 minutes, kitchen's 9 and orchard's 20 with its last activity, and
 cellar's 5 before it ends, since a moved claim must be open. What the seed made at run time is moved
 back too, with `back`: kitchen's open ask 9 minutes (its rail runs about 9 minutes, as the design's
 sketch draws it), the answered ask 7 with its answer 4 (a line three minutes wide), cellar's done
-note (the hand-over) 3, the message 6, orchard's plan row's ask 16 and orchard's ask 4. So each rail
-has a length of its own, the answered ask's line has width, and the hand-over and message marks sit
-clear of the now line and of each other. States: `agents`, `hover`, `session` and, at 1000x700 in
+note (the hand-over) 3, the message 6, orchard's plan row's ask 16, orchard's ask 4, and cellar's ask
+22 with its answer 12, before cellar's claim. So each rail has a length of its own, kitchen's
+answered ask's line has width under its pill, cellar's lies in a gap with no claim over it, where
+the words `asked you` show beside the line (seen, then measured with the rest), and the hand-over and
+message marks sit clear of the now line and of each other. States: `agents`, `hover`, `session` and, at 1000x700 in
 the owner's views, `session-lane`.
 
 Two readbacks check each pill against `/api/activity/history` (its claim, its ends, the window, its
@@ -850,7 +852,7 @@ a guest) and so are the rails (three, owner only) and the plan row's rail among 
 reader would otherwise never ask `/api/boards` once that rail was gone. With the asks moved back,
 each rail's start, its box's start and its end at now can each be wrong, and each is a line of the
 readback; the step gives each rail's length in px and in minutes. The picture holds no tab stop, counted. The owner sees the live sentence, the wait line, the done mark, the
-answered ask's mark and the message mark; a guest, given garden only, sees one row, no message mark
+answered ask's mark, the gap answer's words and the message mark; a guest, given garden only, sees one row, no message mark
 and no rail. The `still` holds the rows, the names and the axis through an answer to orchard's ask,
 over three polls. A hover over the working pill shows its card (`hover`). Then, in the owner's views,
 kitchen's strip item opens its page: its lane says `Working` and how long of the last 30 minutes
@@ -877,7 +879,12 @@ a run with no exception for the pills found no pill text under the floor.
   the last caption (`span.sc-doing.was`), the place beside it (`span.sc-place`, not on another Mac at
   1440x900, where it fits) and the time since (`span.sc-when`). When the rows are fixed these lines
   go. A guest is given garden alone and has no Quiet row.
-- **Contrast, clipping and overlaps**: nothing else, in every view.
+- **Contrast, clipping and overlaps**: nothing else, in every view. All three views ran and passed
+  after the page's fixes with the asks moved back: no finding but the Quiet rows' lines above. On
+  this Mac and on the other Mac, Agents read back four pills and three rails, about 3.5, 8.5 and 15.5
+  minutes long at 1440x900 and 4, 9 and 16 at 1000x700 (the minute floors now, so each reads up to a
+  minute short of its seeded age), and kitchen's page one rail, then none after the `1` key; a guest
+  read one pill and no rail.
 
 Lines in `TODAY`: 22.
 
@@ -893,7 +900,9 @@ more. Cellar shows at 30 days only and attic at 7 days, not at 24 hours. States:
 `agents`. Its one contrast exception, with its reason in the case file, is the charts' fills,
 decoration.
 
-- **Contrast, clipping and overlaps**: nothing, in every view.
+- **Contrast, clipping and overlaps**: nothing, in every view. All three views ran and passed; on
+  this Mac it ran again after the page's fixes and passed, its four readbacks each reading three
+  tiles.
 
 Lines in `TODAY`: 0.
 
@@ -1231,7 +1240,9 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   timeline's pills against `/api/activity/history` (`#agentsTimeline` by default), mode `rails` its
   rails against the open asks of `/api/items` and the blocked rows of `/api/boards` (a rail that is
   no open ask, one that starts at the wrong time, one drawn away from its time, one short of now, and
-  an open ask of a drawn lane with no rail), with each rail's length in px and in minutes, and mode
+  an open ask of a drawn lane with no rail), with each rail's length in px and in minutes (the live
+  test prints each combination's readbacks on a line of its own, since a passing run keeps no
+  report), and mode
   `figures` the Agents tiles and panel against history over the time tile's range (`#agentsStats`); a
   time tile with no time, or whose history could not be read, is a problem unless it says "History
   unavailable".

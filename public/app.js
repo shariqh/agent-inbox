@@ -9282,7 +9282,11 @@ function renderAgentStrip() {
   const list = slot?.querySelector('.strip-items')
   if (!slot || !el || !list) return
   const read = Array.isArray(lastData.activity)
-  const s = sessionsSummary(read ? allView.countable(lastData.activity) : lastData.activity, Date.now(), (row) => sessionBuild(row, liveVersion))
+  // C87: a closed project's sessions are out of the strip, its tone and older count too, a peek included,
+  // by the same closed list globalCards reads
+  const shut = new Set(lastData.closed ?? [])
+  const rows = read ? allView.countable(lastData.activity).filter((row) => !isClosedFor(shut, row)) : lastData.activity
+  const s = sessionsSummary(rows, Date.now(), (row) => sessionBuild(row, liveVersion))
   setAttr(el, 'data-tone', s.tone)
   const quiet = slot.querySelector('.strip-quiet')
   const older = slot.querySelector('.si-older')

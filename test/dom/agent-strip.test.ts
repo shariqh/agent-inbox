@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, recordActivityCall, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import { projectColor } from '../../public/colors.js'
+import { releaseRuntime } from '../release-runtime.js'
 import { advanceClock, badgeCount, bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
 
 useDomTest()
@@ -110,6 +111,38 @@ describe('the strip (release 5)', () => {
     expect(document.querySelector('.closed-banner')?.textContent).toContain('beta is closed')
     expect(text('#sessionsIndicator .si-k')).toBe('1')
     expect(keys()).toEqual(['a1'])
+  })
+
+  it('leaves a closed project out of the dot’s tone and "N on an older build", a peek into it included (C87, PC-14)', async () => {
+    db = freshDb()
+    rest(db, 'a1', 'alpha')
+    upsertActivity(db, { session: 'b1', project: 'beta', stream: 'main', agent: 'claude-code', doing: 'open', idle: true, claim: false, server_version: '1.2.6', server_source: 'runtime' })
+    work(db, 'b1', 'beta', 'Sorting the spice rack')
+    const release = releaseRuntime('2.0.0')
+    const current = release.install()
+    release.register('claude', current)
+    release.register('copilot', current)
+    await bootApp(db, { viewer: release.viewer })
+    await pollTick()
+    const indicator = () => document.getElementById('sessionsIndicator')!
+    const older = () => document.querySelector<HTMLElement>('#agentSlot .si-older')!
+    expect(text('#sessionsIndicator .si-k')).toBe('1')
+    expect([older().hidden, older().textContent]).toEqual([false, '1 on an older build'])
+    expect(indicator().dataset.tone).not.toBe('connected')
+    click(document.querySelector('#rail button.rail-tab[data-project="beta"]')?.parentElement?.querySelector('.rail-close'))
+    await settle()
+    // alpha alone: nothing working, one session connected, none on an older build
+    expect(text('#sessionsIndicator .si-k')).toBe('0')
+    expect(older().hidden).toBe(true)
+    expect(indicator().dataset.tone).toBe('connected')
+    click(document.getElementById('closedProjectsTrigger'))
+    await settle()
+    click(document.querySelector('#launcher [role="option"][data-entry="archived:beta"]'))
+    await settle()
+    expect(document.querySelector('.closed-banner')?.textContent).toContain('beta is closed')
+    expect(text('#sessionsIndicator .si-k')).toBe('0')
+    expect(older().hidden).toBe(true)
+    expect(indicator().dataset.tone).toBe('connected')
   })
 
   it('keeps its order, appends a new item, and holds a stopped one while focus is on the strip (T5)', async () => {

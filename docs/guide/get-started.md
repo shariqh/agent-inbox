@@ -20,7 +20,7 @@ Agent Inbox is where your coding agents ask you questions and you answer them.
 1. Start a new Claude Code or Copilot chat in one of your projects.
 2. Work with the agent as usual. When it needs a decision from you, it asks through Agent Inbox.
 3. Open Home. The ask is in front, and the queue beside it lists any others waiting on you.
-4. Type your answer and send it. The agent picks it up and carries on.
+4. Type your answer and send it. For 5 seconds a line at the foot of the window offers **Undo**. Then the agent picks it up and carries on.
 
 ## What you should see
 

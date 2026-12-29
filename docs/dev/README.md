@@ -693,6 +693,7 @@ Letters do not run shortcuts while you are typing or using a select.
 | `R` / `1`-`4` | Focus the current reply / choose an answer |
 | `Enter` / `Shift Enter` | On Home: send the ask’s answer / make a new line. Elsewhere `Cmd/Ctrl Enter` sends and plain Enter adds a line |
 | `E` / `X` | Resolve / dismiss the ask in front |
+| `Z` / `Cmd/Ctrl Z` | Undo the newest answer still waiting under the Undo line |
 | `T` | Go back to the first ask |
 | `S` / `P` | Snooze the ask in front for 4 hours / Pin the ask in front for later |
 | `Space` / `M` / `N` | Show or hide the ask’s details / Open More for the ask in front / Add a note to the ask in front |

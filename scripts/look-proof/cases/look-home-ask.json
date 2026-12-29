@@ -96,7 +96,6 @@
     {"do": "picture", "name": "fold"},
     {"do": "measure", "scope": "#needsYouList", "checks": ["overlap", "clip"]},
     {"do": "fit", "sizes": ["1440x900"]},
-    {"do": "blur"},
     {"do": "key", "key": "t"},
     {"do": "see", "selector": "#needsYouList .queue-list > .nrow[data-open=\"1\"][data-card-id=\"{soil}\"]"},
     {"do": "key", "key": "m"},

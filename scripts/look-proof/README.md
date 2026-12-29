@@ -290,9 +290,8 @@ pressed: there J, three times, brings soil forward (the board row is in front, t
 soil). The answered ask leaves the queue for the With the agent fold, which opens to hold it while it
 stays in front, so the case counts no soil line in the queue and sees the fold's summary, not the
 ask's line. It then brings the board row forward and opens its Details with the foot's own button, so
-each disclosure below is the board row's: at 1440x900 by pressing its line, at 1000x700 by T, after a
-`blur`, since the answered ask is drawn inside its footer line, whose role is button, so a key typed
-on its card goes to that button until focus leaves the card. Since release 6 the kitchen session's card is proved in `look-calm`: Home hides the lanes
+each disclosure below is the board row's: at 1440x900 by pressing its line, at 1000x700 by T. T is
+pressed with focus still on the answered ask's card, where the answer left it. Since release 6 the kitchen session's card is proved in `look-calm`: Home hides the lanes
 while an ask waits.
 
 The findings below hold in all three views.
@@ -379,9 +378,8 @@ for) leaves the panel open on the same choice, the panel is measured alone and E
 focus on its button; Priority is hidden at 1180 px and below, so none of this runs at 1000x700.
 
 The footer's With the agent line opens, the answered ask's line is pressed and the ask comes forward
-with no write; the footer is measured for overlap and clipping over the card. Last, focus leaves the
-card (`blur`: the ask a footer line brings forward is drawn inside that line, whose role is button, so
-a key typed on its card goes to that button), T returns to soil, M opens More as a menu over the card
+with no write; the footer is measured for overlap and clipping over the card. Last, T returns to soil,
+pressed with focus still on the card's title, where the footer line put it; M opens More as a menu over the card
 and measures `#needsYouList` for clipping (the picture `more` shows where it rises), and, at 1440x900
 only, the queue's own list is scrolled with the wheel, the pointer is left on it and the box of one
 line held still through a seeded poll and two more. The list is drawn 0 high and hidden at 1000x700

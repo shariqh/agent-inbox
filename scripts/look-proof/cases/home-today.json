@@ -48,7 +48,6 @@
     { "do": "see", "selector": "#hubBrand", "text": "studio’s Inbox", "exact": true, "views": ["other-mac"] },
     { "do": "picture", "name": "answered" },
     { "do": "press", "selector": "#needsYouList .queue-list > .nrow.nrow-row .nrow-title", "sizes": ["1440x900"] },
-    { "do": "blur", "sizes": ["1000x700"] },
     { "do": "key", "key": "t", "sizes": ["1000x700"] },
     { "do": "press", "selector": "#needsYouList .nrow.nrow-row .nrow-card .ask-details" },
     { "do": "see", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.card-context[open]" },

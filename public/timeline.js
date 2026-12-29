@@ -1107,7 +1107,6 @@ export function paintTimeline(host, model, deps) {
 
   if (model.view === 'session') {
     const lane = lanes[0] ?? null
-    // L15: "Working 26m of the last 30m", then the turn for a working session.
     setText(parts.laneHeadText, `Working ${formatDuration(solidMs(lane))} of the last 30m`)
     const turn = lane?.state === 'working' && lane.turn ? capitalise(lane.turn) : ''
     setText(parts.laneHeadGap, turn ? '. ' : '')

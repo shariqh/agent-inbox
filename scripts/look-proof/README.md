@@ -132,6 +132,42 @@ moves under the pointer is not that case: a tab strip whose Find tab shifts 36 p
 is shown on the pointer's move leaves the aimed point in a gap, and the press is reported as not
 landed (`reports a press as not landed when a count shown on the move moves the tab`).
 
+## Writes and holds
+
+The `writes` step reads what the page sent, not what the store holds. The recorder that counts polls also records
+every `fetch` whose method is not GET or HEAD: its method, its path (no origin, query or fragment), whether it asked
+for `keepalive`, and when it was sent. The call itself goes on unchanged, its arguments included, so a held write the
+app sends with `keepalive: true` still reaches the server. Writes the tool's seed makes from Node are not the page's
+and are not counted. A `writes` step takes everything recorded since the last `writes` step and starts again, so each
+step counts its own span; a reload starts a new document and a new record.
+
+Each write is timed from the press that started its hold. The recorder notes each trusted click inside an element with
+`data-press-control`, the mark the app puts on every control that writes for an ask (`pressControl` in
+`public/app.js`), and the k-th write of a span is timed from the k-th such click: `afterMs` in whole milliseconds,
+and `from`, the control's `data-press-control` value. A write with no such click of its own, one a key started or one
+the page sent by itself, has `afterMs` and `from` null. A hold undone between two that write would move the later
+writes onto the wrong press, so a case checks undone holds in a span of their own, with `writes` `equals` 0. A
+`writes` step comes only once every hold in its span has sent or been undone, after a `wait` that outlasts the 5 s
+hold, never while a hold is pending: it would take that hold's press but not its write, and the write would land in
+the next span with no press of its own, moving every later write of that span onto the wrong press. The step fails
+only on the count; the live test of a case judges each `afterMs`.
+
+The live tests "passes a keepalive write through to the network, and records it", "times a write from the press that
+started its hold, and counts only writes", "counts no write from a page that never posts" and "times two holds each
+from its own press" prove this on small pages.
+
+## Whether the page fits
+
+The `fit` step fails when the page scrolls: its scrolling element (`document.scrollingElement`) has a `scrollHeight`
+above its `clientHeight`. In other-mac and guest the app shows the page under its 36 px hub strip
+(`HUB_STRIP_HEIGHT` in `electron/hub-view.cjs`), while the tool gives the page the whole window, so `fit` first makes
+the window 36 px shorter (`HUB_INSET` in `proof.mjs`), reads, and gives the window back whatever the read does. It
+changes the window, so it may not run inside a `still` step. The overlap and clip checks still measure at the full
+window.
+
+The live tests "fails a page 1 px too tall, and passes one that fits" and "narrows the window by the hub strip in a
+remote view, and gives the size back" prove this on small pages.
+
 ## The two commands
 
 ```sh

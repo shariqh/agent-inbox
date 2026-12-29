@@ -13908,6 +13908,18 @@ function itemSetAsideEls(it, { surface = null, onResponse } = {}) {
   return waitStop && !surface ? [menu, waitStop] : [menu]
 }
 
+// Home's card (L2, L3): the context editor coming in shrinks the answer area, which scrolls; the control
+// that holds focus stays in view inside it, as revealQueueLine keeps a line inside the queue's box
+function keepFocusInAnswerArea(wrap) {
+  const box = wrap.closest('.nrow-card-compose')
+  const el = document.activeElement
+  if (!box || !el || !box.contains(el)) return
+  const area = box.getBoundingClientRect()
+  const at = el.getBoundingClientRect()
+  if (at.top < area.top) box.scrollTop -= area.top - at.top
+  else if (at.bottom > area.bottom) box.scrollTop += Math.min(at.bottom - area.bottom, at.top - area.top)
+}
+
 // the answer surface on an unanswered question: option pills (recommended
 // first) with their details in full, and a free-text answer
 // `surface: 'compact'`: the session panel's ask (#454), whose options start
@@ -14031,6 +14043,7 @@ function answerEl(it, { surface = null, home = false } = {}) {
   const showContextEditor = () => {
     contextEditorFor = it.id
     ctxRow.classList.add('shown')
+    keepFocusInAnswerArea(wrap)
   }
   if (contextEditorFor === it.id) ctxRow.classList.add('shown')
   // on the way down, so a control that repaints draws it shown; a click that sends or sets the ask

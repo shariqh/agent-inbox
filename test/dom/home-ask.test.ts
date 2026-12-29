@@ -313,6 +313,32 @@ describe('the ask in front (L13, L18)', () => {
     await settle()
     expect(bridge.posts.filter((p) => p.url.includes(`/api/items/${id}/reply`))).toHaveLength(1)
   })
+
+  it('keeps the control that takes keyboard focus in view inside the answer area when the context editor comes in (L2, L3)', async () => {
+    db = freshDb()
+    ask(db, 'Which soil for the raised beds?', { options: [{ label: 'Loam' }, { label: 'Compost mix' }] })
+    await home(db)
+    const compose = () => card()!.querySelector<HTMLElement>('.nrow-card-compose')!
+    const last = buttonLabelled('Compost mix', card()!)!
+    expect(compose().contains(last)).toBe(true)
+    // the card's height is fixed: once the editor is in, the answer area is 100 px high and this answer ends 40 px below it
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const [top, bottom] = this.matches('.nrow-card-compose') ? [400, 500] : this === last ? [492, 540] : [0, 0]
+      return { x: 0, y: top, top, left: 0, right: 0, bottom, width: 0, height: bottom - top, toJSON: () => ({}) } as DOMRect
+    })
+    last.focus()
+    expect(card()!.querySelector('.reply-context-row')!.classList.contains('shown')).toBe(true)
+    expect(compose().scrollTop).toBe(40)
+    // a control already in view moves nothing
+    compose().scrollTop = 0
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const [top, bottom] = this.matches('.nrow-card-compose') ? [400, 500] : this === last ? [420, 468] : [0, 0]
+      return { x: 0, y: top, top, left: 0, right: 0, bottom, width: 0, height: bottom - top, toJSON: () => ({}) } as DOMRect
+    })
+    last.blur()
+    last.focus()
+    expect(compose().scrollTop).toBe(0)
+  })
 })
 
 describe('the footer lines (L7, L8)', () => {

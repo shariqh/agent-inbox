@@ -4648,6 +4648,8 @@ function closeSessionFocus() {
   window.scrollTo(0, from.scrollY)
   if (!document.hasFocus()) return
   const opener = findOpener(from.focusKey)
+  // an opener in Home's lanes is not drawn while an ask waits (W73): the ask in front's title instead
+  if (opener?.closest('#dashboard') && landOnAskInFront()) return
   if (opener) { opener.focus({ preventScroll: true }); return }
   // the page's heading, never its panel: a panel holding focus keeps Home's list keys from it (lanesHoldFocus)
   const heading = document.getElementById(from.tab === 'agents' ? 'agentsTitle' : 'pageTitle')
@@ -14576,8 +14578,23 @@ function keyboardActionScope() {
     ?? null
 }
 
+// Release 6 (W73): while an ask waits, Home hides its lanes (body.home-waits hides #dashboard), so a landing aimed
+// at #dashboard or a lane lands on the title of the ask in front instead, the place Home's own landing uses
+// (showFront). With none in front yet (a frame held it back while focus was elsewhere), the queue's first ask comes
+// forward, as T does. False on calm Home, or when no ask can come forward: the caller keeps its own landing.
+function landOnAskInFront() {
+  if (activeTab !== 'dashboard' || settingsOpen() || !document.body.classList.contains('home-waits')) return false
+  const id = frontCard() ? openRowId : queueIds()[0]
+  if (!id) return false
+  if (id !== openRowId) return showFront(id)
+  document.getElementById('askTitle')?.focus({ preventScroll: true })
+  return true
+}
+
 function focusKeyboardPanel(id) {
   if (window.scrollY !== 0) window.scrollTo(0, 0)
+  // G D, and the launcher's Home: the ask in front while one waits, else the panel
+  if (id === 'dashboard' && landOnAskInFront()) return
   // G I: Home's list of asks, its first operable row focused
   const firstRow = id === 'needsYou' ? rowEls()[0] : null
   if (firstRow) { firstRow.focus(); return }

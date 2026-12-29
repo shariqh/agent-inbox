@@ -2304,11 +2304,11 @@ describe('the rail and keys cases (release 2)', () => {
     expect(c.seed[0]).toEqual({ op: 'mesh' })
   })
 
-  it('look-keys sees Home focused after G D: Home shows from the start, so only the focus proves the key', () => {
+  it('look-keys sees the ask in front\'s title focused after G D: Home shows from the start, so only the focus proves the key, and with the ask waiting Home hides its lanes (#dashboard), so G D lands on the ask', () => {
     for (const view of ['this-mac', 'other-mac', 'guest'] as const) {
       const steps = stepsFor(at('look-keys'), view) as Array<Loose & { key?: string; selector?: string }>
       const d = steps.findIndex((s, i) => s.key === 'd' && steps[i - 1]?.key === 'g')
-      expect(steps[d + 1], view).toEqual({ do: 'see', selector: '#dashboard:focus' })
+      expect(steps[d + 1], view).toEqual({ do: 'see', selector: '#askTitle:focus' })
     }
   })
 

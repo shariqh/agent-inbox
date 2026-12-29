@@ -1887,7 +1887,8 @@ function pressTypedSend(scope, typed, send) {
 // press the refused write was made for (review P3); a refusal of any other write ends no press.
 /** #701: whether item `id`'s project left this guest's list, read again from the hub. */
 async function unsharedNow(id) {
-  const project = freshItem(id)?.project
+  // a held ask a load no longer lists is read as it was at the press (heldAtPress)
+  const project = (freshItem(id) ?? heldAtPress.get(id))?.project
   if (!guestHub() || typeof project !== 'string') return false
   await refreshLiveVersion()
   return guestHub() && !liveVersion.scope.projects.includes(project)
@@ -9568,9 +9569,13 @@ function initStagedFlush() {
 // What a held write's run left for its ask once its hold lets go: until then the ask is marked held and is in
 // no list, so a card it opens (keepDraftInView) would be closed again by the frame
 const afterRelease = new Map()
+// each held ask's record as the page had it at the press, until its hold lets go: a load that no longer
+// lists it (a project no longer shared) leaves its refusal what it needs to say why
+const heldAtPress = new Map()
 const askHolds = createHolds({
   delayMs: HOLD_MS,
   onChange: () => {
+    for (const id of heldAtPress.keys()) if (!askHolds.ids().includes(id)) heldAtPress.delete(id)
     applyHeldAsks()
     paintUndoLine()
     forceRender()
@@ -9664,6 +9669,8 @@ function holdable(entity, kind, url, macRecord = entity) {
 // U2, U5: starts the hold. `run` is today's write, run at 5 s (or at a flush) with no press: the
 // press ended when the hold started, and a flush may run inside another press.
 function holdAsk(id, how, { label = '', text = '', title = '' }, run) {
+  const record = lastData ? heldRecord(id)?.entity : null
+  if (record) heldAtPress.set(id, record)
   askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => unpressed(run) })
 }
 
@@ -12927,11 +12934,15 @@ function itemDraftOwned(item) {
 // the Review queue or moves focus (#563). Returns whether the caller must repaint.
 function reconcileDraftOwners() {
   let recovered = false
+  const held = new Set(askHolds.ids())
   const itemIds = new Set([...Object.keys(draftReplies), ...Object.keys(draftReplyContexts)])
   for (const id of itemIds) {
     const text = draftReplies[id] ?? ''
     const context = draftReplyContexts[id] ?? ''
     if (!text.trim() && !context.trim()) continue
+    // U6: a held ask's text stays with it until its held write answers, whatever a load showed meanwhile
+    // (the ask gone from the list, answered elsewhere); that write then says what became of it
+    if (held.has(id)) continue
     const item = freshItem(id)
     if (itemDraftOwned(item)) continue
     const generation = itemDraftGenerations[id] ?? 0
@@ -12964,7 +12975,6 @@ function reconcileDraftOwners() {
     recovered = true
   }
 
-  const held = new Set(askHolds.ids())
   for (const [id, text] of Object.entries(rowDrafts)) {
     const meta = rowDraftMeta[id]
     if (!String(text).trim()) continue

@@ -44,6 +44,7 @@ Other tests:
 - `test/look-shape.test.ts`: `.project-disc`, `look-`
 - `test/look-shell.test.ts`: `.project-disc`, `look-`
 - `test/look-stray.test.ts`: `look-`
+- `test/look-timeline.test.ts`: `look-`
 - `test/look-tokens.test.ts`: `look-`
 - `test/look-type.test.ts`: `look-`
 - `test/plans-bars.test.ts`: `plans-bars.`
@@ -645,6 +646,7 @@ Other tests:
 - `test/look-green.test.ts`: `.agents-result`, `.tl-rail`, `.tl-mark`
 - `test/look-ink.test.ts`: `.dash-ribbon-bar`
 - `test/look-marks.test.ts`: `.dash-ribbon-bar`
+- `test/look-timeline.test.ts`: `.tl-pill`, `.tl-rail`, `.tl-mark`, `.sp-lane`
 - `test/look-type.test.ts`: `.dashboard-outcome-list`
 - `test/motion-css.test.ts`: `.dash-ribbon-bar`
 - `test/shell.test.ts`: `data-tab="agents"`

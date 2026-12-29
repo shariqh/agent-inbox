@@ -203,6 +203,25 @@ describe('the strip (release 5)', () => {
     expect(document.querySelector<HTMLElement>('#agentSlot .strip-more')!.hidden).toBe(true)
   })
 
+  it('fits again when the count or the rest of the line takes more room, with no item changed (T6)', async () => {
+    widths()
+    db = freshDb()
+    work(db, 'g1', 'garden', 'Weeding the beds')
+    work(db, 'k1', 'kitchen', 'Sorting the spice rack')
+    await bootApp(db)
+    expect(shown()).toHaveLength(2)
+    const before = keys().map((key) => item(key!))
+    // a wider quiet count leaves the items less room: jsdom lays nothing out, so the list's width says so
+    vi.restoreAllMocks()
+    widths(300)
+    rest(db, 'o1', 'orchard')
+    await pollTick()
+    expect(text('#agentSlot .strip-quiet')).toBe('1 quiet')
+    expect(keys().map((key) => item(key!))).toEqual(before)
+    expect(shown()).toHaveLength(1)
+    expect(text('#agentSlot .strip-more')).toBe('+1 working')
+  })
+
   it('cuts a long task at a whole word to 220 px (T4)', async () => {
     widths()
     db = freshDb()

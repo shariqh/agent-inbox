@@ -9238,6 +9238,7 @@ function undeliveredFold(focusAttr) {
 // Ambient: it never steals focus, and it is measured on an item change or a resize, never on a timer (T6).
 let stripOrder = []
 const stripShown = new Map()
+let stripRoom = ''
 
 function stripItemEl(key) {
   const el = document.createElement('button')
@@ -9330,8 +9331,12 @@ function renderAgentStrip() {
     return node
   })
   const changed = els.length !== before.length || els.some((node, i) => node !== before[i] || look(node) !== was[i])
-  if (!changed) return
-  moveKeepingFocus(list, () => {
+  // T6: the count and the rest of the line take room from the items too, so a change there fits again
+  const room = [el, ...slot.querySelectorAll('.strip-rest > *')].map((node) => node.hidden ? '' : node.textContent).join('\n')
+  const roomChanged = room !== stripRoom
+  stripRoom = room
+  if (!changed && !roomChanged) return
+  if (changed) moveKeepingFocus(list, () => {
     for (const child of before) if (!els.includes(child)) child.remove()
     els.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null) })
   })
@@ -9339,7 +9344,8 @@ function renderAgentStrip() {
 }
 
 // T6: items that do not fit give way, those without an ask last first, then the asking ones, last first,
-// counted by "+N working". Run on an item change and from the slot's ResizeObserver, never from a timer.
+// counted by "+N working". Run on an item change, a change in the room the rest of the slot takes, the
+// slot's ResizeObserver and the web font's load, never from a timer.
 function fitStrip() {
   const slot = document.getElementById('agentSlot')
   const list = slot?.querySelector('.strip-items')
@@ -9412,6 +9418,8 @@ function initSessionsIndicator() {
   slot?.addEventListener('pointerleave', () => renderAgentStrip())
   slot?.addEventListener('focusout', (event) => { if (!slot.contains(event.relatedTarget)) renderAgentStrip() })
   if (slot && typeof ResizeObserver === 'function') new ResizeObserver(() => fitStrip()).observe(slot)
+  // a web font that loads after the first fit changes every width once
+  document.fonts?.ready?.then(() => fitStrip())
   initAgentsRange()
   // #197: read outside the poll; the next paint shows the build hints. A failed
   // or older viewer leaves the build state unknown, which hides every hint.

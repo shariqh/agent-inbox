@@ -3666,7 +3666,8 @@ function timelineInput(view, cards) {
   const messages = lastData?.messages ?? null
   return {
     view,
-    nowMs: Date.now(),
+    // C103: the minute, not the second, so a call inside the minute moves nothing and the picture moves once a minute
+    nowMs: Math.floor(Date.now() / 60_000) * 60_000,
     spans: history.state === 'ready' ? (own ? mine(history.spans) : lensSpans(history)) : history.state === 'error' ? null : [],
     historyError: history.state === 'error',
     cards,

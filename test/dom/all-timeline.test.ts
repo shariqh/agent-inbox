@@ -10,12 +10,16 @@ useDomTest()
 useAllBridges()
 
 function seed() {
+  // C103: the timeline's now is the minute, so a claim must start before this minute to have a bar now
+  const started = new Date(Date.now() - 5 * 60_000).toISOString()
   const laptop = freshDb()
   const studio = freshDb()
-  session(laptop, { session: 'label-1', project: 'kitchen', started: new Date().toISOString() })
-  session(laptop, { session: 'nap-1', project: 'kitchen', started: new Date().toISOString(), idle: true })
-  session(studio, { session: 'frost-1', project: 'orchard', started: new Date().toISOString() })
-  session(studio, { session: 'rest-1', project: 'orchard', started: new Date().toISOString(), idle: true })
+  session(laptop, { session: 'label-1', project: 'kitchen', started })
+  session(laptop, { session: 'nap-1', project: 'kitchen', started, idle: true })
+  session(studio, { session: 'frost-1', project: 'orchard', started })
+  session(studio, { session: 'rest-1', project: 'orchard', started, idle: true })
+  // the claims' own history starts when they were made; age it to match
+  for (const db of [laptop, studio]) db.prepare('UPDATE activity_spans SET started_at = ?').run(started)
   advanceClock()
   return { laptop, studio }
 }

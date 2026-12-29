@@ -313,6 +313,30 @@ function waitLine(rails, laneSpans, nowMs) {
   return { text, since: formatDuration(upTo(nowMs, askedAt)) }
 }
 
+// Agents' spans that can still draw or word something: a claim open or ending in the window, or ending in the minute of
+// an open ask's start (the waiting line's "Stopped"), and each session's newest claim (its lane's place and last task).
+// The rest of the 30 days of history draws nothing, so it is not read on each paint.
+function drawable(spans, cards, startMs) {
+  let cutoff = startMs
+  for (const card of cards) {
+    for (const entry of card.asks ?? []) {
+      const askedAt = ms(currentAskAt(entry))
+      if (askedAt != null) cutoff = Math.min(cutoff, Math.floor(askedAt / MINUTE) * MINUTE)
+    }
+  }
+  const newest = new Map()
+  for (const span of spans) {
+    if (!span) continue
+    const known = newest.get(span.session)
+    if (!known || (ms(span.started_at) ?? -Infinity) > (ms(known.started_at) ?? -Infinity)) newest.set(span.session, span)
+  }
+  return spans.filter((span) => {
+    if (!span) return false
+    const end = ms(span.ended_at ?? span.effective_ended_at)
+    return end == null || end >= cutoff || newest.get(span.session) === span
+  })
+}
+
 const latestMoment = (lane) => Math.max(-Infinity, ...lane.pills.map((p) => p.from), ...lane.rails.map((r) => r.askedAt), ...lane.marks.map((m) => m.at))
 const STATE_ORDER = ['working', 'waiting', 'quiet']
 
@@ -327,10 +351,13 @@ export function buildTimeline(input) {
   const frontSession = input.frontSession ?? null
   const spansRead = Array.isArray(input.spans)
   const error = !spansRead && Boolean(input.historyError)
-  const spans = spansRead ? input.spans : []
   const cards = (input.cards ?? []).filter(Boolean)
-  const rows = (input.rows ?? []).filter(Boolean)
-  const items = (input.items ?? []).filter(Boolean)
+  const spans = view === 'agents' && spansRead ? drawable(input.spans, cards, startMs) : spansRead ? input.spans : []
+  // Agents keys and reads only the records of its lanes' sessions, so a record the lens hides never redraws it
+  const sessionsOf = new Set([...cards.flatMap((card) => [...(card.sessions ?? []), card.session, card.row?.session]), ...spans.map((span) => span?.session)])
+  const ours = (record) => view === 'session' || sessionsOf.has(record?.session)
+  const rows = (input.rows ?? []).filter((row) => row && ours(row))
+  const items = (input.items ?? []).filter((item) => item && ours(item))
   const snapshot = guest ? null : input.messages ?? null
   const countable = cards.map((card) => input.countable?.(card) !== false)
 
@@ -344,7 +371,7 @@ export function buildTimeline(input) {
       ]),
       rows: rows.map((r) => [r.session, r.claim_until, r.host_tool_at, r.host_turn_at, r.host_idle_at, r.last_call_at, r.detail, r.doing]),
       items: items.map((it) => [it.id, it.status, it.reply, it.replied_at]),
-      messages: [...(input.messages?.open ?? []), ...(input.messages?.closed ?? [])].map((m) => [m?.id, m?.status, m?.delivered_at]),
+      messages: [...(input.messages?.open ?? []), ...(input.messages?.closed ?? [])].filter(ours).map((m) => [m?.id, m?.status, m?.delivered_at]),
       lanes: lanes.map((lane) => [lane.key, lane.mac, lane.grey]),
     }
     return `${Math.floor(nowMs / MINUTE)}|${JSON.stringify(digest)}`

@@ -484,6 +484,19 @@ describe('buildTimeline: lanes, rails, marks and words (release 5)', () => {
     expect(buildTimeline(input({ cards: [g1], spans: null, historyError: true })).key).not.toBe(buildTimeline(input({ cards: [g1], spans: [] })).key)
   })
 
+  it("keys Agents by its own lanes' records only, and reads no claim that ended before it could be drawn (L11)", () => {
+    const g1 = cardOf('g1')
+    const base = { cards: [g1], rows: [g1.row], spans: [cc('g1', '14:12', '14:58')] }
+    const m = buildTimeline(input(base))
+    // another project's session, which the lens leaves out of the cards and spans
+    const other = { rows: [g1.row, rowOf('k9', { project: 'kitchen', last_call_at: iso('14:59') })], items: [{ id: 'n9', kind: 'note', title: 'Shelves', session: 'k9', created_at: iso('14:59'), status: 'open' }], messages: { open: [{ id: 'm9', session: 'k9', text: 'Hi', status: 'open', created_at: iso('14:59'), delivered_at: null }], closed: [] } }
+    expect(buildTimeline(input({ ...base, ...other })).key).toBe(m.key)
+    // claims of the lane's own session that ended days ago draw nothing and leave the key as it was
+    const old = [cc('g1', '09:00', '09:30', '09:30'), cc('g1', '10:00', '10:30', '10:30')].map((s) => ({ ...s, started_at: s.started_at.replace('03-04', '02-20'), last_active_at: s.last_active_at!.replace('03-04', '02-20'), ended_at: s.ended_at!.replace('03-04', '02-20') }))
+    const withOld = buildTimeline(input({ ...base, spans: [...old, ...base.spans] }))
+    expect([withOld.key, withOld.lanes]).toEqual([m.key, m.lanes])
+  })
+
   it('keys the model by every record that can redraw within the minute (L11)', () => {
     const ask = { id: 'q1', kind: 'question', title: 'Keep?', session: 'g1', agent: 'claude-code', created_at: iso('14:40'), status: 'open' }
     const msg = { id: 'm1', session: 'g1', text: 'Check the hose', status: 'open', created_at: iso('14:54'), delivered_at: null }

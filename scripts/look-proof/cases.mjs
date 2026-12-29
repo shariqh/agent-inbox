@@ -29,8 +29,8 @@ const FAMILY_NAMES = Object.keys(FAMILIES)
 const AGENTS = ['claude-code', 'copilot', 'opencode']
 const FLAG_KINDS = ['question', 'done', 'note']
 const ROW_STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
-const ACTION_OWNERS = ['decision', 'approval']
-const STEP_DOS = ['press', 'hover', 'scroll', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'readback', 'seed']
+const ACTION_OWNERS = ['decision', 'approval', 'task']
+const STEP_DOS = ['press', 'hover', 'scroll', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'readback', 'seed', 'writes', 'fit']
 // what a readback step reads: the strip in pull request 1, the timeline's pills and rails and the Agents figures in
 // pull request 2 (readback.mjs)
 const READBACK_MODES = ['strip', 'pills', 'rails', 'figures']
@@ -147,10 +147,13 @@ function seedProblems(op, state) {
         break
       }
       if (status === 'blocked') {
-        if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
+        if (op.action_owner !== undefined && !ACTION_OWNERS.includes(op.action_owner)) out.push('row action_owner must be decision, approval or task')
+        if (op.action_owner === 'task') {
+          // the store refuses options on a task (src/inbox-tools.ts requireActionShape)
+          if (op.options !== undefined) out.push('a task row takes no options')
+        } else if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
           out.push('row needs 2 to 4 options')
         }
-        if (op.action_owner !== undefined && !ACTION_OWNERS.includes(op.action_owner)) out.push('row action_owner must be decision or approval')
       } else {
         if (op.options !== undefined) out.push('row options are only for a blocked row')
         if (op.action_owner !== undefined) out.push('row action_owner is only for a blocked row')
@@ -331,6 +334,13 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
     case 'count':
       needSelector()
       if (!isWhole(step.equals, 0)) bad('count needs a whole number in equals')
+      break
+    case 'writes':
+      if (!isWhole(step.equals, 0)) bad('writes needs a whole number in equals')
+      break
+    case 'fit':
+      // it changes the window's size, so the boxes a still step holds would move under it
+      if (at.includes(', during ')) bad('fit cannot run inside a still step: it changes the window')
       break
     // the selector is optional (each mode has its own, readback.mjs), so this does not call needSelector
     case 'readback':

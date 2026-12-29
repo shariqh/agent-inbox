@@ -167,6 +167,21 @@ describe('createSeeder', () => {
     expect(seeder.pids).toHaveLength(1)
   }, SLOW)
 
+  it('seeds a blocked task row with no options', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
+    await seeder.apply({ op: 'row', session: 'a', board: 'Spring plan', label: 'Water the beds', action_owner: 'task' } as Parameters<Seeder['apply']>[0])
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const [row] = getBoardByTitle(db, 'garden', 'Spring plan')!.rows
+      expect(row).toMatchObject({ label: 'Water the beds', status: 'blocked', action_owner: 'task', next_step: 'Water the garden.', impact: 'The plan waits for this step.' })
+      expect(row!.options ?? []).toEqual([])
+    } finally {
+      db.close()
+    }
+  }, SLOW)
+
   it('archive throws when the store refuses it', async () => {
     const s = setup()
     const seeder = seederFor(s)

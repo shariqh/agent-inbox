@@ -13,7 +13,8 @@
 // /usr/bin/false, so any `gh` call fails at once (src/prstate.ts resolveGh), and the owner
 // token makes a spawned viewer exit when the tool dies (src/exit-with-parent.ts).
 //
-// Ports are 4400-4499 only, never 4319 (the packaged app) or 4392 (a checkout's Electron).
+// Ports are 4400-4499 only, never 4319 (the packaged app), 4392 (a checkout's Electron), 4420 or 4421
+// (the default ports of the two local agents the app can start, unslop and unslop-code: src/meshctl.ts).
 // A process is stopped only by the pid this file recorded, after `ps` shows the whole command it
 // started (its executable and every argument) and the time it started: a pid that another program holds
 // by then, even the same node running another script or another run's child with the same command, is
@@ -28,7 +29,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
 export const PORT_RANGE = Object.freeze({ from: 4400, to: 4499 })
-export const FORBIDDEN_PORTS = Object.freeze([4319, 4392])
+export const FORBIDDEN_PORTS = Object.freeze([4319, 4392, 4420, 4421])
 
 // An absolute URL: the MCP servers run with their cwd in a plain temp folder, where a bare `tsx` would not resolve
 export const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
@@ -170,7 +171,7 @@ export function checkOutside(path, forbidden, what) {
 
 /** A sentence when `port` may not be used by this run, else null. */
 export function checkPort(port, taken) {
-  if (FORBIDDEN_PORTS.includes(port)) return `port ${port} is forbidden: it belongs to the owner's Agent Inbox`
+  if (FORBIDDEN_PORTS.includes(port)) return `port ${port} is forbidden: it belongs to the owner's Agent Inbox or one of its local agents`
   if (!Number.isInteger(port) || port < PORT_RANGE.from || port > PORT_RANGE.to) {
     return `port ${String(port)} is not a whole number in ${PORT_RANGE.from}-${PORT_RANGE.to}`
   }

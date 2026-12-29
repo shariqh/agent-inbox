@@ -5,7 +5,7 @@
 // The others prove, on small pages, that a press on a button rebuilt between the press and the release is reported
 // as not landed, that one built again before the press is taken as landed on the fresh button only while it still
 // matches the selector, and is recorded as rebuilt, that a press on a tab that a count shown on the move shifts away is
-// reported as not landed, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// reported as not landed, that a press on a label is one press, that two overlapping buttons are reported as a pair, that a write the page sends is recorded and still reaches the network, that a held write is timed from the press that started its hold and two holds each from their own, that a page that never posts has sent none, and that fit fails a page 1 px too tall and makes the window 36 px shorter in a remote view. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
@@ -27,6 +27,7 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
 import { cpus } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -410,6 +411,8 @@ const off = process.env.AGENT_INBOX_LOOK_PROOF !== '1' || !existsSync(CHROME)
 
 const started: Started[] = []
 const pages: Page[] = []
+// the small pages' servers, closed after each test
+const servers: Server[] = []
 // the folders a failed test keeps: each may hold a pids.json, or a look-proof-* run folder that does
 const evidence: string[] = []
 const STOP_AND_KEEP_MS = 120_000
@@ -435,6 +438,9 @@ afterEach(async (context) => {
     ['closing the pages', async () => {
       // a page of a Chrome that has already gone cannot close, and that is not a failure
       for (const page of pages.splice(0)) await page.close().catch(() => {})
+    }],
+    ['closing the small-page servers', async () => {
+      await Promise.all(servers.splice(0).map((s) => new Promise<void>((done) => { s.closeAllConnections(); s.close(() => done()) })))
     }],
     ['stopping Chrome', () => runEveryStage(started.splice(0).map((chrome) => [`Chrome ${chrome.pid}`, () => chrome.stop()] as const))],
     ['removing the scratch folders', () => removeScratchDirs()],
@@ -471,25 +477,54 @@ function startsWithPng(file: string): boolean {
 // ps exits 1 when no process has the id
 const gone = (pid: number) => spawnSync('/bin/ps', ['-p', String(pid)], { stdio: 'ignore' }).status === 1
 
-/** Chrome on a free port with its profile in a scratch folder, and one tab on `html`, loaded once `ready` matches. */
-async function chromeWith(html: string, ready = 'button'): Promise<Page> {
+/** Chrome on a free port with its profile in a scratch folder, and one tab on `url`, loaded once `ready` matches. */
+async function chromeAt(url: string, ready = 'button'): Promise<Page> {
   const runRoot = scratchDir('look-proof-live-chrome-')
   evidence.push(runRoot)
   mkdirSync(join(runRoot, 'chrome-home'))
   mkdirSync(join(runRoot, 'tmp'))
   const port = await pickPort(portIsFree, new Set())
   started.push(await startChrome({ chrome: CHROME, port, runRoot }))
-  const page = await openPage(port, `data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+  const page = await openPage(port, url)
   pages.push(page)
   const deadline = Date.now() + 10_000
   for (;;) {
-    // the tab can still be on its first empty document, or swapping it, as the data page loads
+    // the tab can still be on its first empty document, or swapping it, as the page loads
     const loaded = await page.evaluate((win, selector) => win.document.readyState === 'complete' && win.document.querySelector(selector) !== null, ready)
       .catch(() => false)
     if (loaded) return page
-    if (Date.now() > deadline) throw new Error('the data: page did not load within 10 s')
+    if (Date.now() > deadline) throw new Error('the page did not load within 10 s')
     await new Promise((done) => setTimeout(done, 50))
   }
+}
+
+/** Chrome as `chromeAt`, on a data: page of `html`. */
+const chromeWith = (html: string, ready = 'button'): Promise<Page> => chromeAt(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`, ready)
+
+type Hit = { method: string; path: string; body: string }
+
+/** A server on a free port of 127.0.0.1: `html` at /, 204 for anything else, and each request that is not a GET in `hits`. */
+async function servePage(html: string): Promise<{ url: string; hits: Hit[] }> {
+  const hits: Hit[] = []
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (chunk) => { body += String(chunk) })
+    req.on('end', () => {
+      const path = (req.url ?? '/').split('?')[0]!
+      if (req.method === 'GET' && path === '/') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        res.end(html)
+        return
+      }
+      if (req.method !== 'GET') hits.push({ method: req.method ?? '', path, body })
+      res.writeHead(204)
+      res.end()
+    })
+  })
+  servers.push(server)
+  const port = await pickPort(portIsFree, new Set())
+  await new Promise<void>((done) => server.listen(port, '127.0.0.1', done))
+  return { url: `http://127.0.0.1:${port}/`, hits }
 }
 
 /** Runs the command on one case in one view, in both themes and both sizes, and checks what it reports. */
@@ -984,6 +1019,117 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(await see()).toEqual([])
   }, 60_000)
 
+  // the label is a span that fills the button, as the app's icon controls hold an svg and a span: the real click's
+  // target is the span, and the recorder must still find the control around it
+  const held = (id: string, control: string, left: number, path: string) =>
+    `<button id="${id}" data-press-control="${control}" style="position:absolute;left:${left}px;top:40px;width:120px;height:40px;padding:0"><span style="display:block;width:100%;height:100%;line-height:40px">${control}</span></button>
+<script>document.getElementById('${id}').addEventListener('click', () => setTimeout(() =>
+  fetch('${path}', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: '{"by":"owner@example.com"}' }), 5000))</script>`
+  const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
+  const atRest = (page: Page) => ({ page, refs: {}, hovering: null }) as never
+
+  it('passes a keepalive write through to the network, and records it', async () => {
+    const { url, hits } = await servePage(`<!doctype html><body style="margin:0">
+<button id="send" data-press-control="send" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Send</button>
+<script>document.getElementById('send').addEventListener('click', () => {
+  fetch('/api/items/garden/reply', { method: 'POST', keepalive: true, body: 'Water at dawn' })
+  fetch('/api/boards/rows', { method: 'PATCH', body: 'kitchen' })
+})</script></body>`)
+    const page = await chromeAt(url)
+    await page.evaluate(installRecorder)
+    expect((await pressStep(page, '#send')).ok).toBe(true)
+    await waitUntil(() => hits.length === 2, 'both writes to reach the server', 8_000)
+    expect([...hits].sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { method: 'PATCH', path: '/api/boards/rows', body: 'kitchen' },
+      { method: 'POST', path: '/api/items/garden/reply', body: 'Water at dawn' },
+    ])
+    const r = await STEPS.writes!({ do: 'writes', equals: 2 }, atRest(page))
+    expect(r).toMatchObject({ problems: [], count: 2, inputs: 1 })
+    const [reply, rows] = r.writes as Array<{ afterMs: number | null }>
+    expect(reply).toMatchObject({ method: 'POST', path: '/api/items/garden/reply', keepalive: true, from: 'send' })
+    expect(reply!.afterMs).toBeLessThan(1_000)
+    expect(rows).toEqual({ method: 'PATCH', path: '/api/boards/rows', keepalive: false, from: null, afterMs: null })
+  }, 60_000)
+
+  it('times a write from the press that started its hold, and counts only writes', async () => {
+    const { url, hits } = await servePage(`<!doctype html><body style="margin:0">${held('hold', 'resolve', 40, '/api/items/garden/resolve')}
+<script>document.getElementById('hold').addEventListener('click', () => fetch('/api/items/garden'))</script></body>`)
+    const page = await chromeAt(url)
+    await page.evaluate(installRecorder)
+    // the real click lands on the span inside the control, and still counts as the press that started the hold
+    expect(await pressStep(page, '#hold')).toMatchObject({ ok: true, target: 'span' })
+    await waitUntil(() => hits.length === 1, 'the held write to reach the server', 8_000)
+    expect(hits).toEqual([{ method: 'POST', path: '/api/items/garden/resolve', body: '{"by":"owner@example.com"}' }])
+    const r = await STEPS.writes!({ do: 'writes', equals: 1 }, atRest(page))
+    expect(r).toMatchObject({ problems: [], count: 1, inputs: 1 })
+    const [w] = r.writes as Array<{ afterMs: number }>
+    expect(w).toMatchObject({ method: 'POST', path: '/api/items/garden/resolve', keepalive: true, from: 'resolve' })
+    expect(w!.afterMs).toBeGreaterThanOrEqual(4_900)
+    expect(w!.afterMs).toBeLessThanOrEqual(6_500)
+    // the step emptied the record: the next one counts its own span
+    expect(await STEPS.writes!({ do: 'writes', equals: 0 }, atRest(page))).toEqual({ problems: [], count: 0, inputs: 0, writes: [] })
+  }, 60_000)
+
+  it('counts no write from a page that never posts', async () => {
+    const { url, hits } = await servePage(`<!doctype html><body style="margin:0">
+<button id="hold" data-press-control="dismiss" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Dismiss</button>
+<script>document.getElementById('hold').addEventListener('click', () => setTimeout(() => fetch('/api/items/kitchen'), 5000))</script></body>`)
+    const page = await chromeAt(url)
+    await page.evaluate(installRecorder)
+    expect((await pressStep(page, '#hold')).ok).toBe(true)
+    await later(6_000)
+    expect(await STEPS.writes!({ do: 'writes', equals: 1 }, atRest(page)))
+      .toEqual({ problems: ['the page sent 0 writes, not 1'], count: 0, inputs: 1, writes: [] })
+    expect(hits).toEqual([])
+  }, 60_000)
+
+  it('times two holds each from its own press', async () => {
+    const { url, hits } = await servePage(`<!doctype html><body style="margin:0">${held('pin', 'pin', 40, '/api/items/garden/pin')}
+${held('dismiss', 'dismiss', 200, '/api/items/kitchen/dismiss')}</body>`)
+    const page = await chromeAt(url)
+    await page.evaluate(installRecorder)
+    expect((await pressStep(page, '#pin')).ok).toBe(true)
+    await later(2_000)
+    expect((await pressStep(page, '#dismiss')).ok).toBe(true)
+    await waitUntil(() => hits.length === 2, 'both held writes to reach the server', 10_000)
+    const r = await STEPS.writes!({ do: 'writes', equals: 2 }, atRest(page))
+    expect(r).toMatchObject({ problems: [], count: 2, inputs: 2 })
+    const writes = r.writes as Array<{ path: string; from: string; afterMs: number }>
+    expect(writes.map((w) => [w.path, w.from])).toEqual([['/api/items/garden/pin', 'pin'], ['/api/items/kitchen/dismiss', 'dismiss']])
+    // timed from the first press, the second would be about 7,000 ms
+    for (const w of writes) {
+      expect(w.afterMs, w.path).toBeGreaterThanOrEqual(4_900)
+      expect(w.afterMs, w.path).toBeLessThanOrEqual(6_500)
+    }
+  }, 60_000)
+
+  const settled = (page: Page) => page.evaluate((win) => new Promise((done) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done(true)))))
+  const fitAt = (page: Page, view: View) => ({ page, combo: { view, width: 1000, height: 700 }, refs: {}, hovering: null }) as never
+
+  it('fails a page 1 px too tall, and passes one that fits', async () => {
+    const page = await chromeWith('<!doctype html><body style="margin:0"><div id="box" style="height:calc(100vh + 1px)"></div></body>', '#box')
+    await page.size(1000, 700)
+    await settled(page)
+    expect(await STEPS.fit!({ do: 'fit' }, fitAt(page, 'this-mac')))
+      .toEqual({ problems: ['the page scrolls by 1 px: 701 px of content in 700 px'], scrollHeight: 701, clientHeight: 700, inset: 0 })
+    await page.evaluate((win) => { win.document.getElementById('box')!.style.height = '100vh' })
+    expect((await STEPS.fit!({ do: 'fit' }, fitAt(page, 'this-mac'))).problems).toEqual([])
+  }, 60_000)
+
+  it('narrows the window by the hub strip in a remote view, and gives the size back', async () => {
+    const page = await chromeWith('<!doctype html><body style="margin:0"><div id="box" style="height:680px"></div></body>', '#box')
+    await page.size(1000, 700)
+    await settled(page)
+    expect((await STEPS.fit!({ do: 'fit' }, fitAt(page, 'this-mac'))).problems).toEqual([])
+    for (const view of ['other-mac', 'guest'] as const) {
+      expect(await STEPS.fit!({ do: 'fit' }, fitAt(page, view))).toEqual({
+        problems: ['the page scrolls by 16 px: 680 px of content in 664 px, the window less the 36 px hub strip'],
+        scrollHeight: 680, clientHeight: 664, inset: 36,
+      })
+      expect(await page.evaluate('window.innerHeight'), view).toBe(700)
+    }
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
@@ -1338,6 +1484,20 @@ describe('README', () => {
     expect(part).not.toContain('an in-flow element with no text, image or control in it')
     const item = README.slice(README.indexOf('\n14. **'), README.indexOf('\n15. **')).replace(/\s+/g, ' ')
     expect(item).not.toMatch(/a dot, a bar or a rule/)
+  })
+  it('names the live tests of writes and fit', () => {
+    for (const [heading, names] of [
+      ['## Writes and holds', ['passes a keepalive write through to the network, and records it',
+        'times a write from the press that started its hold, and counts only writes', 'counts no write from a page that never posts',
+        'times two holds each from its own press']],
+      ['## Whether the page fits', ['fails a page 1 px too tall, and passes one that fits',
+        'narrows the window by the hub strip in a remote view, and gives the size back']],
+    ] as const) {
+      const start = README.indexOf(heading)
+      expect(start, heading).toBeGreaterThan(-1)
+      const part = README.slice(start, README.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ')
+      for (const name of names) expect(part, heading).toContain(name)
+    }
   })
 })
 

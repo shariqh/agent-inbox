@@ -132,6 +132,45 @@ moves under the pointer is not that case: a tab strip whose Find tab shifts 36 p
 is shown on the pointer's move leaves the aimed point in a gap, and the press is reported as not
 landed (`reports a press as not landed when a count shown on the move moves the tab`).
 
+## Writes and holds
+
+The `writes` step reads what the page sent, not what the store holds. The recorder that counts polls also records
+every `fetch` whose method is not GET or HEAD: its method, its path (no origin, query or fragment), whether it asked
+for `keepalive`, and when it was sent. The call itself goes on unchanged, its arguments included, so a held write the
+app sends with `keepalive: true` still reaches the server. Writes the tool's seed makes from Node are not the page's
+and are not counted. A `writes` step takes everything recorded since the last `writes` step and starts again, so each
+step counts its own span; a reload starts a new document and a new record.
+
+Each write is timed from the press that started its hold. The recorder notes each trusted click inside an element with
+`data-press-control`, the mark the app puts on every control that writes for an ask (`pressControl` in
+`public/app.js`), and the k-th write of a span is timed from the k-th such click: `afterMs` in whole milliseconds,
+and `from`, the control's `data-press-control` value. Writes and presses are paired in order only: a write past the span's last
+press has `afterMs` and `from` null. A write that no click started, one a key or a timer started, shifts the pairing
+when it comes before others: it takes the next press, so its time is measured from the wrong press, and every later
+write moves onto the wrong press with it, so the time band the live test of a case judges fails. A hold undone between
+two does the same. So a case that times its holds starts each one with a press on a control, and checks undone holds
+in a span of their own, with `writes` `equals` 0. A
+`writes` step comes only once every hold in its span has sent or been undone, after a `wait` that outlasts the 5 s
+hold, never while a hold is pending: it would take that hold's press but not its write, and the write would land in
+the next span with no press of its own, moving every later write of that span onto the wrong press. The step fails
+only on the count; the live test of a case judges each `afterMs`.
+
+The live tests "passes a keepalive write through to the network, and records it", "times a write from the press that
+started its hold, and counts only writes", "counts no write from a page that never posts" and "times two holds each
+from its own press" prove this on small pages.
+
+## Whether the page fits
+
+The `fit` step fails when the page scrolls: its scrolling element (`document.scrollingElement`) has a `scrollHeight`
+above its `clientHeight`. In other-mac and guest the app shows the page under its 36 px hub strip
+(`HUB_STRIP_HEIGHT` in `electron/hub-view.cjs`), while the tool gives the page the whole window, so `fit` first makes
+the window 36 px shorter (`HUB_INSET` in `proof.mjs`), reads, and gives the window back whatever the read does. It
+changes the window, so it may not run inside a `still` step. The overlap and clip checks still measure at the full
+window.
+
+The live tests "fails a page 1 px too tall, and passes one that fits" and "narrows the window by the hub strip in a
+remote view, and gives the size back" prove this on small pages.
+
 ## The two commands
 
 ```sh
@@ -1162,7 +1201,8 @@ in `test/dom/harness.ts`, so a typo fails.
   `HOME` and every Agent Inbox path inside the run folder. The MCP SDK copies `LOGNAME`, `SHELL`,
   `TERM` and `USER` from the tool before it lays the given environment over them, so the list gives
   those four fixed values (`owner`, `/usr/bin/false`, `dumb`, `owner`) and the guard refuses a child
-  whose values differ. Ports come from 4400-4499; 4319 and 4392 are never used. A combination's
+  whose values differ. Ports come from 4400-4499, less 4420 and 4421, the default ports of the two
+  local agents the app can start (`src/meshctl.ts`); 4319 and 4392 are never used. A combination's
   ports are freed once its processes have stopped and nothing listens on them any more. A port the
   run has not used yet is picked first, so each combination has a fresh browser origin until the
   range runs out; after that a freed port is used again (each combination clears the page's
@@ -1218,8 +1258,9 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   has none, so a `done` flag with its own next step is a handoff; a `done` flag with an `outcome` is
   resolved with it by its agent, so it has landed and Just landed lists it), `row` (a plan row: `status` is `done`,
   `partial`, `missing`, `tracked`, `na` or `blocked`, which is the default; `waits_on` lists labels
-  of earlier rows of the same plan; a blocked row takes 2 to 4 `options` and an `action_owner` of
-  `decision` or `approval`, and no other row takes either), `archive` (archives a plan an earlier
+  of earlier rows of the same plan; a blocked row takes an `action_owner` of `decision`, the default,
+  `approval` or `task`, and 2 to 4 `options` unless it is a `task`, which takes none and whose next
+  step is "Water the garden.", and no other row takes either), `archive` (archives a plan an earlier
   row made, so nothing may add a row to it after), `reply`, `age`, `past` (release 5: one closed span
   written by SQL, as `age` writes, since real calls cannot make old history: it ended `ago` minutes
   before now, 1 to 43200, and ran `minutes`, 1 to 600; its `session` is not a seeded one and needs no
@@ -1240,7 +1281,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   takes `silent`, which also moves the open span's last activity.
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
-  during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
+  during the inner steps and the polls after them), `see`, `gone`, `count`, `writes` (how many writes
+  the page sent since the last `writes` step, in `equals`: every `fetch` whose method is not GET or
+  HEAD, each timed from the press that started its hold, as "Writes and holds" says), `fit` (the page
+  does not scroll, with the window 36 px shorter in other-mac and guest, as "Whether the page fits"
+  says; not inside a `still` step), and `seed` again.
   `readback` (mode `strip`): reads the strip's items, count and "+N working" against the page's own
   `/api/activity` and `/api/launches` and reports any item that is not a listed session, shows
   twice, lies outside the strip or wears the wrong mark. Mode `pills` (release 5) reads the

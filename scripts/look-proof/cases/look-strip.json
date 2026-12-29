@@ -9,12 +9,6 @@
     "project": [".ag[data-working=\"false\"] .ag-dot", ".dash-ribbon-bar", ".dash-ribbon-bar:hover", ".project-disc", ".tile-disc", ".tile-lane > i", "[data-slot=\"1\"]", "[data-slot=\"2\"]", "[data-slot=\"3\"]", "[data-slot=\"4\"]", "[data-slot=\"5\"]", "[data-slot=\"6\"]", "[data-slot=\"stone\"]"]
   },
   "marks": [".ag[data-working=\"true\"] .ag-dot"],
-  "exceptions": {
-    "clip": [
-      { "selector": ".qt-row .qt-caption > .sc-doing", "reason": "By design: each cell of a Quiet row holds one line of text, ending in an ellipsis when it does not fit (DESIGN.md: Quiet is a compact table, each row one line ending in an ellipsis, on two lines when the lanes are under 900 px wide). The case's two quiet sessions put two rows on Home, so their last caption and their time since are cut by that ellipsis. The place beside the caption keeps its width and is still measured." },
-      { "selector": ".qt-row .qt-since > .sc-when", "reason": "By design: each cell of a Quiet row holds one line of text, ending in an ellipsis when it does not fit (DESIGN.md: Quiet is a compact table, each row one line ending in an ellipsis, on two lines when the lanes are under 900 px wide). The case's two quiet sessions put two rows on Home, so their last caption and their time since are cut by that ellipsis. The place beside the caption keeps its width and is still measured." }
-    ]
-  },
   "seed": [
     { "op": "status", "session": "k1", "project": "kitchen", "agent": "copilot", "doing": "Sorting the spice rack" },
     { "op": "flag", "session": "k1", "ref": "jars", "title": "Which shelf for the jars?", "options": ["Top", "Bottom"] },

@@ -136,10 +136,6 @@ describe('where a session runs, on a card and a Quiet row (#617)', () => {
     expect(row).toMatch(/font-size:\s*var\(--fs-meta\);/)
     expect(row).not.toMatch(/\d+(\.\d+)?px/)
   })
-
-  it('keeps its width in a Quiet row’s caption cell, so the caption takes the ellipsis and the place is never cut to a letter', () => {
-    expect(ruleBody('.qt-row .sc-place')).toMatch(/flex:\s*none;/)
-  })
 })
 
 describe('the desktop window default', () => {

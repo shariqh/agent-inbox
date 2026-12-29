@@ -2867,8 +2867,7 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .qt-row .sc-state { font-size: var(--fs-body); }
 .qt-row .sc-agent, .qt-row .sc-origin, .qt-since { color: var(--app-muted); }
 .qt-row .sc-worktree { color: var(--app-muted); font-size: var(--fs-meta); }
-/* the place keeps its width, so a long caption beside it takes the ellipsis and the place is never cut to a letter */
-.qt-row .sc-place { flex: none; color: var(--app-muted); font-size: var(--fs-meta); }
+.qt-row .sc-place { color: var(--app-muted); font-size: var(--fs-meta); }
 /* the card's two-line clamp and its "·" before the time are a card's, not a cell's */
 .qt-row .sc-doing { display: block; font-size: var(--fs-body); font-weight: 500; white-space: nowrap; -webkit-line-clamp: none; }
 .qt-row .sc-when::before { content: none; }

@@ -822,26 +822,6 @@ describe('ways in land on a visible step (D5, D9)', () => {
   })
 })
 
-describe('Home’s Plans in progress lane (D10)', () => {
-  it('keeps the row’s text and draws the plan’s steps in order, as runs past ten', async () => {
-    db = freshDb()
-    const rows: Rows = [
-      { label: 'One', status: 'done' }, { label: 'Two', status: 'done' }, asks('Three'),
-      ...Array.from({ length: 8 }, (_, n) => tracked(`Later ${n}`)),
-    ]
-    const b = plan(db, 'Long plan', rows)
-    await bootApp(db)
-    const laneRow = document.querySelector<HTMLElement>(`[data-pl-plan="${b.id}"]`)!
-    expect(laneRow.querySelector('.pl-count')?.textContent).toBe('2/11')
-    expect(laneRow.querySelector('.pl-waiting')?.textContent).toBe('1 needs you')
-    const bar = laneRow.querySelector<HTMLElement>('.pl-bar')!
-    expect(bar.getAttribute('aria-hidden')).toBe('true')
-    expect(bar.classList.contains('runs')).toBe(true)
-    expect([...bar.children].map((seg) => [(seg as HTMLElement).dataset['state'], (seg as HTMLElement).style.flexGrow]))
-      .toEqual([['done', '2'], ['needs', ''], ['todo', '8']])
-  })
-})
-
 describe('review fixes: focus and ways in', () => {
   it('a passive focus restore never records a closed plan as opened (CFK-1)', async () => {
     db = freshDb()
@@ -1492,7 +1472,7 @@ describe('the stylesheet (CSS)', () => {
     expect(slice).toMatch(/\[data-state="done"\][^{]*\{[^}]*background: var\(--app-success\)/)
     expect(slice).toMatch(/\[data-state="progress"\][^{]*\{[^}]*border: 1\.5px solid var\(--app-success\); background: var\(--app-partly\)/)
     expect(slice).toMatch(/\[data-state="needs"\][^{]*\{[^}]*min-width: 3px;[^}]*background: var\(--app-needs-dot\) var\(--app-accent-mark\)/)
-    expect(slice).toMatch(/:is\(\.plan-seg, \.pl-bar > i, \.sc-bar > span\):is\(\[data-state="todo"\], \[data-state="others"\]\) \{[^}]*border: 1\.5px solid var\(--app-edge\)/)
+    expect(slice).toMatch(/:is\(\.plan-seg, \.sc-bar > span\):is\(\[data-state="todo"\], \[data-state="others"\]\) \{[^}]*border: 1\.5px solid var\(--app-edge\)/)
   })
   it('never hides the number cell (a hidden cell shifts every cell a column left under 1280 px)', () => {
     expect(css).not.toMatch(/\.row-num[^{]*\{[^}]*display:\s*none/)

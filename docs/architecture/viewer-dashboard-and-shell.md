@@ -3,7 +3,6 @@ paths:
   - "public/dashboard.js"
   - "public/ribbon.js"
   - "public/lanes.js"
-  - "public/plans-lane.js"
   - "public/motion.js"
   - "public/style.css"
   - "public/layout.js"
@@ -13,7 +12,7 @@ paths:
   - "public/index.html"
   - "public/theme.js"
   - "public/theme-bootstrap.js"
-applyTo: "public/dashboard.js,public/ribbon.js,public/lanes.js,public/plans-lane.js,public/motion.js,public/style.css,public/layout.js,public/tabs.js,public/search.js,public/search-index.js,public/index.html,public/theme.js,public/theme-bootstrap.js"
+applyTo: "public/dashboard.js,public/ribbon.js,public/lanes.js,public/motion.js,public/style.css,public/layout.js,public/tabs.js,public/search.js,public/search-index.js,public/index.html,public/theme.js,public/theme-bootstrap.js"
 ---
 
 # Viewer dashboard, Agents home and shell

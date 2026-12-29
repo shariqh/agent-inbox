@@ -1207,7 +1207,7 @@ describe('look-plans.json', () => {
   })
 
   it('measures the plan marks, never a not-needed segment (T26.3)', () => {
-    expect(loadCase(file).marks).toEqual(['.plan-seg:not([data-state="na"])', '.pl-bar > i:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
+    expect(loadCase(file).marks).toEqual(['.plan-seg:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
   })
 
   it('sees each state on the bar and the word Missing before the plans picture', () => {

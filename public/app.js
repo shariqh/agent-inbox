@@ -62,7 +62,6 @@ import { fileLinksCopy, initLinkOpening, linkFileActions, refreshLinkPermission 
 import { refreshLinkSettings, renderLinkSettings, renderTerminalSettings } from '/link-settings.js'
 import { HUB_APPROVAL, createLaunchUi } from '/launch-ui.js'
 import { GUEST_SESSIONS_EMPTY, SESSIONS_EMPTY, installAgentsHome, moveKeepingFocus } from '/agents-home.js'
-import { installPlansLane } from '/plans-lane.js'
 import { installMeshAgentPage } from '/mesh-agent-page.js'
 import { installMeshAgents } from '/mesh-section.js'
 import { installMeshSetup } from '/mesh-setup.js'
@@ -3763,10 +3762,6 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
     outside: launchesOn() ? launchesOutsideLens() : 0,
     nowMs: Date.now(), forced,
   })
-  // §3.5: the lens's plans with open steps, each naming its project only under All projects
-  // #787: two plans of one title on two Macs say whose each is
-  const planChips = chipsFor(model.plansInProgress, (plan) => plan.title)
-  plansLane.paint({ plans: model.plansInProgress.map((plan) => ({ ...plan, mac: planChips.get(plan) ?? null, lastRead: macGrey(plan)?.lastRead ?? null, stale: macGrey(plan) !== null })), showProject: !projectFilter, nowMs: Date.now() })
   renderDashFocus(focusPanelEl, model, { forced })
   renderDashRibbon(document.querySelector('#agents .dashboard-activity'), model)
   paintAgentsHead()
@@ -3883,18 +3878,6 @@ const agentsHome = installAgentsHome({
     requestHistoryPaint()
   },
 })
-
-// ── the Plans in progress lane (dashboard lanes design §3.5) ─────────────────
-// A row opens its plan the way every other link to a plan does (focusItem: its
-// project as the lens, the Plans tab, the card focused); "All plans ›" opens
-// Plans under the lens the Dashboard has.
-const plansLane = installPlansLane({
-  open: (id) => focusItem(id),
-  openAll: () => selectTab('boards'),
-  projectColor: (project) => pcolor(project),
-  scrollBehavior: () => motion.scrollBehavior(),
-})
-
 
 // One iteration of a CSS one-shot, restarted when it is still running and
 // removed when it ends or is cancelled (Calm switched on, the Dashboard left
@@ -5186,9 +5169,8 @@ function renderDashboard(model) {
   lanesSlot.dataset.tab = 'dashboard'
   grid.appendChild(lanesSlot)
   document.querySelector('#agents .agents-page').after(dashFocusEl())
-  // §3.5: then Plans in progress and Just landed, each a full-width lane; DOM order is the page's order, so Tab
+  // §3.5: then Just landed, a full-width lane; DOM order is the page's order, so Tab
   // follows it with no CSS order. Today is on Agents (A4).
-  grid.appendChild(plansLane.element())
 
   const outcomes = document.createElement('section')
   outcomes.className = 'dashboard-card dashboard-outcomes'

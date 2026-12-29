@@ -228,7 +228,7 @@ describe('accent', () => {
   })
 
   it('a small link keeps an underline in ink, and the unread mark is a dot', () => {
-    for (const selector of ['.pl-all', '.ah-outside-all', '.guide-link', '.desk-open-button']) {
+    for (const selector of ['.ah-outside-all', '.guide-link', '.desk-open-button']) {
       const rule = css.match(new RegExp(`(?:^|\\n)${selector.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
       expect(rule, selector).toMatch(/color:\s*var\(--app-text\)/)
       expect(rule, selector).toMatch(/text-decoration:\s*underline/)

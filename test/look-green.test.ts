@@ -131,7 +131,7 @@ const GREEN_MARKS = [
   '.step-mark[data-state="done"]', '.step-mark[data-state="progress"]',
   '.structured-code-status[data-state="success"]::before',
   '.tl-hover-dot[data-dot="done"]', '.tl-mark[data-mark="done"]',
-  ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="done"]', ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="progress"]',
+  ':is(.plan-seg, .sc-bar > span)[data-state="done"]', ':is(.plan-seg, .sc-bar > span)[data-state="progress"]',
   // release 4 (T3): the launcher's plan tile draws a plan's steps in the plan bar's colours
   '.tile-pic-steps > i[data-state="done"]', '.tile-pic-steps > i[data-state="progress"]',
 ]
@@ -209,7 +209,7 @@ describe('the allow tables (P14)', () => {
     expect(marks('look-agents')).toEqual([
       '.dashboard-outcome .ok-tick', '.landed-count .ok-tick', '.dash-ribbon-mark.outcome', '.dash-ribbon-key-outcome', '.project-disc:not(.nrow.answered *)',
     ])
-    expect(marks('look-plans')).toEqual(['.plan-seg:not([data-state="na"])', '.pl-bar > i:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
+    expect(marks('look-plans')).toEqual(['.plan-seg:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
     // a quiet item's dot is a ring drawn by a box shadow, which has no fill to measure, so only a working item's dot is a mark
     expect(marks('look-strip')).toEqual(['.ag[data-working="true"] .ag-dot'])
     // P7: the done mark (its tick, drawn by the svg's stroke on a surface disc), the answered ask (its line, which is the

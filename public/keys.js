@@ -46,7 +46,7 @@ export const KEYBOARD_COMMANDS = [
   { id: 'more', key: 'm', display: 'M', label: 'Open More for the ask in front', group: 'Work through items', legacy: true },
   { id: 'note', key: 'n', display: 'N', label: 'Add a note to the ask in front', group: 'Work through items', legacy: true },
   // #307, #454 A.2: the keys of Home's lanes, listed here only (legacy: the
-  // lanes (Plans in progress too) and the session page handle them where
+  // lanes and the session page handle them where
   // focus is, so they never collide with the list of asks').
   { id: 'cardMove', key: 'j', display: 'J / K', label: 'Move between the cards in a lane on Home and Agents (the arrows too)', group: 'Sessions', legacy: true },
   { id: 'cardOpen', key: 'Enter', display: 'Enter', label: 'Open a card: a session as its page, a plan in Plans', group: 'Sessions', legacy: true },

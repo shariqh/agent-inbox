@@ -630,7 +630,7 @@ DOM tests (`test/dom`):
 - `test/dom/guest-controls.test.ts`: `#dashFocus`, `showAgents(`
 - `test/dom/home-ask.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/home-keeps-place.test.ts`: `data-session-card`
-- `test/dom/home-timeline.test.ts`: `data-tab="agents"`, `showAgents(`
+- `test/dom/home-timeline.test.ts`: `data-session-card`, `data-tab="agents"`, `.lanes-slot`, `showAgents(`
 - `test/dom/idle-frame.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `#agents`, `.strip-quiet`, `showAgents(`
 - `test/dom/launcher-actions.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/launcher.test.ts`: `#dashFocus`

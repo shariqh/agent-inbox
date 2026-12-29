@@ -248,6 +248,7 @@ describe('the list’s header is quiet (step 3)', () => {
     db = freshDb()
     await bootApp(db)
     expect(document.querySelector('#needsYouList .calm-head')?.textContent).toBe('Nothing needs you')
+    expect(document.querySelector('#needsYouList .calm-lead')?.textContent).toBe('New asks come to the front here as they arrive.')
     expect(!head() || head()!.hidden).toBe(true)
   })
 })
@@ -279,6 +280,8 @@ describe('one Home (step 1)', () => {
     const lanes = document.getElementById('dashboard')!
     expect([list.hidden, lanes.hidden]).toEqual([false, false])
     expect(list.compareDocumentPosition(lanes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const timeline = document.getElementById('homeTimeline')!
+    expect(list.contains(timeline) && (timeline.compareDocumentPosition(lanes) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy()
     expect(list.getAttribute('role')).toBe('region')
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()

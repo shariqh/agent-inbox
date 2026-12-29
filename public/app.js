@@ -9747,16 +9747,21 @@ function renderNeedsYouExtras(host, notes) {
   host.appendChild(chip)
 }
 
-// the calm state: no red, no call to action, ambient counts as discrete chips.
-// With the Later section on (#247) it names what waits there, so nothing is out
-// of view without a number on screen.
-function renderEmptyState(host, laterCount = 0) {
+// the calm state: no red, no call to action. Calm Home's title and lead line; the folds below are the queue's own,
+// and the Later fold's line counts Later (#247), so the title does not.
+function renderEmptyState(host) {
   const panel = document.createElement('div')
   panel.className = 'calm-panel'
   const head = document.createElement('div')
   head.className = 'calm-head'
-  head.textContent = laterCount ? `Nothing needs you · ${laterCount} in Later` : 'Nothing needs you'
-  panel.appendChild(head)
+  head.textContent = 'Nothing needs you'
+  const lead = document.createElement('p')
+  lead.className = 'calm-lead'
+  // any filter that can empty the queue: the lens, and the Show choice (queueShow sets actionFilter and changedOnly)
+  lead.textContent = projectFilter || agentFilter || changedOnly || actionFilter !== 'all'
+    ? 'Nothing waits in this view. Clear the filter to see every ask.'
+    : 'New asks come to the front here as they arrive.'
+  panel.append(head, lead)
   // One calm line and nothing else (UX pass, slice 2): the counts it used to carry (plans,
   // milestones, answers awaiting pickup) are on the page under it or on Find.
   host.appendChild(panel)
@@ -9931,7 +9936,7 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   if (queue.parentElement !== host) host.replaceChildren(needsYouCompactNode, queue)
   if (!entries.length) {
     // A demoted stale item is, by definition, not something that needs you.
-    renderEmptyState(queue, laterSection ? later.length : 0)
+    renderEmptyState(queue)
   }
   // Release 6 (L6, L19): every waiting ask is one line of the list; nothing pages
   let list = keptList

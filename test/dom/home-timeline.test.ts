@@ -341,3 +341,51 @@ describe('the stage under the ask (H2, U9, L4)', () => {
     expect(css).toMatch(/\nbody\.home-one-line \.home-timeline \{ margin-top: var\(--sp-3\); \}/)
   })
 })
+
+describe('calm Home (H6, H8)', () => {
+  afterEach(() => Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true }))
+  async function calmWithWork() {
+    const d = open()
+    claim(d, 'g1', T0 - 16 * MIN, 'Weeding the beds')
+    call(d, 'g1', T0 - 2 * MIN) // a claim with a call is listed: it has a card and its project has a rail tab
+    vi.setSystemTime(T0)
+    await bootApp(d)
+  }
+
+  it('reads title, lead, timeline Full with band, then Working and Quiet, then Just landed, at any width', async () => {
+    setViewport(1000)
+    Object.defineProperty(window, 'innerHeight', { value: 700, configurable: true }) // the describe's afterEach puts 768 back
+    await calmWithWork()
+    const order = ['#needsYouList .calm-head', '#needsYouList .calm-lead', '#homeTimeline', '#dashboard .lanes-slot[data-tab="dashboard"]', '#dashboard .dashboard-outcomes']
+      .map((sel) => document.querySelector(sel))
+    expect(order.every(Boolean)).toBe(true)
+    for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, String(i)).toBeTruthy()
+    expect(order[0]!.textContent).toBe('Nothing needs you')
+    expect([section().dataset.stage, section().dataset.band]).toEqual(['full', 'true'])
+    expect(document.body.classList.contains('home-waits')).toBe(false)
+    expect(document.getElementById('dashboard')!.hidden).toBe(false)
+    expect(document.querySelector('#dashboard .lanes-slot[data-tab="dashboard"] [data-session-card]')).not.toBeNull()
+    expect(document.querySelector('.plans-lane, [data-pl-plan]')).toBeNull()
+  })
+
+  it('leads with the filter words under a lens', async () => {
+    await calmWithWork()
+    click(document.querySelector('#rail button.rail-tab[data-project="garden"]'))
+    await settle()
+    expect(document.querySelector('#needsYouList .calm-lead')?.textContent).toBe('Nothing waits in this view. Clear the filter to see every ask.')
+  })
+
+  it('leads with the filter words when a Show choice empties the queue', async () => {
+    const d = open()
+    claim(d, 'g1', T0 - 16 * MIN, 'Weeding the beds')
+    question(d, 'Which soil for the beds?', { session: 'g1', project: 'garden' }) // a question is a decision, never To do
+    vi.setSystemTime(T0)
+    await bootApp(d)
+    const task = document.querySelector<HTMLInputElement>('#priorityPanel input[name="queueShow"][value="task"]')!
+    task.checked = true
+    task.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    expect(document.querySelectorAll('.queue-list > .nrow[data-card-id]')).toHaveLength(0)
+    expect(document.querySelector('#needsYouList .calm-lead')?.textContent).toBe('Nothing waits in this view. Clear the filter to see every ask.')
+  })
+})

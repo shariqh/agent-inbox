@@ -3648,6 +3648,7 @@ body.hub-reconnecting #status { display: none; }
 /* Nothing waiting is one calm line on the page, not a panel (inside Home's queue since release 6). */
 #needsYouList .calm-panel { padding: var(--sp-1) 0; border: 0; border-radius: 0; background: none; text-align: start; }
 #needsYouList .calm-panel .calm-head { color: var(--app-text); font-size: var(--fs-title); font-weight: 600; opacity: 1; }
+#needsYouList .calm-panel .calm-lead { margin: var(--sp-2) 0 0; color: var(--app-muted); font-size: var(--fs-body); }
 
 /* UX pass, slice 3: Plans as bars. A plan is one line, its summary: the project dot, the title, the
    segmented bar, "3 of 7" and a chevron. Below it a plan is closed, brief or full (app.js planForm).

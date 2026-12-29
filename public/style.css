@@ -2316,7 +2316,10 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 /* an answer's words follow its line in the row: 13 px above the line's 17 px, from its start */
 .tl-mark-words { position: absolute; grid-column: 2 / 3; grid-row: 1 / 2; top: 4px; margin-left: var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-count); line-height: 13px; white-space: nowrap; }
 .tl-mark:hover + .tl-mark-words, .tl-mark-words:hover { color: var(--app-muted); }
-.tl-live, .tl-wait { position: relative; grid-column: 2; justify-self: start; max-width: 100%; height: 16px; margin-top: var(--sp-1); overflow: hidden; color: var(--app-muted); font-size: var(--fs-meta); line-height: 16px; white-space: nowrap; }
+.tl-live, .tl-wait { position: relative; grid-column: 2; justify-self: start; max-width: 100%; height: 16px; margin-top: calc(-1 * var(--sp-1)); margin-bottom: var(--sp-6px); overflow: hidden; color: var(--app-muted); font-size: var(--fs-meta); line-height: 16px; white-space: nowrap; }
+/* a caption sits with its own lane: up to 4 px under its bar or pink line, 11 px over the next lane's bar (6 px over
+   the axis); under an answer drawn under the bar it starts at the answer's dots */
+.tl-row:has(> .tl-mark[data-place="under"]) > :is(.tl-live, .tl-wait) { margin-top: -1px; }
 .tl-live-words, .tl-wait-since { color: var(--app-text-soft); }
 /* the words drawn in the plot stand on the card's surface, 4 px wider than the letters, above grid lines, hatching and
    marks; the picture is its own stack, so they stay under the sticky header and the hover card */

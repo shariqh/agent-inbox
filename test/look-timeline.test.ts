@@ -162,3 +162,58 @@ describe('words drawn in the plot (picture fix X2)', () => {
     expectRule('.tl-mark-words', ['position: absolute;', 'top: 4px;', 'margin-left: var(--sp-2);'])
   })
 })
+
+describe("a lane's caption sits with its own lane (picture fix X3)", () => {
+  /** A length the stylesheet writes as px, a spacing step, or a step times -1, in px; 0 when it is not set. */
+  const lengthOf = (selector: string, property: string): number => {
+    const found = new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`).exec(rule(flat, selector))
+    if (!found) return 0
+    const value = found[1]!.trim()
+    const step = /^(calc\(-1 \* )?var\(--sp-(\w+)\)\)?$/.exec(value)
+    if (step) return (step[1] ? -1 : 1) * SP[step[2]!]!
+    const px = /^(-?[\d.]+)px$/.exec(value)
+    expect(px, `${selector} ${property}: ${value}`).not.toBeNull()
+    return Number(px![1])
+  }
+  const CAPTION = '.tl-live, .tl-wait'
+  const UNDER = '.tl-row:has(> .tl-mark[data-place="under"]) > :is(.tl-live, .tl-wait)'
+  const SESSION = '.tl[data-view="session"]'
+  const TALL = '.tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track'
+  // the caption's line box: its top under the track, the room its lane keeps under it
+  const box = (track: number, answerUnder: boolean) => {
+    const top = track + (answerUnder && rule(flat, UNDER) ? lengthOf(UNDER, 'margin-top') : lengthOf(CAPTION, 'margin-top'))
+    const bottom = top + pxOf(CAPTION, 'height')
+    return { top, bottom, end: bottom + lengthOf(CAPTION, 'margin-bottom') }
+  }
+  const pillBottom = pxOf('.tl-pill', 'top') + pxOf('.tl-pill', 'height')
+  const railBottom = (selector: string) => pxOf(selector, 'top') + pxOf(selector, 'height')
+  const dotsBottom = (selector: string) => pxOf(selector, 'top') + 4
+
+  it('puts each caption at most 4 px under the lowest thing of its lane and at least 10 px over the next lane\'s bar', () => {
+    const cases = [
+      { name: 'live line under a bar', track: pxOf('.tl-track', 'height'), lowest: pillBottom, under: false },
+      { name: 'waiting line under a pink line', track: pxOf(TALL, 'height'), lowest: railBottom('.tl-rail'), under: false },
+      { name: 'caption under an answer under the bar', track: pxOf(TALL, 'height'), lowest: dotsBottom('.tl-mark[data-mark="answer"][data-place="under"]'), under: true },
+    ]
+    for (const c of cases) {
+      const b = box(c.track, c.under)
+      expect(b.top - c.lowest, c.name).toBeGreaterThanOrEqual(0)
+      expect(b.top - c.lowest, c.name).toBeLessThanOrEqual(4)
+      expect(b.end + pxOf('.tl-pill', 'top') - b.bottom, c.name).toBeGreaterThanOrEqual(10)
+    }
+  })
+
+  it("puts a session lane's waiting line at most 4 px under its pink line or answer, and at least 6 px over the axis words", () => {
+    const cases = [
+      { name: 'under the pink line', track: pxOf(`${SESSION} .tl-track:has(.tl-rail)`, 'height'), lowest: pxOf(`${SESSION} .tl-rail`, 'top') + pxOf('.tl-rail', 'height'), under: false },
+      { name: 'under an answer under the bar', track: pxOf(`${SESSION} .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track`, 'height'), lowest: dotsBottom(`${SESSION} .tl-mark[data-mark="answer"][data-place="under"]`), under: true },
+    ]
+    for (const c of cases) {
+      const b = box(c.track, c.under)
+      expect(b.top - c.lowest, c.name).toBeGreaterThanOrEqual(0)
+      expect(b.top - c.lowest, c.name).toBeLessThanOrEqual(4)
+      // the axis follows the last row with no gap; its words' box starts at its top
+      expect(b.end - b.bottom, c.name).toBeGreaterThanOrEqual(6)
+    }
+  })
+})

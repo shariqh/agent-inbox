@@ -7,6 +7,7 @@ import {
   isAskingQuestion,
   isAskingItem,
   isOpenHandoff,
+  isWaitingAsk,
   laterEntries,
   attentionEntries,
   staleEntries,
@@ -720,5 +721,45 @@ describe('whose asks count (#701, task 4.3)', () => {
     expect(isOthersApproval(OWNER, { action_owner: 'decision', person: FRIEND })).toBe(false)
     expect(isOthersApproval(guest(), { action_owner: 'approval' })).toBe(true)
     expect(isOthersApproval(guest(), { action_owner: 'approval', person: FRIEND })).toBe(false)
+  })
+})
+
+describe('a held ask (U1)', () => {
+  const blocked = (id: string, over: Record<string, unknown> = {}) => ({ id, label: `Step ${id}`, status: 'blocked', ...over })
+  const board = (rows: unknown[]) => ({ id: 'b1', project: 'api', title: 'Spring plan', rows }) as unknown as AttentionBoard
+
+  it('isWaitingAsk is true for an open unanswered question, an open hand-off and a blocked row no one acted on', () => {
+    expect(isWaitingAsk(item('q1'), 'item')).toBe(true)
+    expect(isWaitingAsk(item('h1', { kind: 'done', handoff: 1 } as Partial<AttentionItem>), 'item')).toBe(true)
+    expect(isWaitingAsk(blocked('r1') as never, 'row')).toBe(true)
+    expect(isWaitingAsk(item('q2', { reply: 'Yes' }), 'item')).toBe(false)
+    expect(isWaitingAsk(item('q3', { status: 'resolved' } as Partial<AttentionItem>), 'item')).toBe(false)
+    expect(isWaitingAsk(blocked('r2', { handled_at: '2026-07-24T11:00:00Z' }) as never, 'row')).toBe(false)
+    expect(isWaitingAsk(blocked('r3', { status: 'doing' }) as never, 'row')).toBe(false)
+  })
+
+  it('isWaitingAsk ignores onHold and Later', () => {
+    expect(isWaitingAsk(item('q1', { onHold: true }), 'item')).toBe(true)
+    expect(isWaitingAsk(blocked('r1', { onHold: true }) as never, 'row')).toBe(true)
+    expect(isWaitingAsk(item('q4', { pinned_at: '2026-07-24T11:00:00Z' } as Partial<AttentionItem>), 'item')).toBe(true)
+  })
+
+  it('a held question, hand-off or row is not waiting anywhere', () => {
+    const held = item('q1', { onHold: true })
+    const handoff = item('h1', { kind: 'done', handoff: 1, onHold: true } as Partial<AttentionItem>)
+    expect(isAskingQuestion(held, NOW)).toBe(false)
+    expect(isAskingItem(held, NOW)).toBe(false)
+    expect(isOpenHandoff(handoff)).toBe(false)
+    expect(isBlockedRowAttention(blocked('r1', { onHold: true }) as never, NOW)).toBe(false)
+  })
+
+  it('drops the held ones from the entries and the counts, and keeps the rest', () => {
+    const items = [item('q1', { onHold: true }), item('q2')]
+    const boards = [board([blocked('r1', { onHold: true }), blocked('r2')])]
+    const ids = attentionEntries(items, boards, NOW, []).map((e) => (e.kind === 'row' ? e.row.id : e.item.id))
+    expect(ids.sort()).toEqual(['q2', 'r2'])
+    expect(attentionCount(items, boards, NOW, [])).toBe(2)
+    expect(countsByProject(items, boards, NOW, []).get('api')).toEqual(expect.objectContaining({ total: 2 }))
+    expect(staleEntries([item('q5', { onHold: true, created_at: '2026-07-01T12:00:00Z' } as Partial<AttentionItem>)], NOW, []).length).toBe(0)
   })
 })

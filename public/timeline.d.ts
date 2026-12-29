@@ -281,6 +281,37 @@ export function hoverCard(
 /** K6: the one description for the timeline's role="img". */
 export function describeTimeline(model: TimelineModel): string
 
+/** What `paintTimeline` needs from the page (release 5). */
+export interface TimelineDeps {
+  /** The project's colour slot, "1" to "6" or "stone". */
+  slotOf(project: string): string
+  /** The tool's svg path, or null for a circle (F3). */
+  toolShape(tool: string): string | null
+  /** A text's width in px; without it the painter measures with a hidden `span.tl-measure` in the host. */
+  measure?(text: string): number
+  /** L13: the page is a guest's. Default false. */
+  guest?: boolean
+  /** The hover card's place for this Mac. Default "This Mac". */
+  macLabel?: string
+}
+
+/** What the hover card must keep clear of (spec 4.3), in px from the top of the window. */
+export interface HoverDeps {
+  /** The bottom of what the card must not cover above its target. */
+  avoid(): number
+  /** The top of the strip; the card's bottom stays 8 px above it. */
+  floor(): number
+}
+
+/** LP "Pill label": the label cut at a whole word for a pill `widthPx` wide, or null for none. */
+export function pillLabel(text: string, widthPx: number, measure: (text: string) => number): string | null
+
+/** L1, L11: paints the model into its host, patched in place by key; the same key writes nothing. */
+export function paintTimeline(host: HTMLElement, model: TimelineModel, deps: TimelineDeps): void
+
+/** Spec 4.3: one hover card per host, shown for a mouse over a pill, a tail, a rail or a mark. */
+export function installTimelineHover(host: HTMLElement, deps: HoverDeps): void
+
 export function laneStretches(input: {
   spans: readonly Span[] | null | undefined
   sessions: Iterable<string>

@@ -1,7 +1,8 @@
 // public/timeline.js
-// The lane function behind the launcher's agents picture (release 4, ruling T2). Pure: no DOM, clock or fetch.
+// The lane function behind the launcher's agents picture (release 4, ruling T2). Pure above the painter: no DOM, clock or fetch.
 // Release 5 extends this module with the timeline's drawing; quiet stretches are returned on purpose for it.
 // Release 5: the one solid rule (`claimEnds`) behind pills, the session header and charts, and the sweep that makes a lane's pills.
+// Release 5: the timeline painter and its hover card follow the model's words; they touch only the host they are given (L1, K6).
 import { formatDuration, toolOf } from './dash-tokens.js'
 import { pinLaneOrder } from './lanes.js'
 import { sessionMessages } from './messages.js'
@@ -572,6 +573,568 @@ export function describeTimeline(model) {
   if (!model.lanes.length) return 'No agent work in the last 30 minutes'
   const count = (state) => model.lanes.filter((lane) => lane.state === state).length
   return `Last 30 minutes: ${count('working')} working, ${count('waiting')} waiting on you, ${count('quiet')} quiet.`
+}
+
+// LP "Pill label": words dropped from the end of a cut label before its ellipsis.
+const SMALL_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'to', 'for', 'from', 'by', 'with', 'then', 'into', 'at', 'on', 'in', 'each', 'its', 'their'])
+
+// Release 5, LP "Pill label": a pill's label cut at a whole word inside its padding and cap, or none.
+export function pillLabel(text, widthPx, measure) {
+  if (!(widthPx >= 52)) return null
+  const room = widthPx - 20
+  if (measure(text) <= room) return text
+  const words = fitLabel(text, room, measure, { minWords: 2 }).replace(/…$/, '').split(/\s+/).filter(Boolean)
+  for (;;) {
+    const last = words[words.length - 1]
+    if (last == null) break
+    if (SMALL_WORDS.has(last.toLowerCase())) {
+      words.pop()
+      continue
+    }
+    const bare = last.replace(/[,;:.]+$/, '')
+    if (bare === last) break
+    if (bare) words[words.length - 1] = bare
+    else words.pop()
+  }
+  if (words.length < 2) return null
+  const cut = `${words.join(' ')}…`
+  return measure(cut) <= room ? cut : null
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg'
+const TICK = 'M4.5 7.8 6.6 9.9 10.6 5.6'
+const BUBBLE = 'M3 4.5h9v5.5H7l-2.5 2v-2H3z'
+const pct = (value) => `${value.toFixed(3)}%`
+
+// The painter's state per host: the last key, the elements by key, and what the hover card reads (L1, L11).
+const painted = new WeakMap()
+// The hover card's state per host (spec 4.3).
+const hovers = new WeakMap()
+
+function make(doc, tag, attrs = {}, parent = null) {
+  const node = doc.createElement(tag)
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value)
+  if (parent) parent.appendChild(node)
+  return node
+}
+
+function makeSvg(doc, viewBox, attrs, parent) {
+  const svg = doc.createElementNS(SVG_NS, 'svg')
+  svg.setAttribute('viewBox', viewBox)
+  for (const [name, value] of Object.entries(attrs)) svg.setAttribute(name, value)
+  parent.appendChild(svg)
+  return svg
+}
+
+// L1: every write below happens only when the value changed.
+function setAttr(node, name, value) {
+  if (value == null) {
+    if (node.hasAttribute(name)) node.removeAttribute(name)
+  } else if (node.getAttribute(name) !== value) node.setAttribute(name, value)
+}
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text
+}
+function setHidden(node, hidden) {
+  if (node.hidden !== hidden) node.hidden = hidden
+}
+// The style last written per element: a browser reads "60.000%" back as "60%", so the written text is compared.
+const written = new WeakMap()
+function setStyle(node, prop, value) {
+  let styles = written.get(node)
+  if (!styles) written.set(node, (styles = {}))
+  if (styles[prop] === value && node.style[prop] !== '') return
+  styles[prop] = value
+  node.style[prop] = value
+}
+
+// Puts `children` first inside `parent`, in this order, moving only what is out of place (L1).
+function order(parent, children) {
+  let cursor = parent.firstChild
+  for (const child of children) {
+    if (cursor === child) cursor = cursor.nextSibling
+    else parent.insertBefore(child, cursor)
+  }
+}
+
+function capitalise(text) {
+  return text ? text[0].toUpperCase() + text.slice(1) : text
+}
+
+// The picture's fixed parts: the grid lines and the axis (spec 4.1, 4.4).
+function buildFrame(doc, view) {
+  const tl = make(doc, 'div', { class: 'tl', 'data-view': view, 'data-win': String(WINDOW_MS), role: 'img' })
+  const grid = make(doc, 'div', { class: 'tl-grid', 'aria-hidden': 'true' }, tl)
+  for (let i = 1; i <= 5; i += 1) {
+    const line = make(doc, 'i', i % 2 === 0 ? { 'data-solid': '' } : {}, grid)
+    line.style.left = pct((i / 6) * 100)
+  }
+  const axis = make(doc, 'div', { class: 'tl-axis', 'aria-hidden': 'true' })
+  const quiet = view === 'agents' ? make(doc, 'span', { class: 'tl-quiet' }, axis) : null
+  if (quiet) quiet.hidden = true
+  const ticks = make(doc, 'div', { class: 'tl-ticks' }, axis)
+  for (const [left, word] of [[0, '30m ago'], [100 / 3, '20m'], [200 / 3, '10m']]) {
+    const tick = make(doc, 'span', {}, ticks)
+    tick.style.left = left === 0 ? '0%' : pct(left)
+    tick.textContent = word
+  }
+  tl.appendChild(axis)
+  const now = make(doc, 'span', { class: 'tl-now', 'aria-hidden': 'true' }, tl)
+  return { tl, grid, axis, quiet, now }
+}
+
+function buildHost(host, view) {
+  const doc = host.ownerDocument
+  host.replaceChildren()
+  const parts = { view, rows: new Map() }
+  if (view === 'agents') {
+    const head = make(doc, 'div', { class: 'tl-head' }, host)
+    make(doc, 'h3', {}, head).textContent = 'Last 30 minutes'
+    const legend = make(doc, 'ul', { class: 'tl-legend', 'aria-hidden': 'true' }, head)
+    const working = make(doc, 'li', { 'data-key': 'working' }, legend)
+    parts.swatches = make(doc, 'span', { class: 'tl-swatches' }, working)
+    working.appendChild(doc.createTextNode('Working'))
+    make(doc, 'li', { 'data-key': 'quiet' }, legend).textContent = 'Quiet'
+    make(doc, 'li', { 'data-key': 'waits' }, legend).textContent = 'Waits on you'
+    parts.slots = null
+  } else {
+    parts.laneHead = make(doc, 'h3', { class: 'sp-lane-head' }, host)
+    parts.laneHeadText = doc.createTextNode('')
+    parts.laneHead.appendChild(parts.laneHeadText)
+    parts.laneHeadGap = make(doc, 'span', { class: 'visually-hidden' }, parts.laneHead)
+    parts.laneHeadTurn = make(doc, 'span', { class: 'sp-turn' }, parts.laneHead)
+  }
+  Object.assign(parts, buildFrame(doc, view))
+  host.appendChild(parts.tl)
+  if (view === 'session') {
+    // Part 3: the log sits outside `.tl`, so the picture keeps no tab stop (K6) while Tab reaches the log.
+    parts.log = make(doc, 'ol', { class: 'tl-log', tabindex: '0', 'aria-label': 'Last 30 minutes' }, host)
+  }
+  parts.empty = make(doc, 'p', { class: 'tl-empty' }, host)
+  parts.empty.hidden = true
+  // The host's own `hidden` (pull request 1's mount) goes on the first paint.
+  host.hidden = false
+  return parts
+}
+
+// K6: a lane's parts are hidden from the reader; the role="img" description speaks for them.
+function buildRow(doc, view) {
+  const row = make(doc, 'div', { class: 'tl-row' })
+  const parts = { row, pills: new Map(), rails: new Map(), marks: new Map(), live: null, wait: null }
+  if (view === 'agents') {
+    parts.who = make(doc, 'span', { class: 'tl-who', 'aria-hidden': 'true' }, row)
+    parts.whoText = doc.createTextNode('')
+    parts.who.appendChild(parts.whoText)
+    parts.svg = makeSvg(doc, '0 0 12 12', {}, parts.who)
+    parts.shape = null
+  }
+  parts.track = make(doc, 'div', { class: 'tl-track', 'aria-hidden': 'true' }, row)
+  return parts
+}
+
+function paintWho(doc, parts, lane, deps) {
+  setText(parts.whoText, lane.who)
+  const tool = toolOf(lane.row?.agent ?? lane.pills[0]?.agent ?? null)
+  setAttr(parts.svg, 'data-tool', tool)
+  const d = deps.toolShape(tool)
+  // F3: a tool with no shape draws a circle.
+  const want = d ? 'path' : 'circle'
+  if (!parts.shape || parts.shape.localName !== want) {
+    parts.shape?.remove()
+    parts.shape = doc.createElementNS(SVG_NS, want)
+    if (want === 'circle') {
+      parts.shape.setAttribute('cx', '6')
+      parts.shape.setAttribute('cy', '6')
+      parts.shape.setAttribute('r', '4.5')
+    }
+    parts.svg.appendChild(parts.shape)
+  }
+  if (d) setAttr(parts.shape, 'd', d)
+}
+
+function paintPill(doc, el, pill, model, slot, lane) {
+  let node = el
+  if (!node) {
+    node = make(doc, 'div', { class: 'tl-pill' })
+    make(doc, 'span', { class: 'tl-label' }, node)
+    make(doc, 'span', { class: 'tl-helpers' }, node).hidden = true
+    make(doc, 'span', { class: 'tl-tail' }, node).hidden = true
+  }
+  setAttr(node, 'data-slot', slot)
+  setAttr(node, 'data-span', pill.key)
+  setAttr(node, 'data-from', String(pill.from))
+  setAttr(node, 'data-solid-to', String(pill.solidTo))
+  setAttr(node, 'data-to', String(pill.to))
+  setStyle(node, 'left', pct(((pill.from - model.startMs) / WINDOW_MS) * 100))
+  setStyle(node, 'width', pct(((pill.to - pill.from) / WINDOW_MS) * 100))
+  const helpers = node.querySelector('.tl-helpers')
+  const word = pill.live && lane.helpers > 0 ? `${lane.helpers} helper${lane.helpers === 1 ? '' : 's'}` : ''
+  setText(helpers, word)
+  setHidden(helpers, !word)
+  const tail = node.querySelector('.tl-tail')
+  if (pill.to === pill.solidTo) setHidden(tail, true)
+  else {
+    setStyle(tail, 'width', pct(((pill.to - pill.solidTo) / (pill.to - pill.from)) * 100))
+    setHidden(tail, false)
+  }
+  return node
+}
+
+function paintRail(doc, el, rail, model) {
+  const node = el ?? make(doc, 'div', { class: 'tl-rail' })
+  setAttr(node, 'data-ask', rail.ask)
+  setAttr(node, 'data-from', String(rail.from))
+  setStyle(node, 'left', pct(((rail.from - model.startMs) / WINDOW_MS) * 100))
+  setStyle(node, 'width', pct(((rail.to - rail.from) / WINDOW_MS) * 100))
+  return node
+}
+
+function paintMark(doc, el, mark, model) {
+  let node = el
+  if (!node) {
+    node = make(doc, 'span', { class: 'tl-mark', 'data-mark': mark.mark })
+    // LP Marks: a tick for a done note, a bubble for a message; an answer is drawn by its styles and has words.
+    if (mark.mark === 'answer') make(doc, 'span', { class: 'tl-mark-words' }, node).hidden = true
+    else {
+      const svg = makeSvg(doc, '0 0 15 15', { fill: 'none', stroke: 'currentColor', 'stroke-width': mark.mark === 'done' ? '1.5' : '1.3' }, node)
+      const path = doc.createElementNS(SVG_NS, 'path')
+      path.setAttribute('d', mark.mark === 'done' ? TICK : BUBBLE)
+      svg.appendChild(path)
+    }
+  }
+  setAttr(node, 'data-at', String(mark.at))
+  if (mark.mark === 'answer') {
+    const from = Math.max(mark.from, model.startMs)
+    setAttr(node, 'data-from', String(from))
+    setAttr(node, 'data-place', mark.place)
+    setStyle(node, 'left', pct(((from - model.startMs) / WINDOW_MS) * 100))
+    setStyle(node, 'width', pct((Math.max(0, mark.at - from) / WINDOW_MS) * 100))
+  } else setStyle(node, 'left', pct(((mark.at - model.startMs) / WINDOW_MS) * 100))
+  return node
+}
+
+// Patches one keyed group of a track: creates what is new, removes what left, keeps the rest (L1).
+function patchGroup(map, list, keyOf, paint) {
+  const seen = new Set()
+  const nodes = []
+  for (const entry of list) {
+    const key = keyOf(entry)
+    if (seen.has(key)) continue
+    seen.add(key)
+    const node = paint(map.get(key) ?? null, entry)
+    map.set(key, node)
+    nodes.push(node)
+  }
+  for (const [key, node] of map) {
+    if (!seen.has(key)) {
+      node.remove()
+      map.delete(key)
+    }
+  }
+  return nodes
+}
+
+function paintRow(doc, parts, lane, model, state) {
+  const { row, track } = parts
+  setAttr(row, 'data-lane', lane.key)
+  setAttr(row, 'data-state', lane.state)
+  // V2: an offline Mac's lane takes today's grey.
+  if (row.classList.contains('mac-stale') !== lane.grey) row.classList.toggle('mac-stale', lane.grey)
+  if (parts.who) paintWho(doc, parts, lane, state.deps)
+  const slot = String(state.deps.slotOf(lane.project))
+  const pills = patchGroup(parts.pills, lane.pills, (p) => p.key, (el, pill) => paintPill(doc, el, pill, model, slot, lane))
+  const rails = patchGroup(parts.rails, lane.rails, (r) => r.ask, (el, rail) => paintRail(doc, el, rail, model))
+  const marks = patchGroup(parts.marks, lane.marks, (m) => `${m.mark}@${m.at}`, (el, mark) => paintMark(doc, el, mark, model))
+  order(track, [...pills, ...rails, ...marks])
+
+  // Design 5: the live line under the first working lane (Agents only).
+  const wantLive = model.view === 'agents' && lane.live != null
+  if (wantLive && !parts.live) {
+    parts.live = make(doc, 'div', { class: 'tl-live' })
+    parts.liveText = doc.createTextNode('')
+    parts.live.appendChild(parts.liveText)
+    parts.liveWords = make(doc, 'span', { class: 'tl-live-words' }, parts.live)
+  } else if (!wantLive && parts.live) {
+    parts.live.remove()
+    parts.live = null
+  }
+  if (parts.live) setText(parts.liveWords, lane.live.sentence && lane.live.words ? ` · ${lane.live.words}` : lane.live.words)
+  // L7: the waiting line under a waiting lane, on Agents and the session page.
+  if (lane.wait && !parts.wait) {
+    parts.wait = make(doc, 'div', { class: 'tl-wait' })
+    parts.waitText = doc.createTextNode('')
+    parts.wait.appendChild(parts.waitText)
+    parts.waitSince = make(doc, 'span', { class: 'tl-wait-since' }, parts.wait)
+  } else if (!lane.wait && parts.wait) {
+    parts.wait.remove()
+    parts.wait = null
+  }
+  if (parts.wait) {
+    setText(parts.waitText, lane.wait.text)
+    setText(parts.waitSince, ` · ${lane.wait.since}`)
+  }
+  order(row, [parts.who, track, parts.live, parts.wait].filter(Boolean))
+}
+
+function paintLog(doc, log, lane, model, state) {
+  const rows = lane ? sessionLog(lane, { nowMs: model.endMs, guest: state.guest }) : []
+  const items = [...log.children]
+  rows.forEach((entry, i) => {
+    let li = items[i]
+    if (!li) {
+      li = make(doc, 'li', { class: 'tl-log-row' }, log)
+      make(doc, 'i', {}, li)
+      make(doc, 'span', { class: 'tl-log-label' }, li)
+      make(doc, 'span', { class: 'tl-log-time' }, li)
+      make(doc, 'span', { class: 'tl-log-length' }, li)
+    }
+    setAttr(li, 'data-kind', entry.kind)
+    const [swatch, label, time, length] = li.children
+    setAttr(swatch, 'data-slot', entry.kind === 'solid' ? String(state.deps.slotOf(lane.project)) : null)
+    setText(label, entry.label)
+    setText(time, entry.time)
+    setText(length, entry.length)
+  })
+  for (const li of items.slice(rows.length)) li.remove()
+}
+
+// LP's label rule, the live line and the answers' words: what depends on the track's width. Writes only these.
+function fit(state) {
+  const { parts, model } = state
+  if (!model || model.error || model.empty) return
+  const measure = state.measure
+  for (const lane of model.lanes) {
+    const rowParts = parts.rows.get(lane.key)
+    if (!rowParts) continue
+    const trackW = rowParts.track.getBoundingClientRect().width
+    const pxOf = (ms) => (trackW * ms) / WINDOW_MS
+    for (const pill of lane.pills) {
+      const node = rowParts.pills.get(pill.key)
+      if (!node) continue
+      const label = node.querySelector('.tl-label')
+      // LP Quiet tail: the tail has no label, so the label sits on the solid part only.
+      let px = pill.solidTo > pill.from ? pxOf(pill.solidTo - pill.from) : 0
+      const helpers = node.querySelector('.tl-helpers')
+      if (px > 0 && !helpers.hidden) px -= measure(helpers.textContent) + 13
+      const text = px > 0 ? pillLabel(pill.label, px, measure) : null
+      if (text) setText(label, text)
+      setHidden(label, !text)
+    }
+    if (rowParts.live && lane.live) {
+      const { sentence, words } = lane.live
+      const suffix = sentence && words ? ` · ${words}` : words
+      const running = lane.pills.find((p) => p.live && !p.unreported) ?? lane.pills.find((p) => p.live)
+      let start = running ? Math.min(((running.from - model.startMs) / WINDOW_MS) * 100, 40) : 0
+      let room = (trackW * (100 - start)) / 100
+      if (room - measure(suffix) < 150) {
+        start = 0
+        room = trackW
+      }
+      setStyle(rowParts.live, 'paddingLeft', pct(Math.max(0, start)))
+      setText(rowParts.liveText, sentence ? fitLabel(sentence, room - measure(suffix), measure) : '')
+    }
+    for (const mark of lane.marks) {
+      if (mark.mark !== 'answer') continue
+      const node = rowParts.marks.get(`${mark.mark}@${mark.at}`)
+      const wordsEl = node?.querySelector('.tl-mark-words')
+      if (!wordsEl) continue
+      const gap = pxOf(Math.max(0, mark.at - Math.max(mark.from, model.startMs)))
+      // LP Answered ask: the words show only when the gap leaves 22 px to spare after them and the two 7 px ends.
+      const fits = (text) => gap - 14 - measure(text) >= 22
+      const long = `asked you · ${formatDuration(mark.at - mark.from)}`
+      const text = fits(long) ? long : fits('asked you') ? 'asked you' : null
+      if (text) setText(wordsEl, text)
+      setHidden(wordsEl, !text)
+    }
+  }
+}
+
+function measurer(host, state) {
+  if (state.deps.measure) return state.deps.measure
+  return (text) => {
+    let span = state.measureEl
+    if (!span || !span.isConnected) {
+      span = make(host.ownerDocument, 'span', { class: 'tl-measure', 'aria-hidden': 'true' }, host)
+      state.measureEl = span
+    }
+    if (span.textContent !== text) span.textContent = text
+    return span.getBoundingClientRect().width
+  }
+}
+
+/**
+ * Release 5, L1, L11, K6, L7, L8, L14, L15 and V2: paints a timeline model into its host (Agents' `#agentsTimeline` or
+ * a session page's `.sp-lane`), patched in place by key. The same model key writes nothing.
+ */
+export function paintTimeline(host, model, deps) {
+  let state = painted.get(host)
+  if (state && state.key === model.key && state.parts.view === model.view) {
+    state.deps = deps
+    state.guest = Boolean(deps.guest)
+    state.macLabel = deps.macLabel ?? 'This Mac'
+    return
+  }
+  const doc = host.ownerDocument
+  if (!state || state.parts.view !== model.view) {
+    state?.observer?.disconnect()
+    state = { key: null, model: null, parts: buildHost(host, model.view), observer: null, measureEl: null }
+    painted.set(host, state)
+  }
+  state.deps = deps
+  state.guest = Boolean(deps.guest)
+  state.macLabel = deps.macLabel ?? 'This Mac'
+  state.measure = measurer(host, state)
+  state.key = model.key
+  state.model = model
+  const { parts } = state
+  const { tl } = parts
+
+  setAttr(tl, 'data-now', String(model.endMs))
+  setAttr(tl, 'data-all', model.all ? 'true' : 'false')
+  // K6: the one description of the picture.
+  setAttr(tl, 'aria-label', describeTimeline(model))
+
+  if (parts.swatches) {
+    // LP Legend: one swatch per project slot of the lanes, in lane order, at most six; stone with no lane.
+    const slots = []
+    for (const lane of model.lanes) {
+      const slot = deps.slotOf(lane.project)
+      if (!slots.includes(slot) && slots.length < 6) slots.push(slot)
+    }
+    const sig = JSON.stringify(slots)
+    if (parts.slots !== sig) {
+      parts.slots = sig
+      parts.swatches.replaceChildren(...(slots.length ? slots : [null]).map((slot) => make(doc, 'i', slot == null ? {} : { 'data-slot': String(slot) })))
+    }
+  }
+
+  const blank = model.error || model.empty
+  setHidden(tl, blank)
+  setText(parts.empty, blank ? (model.error ? 'History unavailable' : 'No agent work in the last 30 minutes') : '')
+  setHidden(parts.empty, !blank)
+  if (parts.quiet) {
+    setText(parts.quiet, model.quietWord)
+    setHidden(parts.quiet, !model.quietWord)
+  }
+
+  const lanes = model.lanes
+  const seen = new Set()
+  const rowNodes = []
+  for (const lane of lanes) {
+    if (seen.has(lane.key)) continue
+    seen.add(lane.key)
+    let rowParts = parts.rows.get(lane.key)
+    if (!rowParts) {
+      rowParts = buildRow(doc, model.view)
+      parts.rows.set(lane.key, rowParts)
+    }
+    paintRow(doc, rowParts, lane, model, state)
+    rowNodes.push(rowParts.row)
+  }
+  for (const [key, rowParts] of parts.rows) {
+    if (!seen.has(key)) {
+      rowParts.row.remove()
+      parts.rows.delete(key)
+    }
+  }
+  order(tl, [parts.grid, ...rowNodes, parts.axis, parts.now])
+
+  if (model.view === 'session') {
+    const lane = lanes[0] ?? null
+    // L15: "Working 26m of the last 30m", then the turn for a working session.
+    setText(parts.laneHeadText, `Working ${formatDuration(solidMs(lane))} of the last 30m`)
+    const turn = lane?.state === 'working' && lane.turn ? capitalise(lane.turn) : ''
+    setText(parts.laneHeadGap, turn ? '. ' : '')
+    setText(parts.laneHeadTurn, turn)
+    setHidden(parts.laneHeadGap, !turn)
+    setHidden(parts.laneHeadTurn, !turn)
+    setHidden(parts.laneHead, model.error)
+    setHidden(parts.log, model.error)
+    paintLog(doc, parts.log, model.error ? null : lane, model, state)
+  }
+
+  fit(state)
+  if (!state.observer && typeof globalThis.ResizeObserver === 'function') {
+    // L1: a resize re-fits the labels, the live line and the answers' words, and writes nothing else.
+    state.observer = new globalThis.ResizeObserver(() => fit(state))
+    state.observer.observe(tl)
+  }
+  const hover = hovers.get(host)
+  if (hover?.current && !hover.current.isConnected) hover.hide()
+}
+
+/**
+ * Release 5, spec 4.3: one hover card per host for a pill, its tail, a rail or a mark, from a mouse only ("never on
+ * touch or keyboard"). `avoid()` is the bottom of what the card must not cover above its target; `floor()` the top of
+ * the strip, which the card stays 8 px above.
+ */
+export function installTimelineHover(host, deps) {
+  if (hovers.has(host)) return
+  const doc = host.ownerDocument
+  const card = make(doc, 'div', { class: 'tl-hover', 'aria-hidden': 'true' }, doc.body)
+  card.hidden = true
+  const head = make(doc, 'div', { class: 'tl-hover-head' }, card)
+  const dot = make(doc, 'i', { class: 'tl-hover-dot' }, head)
+  const title = make(doc, 'strong', { class: 'tl-hover-title' }, head)
+  const kind = make(doc, 'span', { class: 'tl-hover-kind' }, head)
+  const hover = { card, current: null, pill: null, hide: null }
+  hover.hide = () => {
+    card.hidden = true
+    hover.pill?.removeAttribute('data-hover')
+    hover.current = null
+    hover.pill = null
+  }
+  hovers.set(host, hover)
+
+  host.addEventListener('pointerover', (event) => {
+    if (event.pointerType !== 'mouse') return
+    const target = event.target instanceof Element ? event.target.closest('.tl-tail, .tl-pill, .tl-rail, .tl-mark') : null
+    if (!target || !host.contains(target)) return
+    if (target === hover.current) return
+    const state = painted.get(host)
+    const laneKey = target.closest('.tl-row')?.getAttribute('data-lane')
+    const lane = state?.model?.lanes.find((l) => l.key === laneKey)
+    const pill = target.closest('.tl-pill')
+    let ref = null
+    if (target.classList.contains('tl-tail')) ref = { kind: 'tail', key: pill?.getAttribute('data-span') ?? '' }
+    else if (target.classList.contains('tl-pill')) ref = { kind: 'pill', key: target.getAttribute('data-span') ?? '' }
+    else if (target.classList.contains('tl-rail')) ref = { kind: 'rail', key: target.getAttribute('data-ask') ?? '' }
+    else ref = { kind: 'mark', key: `${target.getAttribute('data-mark')}@${target.getAttribute('data-at')}` }
+    const info = lane ? hoverCard(ref, lane, { nowMs: state.model.endMs, guest: state.guest, macLabel: state.macLabel }) : null
+    hover.hide()
+    if (!info) return
+    dot.setAttribute('data-dot', info.dot)
+    if (info.dot === 'working' || info.dot === 'done') dot.setAttribute('data-slot', String(state.deps.slotOf(lane.project)))
+    else dot.removeAttribute('data-slot')
+    title.textContent = info.title
+    kind.textContent = info.kind
+    const lines = [...info.lines.map((text) => ['tl-hover-line', text]), ['tl-hover-meta', info.time], ['tl-hover-meta', info.place]]
+    card.replaceChildren(head, ...lines.map(([cls, text]) => {
+      const p = make(doc, 'p', { class: cls })
+      p.textContent = text
+      return p
+    }))
+    card.hidden = false
+    hover.current = target
+    if (pill) {
+      pill.setAttribute('data-hover', 'true')
+      hover.pill = pill
+    }
+    const r = target.getBoundingClientRect()
+    const h = card.getBoundingClientRect().height
+    let top = r.top - 10 - h
+    if (top < deps.avoid()) top = r.bottom + 10
+    top = Math.min(top, deps.floor() - 8 - h)
+    const left = Math.max(8, Math.min(r.left + Math.min(r.width / 2, 80) - 24, window.innerWidth - 280 - 12))
+    card.style.top = `${top}px`
+    card.style.left = `${left}px`
+  })
+  host.addEventListener('pointerout', (event) => {
+    if (!hover.current) return
+    const to = event.relatedTarget
+    if (to instanceof Node && hover.current.contains(to)) return
+    hover.hide()
+  })
 }
 
 /**

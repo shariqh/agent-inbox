@@ -96,17 +96,28 @@ describe('installRecorder', () => {
     const init = { method: 'post', keepalive: true, body: '{}' }
     await window.fetch('/api/items/k1/resolve?x', init as RequestInit)
     // a Request stands in as an object with url and method, as the recorder reads it
-    await window.fetch({ url: 'http://127.0.0.1:4401/api/boards/rows#r', method: 'PATCH' } as unknown as Request)
+    const requestObject = { url: 'http://127.0.0.1:4401/api/boards/rows#r', method: 'PATCH', keepalive: false }
+    const urlObject = new URL('http://127.0.0.1:4401/api/all/items')
+    await window.fetch(requestObject as unknown as Request)
     await window.fetch('/api/items', { method: 'GET' })
-    await window.fetch('/api/x', { method: 'HEAD' })
-    await window.fetch(new URL('http://127.0.0.1:4401/api/all/items'))
+    await window.fetch('/api/x', { method: 'HEAD', keepalive: true })
+    await window.fetch(urlObject)
     expect(recorder().writes).toEqual([
       { method: 'POST', path: '/api/items/k1/resolve', at: 1_000, keepalive: true },
       { method: 'PATCH', path: '/api/boards/rows', at: 1_000, keepalive: false },
     ])
     expect(recorder().polls).toBe(2)
     expect(stub).toHaveBeenCalledTimes(5)
+    // every call, not only the first: a Request reaches the real fetch as that same object (not its bare url),
+    // and each later call keeps its own init
     expect(stub.mock.calls[0]).toEqual(['/api/items/k1/resolve?x', init])
+    expect(stub.mock.calls[0]![1]).toBe(init)
+    expect(stub.mock.calls[1]).toHaveLength(1)
+    expect(stub.mock.calls[1]![0]).toBe(requestObject)
+    expect(stub.mock.calls[2]).toEqual(['/api/items', { method: 'GET' }])
+    expect(stub.mock.calls[3]).toEqual(['/api/x', { method: 'HEAD', keepalive: true }])
+    expect(stub.mock.calls[4]).toHaveLength(1)
+    expect(stub.mock.calls[4]![0]).toBe(urlObject)
   })
 
   it('takes no hold start from a click a script makes, even on a press control', () => {

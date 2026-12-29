@@ -2292,6 +2292,8 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl-track { position: relative; grid-column: 2; height: 34px; }
 .tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track { height: 40px; }
 .tl-pill { position: absolute; top: 5px; display: flex; align-items: center; height: 24px; padding: 0 var(--sp-2) 0 var(--sp-3); overflow: hidden; border-radius: var(--radius-lane); background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 4px 0 0 var(--slot, var(--app-p-stone)), inset 0 0 0 1.5px var(--slot, var(--app-p-stone)); color: var(--app-text); font-size: var(--fs-meta); white-space: nowrap; }
+.tl-pill[data-narrow] { padding: 0; }
+.tl-pill[data-narrow] > .tl-helpers { display: none; }
 .tl-pill[data-hover="true"] { outline: 1.5px solid var(--app-text); outline-offset: 0; }
 .tl-label { position: relative; overflow: hidden; font-weight: 500; }
 .tl-helpers { position: relative; margin-left: auto; padding-left: var(--sp-6px); border-left: 1px solid var(--app-edge); font-size: var(--fs-count); font-weight: 600; }

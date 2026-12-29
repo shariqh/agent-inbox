@@ -610,10 +610,13 @@ export function describeTimeline(model) {
 // LP "Pill label": words dropped from the end of a cut label before its ellipsis.
 const SMALL_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'to', 'for', 'from', 'by', 'with', 'then', 'into', 'at', 'on', 'in', 'each', 'its', 'their'])
 
+// A pill's side padding in px: style.css's .tl-pill, 12 px left and 8 px right.
+const PILL_PAD = 20
+
 // Release 5, LP "Pill label": a pill's label cut at a whole word inside its padding and cap, or none.
 export function pillLabel(text, widthPx, measure) {
   if (!(widthPx >= 52)) return null
-  const room = widthPx - 20
+  const room = widthPx - PILL_PAD
   if (measure(text) <= room) return text
   const words = fitLabel(text, room, measure, { minWords: 2 }).replace(/…$/, '').split(/\s+/).filter(Boolean)
   for (;;) {
@@ -967,6 +970,8 @@ function fit(state) {
     for (const pill of lane.pills) {
       const node = rowParts.pills.get(pill.key)
       if (!node) continue
+      // a bar narrower than its padding would draw wider than its time, past the now line: it drops the padding
+      setAttr(node, 'data-narrow', pxOf(pill.to - pill.from) < PILL_PAD ? '' : null)
       const label = node.querySelector('.tl-label')
       // LP Quiet tail: the tail has no label, so the label sits on the solid part only.
       let px = pill.solidTo > pill.from ? pxOf(pill.solidTo - pill.from) : 0

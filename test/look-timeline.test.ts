@@ -131,3 +131,14 @@ describe("a pill's two greys come from the family (proof finding D)", () => {
     expect(css).not.toMatch(/--tl-tail-edge/)
   })
 })
+
+describe('a bar never draws past the now line (picture fix X1)', () => {
+  it('drops the padding of a bar narrower than it, so the bar is as wide as its time, and hides its helpers', () => {
+    // timeline.js marks a pill narrower than 20 px: the pill's 12 px left and 8 px right padding
+    expectRule('.tl-pill', ['padding: 0 var(--sp-2) 0 var(--sp-3);'])
+    expect(SP['3']! + SP['2']!).toBe(20)
+    expect(readRepo('public/timeline.js')).toContain('const PILL_PAD = 20')
+    expectRule('.tl-pill[data-narrow]', ['padding: 0;'])
+    expectRule('.tl-pill[data-narrow] > .tl-helpers', ['display: none;'])
+  })
+})

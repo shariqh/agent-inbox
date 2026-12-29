@@ -166,6 +166,27 @@ describe('paintTimeline on Agents (release 5)', () => {
     expect([mark.parentElement, mark.style.left, host.querySelector('.tl-track .tl-mark')]).toEqual([host.querySelector('.tl-row'), '100%', null])
   })
 
+  it('draws no bar for a claim begun at or after now, on Agents and on a session page: it shows at the next minute', () => {
+    const late = cardOf('a1', { unreported: true, row: rowOf('a1', { host_turn_at: iso('15:00:10') }) })
+    const spans = [sp('g1', '15:00', '15:00'), sp('g1', '15:00:20', '15:00:40', '15:00:50')]
+    paintTimeline(host, model({ cards: [g1, late], rows: [g1.row, late.row], spans }), deps)
+    expect(host.querySelectorAll('.tl-pill')).toHaveLength(0)
+    for (const card of [g1, late]) {
+      paintTimeline(host, buildTimeline({ view: 'session', nowMs, cards: [card], rows: [card.row], items: [], messages: null, spans } as never), deps)
+      expect(host.querySelectorAll('.tl-pill'), card.session).toHaveLength(0)
+    }
+  })
+
+  it('draws a bar narrower than its padding at its true width, with no padding and no name, so it never passes now', () => {
+    // 600 px for 30 minutes: a 20 s claim is under 7 px, less than the pill's 12 px and 8 px of padding
+    paintTimeline(host, model({ cards: [g1], rows: [g1.row], spans: [sp('g1', '14:34', '14:48', '14:48'), sp('g1', '14:59:40', '14:59:50')] }), deps)
+    const [wide, narrow] = [...host.querySelectorAll<HTMLElement>('.tl-pill')]
+    expect([wide!.hasAttribute('data-narrow'), narrow!.hasAttribute('data-narrow'), narrow!.querySelector<HTMLElement>('.tl-label')!.hidden]).toEqual([false, true, true])
+    width = 2000
+    for (const cb of resized) cb()
+    expect(narrow!.hasAttribute('data-narrow')).toBe(false)
+  })
+
   it("cuts a pill's label before a mark drawn on it, so a hand-over's tick never covers its words", () => {
     const g = cardOf('g1', { row: rowOf('g1', { doing: 'Sharpening every chisel and plane' }) })
     const done = { id: 'd1', kind: 'done', title: 'Chisels done', session: 'g1', agent: 'claude-code', created_at: iso('14:40'), handoff: null, status: 'open' }

@@ -306,7 +306,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-approval.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`, `row(`, `frontId(`
 - `test/dom/home-keys-guest.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `frontId(`
 - `test/dom/home-keys-move.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `frontId(`, `queueLines(`
-- `test/dom/home-keys-panels.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `frontId(`
+- `test/dom/home-keys-panels.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-list`, `frontId(`
 - `test/dom/home-keys-shift-space.test.ts`: `frontId(`
 - `test/dom/home-keys-space.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
 - `test/dom/home-launcher-row.test.ts`: `#needsYouList`, `.nrow`
@@ -404,7 +404,7 @@ Other tests:
 - `test/card.test.ts`: `.nrow-card`
 - `test/critical-fixes.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`
 - `test/editorial-shell.test.ts`: `.nrow-card`
-- `test/home-ask-css.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`, `.queue-list`, `.ask-title`, `#priorityMenu`, `.queue-footer`
+- `test/home-ask-css.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`, `.calm-panel`, `.queue-list`, `.ask-title`, `#priorityMenu`, `.queue-footer`
 - `test/key-hints.test.ts`: `.nrow-card`, `data-card-id`
 - `test/keys.test.ts`: `.nrow`
 - `test/look-corners.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.calm-panel`
@@ -414,7 +414,7 @@ Other tests:
 - `test/look-ink.test.ts`: `.nrow`
 - `test/look-marks.test.ts`: `.nrow`
 - `test/poll.test.ts`: `.nrow`
-- `test/theme.test.ts`: `.nrow`, `.nrow-title`
+- `test/theme.test.ts`: `.nrow`, `.nrow-title`, `.queue-list`
 
 ## An ask's answer
 
@@ -622,7 +622,7 @@ DOM tests (`test/dom`):
 - `test/dom/dashboard.test.ts`: `.sc-doing`, `.dash-ribbon-bar`, `#agentsStats .stat`, `data-session-card`, `#agents`, `#agentsRange`, `.strip-quiet`, `showAgents(`
 - `test/dom/driven-sessions.test.ts`: `.sc-doing`, `.dash-focus-close`, `#dashFocus`, `data-session-card`, `.sp-back`, `#dashFocusMore`
 - `test/dom/guest-controls.test.ts`: `#dashFocus`, `showAgents(`
-- `test/dom/home-ask.test.ts`: `data-session-card`
+- `test/dom/home-ask.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/home-keeps-place.test.ts`: `data-session-card`
 - `test/dom/idle-frame.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `#agents`, `.strip-quiet`, `showAgents(`
 - `test/dom/launcher-actions.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
@@ -847,25 +847,24 @@ Other tests:
 
 Releases: 4, 6b
 
-Selectors: `.launch-dialog`, `#lightbox`, `#relaybox`, `.triage-btn`, `.relay-btn`, `#closedProjectsTrigger`
+Selectors: `.launch-dialog`, `#lightbox`, `#relaybox`, `.triage-btn`, `#closedProjectsTrigger`
 
 DOM tests (`test/dom`):
 
 - `test/dom/css-cascade.test.ts`: `#lightbox`, `#relaybox`
 - `test/dom/driven-sessions.test.ts`: `.launch-dialog`
-- `test/dom/home-ask.test.ts`: `.triage-btn`, `.relay-btn`
+- `test/dom/home-ask.test.ts`: `.triage-btn`
 - `test/dom/launcher-actions.test.ts`: `.launch-dialog`
 - `test/dom/launcher.test.ts`: `.launch-dialog`
 - `test/dom/search-shortcut.test.ts`: `.launch-dialog`
 
 Other tests:
 
-- `test/editorial-shell.test.ts`: `.triage-btn`, `.relay-btn`
-- `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`, `.relay-btn`
+- `test/editorial-shell.test.ts`: `.triage-btn`
+- `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`
 - `test/look-corners.test.ts`: `.launch-dialog`
 - `test/look-depth.test.ts`: `.launch-dialog`
 - `test/look-forced.test.ts`: `.launch-dialog`
-- `test/look-green.test.ts`: `.relay-btn`
 - `test/look-shell.test.ts`: `#closedProjectsTrigger`
 
 ## Views

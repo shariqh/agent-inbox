@@ -885,6 +885,17 @@ describe('the home view (release 6)', () => {
       expect(liveOn(homeOf([cardOf('s1'), cardOf('s2')], order, { live: 'session:s9' }))).toEqual(['s2'])
     })
 
+    it('keys the lane that carries the live line, so moving the line is drawn when it happens', () => {
+      const order = ['session:s2', 'session:s1']
+      const list = [cardOf('s1'), cardOf('s2')]
+      const onFirst = homeOf(list, order)
+      const onSecond = homeOf(list, order, { live: 'session:s1' })
+      expect(onFirst.lanes.filter((l) => l.live).map((l) => l.session)).toEqual(['s2'])
+      expect(onSecond.lanes.filter((l) => l.live).map((l) => l.session)).toEqual(['s1'])
+      expect(onSecond.key).not.toBe(onFirst.key)
+      expect(homeOf(list, order, { live: 'session:s1' }).key).toBe(onSecond.key)
+    })
+
     it('keeps a lane in the active band while its answer waits to be picked up, though its agent ended its turn', () => {
       const idle = (session: string, more: Record<string, unknown> = {}) => ({ ...cardOf(session), base: 'idle', ...more })
       const order = ['session:s1', 'session:s2', 'session:s3']

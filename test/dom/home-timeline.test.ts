@@ -266,6 +266,39 @@ describe('an answer moves no lane (H1, H3)', () => {
     expect(boxesOf(), 'the poll after it').toEqual(before)
   })
 
+  it('draws the live line where the refit puts it, and moves nothing at the next poll', async () => {
+    setViewport(1440)
+    const d = open()
+    claim(d, 'g1', T0 - 16 * MIN, 'Weeding the beds')
+    claim(d, 'k1', T0 - 12 * MIN, 'Sorting the spice rack', { project: 'kitchen' })
+    claim(d, 'o1', T0 - 10 * MIN, 'Picking pears', { project: 'orchard' })
+    call(d, 'g1', T0 - 2 * MIN)
+    call(d, 'k1', T0 - MIN)
+    call(d, 'o1', T0 - MIN)
+    question(d, 'Which pears?', { session: 'o1', project: 'orchard', options: [{ label: 'Anjou' }, { label: 'Bosc' }] })
+    vi.setSystemTime(T0)
+    await bootApp(d)
+    const liveLane = () => rowsOf().filter((row) => row.querySelector('.tl-live')).map((row) => row.dataset.lane)
+    const [top, next] = lanesOf()
+    const ask = insertItem(d, { ...G, project: top === 'session:g1' ? 'garden' : 'kitchen', session: top!.replace('session:', ''), kind: 'question', title: 'Which soil?', options: [{ label: 'Loam' }, { label: 'Clay' }] })
+    vi.setSystemTime(T0)
+    await pollTick()
+    await bringToFront(ask)
+    await pressFront()
+    expect(liveLane(), 'the answer leaves the line where it was').toEqual([next])
+    // the refit forgets the kept order and the kept line, and draws what the lanes say now, at once
+    window.dispatchEvent(new Event('resize'))
+    await settle()
+    const refit = boxesOf()
+    const refitLive = liveLane()
+    expect(refitLive).toEqual([rowsOf().find((row) => row.dataset.state === 'working')!.dataset.lane])
+    // a minute later, the poll moves nothing
+    vi.setSystemTime(T0 + MIN)
+    await pollTick()
+    expect(liveLane(), 'the poll after the refit').toEqual(refitLive)
+    expect(boxesOf().lanes.map((box) => box.top), 'the poll after the refit').toEqual(refit.lanes.map((box) => box.top))
+  })
+
   it('keeps every lane’s box when the answer is to an agent that ended its turn', async () => {
     setViewport(1440)
     const d = open()
@@ -388,7 +421,7 @@ describe('the name column (LP)', () => {
   })
 })
 
-describe('the track Home draws (the room past now stays inside the box)', () => {
+describe('the track Home draws (fit reads the drawn width)', () => {
   // jsdom lays nothing out: a track reads the width the test gives it, as the browser reads the drawn one, with no margin
   // of the picture's added to it
   const trackRect = (width: number) => {

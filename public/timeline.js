@@ -376,7 +376,7 @@ export function buildTimeline(input) {
       rows: rows.map((r) => [r.session, r.claim_until, r.host_tool_at, r.host_turn_at, r.host_idle_at, r.last_call_at, r.detail, r.doing]),
       items: items.map((it) => [it.id, it.status, it.reply, it.replied_at]),
       messages: [...(input.messages?.open ?? []), ...(input.messages?.closed ?? [])].filter(ours).map((m) => [m?.id, m?.status, m?.delivered_at]),
-      lanes: lanes.map((lane) => [lane.key, lane.mac, lane.grey]),
+      lanes: lanes.map((lane) => [lane.key, lane.mac, lane.grey, lane.live != null]),
     }
     return `${Math.floor(nowMs / MINUTE)}|${JSON.stringify(digest)}`
   }

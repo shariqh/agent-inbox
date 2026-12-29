@@ -179,7 +179,7 @@ describe('item inspector scroll', () => {
     scrollBy.mockRestore()
   })
 
-  // U6, R1: at the press the next ask comes forward and nothing else on Home moves: the window does not
+  // U6, L8: at the press the next ask comes forward and nothing else on Home moves: the window does not
   // scroll, and the queue's head and count change only by the one ask leaving. When the held answer
   // lands 5 s later, nothing on Home moves at all: the answered ask's line waits in With the agent.
   it('holds Home still when an answer is held and when it lands: the next ask comes forward at the press, and the landing moves nothing', async () => {

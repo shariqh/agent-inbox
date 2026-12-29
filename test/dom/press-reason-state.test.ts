@@ -8,7 +8,7 @@
 //
 // Release 6, pull request 4: the option and "I've done my part" wait 5 s under the Undo line (U3), so
 // each case starts from a held write. Once answered, the ask is in its fold and is reached through its
-// fold line (R1, L8).
+// fold line (L8).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, getItem, insertItem, markRowHandled, replyItem, upsertBoard } from '../../src/store.js'
@@ -51,7 +51,7 @@ async function open(d: Database.Database, id: string) {
 
 // the queue's ids: an answered ask is not among them
 const queueIds = () => queueLines().map((line) => line.dataset.cardId!)
-// opens an answered ask through its fold line, as a person does (R1, L8)
+// opens an answered ask through its fold line, as a person does (L8)
 async function openFromFold(id: string) {
   expect(queueIds()).not.toContain(id)
   click(row(id))

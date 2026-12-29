@@ -64,7 +64,7 @@ describe('the session panel’s controls (#669)', () => {
     expect(writes(bridge)).toBe(1)
     link.post('/snooze').drop()
     await settle()
-    // the page stays (P4), and the ask is back in the panel
+    // the page stays (U6), and the ask is back in the panel
     expect(panel().hidden).toBe(false)
     expect(pressedControls()).toEqual([])
     expect.soft(slotText(id), 'U6: today’s reason beside the ask').toBe(PRESS_FAILED)

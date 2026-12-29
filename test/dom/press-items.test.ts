@@ -69,7 +69,7 @@ const keyboardAt = () => {
   return !el || el === document.body ? 'body' : `${el.tagName}.${el.className}|${el.closest('[data-card-id]')?.getAttribute('data-card-id') ?? ''}`
 }
 const foldLines = () => [...document.querySelectorAll('.stale-drafts-fold .stale-draft-line')].map((el) => el.textContent ?? '')
-// a second ask, so the queue has a place to come back to and the keyboard somewhere to be (P4)
+// a second ask, so the queue has a place to come back to and the keyboard somewhere to be (U6)
 function otherAsk(d: Database.Database): string {
   advanceClock()
   return insertItem(d, { ...AGENT, kind: 'question', title: 'Tag the release?' })
@@ -85,7 +85,7 @@ async function openAsk(d: Database.Database, id: string, link = slowLink()) {
 
 // U6: the press holds the ask under the Undo line (`words`) and the next ask comes forward with the
 // keyboard; 5 s later the write goes and `end` answers it. The ask is back in its queue place, the ask
-// in front and the keyboard stay where they were (P4), and the person opens the ask again.
+// in front and the keyboard stay where they were (U6), and the person opens the ask again.
 async function heldThenBack(id: string, link: ReturnType<typeof slowLink>, pressIt: () => void, words: string, end: () => void | Promise<void>) {
   const order = queueIds()
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)

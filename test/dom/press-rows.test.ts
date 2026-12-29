@@ -73,7 +73,7 @@ const keyboardAt = () => {
   const el = document.activeElement
   return !el || el === document.body ? 'body' : `${el.tagName}.${el.className}|${el.closest('[data-card-id]')?.getAttribute('data-card-id') ?? ''}`
 }
-// a second ask, so the queue has a place to come back to and the keyboard somewhere to be (P4)
+// a second ask, so the queue has a place to come back to and the keyboard somewhere to be (U6)
 function otherAsk(d: Database.Database): void {
   advanceClock()
   insertItem(d, { ...AGENT, kind: 'question', title: 'Tag the release?' })
@@ -81,7 +81,7 @@ function otherAsk(d: Database.Database): void {
 
 // U6: the press holds the step under the Undo line (`words`) and the next ask comes forward with the
 // keyboard; 5 s later the write goes and `end` answers it. The step is back in its queue place, the ask
-// in front and the keyboard stay where they were (P4), and the person opens the step again.
+// in front and the keyboard stay where they were (U6), and the person opens the step again.
 async function heldThenBack(id: string, link: ReturnType<typeof slowLink>, pressIt: () => void, words: string, end: () => void | Promise<void>) {
   const order = queueIds()
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
@@ -350,7 +350,7 @@ describe('“Try again” after the limit applies a step’s choice once (#669, 
     await settle()
     await pollTick()
     await settle()
-    // answered: the step is in its fold, and opened there it says nothing of a send to retry (R1, L8)
+    // answered: the step is in its fold, and opened there it says nothing of a send to retry (L8)
     expect(queueIds()).not.toContain(rowId)
     click(row(rowId))
     await settle()

@@ -166,6 +166,19 @@ describe('paintTimeline on Agents (release 5)', () => {
     expect([mark.parentElement, mark.style.left, host.querySelector('.tl-track .tl-mark')]).toEqual([host.querySelector('.tl-row'), '100%', null])
   })
 
+  it("cuts a pill's label before a mark drawn on it, so a hand-over's tick never covers its words", () => {
+    const g = cardOf('g1', { row: rowOf('g1', { doing: 'Sharpening every chisel and plane' }) })
+    const done = { id: 'd1', kind: 'done', title: 'Chisels done', session: 'g1', agent: 'claude-code', created_at: iso('14:40'), handoff: null, status: 'open' }
+    const span = { ...sp('g1', '14:30', '14:59'), doing: 'Sharpening every chisel and plane' }
+    paintTimeline(host, model({ cards: [g], rows: [g.row], items: [done], spans: [span] }), deps)
+    expect(host.querySelector('.tl-mark[data-mark="done"]')).not.toBeNull()
+    // the tick's centre is 200 px into the 600 px track: 196 px for the label, 176 inside the pill's padding
+    expect(host.querySelector('.tl-label')!.textContent).toBe('Sharpening every chisel…')
+    width = 1200
+    for (const cb of resized) cb()
+    expect(host.querySelector('.tl-label')!.textContent).toBe('Sharpening every chisel and plane')
+  })
+
   it('removes a lane that left and keeps the one that stayed', () => {
     const w1 = cardOf('w1', { project: 'workshop' })
     paintTimeline(host, model({ cards: [g1, w1], rows: [g1.row, w1.row], spans: [sp('g1', '14:50', '14:59'), sp('w1', '14:40', '14:59')] }), deps)

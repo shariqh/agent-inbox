@@ -972,6 +972,12 @@ function fit(state) {
       let px = pill.solidTo > pill.from ? pxOf(pill.solidTo - pill.from) : 0
       const helpers = node.querySelector('.tl-helpers')
       if (px > 0 && !helpers.hidden) px -= measure(helpers.textContent) + 13
+      // a done or message mark drawn on the labelled part: the label (its pill's 12 px left and 8 px right padding
+      // inside px) ends before the mark's 15 px box and its 2 px ring
+      for (const mark of lane.marks) {
+        const at = Math.min(mark.at, model.endMs)
+        if (mark.mark !== 'answer' && at > pill.from && at < pill.solidTo) px = Math.min(px, pxOf(at - pill.from) - 4)
+      }
       const text = px > 0 ? pillLabel(pill.label, px, measure) : null
       if (text) setText(label, text)
       setHidden(label, !text)

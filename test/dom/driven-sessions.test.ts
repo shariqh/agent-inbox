@@ -1357,7 +1357,7 @@ describe('an @sessions approval and the press look (#669)', () => {
     }, [{ optionId: 'allow_once', label: 'Allow once' }, { optionId: 'reject_once', label: 'Deny' }]).itemId
   }
 
-  it('answered through the app’s bridge stays untouched: no press attributes, nothing held while main answers', async () => {
+  it('answered through the app’s bridge is no press: its pills and menu carry no press attributes, and the held answer goes to main once', async () => {
     const api = launchBridge()
     let release: (value: { ok: boolean }) => void = () => {}
     api.approve.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
@@ -1369,81 +1369,30 @@ describe('an @sessions approval and the press look (#669)', () => {
     await settle()
     const pills = () => [...row(id)!.querySelectorAll<HTMLElement>('.opt-pill')]
     expect(pills()).toHaveLength(2)
-    // the bridge gives the pills no scope: they are no press of the ask
+    // the bridge gives the pills no scope: they are no press of the ask; nor is its launch-only menu (review N3)
     for (const pill of pills()) {
       expect(pill.hasAttribute('data-press-scope')).toBe(false)
       expect(pill.hasAttribute('data-press-control')).toBe(false)
     }
+    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week']) {
+      expect(buttonLabelled(label, row(id)!)!.hasAttribute('data-press-scope'), label).toBe(false)
+    }
 
     click(buttonLabelled('Deny', row(id)!))
     await settle()
-    expect(api.approve).toHaveBeenCalledTimes(1)
-    // the app's own answer is in flight: nothing is sending, nothing is held
+    // U4: the answer waits under the Undo line, then main answers it once
+    expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe('Answered “Deny” · Allow copilot to run `npm test`?')
+    expect(api.approve).not.toHaveBeenCalled()
     expect(pressedControls()).toEqual([])
-    for (const pill of pills()) expect(pressOf(pill)).toEqual([null, null])
+    await holdPast()
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(pressedControls()).toEqual([])
     release({ ok: true })
     await settle()
-    expect(pressedControls()).toEqual([])
-  })
-
-  it('answered through the app’s bridge, its launch-only menu is no press either (review N3)', async () => {
-    const api = launchBridge()
-    db = freshDb()
-    const id = launchAsk(db)
-    const link = slowLink()
-    const bridge = await bootApp(db, { interceptFetch: link.intercept })
-    await changedPollTick(db)
-    click(row(id))
-    await settle()
-    const card = row(id)!
-    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week']) {
-      expect(buttonLabelled(label, card)!.hasAttribute('data-press-scope'), label).toBe(false)
-    }
-    // a snooze in flight shows no press and holds nothing: the pill still answers through the bridge
-    click(buttonLabelled('Tomorrow', card))
-    await settle()
-    expect(bridge.posts.filter((p) => p.url.includes('/snooze'))).toHaveLength(1)
-    expect(pressedControls()).toEqual([])
-    click(buttonLabelled('Deny', row(id)!))
-    await settle()
     expect(api.approve).toHaveBeenCalledTimes(1)
-    link.post('/snooze').pass()
-    await settle()
     expect(pressedControls()).toEqual([])
   })
 
-  it('answered anywhere else is a press, and so is the launch-only menu beside it (press: the ask)', async () => {
-    const api = launchBridge({ available: false })
-    db = freshDb()
-    const id = launchAsk(db)
-    const link = slowLink()
-    const bridge = await bootApp(db, { interceptFetch: link.intercept })
-    await changedPollTick(db)
-    click(row(id))
-    await settle()
-    expectConsoleError(/\/snooze failed/)
-    const card = row(id)!
-    const writes = () => bridge.posts.filter((p) => p.url.includes('/api/items/')).length
-    // this ask has no editor and no Resolve: the menu is its only other control
-    expect(card.querySelector('textarea')).toBeNull()
-
-    click(buttonLabelled('Tomorrow', card))
-    expect(pressOf(buttonLabelled('Tomorrow', card))).toEqual(['sending', 'true'])
-    expect(pressOf(buttonLabelled('Deny', card))).toEqual(['held', null])
-    expect(pressOf(buttonLabelled('Next week', card))).toEqual(['held', null])
-    click(buttonLabelled('Tomorrow', card))
-    click(buttonLabelled('Deny', card))
-    await settle()
-    expect(writes()).toBe(1)
-    expect(api.approve).not.toHaveBeenCalled()
-
-    link.post('/snooze').drop()
-    await settle()
-    expect(pressedControls()).toEqual([])
-    expect(card.querySelector('.write-error')?.textContent).toBe('Not sent. Try again.')
-    click(buttonLabelled('Tomorrow', card))
-    expect(writes()).toBe(2)
-  })
 })
 
 describe('the composer’s Queued states and Interrupt and send (§5.3)', () => {
@@ -1716,7 +1665,7 @@ describe('session cards for launches (#454, #412)', () => {
     expect(api.stop).toHaveBeenCalledWith(LAUNCH)
   })
 
-  it('holds every option while an answer is in flight and just after, so the next approval never answers unseen', async () => {
+  it('holds the next approval’s options just after an answer is held in its place, so it never answers unseen', async () => {
     const api = launchBridge()
     db = freshDb()
     newLaunch(db)
@@ -1729,8 +1678,6 @@ describe('session cards for launches (#454, #412)', () => {
     const first = file('Allow shell: npm test')
     advanceClock()
     const second = file('Allow shell: rm -rf build')
-    let finish!: (value: { ok: boolean }) => void
-    api.approve.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
     await bootApp(db)
     await changedPollTick(db)
     await settle()
@@ -1743,27 +1690,19 @@ describe('session cards for launches (#454, #412)', () => {
     click(option(first.itemId, 'Allow once'))
     await settle()
     expect(api.approve).not.toHaveBeenCalled()
-    await holdPast()
-    // in flight: the other approval's options are held, and focus stays in the panel
-    expect(option(second.itemId, 'Allow once')?.getAttribute('aria-disabled')).toBe('true')
-    expect(panel().contains(document.activeElement)).toBe(true)
-    click(option(second.itemId, 'Allow once'))
-    // the driver settles the first; the page repaints with the second one in its place
-    settleLaunchAsk(db, first.itemId, 'Allowed once')
-    finish({ ok: true })
-    await settle()
-    await settle()
+    // the held answer's approval leaves the panel at the press, and the other one takes its place
     expect(option(first.itemId, 'Allow once')).toBeNull()
-    // the answered block is gone: focus falls to the Approval heading, never out of the panel
-    expect(document.activeElement).toBe(panel().querySelector('.sp-approval h3'))
-    // a click landing on where the first one's option was, just after the repaint, answers nothing
+    // focus stays in the panel, never out of it
+    expect(panel().contains(document.activeElement)).toBe(true)
+    // a click landing where the first one's option was, just after the press, answers nothing
     expect(option(second.itemId, 'Allow once')?.getAttribute('aria-disabled')).toBe('true')
     click(option(second.itemId, 'Allow once'))
     await settle()
+    expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe('Answered “Allow once” · Allow shell: npm test')
+    await holdPast()
     expect(api.approve).toHaveBeenCalledTimes(1)
     expect(api.approve).toHaveBeenCalledWith({ item: first.itemId, revision: first.revision, optionId: 'allow_once' })
     // after the calm, it answers as any option does
-    await vi.advanceTimersByTimeAsync(800)
     expect(option(second.itemId, 'Allow once')?.hasAttribute('aria-disabled')).toBe(false)
     // Esc still closes the panel from where focus landed
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))

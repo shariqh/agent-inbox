@@ -219,4 +219,23 @@ describe('a held step stays drawn on Plans, at rest, and a second press of it se
     expect(writesTo(bridge, '/annotate')).toBe(1)
     expect(getBoard(d, 'garden', 'Spring plan')!.rows[0]!.annotation).toBe('Order now')
   })
+
+  it('a typed answer sent on Plans while the option’s write is in flight is held, then goes as the newer answer: no words lost', async () => {
+    const { r, link, bridge, d } = await boot()
+    await pressOnHome(r, '.opt-pill.rec')
+    await openStepOnPlans()
+    await holdPast()
+    expect(link.held.map((p) => p.url.split('/').at(-1))).toEqual(['annotate'])
+    const field = () => document.querySelector<HTMLTextAreaElement>(`#boards [data-draft-focus-key="row:${r}"]`)!
+    type(field(), 'Order the heirloom seeds')
+    click(buttonLabelled('Send', field().closest('.row-answer')!))
+    await settle()
+    // a different decision on a held ask is held in its turn (U5): the option is already on its way
+    expect(undoWords()).toBe('Sent “Order the heirloom seeds” · Order seeds')
+    expect(writesTo(bridge, '/annotate')).toBe(1)
+    await drain(link)
+    // the option landed first; the words went after it as a correction (H3), each write once
+    expect(writesTo(bridge, '/annotate')).toBe(2)
+    expect(getBoard(d, 'garden', 'Spring plan')!.rows[0]!.annotation).toBe('Order the heirloom seeds')
+  })
 })

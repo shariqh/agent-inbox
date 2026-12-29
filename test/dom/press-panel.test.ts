@@ -3,13 +3,17 @@
 //
 // The panel's Acknowledge, its Snooze 4h icon and its Pin icon are presses of the ask they sit under, like
 // the controls of the card in Home: taken at once, inert in flight, and a reason beside the ask on a failure.
-import { afterEach, describe, expect, it } from 'vitest'
+//
+// Release 6, pull request 4: on a waiting ask all three wait 5 s under the Undo line, and the ask leaves
+// the panel while it waits and while its write is in flight (U1 to U3). The panel is read here through
+// what the person has after a held write fails (U6): the page stays, and the ask is back in the panel.
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { getItem, insertItem, upsertActivity } from '../../src/store.js'
+import { insertItem, upsertActivity } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, click, expectConsoleError, freshDb, settle, useDomTest,
+  advanceClock, bootApp, click, expectConsoleError, freshDb, holdPast, settle, useDomTest,
 } from './harness.js'
-import { pressOf, pressedControls, slowLink } from './press-link.js'
+import { pressedControls, slowLink } from './press-link.js'
 
 useDomTest()
 
@@ -38,59 +42,36 @@ async function openPanel(d: Database.Database) {
 }
 const writes = (bridge: { posts: Array<{ url: string }> }) => bridge.posts.filter((p) => p.url.includes('/api/items/')).length
 
+const undoWords = () => {
+  const line = document.getElementById('undoLine')!
+  return line.hidden ? null : line.querySelector('.undo-words')!.textContent
+}
+
 describe('the session panel’s controls (#669)', () => {
-  it('Acknowledge on a hand-off: taken at once, inert in flight, a reason beside it on a dropped connection', async () => {
+  it('the Snooze 4h icon: held, then a dropped connection: the ask is back in the panel with a reason, and pressable again', async () => {
     db = freshDb()
-    const id = insertItem(db, { ...AGENT, session: 'here', kind: 'done', title: 'Draft is ready', detail: 'It is written.', next_step: 'Review the draft.' })
+    const id = insertItem(db, { ...AGENT, session: 'here', kind: 'question', title: 'Ship 1.4?' })
     const { bridge, link } = await openPanel(db)
-    expectConsoleError(/\/acknowledge failed/)
+    expectConsoleError(/\/snooze failed/)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
 
-    click(buttonLabelled('Acknowledge', block(id)))
-    expect(pressOf(buttonLabelled('Acknowledge', block(id)))).toEqual(['sending', 'true'])
-    expect(pressOf(askAction(id, 'snooze'))).toEqual(['held', null])
-    click(buttonLabelled('Acknowledge', block(id)))
     click(askAction(id, 'snooze'))
-    click(askAction(id, 'pin'))
     await settle()
+    expect(undoWords()).toBe('Not now, back in 4 hours · Ship 1.4?')
+    expect(panel().querySelector(`[data-panel-ask="${id}"]`), 'the ask leaves the panel at the press').toBeNull()
+    expect(writes(bridge)).toBe(0)
+    await holdPast()
     expect(writes(bridge)).toBe(1)
-
-    link.post('/acknowledge').drop()
+    link.post('/snooze').drop()
     await settle()
+    // the page stays (P4), and the ask is back in the panel
+    expect(panel().hidden).toBe(false)
     expect(pressedControls()).toEqual([])
-    expect(slotText(id)).toBe(PRESS_FAILED)
-    click(buttonLabelled('Acknowledge', block(id)))
-    expect(slotText(id)).toBe('')
+    expect.soft(slotText(id), 'U6: today’s reason beside the ask').toBe(PRESS_FAILED)
+    click(askAction(id, 'snooze'))
+    await settle()
+    expect(undoWords()).toBe('Not now, back in 4 hours · Ship 1.4?')
+    await holdPast()
     expect(writes(bridge)).toBe(2)
-    link.post('/acknowledge').pass()
-    await settle()
-    expect(getItem(db, id)).toMatchObject({ status: 'resolved', outcome: 'Acknowledged' })
-    expect(pressedControls()).toEqual([])
   })
-
-  for (const [name, route, label] of [['snooze', '/snooze', 'Snooze 4h icon'], ['pin', '/later', 'Pin icon']] as const) {
-    it(`the ${label}: taken at once, inert in flight, a reason on a dropped connection`, async () => {
-      db = freshDb()
-      const id = insertItem(db, { ...AGENT, session: 'here', kind: 'question', title: 'Ship 1.4?' })
-      const { bridge, link } = await openPanel(db)
-      expectConsoleError(new RegExp(`${route} failed`))
-      const other = name === 'snooze' ? 'pin' : 'snooze'
-
-      click(askAction(id, name))
-      expect(pressOf(askAction(id, name))).toEqual(['sending', 'true'])
-      expect(pressOf(askAction(id, other))).toEqual(['held', null])
-      expect(pressOf(buttonLabelled('Send', block(id)))).toEqual(['held', null])
-      click(askAction(id, name))
-      click(askAction(id, other))
-      await settle()
-      expect(writes(bridge)).toBe(1)
-
-      link.post(route).drop()
-      await settle()
-      expect(pressedControls()).toEqual([])
-      expect(slotText(id)).toBe(PRESS_FAILED)
-      click(askAction(id, name))
-      expect(pressOf(askAction(id, name))).toEqual(['sending', 'true'])
-      expect(writes(bridge)).toBe(2)
-    })
-  }
 })

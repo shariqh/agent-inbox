@@ -689,17 +689,18 @@ Letters do not run shortcuts while you are typing or using a select.
 | `G S` / `G O` / `G A` / `G L` | Settings / project picker / agent filter / Sessions (the Agents view) |
 | `Cmd/Ctrl K` | Open or close the launcher |
 | `/` | Open the launcher (outside a text field; inside the launcher it types) |
-| `J` / `K`, then `Enter` | Move through the queue and expand an item |
+| `J` / `K`, `Enter` on a queue line | Bring the next or the previous ask forward; Enter on a queue line brings that ask forward |
 | `R` / `1`-`4` | Focus the current reply / choose an answer |
-| `Cmd/Ctrl Enter` | Send a multiline response; plain Enter adds a line |
-| `E` / `X` | Resolve / dismiss the current item, with an undo window for dismiss |
-| `T` | Open the review queue |
+| `Enter` / `Shift Enter` | On Home: send the ask’s answer / make a new line. Elsewhere `Cmd/Ctrl Enter` sends and plain Enter adds a line |
+| `E` / `X` | Resolve / dismiss the ask in front |
+| `T` | Go back to the first ask |
+| `S` / `P` | Snooze the ask in front for 4 hours / Pin the ask in front for later |
+| `Space` / `M` / `N` | Show or hide the ask’s details / Open More for the ask in front / Add a note to the ask in front |
 | `Tab` / `Shift Tab` | Move between native controls |
 
 `G` starts a sequence: release it, then press the destination letter. `Esc`
-cancels a sequence without closing the item underneath. Expanded cards scroll
-with the page at intermediate widths; the desktop inspector and full-screen
-phone card retain their own scrolling.
+cancels a sequence without closing the item underneath. The ask in front scrolls
+in its middle at every width, so Home never scrolls.
 
 Selected text stays selected while the viewer refreshes, unless that text changes.
 To copy it without pressing `Cmd/Ctrl C`, turn on **Copy text when I select it** in

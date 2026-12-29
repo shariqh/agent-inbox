@@ -223,10 +223,7 @@ The ownership grammar is consistent everywhere:
 
 Home is one page. The first viewport contains, top to bottom:
 
-- **Needs you**, the list of asks: a quiet first line (the heading, the number still
-  waiting on you under the current lens and filters, and a **Filter** toggle at its right
-  end), then one row per ask, answered asks dimmed at the foot, Later and the other folds
-  below;
+- **Needs you**: the ask in front and, at its right, the queue: a head with the number waiting on you and **Priority**, one line per waiting ask, then the footer lines (With the agent, Later and the other folds, each with its count);
 - the **Working** lane: one card per session with live work, grouped by project, New
   session… at the right end of its heading;
 - the **Quiet** lane: one table row per idle, quiet or parked session, with the folds at
@@ -243,37 +240,17 @@ then Working and Quiet, the same lanes Home shows, then **Today**, the activity 
 agent-claim history, with explicit empty and error states, last on the page. Everything on
 Agents follows the project and agent lens.
 
-The filters (All, Decisions, To do, Updates), Sort, Handoffs and Review queue rest out of
-sight behind **Filter**; an active filter or a sort other than the saved default keeps them
-shown, so nothing that narrows the list is ever out of sight. There are no lane chips, no
-session filters and no group-by, and the lane headers carry no count.
+**Priority**, at the head's right, opens one panel of radios: Order (Priority, Newest, Oldest) and Show (All, Decisions, To do, Updates), one choice each, applied at once. The button names the order and any kind shown, so nothing that narrows the queue is out of sight; Esc, a press outside or Tab out closes it. Handoffs are the With the agent fold; Home has no Review queue. There are no lane chips, no session filters and no group-by, and the lane headers carry no count.
 
-**The ask in front** (1280px and wider). The open ask is the card fixed at the right, the
-question, one line and its answers (UX slice 1), 640px wide by default. When nothing is
-open, the first ask waiting on you comes to the front by itself at the first paint, moving
-no focus and scrolling nothing; the person's ✕ or Esc keeps it closed until they open an
-ask again, come back to Home, or a new ask arrives when none was waiting. After the ask in
-front is resolved, dismissed, snoozed or pinned, the next one comes forward; an answered
-ask stays. While an ask is in front, the list and every lane sit in a column beside it;
-with nothing in front they use the full width. A session opens as its own page in Agents, so
-the ask in front and a session never show together.
-While the page is in use (focus rests in the lanes, or the pointer is over the list or the
-lanes) the list keeps updating, and an ask waits to come forward until it no longer is, so
-nothing narrows under a control in use; an ask that replaces one that just left comes
-forward at once, since nothing beside it moves. Keys pressed in the lanes or on a session's
-page, Esc included, never reach the list's selected ask. Below 1280px
-nothing opens by itself: Home is one column, the list with its inline card or phone sheet,
-then the lanes.
+**The ask in front.** While any ask waits, one is in front, at every width: the first waiting ask at the first paint, kept through polls; when it is answered, dismissed, snoozed or pinned, the next one comes forward in its place, and an answered ask moves to With the agent. There is no ✕, and Esc never closes it. J, K, T, a queue line, a footer line or a link to an ask brings another forward, with focus on its title; only such a change fades in, briefly, and not at all with reduced motion, and a press on its answers in its first 400 ms is ignored, so a double-click never answers the next ask unread. The card is 720px wide beside the 280px queue, as tall as the tallest waiting ask up to the free height, set on entering Home, on resize and when calm Home gains an ask, never on a poll or an answer; a longer ask scrolls in its middle (detail, links and Details), so Home never scrolls. While anything waits the lanes are hidden: Home is the ask and its queue. A session opens as its own page in Agents, so the ask in front and a session never show together. While the page is in use (focus rests in the lanes, or the pointer is over the queue or the lanes) the queue keeps its lines, and calm Home takes an ask in front only once it is not, so nothing moves under a control in use. Keys pressed in the lanes or on a session's page, Esc included, never reach the ask in front.
 
 **One look for Home's sections.** Needs you, Working, Quiet, Plans in progress and Just landed
 share one quiet heading and sit on the page itself, edge to edge; only what a
 section holds (an ask's row, a session's card) is boxed. Projects with working sessions sit
-side by side where there is room. When nothing waits, the list is one line, "Nothing needs
-you", with no count chips.
+side by side where there is room. When nothing waits, Home is calm: no ask in front, no queue head, one line, "Nothing needs you", and the lanes at full width.
 
 A session card never shows an ask. A session that has asks carries a pink "Asking you · N"
-chip, which puts its first waiting ask in front. An ask in the list names its session
-("live · branch", or "session ended"). The session page keeps its Asking you section, so
+chip, which puts its first waiting ask in front. A queue line is the ask's disc, title and age; everything else about it is on its card. The session page keeps its Asking you section, so
 you can answer while reading that session's transcript.
 
 Every live session is in exactly one place: Working, Quiet or a fold. **Working** holds the
@@ -310,8 +287,7 @@ in Plans, as every other link to a plan does, and it holds no button and never a
 lane's header carries no count. Empty, it says "No plan in this view has open steps." and
 keeps its place. **Just landed** follows it as a full-width lane, its content unchanged.
 
-Keyboard: Tab reaches the list of asks, then each lane in page order. In the list J/K and
-the arrow keys move between asks and Enter opens one; in each lane, Plans in progress
+Keyboard: Tab goes Priority, the queue's front line, the card, the footer lines, then each lane in page order. J/K and the arrow keys bring the next or the previous ask forward, stopping at the ends, and T the first; Enter on a line brings its ask forward, and Enter on the card does nothing. In the reply field Enter sends and Shift-Enter makes a new line. Space on an answer opens Details, M opens More, N adds a note, S snoozes for 4 hours and P pins; Esc closes Priority, then More, then Details, never the ask. A guest's E, X, S and P do nothing. In each lane, Plans in progress
 included, they move between its cards or rows with one roving tab stop, never into the next
 lane, and Enter opens the session's page or the plan. G L opens Agents. G D is Home; G I
 focuses the first ask.
@@ -345,19 +321,21 @@ An ask at rest is its question, one line of why and its answers:
 4. **Details**: why now / after this, who acts, background, and history;
 5. response controls.
 
-The desktop inspector keeps one scrolling context body and a persistent response
-footer. At phone widths the same `.nrow-card` remains under its owning row in the
-DOM but becomes a full-viewport fixed surface. It has:
+On Home the ask in front is the same `.nrow-card`, kept inside its queue line, at every
+width; there is no phone sheet and no close control. It has:
 
-- a real close control;
-- one primary scroll body;
-- a bounded response footer;
-- 2–4 direct options;
-- each option's detail in full under it, never cut (only the compact session page keeps **Compare options**);
-- secondary snooze/clarify/decline actions behind **More**.
+- a meta line with its place ("2 of 9") and the title as its heading;
+- one scroll body in its middle: detail, links and Details;
+- 2 to 4 direct options, each showing its detail's first sentence, the whole of it in Details;
+- the reply field;
+- a foot with **Details** and **More**: Not now 4h, Tomorrow, Next week, Pin, Needs
+  clarification, Decline, Add a note, I'll take a while, Resolve, Dismiss and Show on Agents.
+  A hand-off or a task step leads its answers with **I’ve done my part**.
 
-A wide window's inspector is as tall as its content and grows to the window's
-margin; when it does not fit, Details scrolls in place before the answers do.
+Elsewhere (Plans, Find, a session's page) each option's detail shows in full under it, never
+cut (only the compact session page keeps **Compare options**).
+
+Home's card is as tall as the tallest waiting ask, capped by the free height; an ask that does not fit scrolls in its middle, and its answers stay in view.
 Nothing enters or leaves an answer area on focus alone, so a press never moves
 the control under the pointer.
 
@@ -395,22 +373,19 @@ with the message kept. Escape and Cancel close it and return focus to the row's 
 - **Every width:** the same frame. The rail stays a 64 px column of icons and letters down the
   left, and the slot stays 48 px along the bottom; only the top bar changes. There is no phone
   layout: a narrow window keeps the side rail.
-- **1280px and wider:** the page keeps 32px sides; the ask in
-  front at the right, resizable (640px by default), the list and the lanes beside it only while
-  an ask is in front; Working cards three a row at 1440px and two at 1280px. Plans in progress
+- **1280px and wider:** the page keeps 32px sides; the ask in front, 720px, and the 280px queue at its right, centred together; with nothing waiting, the lanes, Working cards three a row at 1440px and two at 1280px. Plans in progress
   and Just landed span the page: a plan row on one line, Just landed four across.
 - **1180px and narrower:** the top bar tightens: smaller sides and gaps, a 300px launcher button,
   and notices of at most 240px.
-- **900 to 1279px:** the page keeps 16px sides; inline queue detail, nothing opens by itself;
-  two Working cards a row.
+- **1180px and narrower, Home:** one line above the ask in front ("8 in the queue · J next · K back"), the card up to 760px wide; the queue's lines stay for J, K and T but are not drawn, and its footer lines sit under the card.
+- **900 to 1279px:** the page keeps 16px sides; two Working cards a row.
 - **Below 900px:** the top bar takes two rows, 100px in all: the title group and the notices on
   the first, the launcher button at full width on the second.
 - **620 to 899px:** stacked regions, one Working card a row, reflowed metadata, and each Quiet row on two lines with no header
   (keyed on the lanes' own width);
   a plan row on two lines, Just landed two across.
 - **Below 620px:** Home is single-column; a plan row stacks, Just landed is one across.
-- **440px and below:** full-viewport action card. Verify at 320px, 375px, and
-  430px.
+- **440px and below:** no phone sheet: the ask in front keeps its column. Verify at 320px, 375px, and 430px.
 - **Every width:** the Today ribbon is the last lane on Agents, as wide as the page.
 
 Responsive design reflows meaning. It never removes ownership, attention, actions,

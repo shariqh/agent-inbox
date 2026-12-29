@@ -142,3 +142,23 @@ describe('a bar never draws past the now line (picture fix X1)', () => {
     expectRule('.tl-pill[data-narrow] > .tl-helpers', ['display: none;'])
   })
 })
+
+describe('words drawn in the plot (picture fix X2)', () => {
+  const WORDS = '.tl-live, .tl-wait, .tl-mark-words'
+  it('gives the live line, the waiting line and the answers\' words one rule: the surface behind the letters, above the lines', () => {
+    // both hosts stand the picture on the same surface, so one colour serves Agents and a session page
+    expect(rule(flat, '.tl-card')).toContain('background: var(--app-surface);')
+    expect(rule(flat, '.sp-lane')).toContain('background: var(--app-surface);')
+    expectRule(WORDS, ['background: var(--app-surface);', 'box-shadow: -4px 0 0 var(--app-surface), 4px 0 0 var(--app-surface);', 'z-index: 2;'])
+    // the picture is its own stack: the words rise over the grid, hatching and marks, never over the sticky header,
+    // and the hover card lives on the body above it
+    expectRule('.tl', ['isolation: isolate;'])
+    expect(Number(/z-index:\s*(\d+);/.exec(rule(flat, '.tl-hover'))?.[1])).toBeGreaterThan(2)
+  })
+
+  it('hugs the letters of the live and waiting lines, and lets them rise over the grid that is drawn before them', () => {
+    expectRule('.tl-live, .tl-wait', ['position: relative;', 'justify-self: start;', 'max-width: 100%;'])
+    // an answer's words keep their place: 13 px above the line, 8 px after its start
+    expectRule('.tl-mark-words', ['position: absolute;', 'top: 4px;', 'margin-left: var(--sp-2);'])
+  })
+})

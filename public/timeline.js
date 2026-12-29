@@ -997,7 +997,9 @@ function fit(state) {
         start = 0
         room = trackW
       }
-      setStyle(rowParts.live, 'paddingLeft', pct(Math.max(0, start)))
+      // a margin, not a padding: the line's box, and the ground behind it, hold only its letters
+      setStyle(rowParts.live, 'marginLeft', pct(Math.max(0, start)))
+      setStyle(rowParts.live, 'maxWidth', pct(100 - Math.max(0, start)))
       setText(rowParts.liveText, sentence ? fitLabel(sentence, room - measure(suffix), measure) : '')
     }
     for (const mark of lane.marks) {

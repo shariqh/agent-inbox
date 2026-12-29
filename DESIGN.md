@@ -131,7 +131,7 @@ older `--gap` (16px) stays for the layout it already serves.
 Every margin, padding and gap in `public/style.css` is 0, 1px (a hairline offset) or a `--sp-*`
 step; every border-radius is a `--radius-*` token, 50% for dots and avatars, or 0 for a square
 join; every font-size is a `--fs-*` token. `test/look-shape.test.ts` fails on a raw value. Room that
-is not a spacing step (the foot of a page, space beside a close button, the guide sheet's width,
+is not a spacing step (the foot of a page, the guide sheet's width,
 Find's row and chip sizes) is a named layout variable on a 4px multiple, listed under `layout` in
 `design/look-tokens.json`.
 

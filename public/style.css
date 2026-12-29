@@ -46,11 +46,10 @@
   --radius-reply: 22px;
   --radius-pill: 999px;
   --lane-gap: 56px;
-  /* Layout sizes that are not spacing steps: room kept at the foot of a page, beside a close button or a sheet. */
+  /* Layout sizes that are not spacing steps: room kept at the foot of a page or beside a sheet. */
   --body-end: 48px;
   --page-end: 64px;
   --scroll-room: 64px;
-  --close-room: 40px;
   --guide-width: 400px;
   --ask-lift: -44px;
   --usage-label: 12em;

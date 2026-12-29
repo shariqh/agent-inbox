@@ -26,12 +26,12 @@ General controls how Agent Inbox looks and a few app-wide settings.
 
 ## Go to or do anything
 
-1. Press **Go to or do anything** at the top of the window, or press Command-K or Control-K. Outside a text box, the slash key works too. A panel opens with the cursor in its field.
+1. Press **Go to or do anything** at the top of the window, or press Command-K or Control-K. Outside a text box, the slash key works too. The panel opens with the cursor in its field.
 2. With nothing typed, the panel shows four tiles: **Answer the next ask**, **See what agents do**, **Open a plan** and **Find something old**. When no ask is waiting, the first says **Nothing to answer**. Press the left and right arrows to move between tiles, and Enter to open one.
-3. Type a name to find a project, plan, session, ask, guide page or setting. Press the down and up arrows to choose a row and Enter to open it. When asks, plans, notes or chats match, the last row, such as All 7 results in Find, opens Find with your words across every project. Archived projects are listed too: Enter shows one, Command-Enter reopens it, and the Archived icon in the left rail opens the panel on them.
-4. To change a setting, type its name, such as **Appearance**, and press Enter. Settings opens at that control and highlights it for a moment.
-5. To act on an ask, open it on Home, press Command-K and type what to do, such as **Dismiss** or **Note**. Enter does it to that ask. An action is listed only while its control is on the page.
-6. Press Escape, or Command-K again, to close the panel. Focus goes back to where you were.
+3. Type a name to find a project, plan, session, ask, guide page or setting. Press the down and up arrows to choose a row and Enter to open it. When asks, plans, notes or chats match, the last row, such as All 7 results in Find, opens Find with your words across every project. Archived projects are listed too. Enter shows one, Command-Enter reopens it, and the Archived icon in the left rail opens the panel with archived projects.
+4. To change a setting, type its name, such as **Appearance**, and press Enter. Settings opens at that control and briefly highlights it.
+5. To act on an ask, open it on Home, press Command-K and type what to do, such as **Dismiss** or **Note**. Press Enter to apply the action to that ask. An action is listed only while its control is on the page.
+6. Press Escape, or Command-K again, to close the panel. Focus returns to where you were.
 
 ## What you should see
 

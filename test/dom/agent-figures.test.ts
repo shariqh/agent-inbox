@@ -53,6 +53,11 @@ describe('installAgentFigures (release 5)', () => {
     expect([sessions.dataset.working, said('sessions'), sessions.querySelector('.stat-sub')!.textContent]).toEqual(['2', '2 working', '1 quiet'])
   })
 
+  it('puts each chart first in its tile, so the text is drawn over it (spec 4.4)', () => {
+    installAgentFigures({ stats, usage, deps }).paint(input())
+    for (const f of ['time', 'tokens', 'sessions']) expect(tile(f)!.firstElementChild!.matches('svg.stat-chart'), f).toBe(true)
+  })
+
   it('splits time by project in whole shares that add to 100, and by tool (F1, F3)', () => {
     installAgentFigures({ stats, usage, deps }).paint(input())
     const blocks = [...usage.querySelectorAll<HTMLElement>('.ap-block')]

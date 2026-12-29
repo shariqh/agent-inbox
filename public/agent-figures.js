@@ -181,7 +181,8 @@ function buildTile(figure) {
   const chart = makeSvg('svg', { class: 'stat-chart', 'aria-hidden': 'true', viewBox: `0 0 ${CHART_W} ${CHART_H}`, preserveAspectRatio: 'none', hidden: '' })
   const axis = make('div', 'stat-axis', { 'aria-hidden': 'true' })
   axis.append(make('span'), make('span'), make('span'))
-  tile.append(make('div', 'stat-label'), make('div', 'stat-figure'), make('div', 'stat-sub'), chart, axis)
+  // spec 4.4: the chart is drawn behind the text, never over it; positioned boxes paint in tree order, so it goes first
+  tile.append(chart, make('div', 'stat-label'), make('div', 'stat-figure'), make('div', 'stat-sub'), axis)
   // what the figure and the chart last drew, so an unchanged paint rebuilds neither
   return { el: tile, figureSays: null, chartSays: null }
 }

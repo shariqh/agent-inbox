@@ -7959,11 +7959,15 @@ let layout = layoutMode(window.innerWidth)
 
 function initResponsive() {
   syncHomeFold()
-  window.addEventListener('resize', () => {
+  const refold = () => {
     syncHomeFold()
     homeAskStale = true
     if (lastData) forceRender()
-  })
+  }
+  window.addEventListener('resize', refold)
+  // the guide's side sheet opening or closing changes Home's room as a resize does
+  const sheet = document.getElementById('guideSheet')
+  if (sheet) new MutationObserver(refold).observe(sheet, { attributes: true, attributeFilter: ['hidden'] })
   const mq = window.matchMedia(`(max-width: ${NARROW_MAX}px)`)
   const apply = () => {
     const next = mq.matches ? 'narrow' : 'wide'
@@ -9771,7 +9775,7 @@ function homeAskHeight() {
     measure.setAttribute('aria-hidden', 'true')
     section.appendChild(measure)
   }
-  const narrow = homeNarrow(window.innerWidth)
+  const narrow = homeNarrow(homeFoldWidth())
   let tallest = 0
   for (const { entry, m, nowMs } of homeAskEntries()) {
     const built = rowCardBodyEl(entry, m, nowMs, { measure: true })
@@ -9792,9 +9796,18 @@ function homeAskHeight() {
   homeAskStale = false
 }
 
-// Release 6 (L4, W4): Home folds to one line at 1180 px and below, through one body class the CSS reads
+// Release 6 (L4, W4): Home folds to one line at 1180 px and below, through one body class the CSS reads. The guide's
+// side sheet (above NARROW_MAX; below it the sheet covers the window) takes main's room, so Home folds by the width it
+// leaves: main's padding beyond its usual one is the sheet's.
+function homeFoldWidth() {
+  const sheet = document.getElementById('guideSheet')
+  const main = document.querySelector('main')
+  if (!sheet || sheet.hidden || !main || window.innerWidth <= NARROW_MAX) return window.innerWidth
+  const style = getComputedStyle(main)
+  return window.innerWidth - Math.max(0, (parseFloat(style.paddingRight) || 0) - (parseFloat(style.paddingLeft) || 0))
+}
 function syncHomeFold() {
-  document.body.classList.toggle('home-one-line', homeNarrow(window.innerWidth))
+  document.body.classList.toggle('home-one-line', homeNarrow(homeFoldWidth()))
 }
 
 // flat, ranked, two-line rows — no project/agent heading levels (§3, §15)

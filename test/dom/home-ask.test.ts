@@ -565,6 +565,34 @@ describe('row 1’s height (L2, L3) and the fold class (L4)', () => {
   })
 })
 
+describe('the guide sheet beside Home (W4)', () => {
+  it('folds Home while the side sheet leaves it 1180 px or less, and unfolds when it closes', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path')
+    await home(db, 1500)
+    expect(document.body.classList.contains('home-one-line')).toBe(false)
+    // jsdom lays nothing out: main's padding is what the stylesheet gives it while the side sheet is open
+    const real = window.getComputedStyle
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
+      const style = real(el, pseudo)
+      const open = el.matches('main') && document.getElementById('guideSheet')?.hidden === false
+      return open ? ({ ...style, paddingLeft: '24px', paddingRight: '444px' } as CSSStyleDeclaration) : style
+    })
+    document.getElementById('guideSheet')!.hidden = false
+    await settle()
+    expect(document.body.classList.contains('home-one-line')).toBe(true)
+    document.getElementById('guideSheet')!.hidden = true
+    await settle()
+    expect(document.body.classList.contains('home-one-line')).toBe(false)
+    // wide enough beside the sheet: no fold
+    setViewport(1700)
+    window.dispatchEvent(new window.Event('resize'))
+    document.getElementById('guideSheet')!.hidden = false
+    await settle()
+    expect(document.body.classList.contains('home-one-line')).toBe(false)
+  })
+})
+
 describe('the inspector’s width is retired (L15)', () => {
   it('removes the stored width at boot and draws no resize handle', async () => {
     localStorage.setItem('agent-inbox-inspector-width', '700')

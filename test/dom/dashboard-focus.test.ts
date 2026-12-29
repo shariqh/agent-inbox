@@ -42,9 +42,9 @@ function work(d: Database.Database, session: string, what: string, extra: Record
 }
 
 const card = (session: string): HTMLElement | null =>
-  document.querySelector<HTMLElement>(`#dashboard [data-session-card="session:${session}"]`)
+  document.querySelector<HTMLElement>(`[data-session-card="session:${session}"]`)
 const cardIds = (lane: 'working' | 'quiet'): string[] =>
-  [...document.querySelectorAll<HTMLElement>(lane === 'working' ? '#dashboard .working-lane .ah-groups [data-session-card]' : '#dashboard .quiet-lane .qt-rows [data-session-card]')]
+  [...document.querySelectorAll<HTMLElement>(lane === 'working' ? '.working-lane .ah-groups [data-session-card]' : '.quiet-lane .qt-rows [data-session-card]')]
     .map((el) => el.dataset.sessionCard!.slice('session:'.length))
 // a card opens its panel from anywhere that is not a control
 const openCard = (session: string): void => click(card(session)?.querySelector('.sc-doing'))
@@ -54,7 +54,7 @@ const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus'
 // is the asks in Home's list that still wait on the person.
 const chip = (key: 'needs' | 'working' | 'quiet'): string => String(key === 'needs'
   ? Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
-  : document.querySelectorAll(key === 'working' ? '#dashboard .working-lane .ah-cards [data-session-card]' : '#dashboard .quiet-lane .qt-rows [data-session-card]').length)
+  : document.querySelectorAll(key === 'working' ? '.working-lane .ah-cards [data-session-card]' : '.quiet-lane .qt-rows [data-session-card]').length)
 
 function keydown(target: Element, key: string): void {
   target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
@@ -256,7 +256,8 @@ describe('the session focus panel (#307)', () => {
     openCard('theirs')
     expect(panel()!.dataset.session).toBe('theirs')
     expect(panel()!.hidden).toBe(false)
-    const rail = document.querySelector('#dashboard .dashboard-activity')!
+    // release 5 (A4): Today is on Agents; Just landed is Home's part outside the panel
+    const rail = document.querySelector('#dashboard .dashboard-outcomes')!
     press(rail)
     expect(panel()!.hidden).toBe(false)
     const focused = document.activeElement
@@ -274,7 +275,7 @@ describe('the session focus panel (#307)', () => {
     attachStylesheet()
     openCard('mine')
     trust.on = false
-    click(document.querySelector('#dashboard .dashboard-activity'))
+    click(document.querySelector('#dashboard .dashboard-outcomes'))
     expect(panel()!.hidden).toBe(false)
   })
 
@@ -288,7 +289,7 @@ describe('the session focus panel (#307)', () => {
       const style = real(el, pseudo)
       return el.classList?.contains('dash-focus') ? ({ ...style, position: 'static' } as CSSStyleDeclaration) : style
     })
-    const rail = document.querySelector('#dashboard .dashboard-activity')!
+    const rail = document.querySelector('#dashboard .dashboard-outcomes')!
     press(rail)
     click(rail)
     expect(panel()!.hidden).toBe(false)
@@ -301,7 +302,9 @@ describe('the session focus panel (#307)', () => {
     const split = panel()!.parentElement!
     expect(split.classList.contains('dash-split')).toBe(true)
     expect(split.parentElement?.classList.contains('dashboard-grid')).toBe(true)
-    expect(panel()!.previousElementSibling?.classList.contains('agents-home')).toBe(true)
+    // release 5 (A3): the lanes sit in Home's .lanes-slot, the panel after it
+    expect(panel()!.previousElementSibling?.classList.contains('lanes-slot')).toBe(true)
+    expect(panel()!.previousElementSibling?.firstElementChild?.classList.contains('agents-home')).toBe(true)
     expect(panel()!.closest('.agents-home')).toBeNull()
     openCard('mine')
     expect(panel()?.hidden).toBe(false)
@@ -378,7 +381,7 @@ describe('the session focus panel (#307)', () => {
 describe('the session panel as a split (§3.6)', () => {
   afterEach(() => setViewport('wide'))
   const split = () => document.querySelector<HTMLElement>('#dashboard .dash-split')!
-  const home = () => document.querySelector<HTMLElement>('#dashboard .agents-home')!
+  const home = () => document.querySelector<HTMLElement>('.agents-home')!
   const isOpen = () => split().classList.contains('open')
   // a session that takes messages has a composer, so a draft to keep
   const MSG = { receives_messages: true }
@@ -398,8 +401,9 @@ describe('the session panel as a split (§3.6)', () => {
     openCard('mine')
     expect(isOpen()).toBe(true)
     expect(panel()!.parentElement).toBe(split())
-    expect(home().parentElement).toBe(split())
-    expect(panel()!.previousElementSibling).toBe(home())
+    // release 5 (A3): the lanes sit in Home's .lanes-slot inside the split
+    expect(home().parentElement!.parentElement).toBe(split())
+    expect(panel()!.previousElementSibling).toBe(home().parentElement)
     // in the split's own column, never a sheet over the cards
     expect(getComputedStyle(panel()!).position).not.toBe('absolute')
     // a Quiet row opens it the same way

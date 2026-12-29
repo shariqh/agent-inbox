@@ -187,7 +187,8 @@ describe('the session panel placement (#307, #454)', () => {
 
   // release 5 (S1, S7): the session is a page in Agents, never a panel beside the lanes
   it('is a page in Agents: no split, no sticky panel, no entrance (release 5, S7, S9)', () => {
-    expect(app).toMatch(/split\.append\(agentsHome\.element\(\), dashFocusEl\(\)\)/)
+    expect(app).toMatch(/split\.append\(lanesSlot, dashFocusEl\(\)\)/)
+    expect(app).toMatch(/function placeLanes\(tab\)/)
     expect(css).not.toMatch(/\.dash-split/)
     expect(css).not.toMatch(/dash-focus-in/)
     expect(rule(desktop)).not.toMatch(/position: sticky|max-height|animation|box-shadow/)

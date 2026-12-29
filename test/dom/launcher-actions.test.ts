@@ -150,7 +150,7 @@ const keysOf = (id: string) => option(id)?.querySelector('.search-result-keys')?
 const titled = (title: string) => [...document.querySelectorAll<HTMLElement>('#searchResults [role="option"]')]
   .find((o) => o.querySelector('.search-result-main')?.textContent === title) ?? null
 const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
-const card = (key: string) => [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
+const card = (key: string) => [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
 const posts = (bridge: ViewerBridge) => bridge.posts.map((p) => p.url)
 
 function key(target: EventTarget | null, init: KeyboardEventInit) {

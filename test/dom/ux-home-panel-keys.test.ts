@@ -40,7 +40,7 @@ describe('keys in the lanes and the session panel', () => {
     expect(selected()).toBe(listAsk)
 
     // the session's panel: the ask in front closes, the list keeps its selected row
-    const card = [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset['sessionCard'] === 'session:here')!
+    const card = [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset['sessionCard'] === 'session:here')!
     click(card.querySelector('[data-ah-action]'))
     await settle()
     const panel = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
@@ -63,7 +63,7 @@ describe('keys in the lanes and the session panel', () => {
     expect(panel.contains(document.activeElement), 'J in the panel moved focus to the list').toBe(true)
     expect(bridge.posts.filter((post) => /\/api\/items\//.test(post.url))).toEqual([])
 
-    // on a lane's heading (where G L lands): the same
+    // on a lane's heading: the same
     const heading = document.getElementById('workingLaneTitle')!
     heading.focus()
     for (const key of ['2', 'e', 'x', 'k', 'Enter']) {

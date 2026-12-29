@@ -52,7 +52,7 @@ function seed(d: Database.Database, s: Seed): void {
 
 // a session's card, by the project it runs in
 const cardOf = (project: string): HTMLElement | undefined =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')]
+  [...document.querySelectorAll<HTMLElement>('[data-session-card]')]
     .find((el) => el.getAttribute('aria-label')?.includes(` in ${project}`))
 // #454 A.3 (V1): a card names no build; its panel's hint does, for an older or newer one
 function hint(project: string): string | null {
@@ -335,7 +335,7 @@ describe('the Agents home shows the build each session runs (#197, #454)', () =>
     await bootApp(d, { viewer: releaseRuntime('2.0.0').viewer })
     await pollTick()
     expect(['alpha', 'beta', 'gamma'].map(chip).filter(Boolean)).toHaveLength(2)
-    expect(document.querySelector('#dashboard [data-session-card] .tone-warn')).toBeNull()
+    expect(document.querySelector('[data-session-card] .tone-warn')).toBeNull()
     expect(older()).toBe('2 on an older build')
     await showInbox()
 

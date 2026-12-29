@@ -127,7 +127,8 @@ describe('the launcher on the page', () => {
     expect(chosen()?.dataset.tile).toBe('agents')
     enter()
     await settle()
-    expect(document.activeElement?.id).toBe('workingLaneTitle')
+    // release 5 (K1): the tile opens Agents, its heading focused
+    expect(document.activeElement?.id).toBe('agentsTitle')
 
     await openLauncher()
     key(field(), { key: 'ArrowRight' })

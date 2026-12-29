@@ -29,17 +29,17 @@ function open(): Database.Database {
 }
 
 const card = (session: string): HTMLElement | null =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`) ?? null
+  [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`) ?? null
 // the Working lane's cards, in order
 const cardIds = (): string[] =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard .working-lane .ah-groups [data-session-card]')].map((el) => el.dataset.sessionCard!.replace(/^session:/, ''))
+  [...document.querySelectorAll<HTMLElement>('.working-lane .ah-groups [data-session-card]')].map((el) => el.dataset.sessionCard!.replace(/^session:/, ''))
 const doing = (session: string): string => card(session)?.querySelector('.sc-doing')?.textContent ?? ''
 // the page head's lane chips (dashboard lanes design §3.1)
 // The lane chips are gone (UX slice 2): a lane's size is its cards, and Needs you
 // is the asks in Home's list that still wait on the person.
 const chip = (key: 'needs' | 'working' | 'quiet'): string => String(key === 'needs'
   ? Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
-  : document.querySelectorAll(key === 'working' ? '#dashboard .working-lane .ah-cards [data-session-card]' : '#dashboard .quiet-lane .qt-rows [data-session-card]').length)
+  : document.querySelectorAll(key === 'working' ? '.working-lane .ah-cards [data-session-card]' : '.quiet-lane .qt-rows [data-session-card]').length)
 const laneIds = (): string[] => [...document.querySelectorAll<HTMLElement>('#needsYouList > .nrow:not(.answered)')].map((el) => el.dataset.cardId!)
 
 // A real MCP call stamps last_call_at, then status() claims the work.
@@ -376,7 +376,7 @@ describe('the Dashboard element budget (#304, proposal §10)', () => {
       advanceClock()
     }
     await bootApp(d)
-    expect(document.querySelectorAll('#dashboard [data-session-card]')).toHaveLength(14)
+    expect(document.querySelectorAll('[data-session-card]')).toHaveLength(14)
     const count = document.querySelectorAll('#dashboard *').length
     expect(count).toBeLessThanOrEqual(1500)
   })
@@ -487,11 +487,11 @@ describe('attention parity with the cards present (#304, #454)', () => {
     expect(card('asker')!.querySelector('.sc-asking')?.textContent).toBe('Asking you · 1')
     // No new poll reads. The poll reads the active plans as their tags, and this round changed one
     // plan, so it also reads that plan by id (slow links, step 2). `/api/boards` is surfaces()'s own
-    // dock read (`?scope=attention`), which the poll's whole-list read used to share a path with. `/api/usage` is
-    // Home's card refreshing its token figures: it does that once a minute, and the clock moved six.
+    // dock read (`?scope=attention`), which the poll's whole-list read used to share a path with. Today's token
+    // figures (`/api/usage`) are read only on Agents (release 5, A9), so Home reads none.
     expect([...reads].sort()).toEqual([
       '/api/activity', '/api/activity/history', '/api/boards', '/api/boards/archived/summary', '/api/boards/plans', '/api/boards/tags',
-      '/api/issues', '/api/items', '/api/links', '/api/messages', '/api/projects/closed', '/api/shared-location/files', '/api/usage',
+      '/api/issues', '/api/items', '/api/links', '/api/messages', '/api/projects/closed', '/api/shared-location/files',
     ])
   })
 })

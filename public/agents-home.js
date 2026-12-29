@@ -101,7 +101,7 @@ export function installAgentsHome(deps) {
   }
   const repaint = (overrides = {}) => {
     if (!last) return
-    paint(last.host, { ...last.input, ...overrides })
+    paint({ ...last.input, ...overrides })
     deps.afterRepaint?.()
   }
   const laneEl = (kind) => mounted?.querySelector(`[data-ah-lane="${kind}"]`) ?? null
@@ -695,11 +695,11 @@ export function installAgentsHome(deps) {
   }
 
   /**
-   * @param {Element} host `host` is kept for the call site until release 5's B2; the lanes paint their own element wherever `placeLanes` put it
+   * The lanes paint their own element, wherever `placeLanes` put it.
    * @param {import('./agents-home.js').AgentsHomeInput} input
    */
-  function paint(host, input) {
-    last = { host, input }
+  function paint(input) {
+    last = { input }
     const home = mounted
     if (!home) return
     const workingLane = home.querySelector('.working-lane')

@@ -165,7 +165,7 @@ describe('the ask and the session panel (moved from the Needs you lane tests)', 
     })
     grid.append(home.element())
     const at = new Date().toISOString()
-    home.paint(host, {
+    home.paint({
       activity: [],
       launches: [{ id: '11111111-2222-4333-8444-000000000001', project: 'atlas', stream: 'main', status: 'parked', mode: 'ask', sessions: ['s1'], created_at: at, updated_at: at, parked_at: at }],
       attention: [{ kind: 'item', item: { id: 'ask-1', project: 'atlas', session: 's1', kind: 'question', title: 'Go on?', created_at: at }, liveness: 'parked' }] as never,

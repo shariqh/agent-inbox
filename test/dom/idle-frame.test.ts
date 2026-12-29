@@ -14,7 +14,7 @@ import {
 import { STALE_MS } from '../../public/attention.js'
 import {
   advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, pollTick,
-  repaint, row, rowTitles, sendButton, setSystemDark, settle, showInbox, T0, type, useDomTest,
+  repaint, row, rowTitles, sendButton, setSystemDark, settle, showAgents, showInbox, T0, type, useDomTest,
 } from './harness.js'
 import type { BootOptions } from './harness.js'
 
@@ -84,7 +84,8 @@ describe('an idle tick (#298)', () => {
 
   // Each surface's own rebuilt node: these are replaced by every painted frame.
   for (const [where, enter, node] of [
-    ['the Dashboard', async () => {}, () => document.querySelector('#dashboard .dashboard-activity > :not(.dashboard-card-head)')],
+    // release 5 (A4): Today is on Agents
+    ['the Dashboard', async () => { await showAgents() }, () => document.querySelector('#agents .dashboard-activity > :not(.dashboard-card-head)')],
     ['an open inspector', async (id: string) => {
       await showInbox()
       click(row(id))

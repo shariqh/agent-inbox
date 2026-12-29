@@ -54,7 +54,7 @@ const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus'
 const block = (id: string) => panel().querySelector<HTMLElement>(`[data-panel-ask="${id}"]`)
 const editor = (id: string) => block(id)?.querySelector<HTMLTextAreaElement>('.reply-input:not(.reply-context-input)') ?? null
 const askAction = (id: string, name: string) => block(id)?.querySelector<HTMLButtonElement>(`[data-ask-action="${name}"]`) ?? null
-const card = (key: string) => [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
+const card = (key: string) => [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
 // the page head's Needs you chip, which counts the lane (dashboard lanes design §3.1)
 // the asks in Home's list that still wait on the person (not the answered foot, not the folds): the list's count
 const needsYou = () => Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
@@ -113,7 +113,7 @@ describe('every ask in Home’s list (#454 A.1; the Needs you lane before UX sli
     const reads: string[] = []
     await bootApp(db, { interceptFetch: async (input, _init, next) => { reads.push(String(input)); return next() } })
     expect(reads.some((url) => url.includes('/api/launch'))).toBe(false)
-    expect(document.querySelector('#dashboard [data-session-card]')).toBeNull()
+    expect(document.querySelector('[data-session-card]')).toBeNull()
     expect(row(id)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
     click(row(id))
     await settle()
@@ -259,8 +259,8 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     expect(document.getElementById('pauseHint')?.textContent).toContain('paused')
 
     // a frame the human asks for rebuilds it, keeping the draft and the focus
-    const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
-    range.dispatchEvent(new Event('change', { bubbles: true }))
+    // release 5 (A6): the range is Agents' Period radios; 7 days and back force two frames, as the select's change did
+    for (const range of ['7d', '24h']) document.querySelector(`#agentsRange [data-range="${range}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await settle()
     expect(panel().querySelectorAll('[data-panel-ask]')).toHaveLength(2)
     expect(editor(id)).not.toBe(input)
@@ -418,8 +418,8 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     // the agent closes it: the draft goes to the unsent responses, never lost
     resolveItem(db, id, 'Approved in chat.')
     await pollTick()
-    const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
-    range.dispatchEvent(new Event('change', { bubbles: true }))
+    // release 5 (A6): the range is Agents' Period radios; 7 days and back force two frames, as the select's change did
+    for (const range of ['7d', '24h']) document.querySelector(`#agentsRange [data-range="${range}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await settle()
     expect(block(id)).toBeNull()
     expect(document.querySelector('#needsYouList .stale-drafts-fold')?.textContent).toContain('Approve after the backup')
@@ -456,7 +456,7 @@ describe('the panel’s draft rules (#454 A.2)', () => {
 const key = (target: Element, name: string) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
 // the Working lane's cards (dashboard lanes design §3.3)
-const cardEls = () => [...document.querySelectorAll<HTMLElement>('#dashboard .working-lane .ah-groups [data-session-card]')]
+const cardEls = () => [...document.querySelectorAll<HTMLElement>('.working-lane .ah-groups [data-session-card]')]
 
 describe('the Dashboard without the rail (#454 PR 6)', () => {
   it('has no rail; Home’s list holds the Later section and Review queue', async () => {

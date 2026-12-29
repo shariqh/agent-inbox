@@ -200,7 +200,7 @@ describe('the Sessions line is global, never rail-scoped (spec §16 / §7 genera
   })
 
   it('reads the Agents home under the rail lens', () => {
-    const line = js.split('\n').find((l) => l.includes('agentsHome.paint(host'))
+    const line = js.split('\n').find((l) => l.includes('agentsHome.paint({'))
     expect(line, 'no agentsHome.paint( call found in app.js').toBeTruthy()
     expect(js).toMatch(/activity: liveInLens\(\)/)
   })

@@ -11,7 +11,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
 import type { NewItem } from '../../src/store.js'
-import { advanceClock, bootApp, click, collapseRow, findFor, findRowFor, freshDb, row, rowTitles, settle, showInbox, useDomTest } from './harness.js'
+import { advanceClock, bootApp, click, collapseRow, findFor, findRowFor, freshDb, row, rowTitles, settle, showAgents, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -121,8 +121,9 @@ describe('connector questions read as Duet, with their project label', () => {
     db = freshDb()
     seed(db)
     await bootApp(db)
-    await showInbox()
-    const lane = document.querySelector<HTMLElement>('.dash-ribbon-lane[data-ribbon-project="@relay"]')
+    // release 5 (A4): Today is on Agents
+    await showAgents()
+    const lane = document.querySelector<HTMLElement>('#agents .dash-ribbon-lane[data-ribbon-project="@relay"]')
     expect(lane).not.toBeNull()
     expect(lane?.querySelector('.dash-ribbon-name')?.textContent).toBe('Duet')
     expect(lane?.getAttribute('title')).toMatch(/^Duet: /)

@@ -198,7 +198,8 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
     pressKey('m')
     await settle()
     await pollTick()
-    expect(activeTab()).toBe('dashboard')
+    // release 5 (K1): the count opened Agents
+    expect(activeTab()).toBe('agents')
     expect(triggers(bridge)).toEqual([])
     expect(bridge.posts).toEqual([])
     expect(log.some((entry) => entry.includes('/api/mesh/'))).toBe(false)
@@ -351,13 +352,13 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
       expect(triggers(bridge)).toEqual(['open'])
     })
 
-    it('showAgentsHome() posts none, from another tab or from Home (D5)', async () => {
+    it('showAgents() posts none, from another tab or from Agents (D5)', async () => {
       const { bridge } = await boot()
       tab('boards')
       await settle()
       click(document.getElementById('sessionsIndicator'))
       await settle()
-      expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
+      expect(document.querySelector('.tab[data-tab="agents"]')?.getAttribute('aria-selected')).toBe('true')
       click(document.getElementById('sessionsIndicator'))
       await settle()
       expect(triggers(bridge)).toEqual([])
@@ -518,7 +519,7 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
     click(document.getElementById('sessionsIndicator'))
     await settle()
     await pollTick()
-    expect([activeTab(), cardsTab().hidden]).toEqual(['dashboard', true])
+    expect([activeTab(), cardsTab().hidden]).toEqual(['agents', true])
     expect(meshReads(log)).toBe(reads)
     // one with it brings the tab back, and entering reads and shows the cards
     s.version = { agents: 2 }

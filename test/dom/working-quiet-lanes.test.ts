@@ -43,9 +43,9 @@ function work(d: Database.Database, session: string, doing: string, extra: Recor
 const rest = (d: Database.Database, session: string, extra: Record<string, unknown> = {}) =>
   upsertActivity(d, { ...A, session, doing: 'open', idle: true, ...extra })
 
-const home = () => document.querySelector<HTMLElement>('#dashboard .agents-home')!
-const workingLane = () => document.querySelector<HTMLElement>('#dashboard .working-lane')!
-const quietLane = () => document.querySelector<HTMLElement>('#dashboard .quiet-lane')!
+const home = () => document.querySelector<HTMLElement>('.agents-home')!
+const workingLane = () => document.querySelector<HTMLElement>('.working-lane')!
+const quietLane = () => document.querySelector<HTMLElement>('.quiet-lane')!
 const ids = (scope: ParentNode | null, selector: string) =>
   [...(scope?.querySelectorAll<HTMLElement>(selector) ?? [])].map((el) => el.dataset.sessionCard!)
 const workingIds = () => ids(workingLane(), '.ah-cards [data-session-card]')
@@ -53,10 +53,10 @@ const quietIds = () => ids(quietLane(), '.qt-rows [data-session-card]')
 const foldIds = () => ids(quietLane(), '.ah-folds [data-session-card]')
 const groups = () => [...workingLane().querySelectorAll<HTMLElement>('.ah-groups > .ah-group')]
   .map((group) => [group.querySelector('.ah-group-name')?.textContent, ids(group, '[data-session-card]')])
-const item = (id: string) => [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === id) ?? null
+const item = (id: string) => [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === id) ?? null
 // the lane chips are gone (UX slice 2): a lane's size is its cards or rows
 const chipCount = (key: string) => String(document.querySelectorAll(key === 'working'
-  ? '#dashboard .working-lane .ah-cards [data-session-card]' : '#dashboard .quiet-lane .qt-rows [data-session-card]').length)
+  ? '.working-lane .ah-cards [data-session-card]' : '.quiet-lane .qt-rows [data-session-card]').length)
 const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
 const labels = (el: Element | null) => [...(el?.querySelectorAll('[data-ah-action]') ?? [])].map((b) => b.textContent)
 const key = (target: Element, name: string) =>
@@ -80,13 +80,15 @@ describe('the Working and Quiet lanes (§3.3, §3.4)', () => {
     ])
     // no lane above the grid: only the "Since you last looked" line precedes it
     expect(document.querySelector('#dashboard .dashboard-grid')?.previousElementSibling?.classList.contains('dash-since')).toBe(true)
-    // the lanes share the split with the session panel (§3.6), and the split is the grid's
-    expect(home().parentElement?.classList.contains('dash-split')).toBe(true)
-    expect(home().parentElement?.parentElement?.classList.contains('dashboard-grid')).toBe(true)
-    // Just landed and the ribbon stay after the lanes
-    const grid = [...home().parentElement!.parentElement!.children].map((el) => el.classList[1] ?? el.classList[0])
-    expect(grid.indexOf('dash-split')).toBeLessThan(grid.indexOf('dashboard-activity'))
-    expect(document.querySelector('#dashboard [data-ah-filter], #dashboard .ah-group-by, #dashboard .ah-count, #dashboard .ah-none, #agentsHomeTitle')).toBeNull()
+    // release 5 (A3): the lanes sit in Home's .lanes-slot, which shares the split with the session panel (§3.6),
+    // and the split is the grid's
+    expect(home().parentElement?.matches('.lanes-slot[data-tab="dashboard"]')).toBe(true)
+    expect(home().parentElement?.parentElement?.classList.contains('dash-split')).toBe(true)
+    expect(home().parentElement?.parentElement?.parentElement?.classList.contains('dashboard-grid')).toBe(true)
+    // Just landed stays after the lanes
+    const grid = [...home().parentElement!.parentElement!.parentElement!.children].map((el) => el.classList[1] ?? el.classList[0])
+    expect(grid.indexOf('dash-split')).toBeLessThan(grid.indexOf('dashboard-outcomes'))
+    expect(document.querySelector('[data-ah-filter], .ah-group-by, .ah-count, .ah-none, #agentsHomeTitle')).toBeNull()
     expect([chipCount('working'), chipCount('quiet')]).toEqual(['1', '1'])
   })
 
@@ -199,7 +201,7 @@ describe('the Working and Quiet lanes (§3.3, §3.4)', () => {
     expect([workingIds(), quietIds()]).toEqual([['session:w', 'session:q'], []])
     // a node of its new lane's shape, never the row it was
     expect(workingLane().querySelector('[data-session-card="session:q"]')?.matches('article.sc')).toBe(true)
-    expect(document.querySelectorAll('#dashboard [data-session-card="session:q"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-session-card="session:q"]')).toHaveLength(1)
     expect([chipCount('working'), chipCount('quiet')]).toEqual(['2', '0'])
     pointer(workingLane(), 'pointerleave')
     // the pointer in Quiet now: w stops working (its claim decays) and moves out of Working
@@ -227,7 +229,7 @@ describe('the Working and Quiet lanes (§3.3, §3.4)', () => {
     work(db, 'shut', 'Still in a closed project', { project: 'shut' })
     closeProject(db, 'shut')
     await bootApp(db)
-    for (const fold of document.querySelectorAll<HTMLDetailsElement>('#dashboard [data-ah-fold]')) {
+    for (const fold of document.querySelectorAll<HTMLDetailsElement>('[data-ah-fold]')) {
       fold.open = true
       fold.dispatchEvent(new Event('toggle'))
     }
@@ -312,7 +314,7 @@ describe('the Quiet table (§3.4)', () => {
     const at = (ms: number) => new Date(now - ms).toISOString()
     const id = (n: number) => `11111111-2222-4333-8444-${String(n).padStart(12, '0')}`
     const launch = (n: number, o: Record<string, unknown>) => ({ id: id(n), project: 'alpha', stream: 'main', mode: 'ask', sessions: [], created_at: at(60 * MIN), updated_at: at(1000), ...o })
-    lanes.paint(host, {
+    lanes.paint({
       activity: [{ session: 'run', project: 'alpha', stream: 'main', agent: 'copilot', driven: true, driven_launch: id(3), receives_messages: true,
         doing: 'open', idle: true, started_at: at(60 * MIN), updated_at: at(1000), last_call_at: at(12 * MIN) }] as never,
       launches: [
@@ -431,7 +433,7 @@ describe('empty and reading states (§3.3, §3.4)', () => {
     document.body.append(host)
     const lanes = installAgentsHome({ openSession: vi.fn() })
     grid.append(lanes.element())
-    lanes.paint(host, { activity: null, nowMs: Date.now() })
+    lanes.paint({ activity: null, nowMs: Date.now() })
     expect(lanes.counts()).toBeNull()
     expect(host.querySelector('.working-lane .ah-lane-empty')?.textContent).toBe(READING)
     expect(host.querySelector<HTMLElement>('.working-lane .ah-lane-empty')?.hidden).toBe(false)
@@ -452,7 +454,7 @@ describe('keys (§3.1)', () => {
     rest(db, 'q2')
     await bootApp(db)
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    const stops = [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].filter((el) => el.tabIndex === 0)
+    const stops = [...document.querySelectorAll<HTMLElement>('[data-session-card]')].filter((el) => el.tabIndex === 0)
     expect(stops.map((el) => el.closest('[data-ah-lane]')?.getAttribute('data-ah-lane'))).toEqual(['working', 'quiet'])
     const [lastWorking] = workingIds().slice(-1)
     item(lastWorking!)!.focus()
@@ -503,7 +505,8 @@ describe('the session panel from both lanes (§3.6)', () => {
     click(item('session:w')?.querySelector('.sc-doing'))
     await settle()
     expect([panel().hidden, panel().dataset.session, panel().parentElement?.className]).toEqual([false, 'w', 'dash-split open'])
-    expect(panel().previousElementSibling).toBe(home())
+    // release 5 (A3): the lanes sit in Home's .lanes-slot, the panel after it
+    expect(panel().previousElementSibling).toBe(home().parentElement)
     expect(item('session:w')?.classList.contains('sel')).toBe(true)
     click(item('session:q')?.querySelector('.sc-doing'))
     await settle()

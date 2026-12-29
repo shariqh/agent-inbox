@@ -268,6 +268,22 @@ describe('paged closed history (issue #184)', () => {
     expect(recentOutcomes()).toEqual(['Archived decision 2', 'Archived decision 1', 'Archived decision 0'])
   })
 
+  it('reads older history for the ribbon on Agents at 7 days, and not on Home at that range (release 5, A9)', async () => {
+    db = freshDb()
+    seedHub(db)
+    const { reads, interceptFetch } = recorder()
+    await bootApp(db, { interceptFetch })
+    await selectTab('agents')
+    expect(historyReads(reads)).toEqual([])
+    click(document.querySelector('#agentsRange [data-range="7d"]'))
+    await settle()
+    expect(historyReads(reads)).toHaveLength(1)
+    await selectTab('dashboard')
+    const atHome = historyReads(reads).length
+    await pollTick()
+    expect(historyReads(reads)).toHaveLength(atHome)
+  })
+
   it('refreshes the page and the complete history independently as items change', async () => {
     db = freshDb()
     seedHub(db)
@@ -612,7 +628,8 @@ describe('paged closed history (issue #184)', () => {
     db = freshDb()
     seedHub(db)
     await bootApp(db)
-    document.querySelector<HTMLButtonElement>('#dashboard [data-dashboard-focus-key="activity-range"]')!.focus()
+    // release 5 (A6): the range left Home for Agents; Just landed's first outcome is Home's control here
+    document.querySelector<HTMLButtonElement>('#dashboard [data-dashboard-focus-key^="outcome:"]')!.focus()
     click(document.querySelector('.relay-btn'))
     await settle()
     const lane = document.querySelector('#relaybox [data-relay-lane="outcome"]')!

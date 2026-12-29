@@ -57,12 +57,12 @@ async function surfaces() {
 // boot reads, then one poll tick's ten reads. The active plans are read as their
 // tags (slow links, step 2): the first round then reads seed()'s one plan by id,
 // after its ten reads have answered, and the next round, nothing having changed,
-// reads no plan. Settings → Shared location reads its status once at boot. Home's card reads its token
-// figures once for its range (#693), after the plan.
+// reads no plan. Settings → Shared location reads its status once at boot. Today's token figures are read only on
+// Agents (#693; release 5, A9), so Home's boot reads none.
 const POLL = ['/api/items', '/api/boards/tags', '/api/boards/archived/summary', '/api/activity',
   '/api/activity/history?since_ms=1781949600000', '/api/projects/closed', '/api/links', '/api/issues', '/api/messages', '/api/shared-location/files']
 const bootRequests = (d: Database.Database) =>
-  ['/api/version', '/api/setup', ...POLL, '/api/shared-location', `/api/boards/plans?ids=${getBoard(d, 'agent-inbox', 'Mesh metrics')!.id}`, '/api/usage?range=24h', ...POLL]
+  ['/api/version', '/api/setup', ...POLL, '/api/shared-location', `/api/boards/plans?ids=${getBoard(d, 'agent-inbox', 'Mesh metrics')!.id}`, ...POLL]
 const SURFACES = {
   title: '(3) Agent Inbox',
   badge: 3,
@@ -100,12 +100,12 @@ describe('the Agents home (#454)', () => {
     // release 5 (S10): a card's Open opens the session's page
     expect(card('session:k1')?.querySelector<HTMLElement>('[data-ah-action="open"]')?.title).toBe('Open this session’s page')
     // no filter, group-by or count beside a heading
-    expect([document.querySelectorAll('#dashboard .working-lane .ah-cards [data-session-card]').length, document.querySelectorAll('#dashboard .quiet-lane .qt-rows [data-session-card]').length]).toEqual([3, 1])
+    expect([document.querySelectorAll('.working-lane .ah-cards [data-session-card]').length, document.querySelectorAll('.quiet-lane .qt-rows [data-session-card]').length]).toEqual([3, 1])
     expect(document.querySelector('.agents-home [data-ah-filter], .agents-home .ah-count, .agents-home .ah-group-by')).toBeNull()
     // a question naming no session is in Home's list only
     const orphan = document.querySelector<HTMLElement>(`#needsYouList .nrow[data-card-id="${ids.retry}"]`)!
     expect([orphan.querySelector('.nrow-session'), orphan.querySelector('.nrow-title')?.textContent]).toEqual([null, 'Retry 4xx?'])
-    expect(document.querySelector('#dashboard [data-session-card^="ask:"]')).toBeNull()
+    expect(document.querySelector('[data-session-card^="ask:"]')).toBeNull()
     const ask = card('session:k1')!
     // k1's ask is a row of its linked plan: its card keeps its state and counts it
     expect(ask.querySelector('.sc-state')?.textContent).toBe('Working')
@@ -214,7 +214,7 @@ describe('the Agents home (#454)', () => {
     expect(home.querySelector('.ah-empty-text')?.textContent).toBe('No sessions yet. A Claude Code or Copilot session appears here once Agent Inbox’s MCP server starts in it.')
     expect(home.querySelector('.working-lane .ah-empty')).not.toBeNull()
     // with the switch off (a browser), no New session either (it sits in the Working lane's head)
-    expect(document.querySelector<HTMLElement>('#dashboard .working-lane > .ah-lane-head .ah-new')?.hidden).toBe(true)
+    expect(document.querySelector<HTMLElement>('.working-lane > .ah-lane-head .ah-new')?.hidden).toBe(true)
   })
 
   it('a card’s Message opens the session panel with that session’s composer, focused (#411)', async () => {

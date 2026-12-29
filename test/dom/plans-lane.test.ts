@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { annotateBoardRow, archiveBoard, closeProject, listBoards, upsertBoard } from '../../src/store.js'
 import { PLANS_EMPTY } from '../../public/plans-lane.js'
-import { advanceClock, bootApp, changedPollTick, click, freshDb, settle, useDomTest } from './harness.js'
+import { advanceClock, bootApp, changedPollTick, click, freshDb, settle, showAgents, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -64,22 +64,24 @@ async function backToDashboard(): Promise<void> {
 }
 
 describe('the Plans in progress lane’s place on the page (§3.5)', () => {
-  it('sits after Quiet; Home reads the list of asks, then Working, Quiet, Plans in progress, Just landed, Today', async () => {
+  it('sits after Quiet; Home reads the list of asks, then Working, Quiet, Plans in progress, Just landed; Today is on Agents', async () => {
     db = freshDb()
     plan(db, 'Plan A', ['missing'])
     await bootApp(db)
     // the list of asks comes first in the DOM, before the Dashboard part of Home
     expect(document.getElementById('needsYou')!.compareDocumentPosition(document.getElementById('dashboard')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const regions = ['working-lane', 'quiet-lane', 'plans-lane', 'dashboard-outcomes', 'dashboard-activity']
+    const regions = ['working-lane', 'quiet-lane', 'plans-lane', 'dashboard-outcomes']
     const found = [...document.querySelectorAll<HTMLElement>(regions.map((cls) => `#dashboard .${cls}`).join(', '))]
     expect(found.map((el) => regions.find((cls) => el.classList.contains(cls)))).toEqual(regions)
-    // the ribbon is the page's last lane, Just landed right before it
+    // Just landed is Home's last lane (release 5, A4: Today is on Agents)
     const grid = document.querySelector('#dashboard .dashboard-grid')!
-    expect(grid.lastElementChild?.classList.contains('dashboard-activity')).toBe(true)
-    expect(grid.lastElementChild?.previousElementSibling?.classList.contains('dashboard-outcomes')).toBe(true)
+    expect(grid.lastElementChild?.classList.contains('dashboard-outcomes')).toBe(true)
+    expect(grid.querySelector('.dashboard-activity')).toBeNull()
     expect(lane().closest('.dashboard-grid')).toBe(grid)
-    expect([lane(), grid.querySelector('.dashboard-outcomes'), grid.querySelector('.dashboard-activity')].map((el) => el?.querySelector('h2')?.textContent))
-      .toEqual(['Plans in progress', 'Just landed', 'Today'])
+    expect([lane(), grid.querySelector('.dashboard-outcomes')].map((el) => el?.querySelector('h2')?.textContent))
+      .toEqual(['Plans in progress', 'Just landed'])
+    await showAgents()
+    expect(document.querySelector('#agents .agents-page')!.lastElementChild?.querySelector('h2')?.textContent).toBe('Today')
     // the heading carries no count
     expect(document.getElementById('plansLaneTitle')?.textContent).not.toMatch(/\d/)
   })

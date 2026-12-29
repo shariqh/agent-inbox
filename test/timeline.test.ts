@@ -474,6 +474,24 @@ describe('buildTimeline: lanes, rails, marks and words (release 5)', () => {
     expect(buildTimeline(input({ cards: [g1], spans: null, historyError: true })).key).not.toBe(buildTimeline(input({ cards: [g1], spans: [] })).key)
   })
 
+  it('keys the model by every record that can redraw within the minute (L11)', () => {
+    const ask = { id: 'q1', kind: 'question', title: 'Keep?', session: 'g1', agent: 'claude-code', created_at: iso('14:40'), status: 'open' }
+    const msg = { id: 'm1', session: 'g1', text: 'Check the hose', status: 'open', created_at: iso('14:54'), delivered_at: null }
+    const child = { name: 'a', doing: 'x', state: 'working' }
+    const g1 = cardOf('g1', { asks: [{ kind: 'item', item: ask }], children: [child] })
+    const base = { cards: [g1], rows: [g1.row], items: [ask], messages: { open: [msg], closed: [] }, spans: [cc('g1', '14:12', '14:58')] }
+    const k = buildTimeline(input(base)).key
+    const changed = [
+      { items: [{ ...ask, reply: 'Yes', replied_at: iso('14:59') }] },
+      { messages: { open: [{ ...msg, delivered_at: iso('14:59') }], closed: [] } },
+      { cards: [{ ...g1, asks: [] }] },
+      { cards: [{ ...g1, answered: [{ kind: 'item', item: ask }] }] },
+      { cards: [{ ...g1, children: [{ ...child, state: 'done' }] }] },
+      { rows: [rowOf('g1', { claim_until: iso('15:30') })] },
+    ]
+    for (const more of changed) expect(buildTimeline(input({ ...base, ...more })).key, JSON.stringify(Object.keys(more))).not.toBe(k)
+  })
+
   it('counts solid time for the session header and describes the picture once (L15, K6)', () => {
     const g1 = cardOf('g1')
     const spans = [cc('g1', '14:34', '14:48', '14:48'), cc('g1', '14:52', '14:59')]
@@ -501,6 +519,55 @@ describe('buildTimeline: lanes, rails, marks and words (release 5)', () => {
     expect(sessionLog(tail, { nowMs }).find((r) => r.kind === 'solid')).toEqual({ kind: 'solid', label: 'Pick pears', time: t('14:00'), length: '20m', at: at('14:00') })
     const empty = buildTimeline(input({ view: 'session', cards: [cardOf('k1', { base: 'idle' })], rows: [rowOf('k1')] })).lanes[0]!
     expect(sessionLog(empty, { nowMs })).toEqual([{ kind: 'empty', label: 'Nothing in the last 30 minutes. Its last task: “Weeding the beds”', time: '', length: '', at: nowMs }])
+  })
+
+  it('waits from the oldest rail, and counts the waiting lanes in the description (L7, K6)', () => {
+    const ask = (id: string, hm: string) => ({ id, kind: 'question', title: 'Keep?', session: 'a1', agent: 'copilot', created_at: iso(hm), status: 'open' })
+    const asks = [ask('q2', '14:40'), ask('q1', '14:11')]
+    const a1 = cardOf('a1', { base: 'idle', agent: 'copilot', asks: asks.map((item) => ({ kind: 'item', item })) })
+    const k1 = cardOf('k1', { base: 'idle' })
+    const m = buildTimeline(input({ cards: [a1, k1], rows: [a1.row, k1.row], items: asks, spans: [cc('a1', '14:50', '14:59'), cc('k1', '14:31', '14:35', '14:35')] }))
+    expect(m.lanes[0]!.wait).toEqual({ text: `Waiting on you since ${t('14:11')}`, since: '49m' })
+    expect(describeTimeline(m)).toBe('Last 30 minutes: 0 working, 1 waiting on you, 1 quiet.')
+  })
+
+  it('leaves "Task not reported" out of the solid time, and starts it at the last tool use after an idle turn (L15, R23)', () => {
+    const g1 = cardOf('g1', { unreported: true, row: rowOf('g1', { host_turn_at: iso('14:40'), host_idle_at: iso('14:45'), host_tool_at: iso('14:50') }) })
+    const lane = buildTimeline(input({ view: 'session', cards: [g1], rows: [g1.row], spans: [cc('g1', '14:31', '14:35', '14:35')] })).lanes[0]!
+    expect(lane.pills.map((p) => [p.from, p.unreported ?? false])).toEqual([[at('14:31'), false], [at('14:50'), true]])
+    expect(solidMs(lane)).toBe(4 * 60_000)
+  })
+
+  it('marks an answer in the gap when no solid claim covered the wait, and takes answers from the card', () => {
+    const q = { id: 'q2', kind: 'question', title: 'Which shelf?', session: 'c1', agent: 'claude-code', created_at: iso('14:36'), reply: 'Top', replied_at: iso('14:45'), status: 'resolved' }
+    const c1 = cardOf('c1', { base: 'idle', answered: [{ kind: 'item', item: q }] })
+    const lane = buildTimeline(input({ cards: [c1], rows: [c1.row], items: [], spans: [cc('c1', '14:30', '14:35', '14:35')] })).lanes[0]!
+    expect(lane.marks.map((mk) => [mk.mark, mk.id, 'place' in mk ? mk.place : null])).toEqual([['answer', 'q2', 'gap']])
+  })
+
+  it('says how a claim ended with a question asked within a minute of its end, and nothing later', () => {
+    const q = (hm: string) => ({ id: 'q3', kind: 'question', title: 'Water the roses?', session: 'g1', agent: 'claude-code', created_at: iso(hm), status: 'open' })
+    const g1 = cardOf('g1', { base: 'idle' })
+    const laneAt = (hm: string) => buildTimeline(input({ cards: [g1], rows: [g1.row], items: [q(hm)], spans: [cc('g1', '14:34', '14:47:30', '14:48')] })).lanes[0]!
+    const lane = laneAt('14:48:30')
+    expect(hoverCard({ kind: 'pill', key: lane.pills[0]!.key }, lane, { nowMs })!.lines).toEqual([`Asked “Water the roses?” at ${clockTime(at('14:48:30'))}.`])
+    expect(laneAt('14:51').pills[0]!.ending).toBeNull()
+  })
+
+  it('marks no done note handed off, or before the window, and no message already picked up', () => {
+    const done = (id: string, hm: string, handoff: number | null) => ({ id, kind: 'done', title: 'Beds dug', session: 'g1', agent: 'claude-code', created_at: iso(hm), handoff, status: 'open' })
+    const msg = { id: 'm1', session: 'g1', text: 'Check the hose', status: 'open', created_at: iso('14:54'), delivered_at: iso('14:55') }
+    const g1 = cardOf('g1')
+    const lane = buildTimeline(input({ cards: [g1], rows: [g1.row], items: [done('d1', '14:45', 1), done('d2', '14:20', null), done('d3', '14:50', null)], messages: { open: [msg], closed: [] }, spans: [cc('g1', '14:40', '14:59')] })).lanes[0]!
+    expect(lane.marks.map((mk) => [mk.mark, mk.id])).toEqual([['done', 'd3']])
+  })
+
+  it('draws a lane for a session no card lists, none for a closed card, and greys a lane only by its row (V2)', () => {
+    const gone = cardOf('c9', { place: 'closed', base: 'idle' })
+    const bare = cardOf('b1', { row: null })
+    const spans = [cc('x9', '14:40', '14:50', '14:50'), cc('c9', '14:40', '14:50', '14:50'), cc('b1', '14:40', '14:59')]
+    const m = buildTimeline(input({ cards: [gone, bare], rows: [], spans, all: true, grey: () => true }))
+    expect(m.lanes.map((l) => [l.key, l.grey])).toEqual([['session:b1', false], ['span:x9', true]])
   })
 
   it('never says a time below zero when the clock is set back 5 minutes, and keeps a rail inside the window', () => {

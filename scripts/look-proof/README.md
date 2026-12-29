@@ -391,10 +391,11 @@ the three states (`home`, `agents`, `session`) is measured over the whole page.
 In the owner's views it also sees a stone disc before the `home` picture: on a fresh profile the
 seven projects take the six colour slots and stone, whatever order they are first painted in. The
 project discs are marks, measured at 3 to 1 on their ground (`.project-disc:not(.nrow.answered *)`).
-After the `home` measure, in the owner's views at 1440x900, a `cvd` step measures 35 pairs: every
+After the `agents` measure, in the owner's views at 1440x900, a `cvd` step measures 35 pairs: every
 two of the seven slots' discs (10 apart in normal vision, 6 under each simulation), and each disc
-with the pink brand mark and with the ribbon's green outcome mark (12 and 6). A guest sees one
-project, so one disc, and the colours are the same at both sizes.
+with the pink brand mark and with the ribbon's green outcome mark (12 and 6). It runs on Agents,
+since the ribbon is drawn there and no longer on Home, so both marks of every pair are on the page.
+A guest sees one project, so one disc, and the colours are the same at both sizes.
 
 Its exceptions, each with its reason in the case file:
 

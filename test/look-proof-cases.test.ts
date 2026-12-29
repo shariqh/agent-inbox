@@ -1244,8 +1244,6 @@ describe('look-agents.json', () => {
     ])
     expect(steps[home + 1]).toEqual({ do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] })
     expect(steps.slice(home + 2)).toEqual([
-      // a guest sees one project, so one disc, and its pairs would match nothing; the colours are the same at both sizes
-      { do: 'measure', scope: 'body', checks: ['cvd'], views: ['this-mac', 'other-mac'], sizes: ['1440x900'] },
       { do: 'key', key: 'g' },
       { do: 'key', key: 'l' },
       { do: 'see', selector: '#agentsTitle:focus' },
@@ -1257,6 +1255,9 @@ describe('look-agents.json', () => {
       { do: 'see', selector: '.dash-ribbon-mark.outcome' },
       { do: 'picture', name: 'agents' },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      // on Agents, where the ribbon's outcome mark is drawn beside the discs and the pink mark (A4), so every pair matches;
+      // a guest sees one project, so one disc, and its pairs would match nothing; the colours are the same at both sizes
+      { do: 'measure', scope: 'body', checks: ['cvd'], views: ['this-mac', 'other-mac'], sizes: ['1440x900'] },
       { do: 'press', selector: '#agents [data-session-card]' },
       { do: 'see', selector: '#dashFocus:not([hidden])' },
       { do: 'picture', name: 'session' },

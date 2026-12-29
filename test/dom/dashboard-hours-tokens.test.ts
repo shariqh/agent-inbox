@@ -295,6 +295,12 @@ describe("agent time and tokens on Home's card (#693)", () => {
     expect(total()).toBe('2h 20m · Off')
   })
 
+  it('reads the tokens when the range has no agent history, so the Tokens tile never stays calculating', async () => {
+    const rig = await boot({ seeded: () => vi.setSystemTime(T0) })
+    expect(rig.reads).toEqual(['/api/usage?range=24h'])
+    expect(tile('tokens')!.querySelector('.stat-word')?.textContent).not.toBe('calculating…')
+  })
+
   it('follows the range menu', async () => {
     const rig = await boot({
       body: (url) => url.endsWith('7d')

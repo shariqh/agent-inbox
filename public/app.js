@@ -4815,7 +4815,8 @@ function renderDashRibbon(panel, model) {
   panel.classList.toggle('is-empty', Boolean(kind))
   // A5: the empty and error states hide the legend, the only key to the ribbon's marks
   for (const part of ['.dash-ribbon-legend', '.dash-ribbon', '.dash-ribbon-axis']) setHidden(panel.querySelector(part), Boolean(kind))
-  if (!kind) dashUsage.poke()
+  // the Tokens tile shows in the empty and error states too, so its read never waits on the ribbon's lanes
+  dashUsage.poke()
   const times = agentTime(spans, endMs - dashboardRangeMs, endMs)
   const { timeline, failed: readFailed } = dashUsage.view(RANGE_KEYS.get(dashboardRangeMs))
   const mode = tokenMode({ owner: ownerPage(), on: countTokensOn(localStorage), timeline, failed: readFailed })

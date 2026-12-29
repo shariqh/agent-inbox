@@ -574,7 +574,7 @@ describe('the ask in front stays (L9, L10)', () => {
     expect(document.activeElement).toBe(before)
   })
 
-  it('leaves the queue alone under the pointer through a poll, applies the person’s own handling at once, and draws it on leave (L10)', async () => {
+  it('leaves the queue alone under the pointer through a poll, and draws it on leave (L10)', async () => {
     db = freshDb()
     ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?'); ask(db, 'Sweep the kitchen floor?')
     await home(db)
@@ -585,13 +585,22 @@ describe('the ask in front stays (L9, L10)', () => {
     await pollTick(); await settle()
     // an arrival and a departure made elsewhere both wait while the pointer is over the queue
     expect(queueLines().map((line) => line.dataset.cardId)).toEqual([first, second, third])
-    click(card()!.querySelector('.ask-more > summary')); await settle()
-    click(buttonLabelled('Dismiss', card()!.querySelector('.ask-more')!)); await settle()
-    expect(frontId()).toBe(second) // the person's own handling applies at once
     document.getElementById('needsYouList')!.dispatchEvent(new window.PointerEvent('pointerleave'))
     await settle()
     expect(queueLines().map((line) => line.dataset.cardId)).not.toContain(third)
     expect(queueLines().map((line) => line.querySelector('.nrow-title')!.textContent)).toContain('Mend the kitchen shelf?')
+  })
+
+  it('applies the person’s own handling at once while the pointer is over the queue (L10)', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?'); ask(db, 'Sweep the kitchen floor?')
+    await home(db)
+    const [first, second] = queueLines().map((line) => line.dataset.cardId!)
+    queueLines()[1]!.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true }))
+    click(card()!.querySelector('.ask-more > summary')); await settle()
+    click(buttonLabelled('Dismiss', card()!.querySelector('.ask-more')!)); await settle()
+    expect(frontId()).toBe(second)
+    expect(queueLines().map((line) => line.dataset.cardId)).not.toContain(first)
   })
 
   it('brings an ask forward from a link to it, focus on its title (focusItem, L9)', async () => {

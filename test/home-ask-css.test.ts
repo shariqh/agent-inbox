@@ -131,6 +131,10 @@ describe('the 1180 fold (L4, L5, W4)', () => {
     expect(body('body.ask-front.home-one-line .queue-footer')).toMatch(/margin-top: var\(--home-ask-h\)/)
     expect(body('body.ask-front.home-one-line #needsYouList')).toMatch(/min-height: calc\(var\(--home-ask-h\) \+ var\(--q-compact-h\) \+ var\(--q-foot-h\)\)/)
   })
+  it('puts the offline line under the footer lines, below the card, and lines it up with the queue’s lines', () => {
+    expect(body('.queue > .mac-gone')).toMatch(/padding: 0 var\(--sp-3\)/)
+    expect(body('body.home-one-line .queue > .mac-gone')).toMatch(/order: 1/)
+  })
   it('shows the hidden head while its Priority panel is open, for pull request 3’s launcher (W79)', () => {
     expect(body('body.home-one-line .queue-head:has(> .priority-panel:not([hidden]))')).toMatch(/display: flex/)
   })

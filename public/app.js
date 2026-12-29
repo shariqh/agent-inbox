@@ -6275,7 +6275,8 @@ const SNOOZE_HOLDS = { 'Not now · 4h': 'snoozed', Tomorrow: 'tomorrow', 'Next w
 async function deferAskNow(entry, url, body, { refusal = '', onSaved = null } = {}) {
   const ask = entryEntity(entry)
   const forPress = pressing // the press this write is made for, if any (#669, review P3)
-  const res = await postJSON(url, body)
+  // rowHold: the project closed under the hold, refused here as the server refuses a moved step
+  const res = entry.closed ? { ok: false } : await postJSON(url, body)
   if (res === null) return
   if (refusal && !res.ok) showRefusal(ask.id, refusal, forPress)
   else if (refusal) showWriteError(ask.id, '')
@@ -6481,7 +6482,8 @@ function rowHandledEl(b, r) {
   // part" is the task-shaped control and would be ambiguous beside Merge/Hold.
   if (r.options?.length) return null
   const set = async (handled, pins = { board: b, row: r }) => {
-    const res = await postJSON(`/api/boards/${b.id}/rows/${r.id}/handled`, {
+    // rowHold: the project closed under the hold, refused here as the server refuses a moved step
+    const res = pins.closed ? { ok: false, reason: 'version_mismatch' } : await postJSON(`/api/boards/${b.id}/rows/${r.id}/handled`, {
       handled,
       expected_revision: pins.row.revision,
       expected_board_version: pins.board.revision,
@@ -6720,7 +6722,11 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
     // the person typed again meanwhile (so nothing more is sent, and nothing is said)
     let unread = false
     let superseded = false
-    for (let resent = false; ; resent = true) {
+    // rowHold: the project closed under the hold and the server would take the write, so it is refused here
+    if (pins.closed) {
+      res = { ok: false }
+      fate = 'projectClosed'
+    } else for (let resent = false; ; resent = true) {
       // Until the server answers, this text may or may not have landed (#279).
       unconfirmedRowSends.set(r.id, typed)
       // fix round 2 (C3): the draft used to be dropped BEFORE the POST, so a
@@ -9649,6 +9655,8 @@ function heldIdOfWrite(url) {
 // ask is refused before this (macGrey), and a write a guest may not make is never held.
 function holdable(entity, kind, url, macRecord = entity) {
   if (!entity || !isWaitingAsk(entity, kind)) return false
+  // a closed project's step waits on no one (attention.js), so its write goes at once, as before the hold
+  if (kind === 'row' && isClosedFor(closedSet(), macRecord)) return false
   if (macGrey(macRecord)) return false
   return !guestHub() || guestWriteAllowed(url)
 }
@@ -9699,10 +9707,15 @@ function rowHold(b, r, send) {
     const now = currentRow(r.id)
     const seen = rowHoldSeen.get(r.id)
     const left = seen && seen.revision > r.revision ? seen.response : rowResponseSignature(r)
-    const same = now !== null && (now.row.action_version ?? null) === (r.action_version ?? null)
+    // a project closed under the hold is not the same thing (holdable holds no step of a closed one): the
+    // press's revisions go, and where they are still current, so the server would take them, the
+    // page refuses the write itself (`closed`), with the words a refusal gives
+    const closed = now !== null && isClosedFor(closedSet(), now.board)
+    const same = now !== null && !closed && (now.row.action_version ?? null) === (r.action_version ?? null)
       && rowAskSignature(now.row) === rowAskSignature(r)
       && rowResponseSignature(now.row) === left
-    const landed = await unpressed(() => send(same ? now : { board: b, row: r }))
+    const current = closed && now.row.revision === r.revision && now.board.revision === b.revision
+    const landed = await unpressed(() => send(same ? now : { board: b, row: r, closed: current }))
     const after = landed === true ? currentRow(r.id) : null
     if (after) {
       rowHoldSeen.set(r.id, { actionVersion: after.row.action_version ?? null, revision: after.row.revision, response: rowResponseSignature(after.row) })

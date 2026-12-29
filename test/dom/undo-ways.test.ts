@@ -3,7 +3,9 @@
 // the ways U3 leaves out are sent at once. Fixtures: project garden, board Spring plan.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { advanceBoardRow, annotateBoardRow, getBoard, insertItem, upsertBoard } from '../../src/store.js'
+import {
+  advanceBoardRow, annotateBoardRow, archiveBoard, closeProject, getBoard, insertItem, listBoards, updateBoardRow, upsertBoard,
+} from '../../src/store.js'
 import {
   answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, frontId, holdPast, pollTick, queueLines, reach, sendButton,
   settle, showInbox, type, useDomTest,
@@ -282,6 +284,106 @@ describe('every way waits 5 s under the Undo line (U3)', () => {
     expect(planRows(page).map((r) => r.snoozed_until ?? null)).toEqual([null])
     expect([...document.querySelectorAll(`.write-error[data-error-for="${page.id}"]`)].map((el) => el.textContent))
       .toContain('This step changed before your click, so nothing was applied. Check it and try again.')
+  })
+})
+
+// H20: a held step's write is the person's decision about what they saw at the press. It goes with fresh
+// revisions only while the step asks the same thing; when its project closed, its plan was archived, it no
+// longer waits on the person or it was removed, the press's revisions go and the server refuses it, or,
+// where the server would take them, the page refuses it itself. It never lands.
+describe('a held step whose world changed under the hold never lands (H20)', () => {
+  const pressTile = async () => {
+    click(card().querySelector('.opt-pill.rec'))
+    await settle()
+    expect(words()).toBe('Answered “Order now” · Order seeds')
+  }
+  const kept = () => [...document.querySelectorAll<HTMLElement>('#needsYouList .stale-drafts-fold .stale-draft-line')].map((l) => l.textContent)
+
+  it('its project closed, with nothing else moved: the page refuses the answer itself and says so', async () => {
+    const page = await bootWith((db) => row(db, false))
+    await pressTile()
+    expect(closeProject(page.db, 'garden')).toBe(true)
+    await pollTick()
+    await holdPast()
+    expect(rowWrites(page)).toEqual([])
+    expect(planRows(page).map((r) => r.annotation ?? null)).toEqual([null])
+    expect(kept()).toHaveLength(1)
+    expect(kept()[0]).toContain('Your choice "Order now" was not applied: this project was closed first.')
+  })
+
+  it('its project closed: "I’ve done my part" is refused by the page and marks nothing', async () => {
+    const page = await bootWith((db) => row(db, true))
+    click(card().querySelector('[data-press-control="handled"]'))
+    await settle()
+    expect(words()).toBe('Marked done · Order seeds')
+    expect(closeProject(page.db, 'garden')).toBe(true)
+    await pollTick()
+    await holdPast()
+    expect(rowWrites(page)).toEqual([])
+    expect(planRows(page).map((r) => r.handled_at ?? null)).toEqual([null])
+  })
+
+  it('a step of a project closed before the press, peeked into, is not held: it is marked at once, as before the hold', async () => {
+    const page = await bootWith((db) => {
+      const made = row(db, true)
+      expect(closeProject(db, 'garden')).toBe(true)
+      return made
+    })
+    click(document.getElementById('closedProjectsTrigger'))
+    click(document.querySelector('#launcher [role="option"][data-entry="archived:garden"]'))
+    await settle()
+    expect(frontId()).toBe(page.id)
+    click(card().querySelector('[data-press-control="handled"]'))
+    await settle()
+    expect(document.getElementById('undoLine')!.hidden).toBe(true)
+    expect(rowWrites(page)).toEqual(['handled'])
+    expect(planRows(page).map((r) => r.handled_at !== null)).toEqual([true])
+  })
+
+  it('its plan archived: the answer goes with the press’s revisions and is refused', async () => {
+    const page = await bootWith((db) => row(db, false))
+    await pressTile()
+    const plan = getBoard(page.db, 'garden', 'Spring plan')!
+    expect(archiveBoard(page.db, plan.id, plan.revision)).toBe(true)
+    await pollTick()
+    await holdPast()
+    expect(rowWrites(page)).toEqual(['annotate'])
+    expect(listBoards(page.db, { status: 'archived' })[0]!.rows.map((r) => r.annotation ?? null)).toEqual([null])
+  })
+
+  it('the step no longer waits on the person: the answer is sent at once with the press’s revisions and refused', async () => {
+    // a second step keeps the plan active once the first is done
+    const page = await bootWith((db) => {
+      upsertBoard(db, { ...AGENT, title: 'Spring plan', rows: [
+        { label: 'Order seeds', status: 'blocked', next_step: 'Decide on the seeds.', action_owner: 'decision', options: [{ label: 'Order now', recommended: true }, { label: 'Wait' }] },
+        { label: 'Dig the beds', status: 'partial', note: 'Half dug.' },
+      ] })
+      return { db, id: getBoard(db, 'garden', 'Spring plan')!.rows[0]!.id }
+    })
+    await pressTile()
+    const plan = getBoard(page.db, 'garden', 'Spring plan')!
+    updateBoardRow(page.db, {
+      ...AGENT, title: 'Spring plan', label: 'Order seeds', expectedBoardVersion: plan.revision,
+      expectedRevision: plan.rows[0]!.revision, status: 'done', outcome: 'Ordered by the agent.',
+    })
+    await pollTick()
+    await settle()
+    // H3: the poll finds the step no longer waiting and sends the hold at once
+    expect(rowWrites(page)).toEqual(['annotate'])
+    await holdPast()
+    expect(rowWrites(page)).toEqual(['annotate'])
+    expect(planRows(page).map((r) => [r.label, r.status, r.annotation ?? null])).toEqual([['Order seeds', 'done', null], ['Dig the beds', 'partial', null]])
+  })
+
+  it('the step removed: the answer goes with the press’s revisions and lands nowhere', async () => {
+    const page = await bootWith((db) => row(db, false))
+    await pressTile()
+    const plan = getBoard(page.db, 'garden', 'Spring plan')!
+    upsertBoard(page.db, { ...AGENT, title: 'Spring plan', expectedVersion: plan.revision, rows: [] })
+    await pollTick()
+    await holdPast()
+    expect(rowWrites(page)).toEqual(['annotate'])
+    expect(planRows(page)).toEqual([])
   })
 })
 

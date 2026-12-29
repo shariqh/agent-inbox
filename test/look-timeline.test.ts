@@ -80,3 +80,12 @@ describe("the session lane's log (proof finding C)", () => {
     expectRule('.tl-log-time, .tl-log-length', ['font-variant-numeric: tabular-nums;', 'white-space: nowrap;'])
   })
 })
+
+describe("a pill's two greys come from the family (proof finding D)", () => {
+  it("draws the quiet tail's edge and the helpers divider in the edge token, mixed with nothing", () => {
+    expectRule('.tl-tail', ['box-shadow: inset 0 0 0 1px var(--app-edge);'])
+    expectRule('.tl-legend [data-key="quiet"]::before', ['box-shadow: inset 0 0 0 1px var(--app-edge);'])
+    expectRule('.tl-helpers', ['border-left: 1px solid var(--app-edge);'])
+    expect(css).not.toMatch(/--tl-tail-edge/)
+  })
+})

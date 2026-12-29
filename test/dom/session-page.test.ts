@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 // Release 5: a session opens as a page in Agents, and goes back to where it was opened (S1 to S10, K2, K3).
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, recordActivityCall, setActivityPlace, upsertActivity, upsertBoard } from '../../src/store.js'
@@ -167,6 +169,25 @@ describe('the session page (release 5)', () => {
     expect(page().querySelector('.sp-plan-n')!.textContent).toBe('1')
     expect(page().querySelector('.sp-plan-u')!.textContent).toBe('of 2 done')
     expect(page().querySelector('.dash-focus-plan-count')).toBeNull()
+  })
+
+  it('draws the message box on the same inset band as Resume and send: every selector of that rule finds its part', async () => {
+    db = freshDb()
+    work(db, 'g1', 'garden', 'Weeding the beds')
+    await bootApp(db)
+    click(openOf('g1'))
+    await settle()
+    const message = page().querySelector<HTMLElement>('.dash-focus-message')!
+    expect(message.hidden).toBe(false)
+    // jsdom draws no stylesheet, so the rule is read from the source and each of its selectors matched against the page
+    const css = readFileSync(resolve(import.meta.dirname, '..', '..', 'public', 'style.css'), 'utf8')
+    const band = [...css.matchAll(/(?:^|\n)([^{}\n]*\.sp-resume)\s*\{([^}]*)\}/g)].find((m) => m[2]!.includes('background: var(--app-inset)'))
+    expect(band).toBeDefined()
+    const selectors = band![1]!.split(',').map((part) => part.trim())
+    expect(selectors).toHaveLength(2)
+    const parts = selectors.map((selector) => [...document.querySelectorAll(selector)].filter((el) => page().contains(el)))
+    expect(parts[0]).toEqual([message])
+    expect(parts[1]).toEqual([page().querySelector('.sp-resume')])
   })
 
   it('stays open through Settings opened and closed over it, still going back where it came from (C2)', async () => {

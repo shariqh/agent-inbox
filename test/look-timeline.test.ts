@@ -238,3 +238,12 @@ describe('a mark on the now line is drawn over it', () => {
     expect(z('.tl-live, .tl-wait, .tl-mark-words')).toBeGreaterThan(z('.tl-mark'))
   })
 })
+
+describe('Home\u2019s timeline sits under the ask and the queue (spec 4.1)', () => {
+  it('is as wide as the card, the gap and the queue (1048 px), centred, and 760 px in the one-line form', () => {
+    const token = (name: string) => Number(new RegExp(`${name}:\\s*(\\d+)px;`).exec(rule(css, ':root'))?.[1])
+    expect(token('--ask-w') + token('--home-gap') + token('--queue-w')).toBe(1048)
+    expectRule('.home-timeline', ['max-width: calc(var(--ask-w) + var(--home-gap) + var(--queue-w));', 'margin: var(--sp-6) auto 0;'])
+    expectRule('body.home-one-line .home-timeline', ['max-width: 760px;', 'margin-top: var(--sp-3);'])
+  })
+})

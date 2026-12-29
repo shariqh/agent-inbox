@@ -424,8 +424,8 @@ describe('the stage under the ask (H2, U9, L4)', () => {
     expect(app).toMatch(/undo: px\('--undo-room'\),/)
     expect(app).toMatch(/undo: homeRoomParts\.undo \|\| 60/)
     const css = readRepo('public/style.css')
-    expect(css).toMatch(/\n\.home-timeline \{ margin-top: var\(--sp-6\); \}/)
-    expect(css).toMatch(/\nbody\.home-one-line \.home-timeline \{ margin-top: var\(--sp-3\); \}/)
+    expect(css).toMatch(/\n\.home-timeline \{ max-width: [^;]+; margin: var\(--sp-6\) auto 0; \}/)
+    expect(css).toMatch(/\nbody\.home-one-line \.home-timeline \{ max-width: 760px; margin-top: var\(--sp-3\); \}/)
   })
 })
 

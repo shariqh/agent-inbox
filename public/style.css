@@ -2295,8 +2295,9 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl-empty { margin: 0; color: var(--app-text-soft); font-size: var(--fs-meta); line-height: 26px; }
 .tl-measure { position: absolute; visibility: hidden; font-size: var(--fs-meta); font-weight: 500; white-space: nowrap; pointer-events: none; }
 /* Release 6: Home's timeline under the ask (H1-H5, LP) */
-.home-timeline { margin-top: var(--sp-6); }
-body.home-one-line .home-timeline { margin-top: var(--sp-3); }
+/* under the ask and the queue only, not the whole column: the card's left edge to the queue's right (spec 4.1); at 1180 or narrower, the one-line card's 760 */
+.home-timeline { max-width: calc(var(--ask-w) + var(--home-gap) + var(--queue-w)); margin: var(--sp-6) auto 0; }
+body.home-one-line .home-timeline { max-width: 760px; margin-top: var(--sp-3); }
 .home-timeline[data-stage="gone"] { display: none; }
 .home-timeline [hidden] { display: none; }
 .home-timeline[data-stage="line"] .ht-full, .home-timeline:not([data-stage="line"]) .ht-line { display: none; }

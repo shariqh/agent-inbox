@@ -1393,11 +1393,14 @@ const HOUR_PX = 40
 
 /**
  * T18: the lanes the one-line form has room for, from the window's width: Home's column is the window less the 64 px
- * rail, at most main's 1460 px, less main's side padding (--sp-6 each side, --sp-4 at 1279 px or narrower).
+ * rail, at most main's 1460 px, less main's side padding (--sp-6 each side, --sp-4 at 1279 px or narrower), and no wider
+ * than the section the CSS gives it.
  */
 export function homeLineBudget(windowWidth) {
   const column = Math.min(windowWidth - 64, 1460) - (windowWidth <= 1279 ? 32 : 64)
-  return Math.max(0, Math.floor((column - LINE_ENDS_W) / LINE_ITEM_W))
+  // the section sits under the ask and the queue only (CSS .home-timeline): 760 px at 1180 or narrower, else 720 + 48 + 280
+  const cap = windowWidth <= HOME_ONE_LINE_MAX ? 760 : 1048
+  return Math.max(0, Math.floor((Math.min(column, cap) - LINE_ENDS_W) / LINE_ITEM_W))
 }
 
 // the nodes each Home part holds, by key (the parts are patched in place and never rebuilt)

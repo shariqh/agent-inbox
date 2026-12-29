@@ -13,7 +13,7 @@ import {
   advanceBoardRow, answerItem, getBoard, getItem, insertItem, pinBoardRow, pinItem, snoozeItem, updateBoardRow, upsertBoard,
 } from '../../src/store.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, navigateToHash, pollTick, row,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, navigateToHash, pollTick, reach, row,
   rows, sendButton, settle, showInbox, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -419,6 +419,10 @@ describe('a draft on a deferred ask stays in view (#247)', () => {
     await settle()
     await holdPast()
     expect(badgeCount()).toBe(0)
+    // the held write lands 5 s after the press and opens nothing (U6): the person opens the ask in Later
+    expect(later()?.open ?? false, 'the landing opens no fold').toBe(false)
+    click(await reach(() => row(id)))
+    await settle()
 
     const next = await arriveWhilePaused(d)
     expect(badgeCount()).toBe(1)

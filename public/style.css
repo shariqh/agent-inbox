@@ -1650,8 +1650,8 @@ body.home-one-line .queue > .mac-gone { padding: 0 var(--sp-1); }
 body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) { margin-top: var(--home-ask-h); }
 body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) + .queue-footer { margin-top: var(--sp-2); }
 body.home-one-line .queue-footer > details[open] { flex-basis: 100%; }
-/* the footer row is as tall as its lines (L2): a fold keeps no margin of its own here */
-body.home-one-line .queue-footer > details { margin-top: 0; }
+/* the footer row is as tall as its lines (L2): with an ask in front, a fold keeps no margin of its own here; calm Home keeps it */
+body.ask-front.home-one-line .queue-footer > details { margin-top: 0; }
 body.home-one-line .ask-title { margin-top: var(--sp-2); font-size: var(--fs-field); }
 body.home-one-line .ask-title.long { font-size: var(--fs-unit); }
 .tab-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--app-border); }

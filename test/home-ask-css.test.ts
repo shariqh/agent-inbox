@@ -148,7 +148,9 @@ describe('the 1180 fold (L4, L5, W4)', () => {
     expect(body('.rows')).toMatch(/gap:/)
     expect(body('body.ask-front.home-one-line #needsYouList')).toMatch(/gap: 0/)
     expect(body('.stale-fold')).toMatch(/margin-top: var\(--sp-2\)/)
-    expect(body('body.home-one-line .queue-footer > details')).toMatch(/margin-top: 0/)
+    expect(body('body.ask-front.home-one-line .queue-footer > details')).toMatch(/margin-top: 0/)
+    // calm Home draws the same footer and keeps its folds' margin at every width
+    expect(body('body.home-one-line .queue-footer > details')).toBe('')
   })
   it('puts the offline line under the footer lines, below the card, and lines it up with the queue’s lines', () => {
     expect(body('.queue > .mac-gone')).toMatch(/padding: 0 var\(--sp-3\)/)

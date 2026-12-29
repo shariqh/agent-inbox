@@ -31,7 +31,8 @@ describe('the rule reader', () => {
   })
 })
 
-const CARDS = ['.item, .board, .settings-list', '.nrow-card', '.dashboard-card', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc', '.closed-banner', '.stalled-fold']
+// release 5 (S1, S7): the session is a page in Agents, not a card
+const CARDS = ['.item, .board, .settings-list', '.nrow-card', '.dashboard-card', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc', '.closed-banner', '.stalled-fold']
 
 describe('cards (S3, S40)', () => {
   it.each(CARDS)('draws %s as a card: no outer hairline, the card fill, the ring', (selector) => {

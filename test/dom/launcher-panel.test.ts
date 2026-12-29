@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { KIND_ORDER } from '../../public/launcher.js'
 import { createLauncherPanel } from '../../public/launcher-panel.js'
 import type { LauncherModel, LauncherPanel } from '../../public/launcher-panel.js'
 import type { Entry, Group, Tile } from '../../public/launcher.js'
@@ -470,6 +471,71 @@ describe('the launcher panel', () => {
     expect(guide).not.toBe(plan)
     // two pages bowed from one spine: two closed paths that meet at the middle line
     expect(guide).toMatch(/^<path d="M[^"]*z ?M[^"]*z"><\/path>$/)
+  })
+
+  // every kind a row of the page's can carry: the launcher's order, and each kind an entry is built with in the files
+  // that build them, so a kind added later without an icon fails here
+  const pageKinds = (): string[] => {
+    const kinds = new Set<string>(KIND_ORDER)
+    for (const file of ['app.js', 'palette.js', 'launcher.js']) {
+      const text = readFileSync(resolve(import.meta.dirname, '..', '..', 'public', file), 'utf8')
+      for (const [, kind] of text.matchAll(/\bkind: '([A-Z][^']*)'/g)) kinds.add(kind!)
+    }
+    return [...kinds]
+  }
+  // these rows draw their project's disc in the icon's place (empty for an unknown project), never a line icon
+  const DISC_KINDS = new Set(['Project', 'Archived project', 'Ask'])
+  // an svg's shapes, without the page markup's line breaks
+  const shapes = (svg: Element): string => [...svg.children].map((child) => child.outerHTML).join('')
+  // each kind's row icon, as drawn, by kind; and the tiles' icons, drawn first on the empty launcher
+  const rowIcons = (kinds: string[]): { drawn: Map<string, SVGElement[]>, tileIcons: string[] } => {
+    const items = kinds.map((kind, i) => entry(`row:${i}`, { kind, sub: kind, project: null }))
+    const { panel, state } = make()
+    state.model = (q) => (q ? listed(items) : empty())
+    panel.open()
+    const tileIcons = tiles().map((t) => shapes(t.querySelector('svg')!))
+    type('row')
+    vi.advanceTimersByTime(120)
+    const drawn = new Map<string, SVGElement[]>()
+    for (const option of options()) {
+      const index = Number(option.dataset.entry!.slice('row:'.length))
+      drawn.set(kinds[index]!, [...option.querySelectorAll<SVGElement>('.search-result-icon svg')])
+    }
+    return { drawn, tileIcons }
+  }
+
+  it('draws a line icon on a row of every kind the page lists that has no project disc', () => {
+    const kinds = pageKinds()
+    for (const kind of ['Setting', 'Settings group', 'Action', 'Mac']) expect(kinds).toContain(kind)
+    const lined = kinds.filter((kind) => !DISC_KINDS.has(kind))
+    const { drawn } = rowIcons(lined)
+    expect([...drawn.keys()].sort()).toEqual([...lined].sort())
+    for (const kind of lined) {
+      expect(drawn.get(kind), kind).toHaveLength(1)
+      expect(drawn.get(kind)![0]!.children.length, kind).toBeGreaterThan(0)
+      expect(drawn.get(kind)![0]!.getAttribute('aria-hidden'), kind).toBe('true')
+    }
+  })
+
+  it('draws a Setting and a Settings group the Settings control’s icon, and an Action and a Mac shapes of their own (C57)', () => {
+    const kinds = pageKinds().filter((kind) => !DISC_KINDS.has(kind))
+    const { drawn, tileIcons } = rowIcons(kinds)
+    const icon = (kind: string) => shapes(drawn.get(kind)![0]!)
+    // the page's Settings control (the rail foot's #gear) is the place both Settings kinds open
+    const gear = shapes(rail.querySelector('#gear svg')!)
+    expect(icon('Setting')).toBe(gear)
+    expect(icon('Settings group')).toBe(gear)
+    // the mockup's bolt for an action: one closed outline
+    expect(icon('Action')).toMatch(/^<path d="M[^"]*z"><\/path>$/)
+    // the mockup's Mac: a screen and its stand, one closed outline and two strokes
+    expect(icon('Mac')).toMatch(/^<path d="M[^"]*z(M[^M"]*){2}"><\/path>$/)
+    // neither shares a shape with another kind, a tile or a rail tab
+    expect(tileIcons).toHaveLength(4)
+    const tabIcons = ['dashboard', 'boards', 'find', 'cards'].map((name) => shapes(rail.querySelector(`.tab[data-tab="${name}"] .tab-icon`)!))
+    for (const kind of ['Action', 'Mac']) {
+      const others = [...kinds.filter((k) => k !== kind).map(icon), ...tileIcons, ...tabIcons, gear]
+      expect(others, kind).not.toContain(icon(kind))
+    }
   })
 
   it('a title is text, never markup', () => {

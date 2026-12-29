@@ -28,10 +28,10 @@ function work(d: Database.Database, session: string, doing: string, extra: Recor
 }
 
 const card = (session: string): HTMLElement | null =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`) ?? null
-const cardIds = (): string[] => [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].map((el) => el.dataset.sessionCard!)
+  [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`) ?? null
+const cardIds = (): string[] => [...document.querySelectorAll<HTMLElement>('[data-session-card]')].map((el) => el.dataset.sessionCard!)
 const composer = (session: string): HTMLElement | undefined =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard .dash-focus .msg-composer')].find((el) => el.dataset.msgSession === session)
+  [...document.querySelectorAll<HTMLElement>('#dashFocus .msg-composer')].find((el) => el.dataset.msgSession === session)
 
 describe('opencode subagent sessions under their parent card (#709)', () => {
   it('draws a subagent session as a folded line on its parent card, with no card and no composer of its own', async () => {
@@ -71,7 +71,7 @@ describe('opencode subagent sessions under their parent card (#709)', () => {
 
 // review of #728: the card that shows a session is not the session a message goes to
 describe('jumping to an opencode subagent session (#709)', () => {
-  const panel = (): HTMLElement => document.querySelector('#dashboard .dash-focus') as HTMLElement
+  const panel = (): HTMLElement => document.querySelector('#dashFocus') as HTMLElement
   const visible = (el: Element | null | undefined): boolean => Boolean(el) && !el!.closest('[hidden]')
 
   async function jump(query: string, title: string): Promise<void> {
@@ -83,7 +83,7 @@ describe('jumping to an opencode subagent session (#709)', () => {
     await settle()
   }
 
-  it('reveals the parent card with the fold open and the child marked, and offers no composer that would reach the parent', async () => {
+  it('opens the parent card’s page for the child, and offers no composer that would reach the parent', async () => {
     db = freshDb()
     work(db, 'oc-parent', 'Porting the importer', { host_session: 'ses_parent' })
     work(db, 'oc-child', 'Reading the schema', { host_session: 'ses_child' })
@@ -95,10 +95,7 @@ describe('jumping to an opencode subagent session (#709)', () => {
     await jump('reading', 'Reading the schema')
     expect(panel().dataset.session).toBe('oc-child')
     expect(panel().dataset.card).toBe('session:oc-parent')
-    const fold = card('oc-parent')!.querySelector<HTMLDetailsElement>('details.sc-subs')!
-    expect(fold.open).toBe(true)
-    const marked = [...fold.querySelectorAll<HTMLElement>('li.sel')]
-    expect(marked.map((li) => [li.dataset.subSession, li.getAttribute('aria-current')])).toEqual([['oc-child', 'true']])
+    // release 5 (S9): the page shows the parent's card; nothing is marked on the card, so its fold stays as the person left it
     // no composer at all: not one for the child, and not the parent's under the child's name
     expect(visible(panel().querySelector('.dash-focus-message'))).toBe(false)
     expect([...panel().querySelectorAll<HTMLElement>('.msg-composer')].filter(visible)).toEqual([])

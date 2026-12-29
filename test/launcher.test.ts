@@ -217,6 +217,63 @@ describe('scoreEntry and launcherGroups', () => {
   })
 })
 
+describe('an Action row listed through its target\'s title (C65)', () => {
+  // An Action row as public/palette.js builds one on a target: its sub-line names the target, and `via` says which.
+  const act = (n: number, title: string, target: string, targetTitle: string, keywords: string[] = []): Entry => entry({
+    id: `action:act-${n}`, kind: 'Action', title, sub: `Action · ${targetTitle}`, keywords,
+    via: { target, title: targetTitle }, action: { type: 'action', id: `act-${n}` },
+  })
+  const ASK = 'Pick pear 1'
+  const askActs = () => [
+    act(1, 'Resolve', 'ask', ASK), act(2, 'Dismiss', 'ask', ASK), act(3, 'Note', 'ask', ASK),
+    act(5, 'Not now · 4h', 'ask', ASK), act(6, 'Tomorrow', 'ask', ASK), act(7, 'Next week', 'ask', ASK),
+  ]
+  const actionIds = (out: ReturnType<typeof launcherGroups>) =>
+    out.groups.filter((g) => g.kind === 'Action').flatMap((g) => g.items.map((e) => e.id))
+
+  it('the target\'s title lists two of its actions, the first two given', () => {
+    const out = launcherGroups(ASK, { entries: askActs(), records: [ask(ASK, 'garden')], findCount: 1 })
+    expect(out.groups.find((g) => g.kind === 'Ask')?.items.map((e) => e.title)).toEqual([ASK])
+    expect(actionIds(out)).toEqual(['action:act-1', 'action:act-2'])
+    // a word of the title alone does the same
+    expect(actionIds(launcherGroups('pear', { entries: askActs(), records: [], findCount: 0 }))).toEqual(['action:act-1', 'action:act-2'])
+  })
+
+  it('an action its own words match is always listed', () => {
+    expect(actionIds(launcherGroups('tomorrow', { entries: askActs(), records: [], findCount: 0 }))).toEqual(['action:act-6'])
+    // keywords are its own words too
+    const option = act(15, 'Answer with an option: Now', 'ask', ASK, ['Now'])
+    expect(actionIds(launcherGroups('now', { entries: [...askActs(), option], records: [], findCount: 0 })))
+      .toEqual(['action:act-5', 'action:act-15'])
+  })
+
+  it('a word in both an action\'s name and its target\'s title keeps the name\'s match, and two more through the title', () => {
+    const title = 'Tomorrow or next week?'
+    const acts = [
+      act(1, 'Resolve', 'ask', title), act(2, 'Dismiss', 'ask', title), act(3, 'Note', 'ask', title),
+      act(6, 'Tomorrow', 'ask', title), act(7, 'Next week', 'ask', title),
+    ]
+    const out = launcherGroups('tomorrow', { entries: acts, records: [], findCount: 0 })
+    // Tomorrow's own name first (its exact title), then the first two through the title, in the order given
+    expect(actionIds(out)).toEqual(['action:act-6', 'action:act-1', 'action:act-2'])
+  })
+
+  it('two a target: each target keeps its own first two', () => {
+    const plan = 'Pear harvest'
+    const acts = [
+      ...askActs(),
+      act(25, 'Answer', 'plan', plan), act(27, 'Plan flow', 'plan', plan), act(28, 'Archive', 'plan', plan),
+    ]
+    expect(actionIds(launcherGroups('pear', { entries: acts, records: [], findCount: 0 })))
+      .toEqual(['action:act-1', 'action:act-2', 'action:act-25', 'action:act-27'])
+  })
+
+  it('a row with no target is never cut', () => {
+    const plain = Array.from({ length: 4 }, (_, i) => entry({ kind: 'Action', title: `pear ${i}`, sub: 'Action' }))
+    expect(launcherGroups('pear', { entries: plain, records: [], findCount: 0 }).groups[0]?.items).toHaveLength(4)
+  })
+})
+
 describe('goToEntries', () => {
   it('every G command but G A and G O, Agent cards only when shown, then Keyboard shortcuts', () => {
     const shown = goToEntries(KEYBOARD_COMMANDS, { cardsShown: true })

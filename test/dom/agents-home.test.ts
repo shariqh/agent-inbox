@@ -9,6 +9,7 @@ import type Database from 'better-sqlite3'
 import { getBoard, insertItem, recordActivityCall, setActivityPlace, touchActivity, upsertActivity, upsertBoard } from '../../src/store.js'
 import { advanceClock, badgeCount, bootApp, click, freshDb, pollTick, rows, settle, showInbox, tabCount, useDomTest } from './harness.js'
 import { closeProject } from '../../src/store.js'
+import { installAgentsHome } from '../../public/agents-home.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -57,12 +58,12 @@ async function surfaces() {
 // boot reads, then one poll tick's ten reads. The active plans are read as their
 // tags (slow links, step 2): the first round then reads seed()'s one plan by id,
 // after its ten reads have answered, and the next round, nothing having changed,
-// reads no plan. Settings → Shared location reads its status once at boot. Home's card reads its token
-// figures once for its range (#693), after the plan.
+// reads no plan. Settings → Shared location reads its status once at boot. Today's token figures are read only on
+// Agents (#693; release 5, A9), so Home's boot reads none.
 const POLL = ['/api/items', '/api/boards/tags', '/api/boards/archived/summary', '/api/activity',
   '/api/activity/history?since_ms=1781949600000', '/api/projects/closed', '/api/links', '/api/issues', '/api/messages', '/api/shared-location/files']
 const bootRequests = (d: Database.Database) =>
-  ['/api/version', '/api/setup', ...POLL, '/api/shared-location', `/api/boards/plans?ids=${getBoard(d, 'agent-inbox', 'Mesh metrics')!.id}`, '/api/usage?range=24h', ...POLL]
+  ['/api/version', '/api/setup', ...POLL, '/api/shared-location', `/api/boards/plans?ids=${getBoard(d, 'agent-inbox', 'Mesh metrics')!.id}`, ...POLL]
 const SURFACES = {
   title: '(3) Agent Inbox',
   badge: 3,
@@ -100,12 +101,12 @@ describe('the Agents home (#454)', () => {
     // release 5 (S10): a card's Open opens the session's page
     expect(card('session:k1')?.querySelector<HTMLElement>('[data-ah-action="open"]')?.title).toBe('Open this session’s page')
     // no filter, group-by or count beside a heading
-    expect([document.querySelectorAll('#dashboard .working-lane .ah-cards [data-session-card]').length, document.querySelectorAll('#dashboard .quiet-lane .qt-rows [data-session-card]').length]).toEqual([3, 1])
+    expect([document.querySelectorAll('.working-lane .ah-cards [data-session-card]').length, document.querySelectorAll('.quiet-lane .qt-rows [data-session-card]').length]).toEqual([3, 1])
     expect(document.querySelector('.agents-home [data-ah-filter], .agents-home .ah-count, .agents-home .ah-group-by')).toBeNull()
     // a question naming no session is in Home's list only
     const orphan = document.querySelector<HTMLElement>(`#needsYouList .nrow[data-card-id="${ids.retry}"]`)!
     expect([orphan.querySelector('.nrow-session'), orphan.querySelector('.nrow-title')?.textContent]).toEqual([null, 'Retry 4xx?'])
-    expect(document.querySelector('#dashboard [data-session-card^="ask:"]')).toBeNull()
+    expect(document.querySelector('[data-session-card^="ask:"]')).toBeNull()
     const ask = card('session:k1')!
     // k1's ask is a row of its linked plan: its card keeps its state and counts it
     expect(ask.querySelector('.sc-state')?.textContent).toBe('Working')
@@ -145,13 +146,13 @@ describe('the Agents home (#454)', () => {
     expect(document.querySelector('.agents-home .ah-none, .agents-home .ah-show-all, .agents-home select')).toBeNull()
   })
 
-  it('a card’s click opens the session panel listing the card’s asks, which agree with its chip; a click toggles the panel', async () => {
+  it('a card’s click opens the session page listing the card’s asks, which agree with its chip; back closes it', async () => {
     db = freshDb()
     seed(db)
     await bootApp(db)
     await pollTick()
     await settle()
-    const aside = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+    const aside = document.querySelector<HTMLElement>('#dashFocus')!
     click(card('session:k1')?.querySelector('.sc-doing'))
     expect(aside.hidden).toBe(false)
     expect(aside.dataset.session).toBe('k1')
@@ -159,18 +160,18 @@ describe('the Agents home (#454)', () => {
     const asks = [...aside.querySelectorAll('.dash-focus-asks .sp-ask-title')].map((el) => el.textContent)
     expect(asks).toEqual(['Approve it.'])
     expect(card('session:k1')?.querySelector('.sc-asking')?.textContent).toBe(`Asking you · ${asks.length}`)
-    expect(card('session:k1')?.classList.contains('sel')).toBe(true)
+    expect(aside.dataset.card).toBe('session:k1')
     expect([...aside.querySelectorAll('.dash-focus-asks .opt-pill')].map((el) => el.textContent)).toEqual(['Approverecommended', 'Hold'])
+    click(aside.querySelector('.sp-back'))
     click(card('session:c1')?.querySelector('.sc-doing'))
     expect(aside.hidden).toBe(false)
     expect(aside.dataset.session).toBe('c1')
     expect(aside.querySelector('.sp-state')?.textContent).toBe('Working')
-    expect(aside.querySelector('#dashFocusTitle')?.textContent).toBe('agent-inbox · feat/412')
+    expect(aside.querySelector('.sp-where-text')?.textContent).toBe('agent-inbox · feat/412')
     // a terminal session's panel has no action bar or transcript (§3.3)
     expect(aside.querySelector<HTMLElement>('.sp-actions')?.hidden).toBe(true)
     expect(aside.querySelector<HTMLElement>('.sp-transcript')?.hidden).toBe(true)
-    // a second click on the same card closes it, as a lane's does
-    click(card('session:c1')?.querySelector('.sc-doing'))
+    click(aside.querySelector('.sp-back'))
     expect(aside.hidden).toBe(true)
   })
 
@@ -214,7 +215,7 @@ describe('the Agents home (#454)', () => {
     expect(home.querySelector('.ah-empty-text')?.textContent).toBe('No sessions yet. A Claude Code or Copilot session appears here once Agent Inbox’s MCP server starts in it.')
     expect(home.querySelector('.working-lane .ah-empty')).not.toBeNull()
     // with the switch off (a browser), no New session either (it sits in the Working lane's head)
-    expect(document.querySelector<HTMLElement>('#dashboard .working-lane > .ah-lane-head .ah-new')?.hidden).toBe(true)
+    expect(document.querySelector<HTMLElement>('.working-lane > .ah-lane-head .ah-new')?.hidden).toBe(true)
   })
 
   it('a card’s Message opens the session panel with that session’s composer, focused (#411)', async () => {
@@ -228,7 +229,7 @@ describe('the Agents home (#454)', () => {
     expect(card('session:k2')?.querySelector<HTMLElement>('[data-ah-action="message"]')?.title).toBe('Message this session. It sees a message when it next checks')
     click(card('session:k2')?.querySelector('[data-ah-action="message"]'))
     await settle()
-    const aside = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+    const aside = document.querySelector<HTMLElement>('#dashFocus')!
     expect(aside.hidden).toBe(false)
     const composer = aside.querySelector<HTMLElement>('.dash-focus-message .msg-composer')
     expect(composer?.dataset.msgSession).toBe('k2')
@@ -394,7 +395,7 @@ describe('Open desk on a card (#617 PR 4b)', () => {
     upsertActivity(d, { session, agent: 'claude-code', project: 'alpha', stream: 'main', doing: 'open', idle: true, claim: false, ...place })
   }
   const deskButton = (id: string) => card(id)?.querySelector<HTMLButtonElement>('.desk-open-button') ?? null
-  const panelOpen = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')?.dataset.session ?? null
+  const panelOpen = () => document.querySelector<HTMLElement>('#dashFocus')?.dataset.session ?? null
 
   it('shows Open desk beside the place for a session with a desk, and not for one without', async () => {
     db = freshDb()
@@ -480,5 +481,25 @@ describe('Open desk on a card (#617 PR 4b)', () => {
     click(deskButton('session:p'))
     await settle()
     expect(card('session:p')!.querySelector('.desk-open-note')?.textContent).toBe('That session runs on a different machine.')
+  })
+})
+
+describe("the lanes' cards for the live picture (release 5, R5)", () => {
+  it('gives back the last paint\'s cards, the lens\'s, in the order the lanes were given them', () => {
+    const home = installAgentsHome({ openSession: () => {} })
+    document.body.append(home.element())
+    expect(home.cards()).toEqual([])
+    const nowMs = Date.parse('2026-12-28T12:00:00.000Z')
+    const at = (ms: number) => new Date(nowMs - ms).toISOString()
+    home.paint({
+      activity: [
+        { session: 'pear', project: 'orchard', stream: 'main', agent: 'claude-code', doing: 'Picking pears', idle: false, started_at: at(600_000), updated_at: at(60_000), last_call_at: at(60_000) },
+        { session: 'kale', project: 'garden', stream: 'main', agent: 'copilot', doing: 'open', idle: true, started_at: at(7_200_000), updated_at: at(3_600_000) },
+      ] as never,
+      nowMs,
+    })
+    expect(home.cards().map((card) => card.session)).toEqual(['pear', 'kale'])
+    home.paint({ activity: [], nowMs })
+    expect(home.cards()).toEqual([])
   })
 })

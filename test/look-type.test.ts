@@ -80,16 +80,32 @@ describe('weights 400 to 700 (K18)', () => {
 
 describe('the activity figure (S37)', () => {
   it('draws the figure at the display size, 500, tracked tight, with room for the face above and below its line', () => {
-    expect(rule(flat, '.dashboard-activity-total strong')).toBe('padding-block: var(--sp-1); font-size: var(--fs-display); font-weight: 500; line-height: 1.02; letter-spacing: -.035em; font-variant-numeric: tabular-nums;')
+    expect(rule(flat, '.stat-figure')).toBe('position: relative; display: flex; align-items: baseline; gap: var(--sp-1); margin-top: var(--sp-2); color: var(--app-text); font-size: var(--fs-display); font-weight: 500; line-height: 1.02;')
   })
   it('draws its units at 18 / 500, ink3 where the figure sits on the page', () => {
     expect(rule(flat, '.fig-unit')).toBe('margin-left: 1px; color: var(--app-figure-unit); font-size: var(--fs-unit); font-weight: 500; letter-spacing: 0;')
-    expect(rule(flat, '.dashboard-activity-total .fig-unit')).toBe('color: var(--app-text-soft);')
+    expect(rule(flat, '.dashboard-activity-total .fig-unit')).toBe('')
+    expect(css).not.toContain('.dashboard-activity-total')
   })
-  it('writes the figure through figureHtml', () => {
+  it('draws the figure through agent-figures.js (release 5)', () => {
     const app = readRepo('public/app.js')
-    expect(app).toMatch(/\nfunction figureHtml\(text\) \{/)
-    expect(app).not.toContain("setText(panel.querySelector('.dashboard-activity-total strong')")
+    expect(app).not.toMatch(/\nfunction figureHtml\(/)
+    expect(readRepo('public/agent-figures.js')).toContain("'fig-unit'")
+  })
+})
+
+describe("the live picture's measures (release 5)", () => {
+  it('measures pill labels at the weight they draw in', () => {
+    expect(rule(flat, '.tl-label')).toMatch(/font-weight: 500;/)
+    expect(rule(flat, '.tl-measure')).toMatch(/font-weight: 500;/)
+  })
+  it('keeps the tiles hidden until their first paint, though .stats is a grid', () => {
+    expect(rule(flat, '.stats')).toMatch(/display: grid;/)
+    expect(rule(flat, '.stats[hidden], .usage-panel[hidden], .stat-chart[hidden], .ap-empty[hidden]')).toBe('display: none;')
+  })
+  it('gives the Sessions chart the right half of its tile, as its axis has', () => {
+    expect(rule(flat, '.stat[data-figure="sessions"] .stat-chart')).toMatch(/width: calc\(50% - 12px\);/)
+    expect(rule(flat, '.stat[data-figure="sessions"] .stat-axis')).toMatch(/width: calc\(50% - 12px\);/)
   })
 })
 

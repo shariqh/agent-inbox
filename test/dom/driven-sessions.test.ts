@@ -95,7 +95,7 @@ function recordingBoot(d: Database.Database) {
 
 // #454: a launch is a card in the Working lane or a row in the Quiet lane (dashboard lanes
 // design §3.3, §3.4), and its actions live in the session panel
-const panel = (): HTMLElement => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+const panel = (): HTMLElement => document.querySelector<HTMLElement>('#dashFocus')!
 const newSessionButton = () => document.querySelector<HTMLButtonElement>('#dashboard .working-lane > .ah-lane-head .ah-new')
 const anyCard = (id: string) => [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === id) ?? null
 function openFolds(): void {
@@ -111,16 +111,29 @@ function launchRow(id: string): HTMLElement | null {
   if (!anyCard(`launch:${id}`)) openFolds()
   return anyCard(`launch:${id}`)
 }
-// the launch's panel, opened from its card
+// the launch's page, opened from its card (another page goes back first: release 5, S1)
 function openLaunch(id: string): HTMLElement {
+  if (!panel().hidden && panel().dataset.card !== `launch:${id}`) click(panel().querySelector('.sp-back'))
   if (panel().hidden || panel().dataset.card !== `launch:${id}`) click(launchRow(id)?.querySelector('.sc-doing'))
   return panel()
 }
-const action = (id: string, name: string) => openLaunch(id).querySelector<HTMLButtonElement>(`[data-launch-action="${name}"]`)
+// release 5 (S8): the launch's actions are behind the page's "…"
+function openMore(): void {
+  const more = panel().querySelector<HTMLElement>('.sp-more')
+  if (more && !more.hidden && more.getAttribute('aria-expanded') !== 'true') click(more)
+}
+const action = (id: string, name: string) => {
+  openLaunch(id)
+  openMore()
+  return panel().querySelector<HTMLButtonElement>(`[data-launch-action="${name}"]`)
+}
 const stateOf = (id: string) => launchRow(id)?.querySelector('.sc-state')?.textContent
 const doingOf = (id: string) => launchRow(id)?.querySelector('.sc-doing')?.textContent
 const composer = (session: string) => [...panel().querySelectorAll<HTMLElement>('.msg-composer')].find((el) => el.dataset.msgSession === session)
-const panelAction = (name: string) => panel().querySelector<HTMLButtonElement>(`[data-launch-action="${name}"]`)
+const panelAction = (name: string) => {
+  openMore()
+  return panel().querySelector<HTMLButtonElement>(`[data-launch-action="${name}"]`)
+}
 const panelLines = () => [...panel().querySelectorAll('.sp-transcript .launch-line')].map((li) => li.querySelector('.tx-b')?.textContent)
 
 describe('off means off on the page (§9 b)', () => {
@@ -145,7 +158,7 @@ describe('off means off on the page (§9 b)', () => {
     }
     expect(urls.filter((u) => u.includes('/api/launch'))).toEqual([])
     expect(document.querySelector('[data-session-card^="launch:"]')).toBeNull()
-    expect(document.querySelector<HTMLElement>('#dashboard .working-lane > .ah-lane-head .ah-new')?.hidden).toBe(true)
+    expect(document.querySelector<HTMLElement>('.working-lane > .ah-lane-head .ah-new')?.hidden).toBe(true)
     expect(document.querySelector<HTMLElement>('[data-session-card="session:mcp-1"] .sc-agent')?.title).toBe('Copilot · driven')
   })
 
@@ -608,7 +621,7 @@ describe('a launch’s card and session panel (§3.6, §7, #454)', () => {
     await changedPollTick(db)
     // running, its session between turns
     expect(stateOf(LAUNCH)).toBe('Idle')
-    expect(openLaunch(LAUNCH).querySelector('.dash-focus-meta')?.textContent)
+    expect((openLaunch(LAUNCH), [...document.querySelectorAll('#dashFocus .sp-fact dd')].map((el) => el.textContent).join(' · ')))
       .toBe('Copilot · started here · Ask for everything · claude-haiku-4.5 · 0 of 500 tool calls · 0m of 2h active')
     expect(panel().querySelector<HTMLElement>('.sp-transcript')?.hidden).toBe(false)
     click(action(LAUNCH, 'stop'))
@@ -625,7 +638,7 @@ describe('a launch’s card and session panel (§3.6, §7, #454)', () => {
     await bootApp(db)
     await changedPollTick(db)
     expect(doingOf(LAUNCH)).toMatch(/ · 41 tool calls$/)
-    expect(openLaunch(LAUNCH).querySelector('.dash-focus-meta')?.textContent)
+    expect((openLaunch(LAUNCH), [...document.querySelectorAll('#dashFocus .sp-fact dd')].map((el) => el.textContent).join(' · ')))
       .toBe('Copilot · started here · Ask for everything · claude-haiku-4.5 · 41 tool calls · 38m active')
   })
 
@@ -688,6 +701,31 @@ describe('a launch’s card and session panel (§3.6, §7, #454)', () => {
     click(action(LAUNCH, 'take-over'))
     await settle()
     expect(api.takeOver).toHaveBeenLastCalledWith(LAUNCH)
+  })
+
+  it('keeps a parked launch’s Take over and Resume behind “…”, and Esc closes it first (S8)', async () => {
+    launchBridge()
+    db = freshDb()
+    newLaunch(db)
+    drivenSession(db)
+    handOffLaunch(db, LAUNCH, { acpSession: 'acp-1', activeMs: 10, toolCalls: 1 })
+    await bootApp(db)
+    await changedPollTick(db)
+    click(launchRow(LAUNCH)!.querySelector('.sc-doing'))
+    await settle()
+    const more = () => document.querySelector<HTMLElement>('#dashFocus .sp-more')!
+    expect(more().hidden).toBe(false)
+    expect(more().getAttribute('aria-expanded')).toBe('false')
+    expect(document.getElementById('dashFocusMore')!.hidden).toBe(true)
+    click(more())
+    expect(more().getAttribute('aria-expanded')).toBe('true')
+    expect(document.getElementById('dashFocusMore')!.hidden).toBe(false)
+    expect(document.querySelector('#dashFocusMore .sp-actions')!.textContent).toContain('Resume')
+    more().focus()
+    more().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(more().getAttribute('aria-expanded')).toBe('false')
+    expect(document.getElementById('dashFocus')!.hidden).toBe(false)
+    expect(document.activeElement).toBe(more())
   })
 
   it('reads a running launch with no session for two minutes as not responding, and offers Close', async () => {

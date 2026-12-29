@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { archiveBoard, getBoard, getItem, insertItem, listBoards, markRowHandled, setOwnerName, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
-import { badgeCount, bootApp, click, freshDb, pollTick, row, rows, settle, tabCount, useDomTest } from './harness.js'
+import { badgeCount, bootApp, click, freshDb, pollTick, row, rows, settle, showAgents, tabCount, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
 
 useDomTest()
@@ -164,6 +164,22 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
     expect(styledAway(open as Element)).toBe(false)
   })
 
+  it('S and P on a guest’s session page send nothing (K4)', async () => {
+    db = freshDb()
+    seed(db)
+    const requests = await boot(db, ['garden'])
+    // the landing moves focus only in a window that has it
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    click(document.querySelector('.sc-action[data-ah-action="open"]'))
+    await settle()
+    // it lands on the first ask's block (K3)
+    expect(document.activeElement?.closest('#dashFocus [data-panel-ask]')).not.toBeNull()
+    for (const key of ['s', 'p']) document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    await settle()
+    // no snooze and no pin (a pin is the /later route) went out
+    expect(requests.filter((r) => /\/(snooze|later)\b/.test(r.url))).toEqual([])
+  })
+
   it('hides a plan\'s Archive and an archived plan\'s Un-archive, and keeps "I\'ve done my part" but not its undo', async () => {
     db = freshDb()
     seed(db)
@@ -228,6 +244,32 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
       expect(el, `${selector} is drawn`).toBeTruthy()
       expect(styledAway(el as Element), `${selector} shows`).toBe(false)
     }
+  })
+
+  it('names studio in the Agents lead on the other Mac’s view (release 5, A7)', async () => {
+    db = freshDb()
+    seed(db)
+    await boot(db, undefined)
+    await showAgents()
+    expect(document.getElementById('agentsLead')!.textContent).toMatch(/^\d+ working, \d+ quiet on studio$/)
+  })
+
+  it('names the shared projects in a guest’s Agents lead (release 5, A7)', async () => {
+    db = freshDb()
+    seed(db)
+    await boot(db, ['garden'])
+    await showAgents()
+    expect(document.getElementById('agentsLead')!.textContent).toMatch(/^\d+ working, \d+ quiet in shared projects$/)
+  })
+
+  it('draws only the shared projects’ sessions in a guest’s strip (release 5, T1)', async () => {
+    db = freshDb()
+    seed(db)
+    upsertActivity(db, { session: 'k1', project: 'kitchen', stream: '', agent: 'claude-code', doing: 'Sorting the spice rack', host: 'claude-code' } as never)
+    await boot(db, ['garden'])
+    const keys = [...document.querySelectorAll<HTMLElement>('#agentSlot .ag')].map((el) => el.dataset.stripSession)
+    expect(keys).toEqual(['s1'])
+    expect(document.querySelector('#sessionsIndicator .si-k')!.textContent).toBe('1')
   })
 })
 

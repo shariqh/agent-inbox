@@ -13,7 +13,7 @@ import type { ViewerOpts } from '../../src/viewer.js'
 import { blockTip } from '../../public/dash-tokens.js'
 import { formatTokens } from '../../public/usage.js'
 import { scratchDir } from '../scratch.js'
-import { T0, answerInput, bootApp, click, expectConsoleError, freshDb, pollTick, row, settle, showInbox, type, useDomTest } from './harness.js'
+import { T0, answerInput, bootApp, click, expectConsoleError, freshDb, pollTick, row, settle, showAgents, showInbox, type, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -100,28 +100,38 @@ async function boot(opts: { body?: (url: string) => unknown; answer?: (url: stri
       return await rig.answer.current(url)
     },
   })
+  // release 5 (A4, A9): Today and its usage read are on Agents
+  await showAgents()
   return rig
 }
 
 const lanes = () => [...document.querySelectorAll<HTMLElement>('.dash-ribbon-lane')]
 const lane = (project: string) => document.querySelector<HTMLElement>(`.dash-ribbon-lane[data-ribbon-project="${project}"]`)!
 const tail = (project: string) => lane(project).querySelector('.dash-ribbon-tail')!.textContent
-const total = () => document.querySelector('.dashboard-activity-total strong')!.textContent! + document.querySelector('.dash-ribbon-sum')!.textContent
-const tools = () => [...document.querySelectorAll('.dash-ribbon-tool')].map((el) => el.textContent)
-const range = () => document.querySelector<HTMLSelectElement>('.dashboard-range')!
+// release 5 (A5, F7): Today's total and sum are the Agent time and Tokens tiles, read as "<time> · <tokens or words>"
+const tile = (figure: string) => document.querySelector<HTMLElement>(`#agentsStats .stat[data-figure="${figure}"]`)
+const figureOf = (el: HTMLElement) => el.querySelector('.stat-figure .visually-hidden')?.textContent ?? el.querySelector('.stat-word')?.textContent
+const total = () => [tile('time'), tile('tokens')].filter((el): el is HTMLElement => el !== null).map(figureOf).join(' · ')
+// and the tools line is the by-tool legend: each tool's name, time and the rest of its line
+const tools = () => [...document.querySelectorAll('#agentsUsage .at-legend li')]
+  .map((el) => [el.querySelector('.at-name')!.textContent, el.querySelector('.at-time')?.textContent].filter(Boolean).join(' ') + el.querySelector('.at-rest')!.textContent)
+const turnOn = () => document.querySelector<HTMLButtonElement>('#agentsStats .stat[data-figure="tokens"] .stat-sub button.stat-action')
+// release 5 (A6): the range is Agents' Period radios
+const choose = (range: '24h' | '7d' | '30d') => document.querySelector(`#agentsRange [data-range="${range}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 
 describe("agent time and tokens on Home's card (#693)", () => {
   it('says what the total is and lists each tool with time, in order', async () => {
     await boot()
-    expect(total()).toBe('2h 20m of agent time · 1.1M tokens')
-    expect(document.querySelector('.dashboard-activity-total strong')!.innerHTML).toBe('2<span class="fig-unit">h</span> 20<span class="fig-unit">m</span>')
+    expect(total()).toBe('2h 20m · 1.1M')
+    expect([...tile('time')!.querySelectorAll('.stat-figure .fig-unit')].map((el) => el.textContent)).toEqual(['h', 'm'])
+    expect(tile('time')!.querySelectorAll('.stat-figure svg.dot-fig')).toHaveLength(2)
     expect(tools()).toEqual([
       'Claude Code 1h · 1.1M tokens',
       'Copilot 40m · counted when chats end',
       'OpenCode 20m · no tokens counted',
       'Other 20m',
     ])
-    expect([...document.querySelectorAll('.dash-ribbon-tool-name')].map((el) => el.textContent)).toEqual(['Claude Code', 'Copilot', 'OpenCode', 'Other'])
+    expect([...document.querySelectorAll('#agentsUsage .at-legend .at-name')].map((el) => el.textContent)).toEqual(['Claude Code', 'Copilot', 'OpenCode', 'Other'])
   })
 
   it('ends each lane with its time and tokens', async () => {
@@ -153,6 +163,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     upsertActivity(db, { project: 'garden', stream: 'main', agent: 'claude-code', session: 'garden-live', doing: 'Working', idle: false })
     vi.setSystemTime(T0)
     await bootApp(db, { interceptFetch: async (input, _init, next) => (String(input).startsWith('/api/usage') ? json(timelineBody({ projects: GARDEN_TOKENS })) : await next()) })
+    await showAgents()
     const label = lane('garden').getAttribute('aria-label')!
     expect(label.startsWith(lane('garden').getAttribute('title')!)).toBe(true)
     expect(label.slice(lane('garden').getAttribute('title')!.length)).toBe(', working now')
@@ -162,26 +173,25 @@ describe("agent time and tokens on Home's card (#693)", () => {
     let release: (r: Response) => void = () => {}
     const held = new Promise<Response>((resolve) => { release = resolve })
     const rig = await boot({ answer: () => held })
-    expect(total()).toMatch(/^2h 20m of agent time · calculating…$/)
+    expect(total()).toMatch(/^2h 20m · calculating…$/)
     expect(tools()[0]).toBe('Claude Code 1h · calculating…')
     expect(tail('garden')).toBe('1h 20m · calculating…')
     release(json(timelineBody({ projects: GARDEN_TOKENS, counting: true })))
     await settle()
-    expect(total()).toBe('2h 20m of agent time · calculating…')
+    expect(total()).toBe('2h 20m · calculating…')
     expect(tail('garden')).toBe('1h 20m · calculating…')
     rig.answer.current = () => json(timelineBody({ projects: GARDEN_TOKENS, counting: false }))
     await vi.advanceTimersByTimeAsync(5_000)
     await settle()
     expect(tail('garden')).toBe('1h 20m · 1.1M')
-    expect(total()).toBe('2h 20m of agent time · 1.1M tokens')
+    expect(total()).toBe('2h 20m · 1.1M')
   })
 
   it('says how many chats were not counted on Claude Code', async () => {
     const rig = await boot({ body: () => timelineBody({ projects: GARDEN_TOKENS, uncountedBy: { garden: 2 }, uncounted: 2 }) })
     expect(tools()[0]).toBe('Claude Code 1h · 1.1M tokens · 2 chats not counted')
     rig.answer.current = () => json(timelineBody({ projects: GARDEN_TOKENS, uncountedBy: { garden: 1 }, uncounted: 1 }))
-    range().value = String(7 * DAY)
-    range().dispatchEvent(new Event('change', { bubbles: true }))
+    choose('7d')
     await settle()
     expect(tools()[0]).toBe('Claude Code 1h · 1.1M tokens · 1 chat not counted')
   })
@@ -189,7 +199,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
   it('says not counted instead of 0 when no chat could be counted', async () => {
     const rig = await boot({ body: () => timelineBody({ projects: { garden: [] }, chats: 0, uncounted: 1, uncountedBy: { garden: 1 } }) })
     expect(rig.reads.length).toBeGreaterThan(0)
-    expect(total()).toBe('2h 20m of agent time · not counted')
+    expect(total()).toBe('2h 20m · not counted')
     expect(tools()[0]).toBe('Claude Code 1h · not counted')
     expect(tail('garden')).toBe('1h 20m · not counted')
   })
@@ -211,11 +221,12 @@ describe("agent time and tokens on Home's card (#693)", () => {
     const rig = await boot({ before: () => localStorage.setItem(COUNT_KEY, 'false') })
     await pollTick()
     expect(rig.reads).toEqual([])
-    expect(total()).toBe('2h 20m of agent time')
+    expect(total()).toBe('2h 20m · Off')
     for (const el of lanes()) expect(el.querySelector('.dash-ribbon-tail')!.textContent).not.toContain('·')
     expect(tools().slice(0, 4)).toEqual(['Claude Code 1h', 'Copilot 40m', 'OpenCode 20m', 'Other 20m'])
-    expect(tools()[4]).toBe('Tokens off · Turn on in Settings')
-    const button = document.querySelector<HTMLButtonElement>('.dash-ribbon-tokens-off button.dash-ribbon-settings.chats-usage-settings')!
+    expect(tools()).toHaveLength(4)
+    expect([tile('tokens')!.querySelector('.stat-word')!.textContent, turnOn()!.textContent]).toEqual(['Off', 'Turn on in Settings'])
+    const button = turnOn()!
     click(button)
     await settle()
     expect(document.getElementById('setup')!.hidden).toBe(false)
@@ -233,7 +244,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
       return realFocus.call(this, options)
     })
     try {
-      click(document.querySelector('.dash-ribbon-tokens-off button'))
+      click(turnOn())
       await settle()
       const input = document.querySelector<HTMLInputElement>('#setup .count-tokens-toggle')!
       const row = input.closest<HTMLElement>('.count-tokens-settings')!
@@ -264,16 +275,16 @@ describe("agent time and tokens on Home's card (#693)", () => {
     expect(localStorage.getItem(COUNT_KEY)).toBe('true')
     await settle()
     expect(rig.reads).toEqual([])
-    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    click(document.querySelector('.tab[data-tab="agents"]'))
     await settle()
     expect(rig.reads).toEqual(['/api/usage?range=24h'])
-    expect(total()).toBe('2h 20m of agent time · 1.1M tokens')
+    expect(total()).toBe('2h 20m · 1.1M')
 
     click(document.getElementById('gear'))
     await settle()
     click(document.querySelector('#setup .count-tokens-toggle'))
     expect(localStorage.getItem(COUNT_KEY)).toBe('false')
-    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    click(document.querySelector('.tab[data-tab="agents"]'))
     await settle()
     const before = rig.reads.length
     for (let i = 0; i < 6; i++) {
@@ -281,7 +292,13 @@ describe("agent time and tokens on Home's card (#693)", () => {
       await pollTick()
     }
     expect(rig.reads.length).toBe(before)
-    expect(total()).toBe('2h 20m of agent time')
+    expect(total()).toBe('2h 20m · Off')
+  })
+
+  it('reads the tokens when the range has no agent history, so the Tokens tile never stays calculating', async () => {
+    const rig = await boot({ seeded: () => vi.setSystemTime(T0) })
+    expect(rig.reads).toEqual(['/api/usage?range=24h'])
+    expect(tile('tokens')!.querySelector('.stat-word')?.textContent).not.toBe('calculating…')
   })
 
   it('follows the range menu', async () => {
@@ -291,13 +308,11 @@ describe("agent time and tokens on Home's card (#693)", () => {
         : timelineBody({ projects: GARDEN_TOKENS }),
     })
     expect(rig.reads).toEqual(['/api/usage?range=24h'])
-    range().value = String(7 * DAY)
-    range().dispatchEvent(new Event('change', { bubbles: true }))
+    choose('7d')
     await settle()
     expect(rig.reads).toEqual(['/api/usage?range=24h', '/api/usage?range=7d'])
     expect(tail('garden')).toBe('1h 20m · 2.5M')
-    range().value = String(DAY)
-    range().dispatchEvent(new Event('change', { bubbles: true }))
+    choose('24h')
     await settle()
     expect(rig.reads.length).toBe(2)
     expect(tail('garden')).toBe('1h 20m · 1.1M')
@@ -314,23 +329,23 @@ describe("agent time and tokens on Home's card (#693)", () => {
       },
       body: () => timelineBody({ projects: { ...GARDEN_TOKENS, orchard: [[DAY - 90 * MIN, 400_000, 0]] } }),
     })
-    expect(total()).toBe('2h 40m of agent time · 1.5M tokens')
+    expect(total()).toBe('2h 40m · 1.5M')
     const agents = document.getElementById('agentSelect') as HTMLSelectElement
     agents.value = 'copilot'
     agents.dispatchEvent(new Event('change', { bubbles: true }))
     await settle()
-    expect(document.querySelector('.dash-ribbon-sum')!.textContent).toBe(' of agent time · no tokens counted')
+    expect(tile('tokens')!.querySelector('.stat-word')!.textContent).toBe('no tokens counted')
     expect(tools()).toEqual(['Copilot 40m · counted when chats end'])
     agents.value = ''
     agents.dispatchEvent(new Event('change', { bubbles: true }))
     await settle()
     click(document.querySelector('#rail button.rail-tab[data-project="orchard"]'))
     await settle()
-    expect(total()).toBe('20m of agent time · 400k tokens')
+    expect(total()).toBe('20m · 400k')
     expect(rig.reads).toEqual(['/api/usage?range=24h'])
     click(document.querySelector('#rail button.rail-tab[data-project="kitchen"]'))
     await settle()
-    expect(total()).toBe('20m of agent time · no tokens counted')
+    expect(total()).toBe('20m · no tokens counted')
     expect(tools()).toEqual(['Copilot 20m · counted when chats end'])
   })
 
@@ -349,14 +364,15 @@ describe("agent time and tokens on Home's card (#693)", () => {
     })
     await pollTick()
     await settle()
+    await showAgents()
     expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
     expect(urls.filter((url) => url.startsWith('/api/usage'))).toEqual([])
     expect(lanes().map((el) => el.dataset.ribbonProject)).toEqual(['garden', 'kitchen'])
-    expect(document.querySelector('.dash-ribbon-tokens-off')).toBeNull()
+    expect(tile('tokens')).toBeNull()
     expect(tools().every((text) => !text!.includes('tokens') && !text!.includes('token counts'))).toBe(true)
     expect(tail('garden')).toBe('1h 20m')
     expect(tail('kitchen')).toBe('20m')
-    expect(total()).toBe('1h 40m of agent time')
+    expect(total()).toBe('1h 40m')
   })
 
   it('counts through the real route on a scratch home', async () => {
@@ -377,6 +393,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     span(db, 'garden-1', 'garden', 'claude-code', T0 - HOUR, T0 - HOUR + 20 * MIN)
     vi.setSystemTime(T0)
     await bootApp(db, { viewer: { agentHome: home, chatUsage: createChatUsage({ home }) } })
+    await showAgents()
     for (let i = 0; i < 4 && !tail('garden').includes(formatTokens(3750)); i++) await vi.advanceTimersByTimeAsync(5_000)
     expect(tail('garden')).toBe(`20m · ${formatTokens(3750)}`)
   })
@@ -603,16 +620,23 @@ describe('a usage read that stalls or fails changes only the card', () => {
     await showInbox()
     click(row(id))
     await settle()
+    type(answerInput(id)!, 'Plant the beans by the fence')
+    // release 5 (A9): Today and its usage read are on Agents, so the draft waits in Home's list while Agents reads;
+    // choosing the tab is the person's own action and paints, so the box is the one drawn after it
+    await showAgents()
     const input = answerInput(id)!
-    type(input, 'Plant the beans by the fence')
+    expect(input.value).toBe('Plant the beans by the fence')
     offline = true
     // past the draft's two idle minutes, so only a hold that never asks for the poll's frame keeps the box
     await vi.advanceTimersByTimeAsync(5 * MIN)
     expect(usageReads.length).toBeGreaterThan(2)
-    expect(total()).toBe('2h 20m of agent time · not counted')
+    expect(total()).toBe('2h 20m · not counted')
     expect(answerInput(id)).toBe(input)
     expect(input.isConnected).toBe(true)
     expect(input.value).toBe('Plant the beans by the fence')
+    // back on Home (the person's own choice paints), the draft is still there
+    await showInbox()
+    expect(answerInput(id)!.value).toBe('Plant the beans by the fence')
   })
 })
 
@@ -629,7 +653,7 @@ describe("Copilot's and OpenCode's tokens on Home's card (#693 release 2)", () =
 
   it('adds every tool\'s tokens to the total and shows each on its own line', async () => {
     await boot({ body: () => timelineBody({ projects: GARDEN_TOKENS, parts: PARTS }) })
-    expect(total()).toBe(`2h 20m of agent time · ${formatTokens(1_140_000 + 362_000 + 48_000)} tokens`)
+    expect(total()).toBe(`2h 20m · ${formatTokens(1_140_000 + 362_000 + 48_000)}`)
     expect(tools()).toEqual(['Claude Code 1h · 1.1M tokens', 'Copilot 40m · 362k tokens', 'OpenCode 20m · 48k tokens', 'Other 20m'])
   })
 
@@ -673,9 +697,10 @@ describe("Copilot's and OpenCode's tokens on Home's card (#693 release 2)", () =
 
     it('adds them to the total, and lists a tool with tokens and no time with its tokens only', async () => {
       await boot({ seeded: gardenOnly, body: () => timelineBody(WEEK) })
-      expect(total()).toBe(`1h of agent time · ${formatTokens(1_540_000 + 190_047 + 11_840_000)} tokens`)
-      expect(total()).toBe('1h of agent time · 13M tokens')
-      expect(tools()).toEqual(['Claude Code 1h · 1.5M tokens', 'Copilot 190k tokens', 'OpenCode 11M tokens'])
+      expect(total()).toBe(`1h · ${formatTokens(1_540_000 + 190_047 + 11_840_000)}`)
+      expect(total()).toBe('1h · 13M')
+      // release 5 (F-D): a tool with tokens and no time keeps an empty time, then the rest after its separator
+      expect(tools()).toEqual(['Claude Code 1h · 1.5M tokens', 'Copilot · 190k tokens', 'OpenCode · 11M tokens'])
     })
 
     it('makes no lane for them, and leaves the lanes as they were', async () => {
@@ -689,7 +714,7 @@ describe("Copilot's and OpenCode's tokens on Home's card (#693 release 2)", () =
       // Copilot has time in garden and kitchen with nothing there yet, OpenCode in greenhouse: their figures are the review
       // runs' and shed's alone, and the total adds the three tools' figures
       expect(tools()).toEqual(['Claude Code 1h · 1.5M tokens', 'Copilot 40m · 190k tokens', 'OpenCode 20m · 11M tokens', 'Other 20m'])
-      expect(total()).toBe(`2h 20m of agent time · ${formatTokens(1_540_000 + 190_047 + 11_840_000)} tokens`)
+      expect(total()).toBe(`2h 20m · ${formatTokens(1_540_000 + 190_047 + 11_840_000)}`)
       expect(lanes().map((el) => el.dataset.ribbonProject).sort()).toEqual(['garden', 'greenhouse', 'kitchen', 'studio'])
     })
 
@@ -701,7 +726,7 @@ describe("Copilot's and OpenCode's tokens on Home's card (#693 release 2)", () =
       })
       click(document.querySelector('#rail button.rail-tab[data-project="garden"]'))
       await settle()
-      expect(total()).toBe('1h 20m of agent time · 1.1M tokens')
+      expect(total()).toBe('1h 20m · 1.1M')
     })
   })
 

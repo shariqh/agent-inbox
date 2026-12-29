@@ -144,7 +144,7 @@ const message = () => dialog()!.querySelector('.launch-dialog-message')!.textCon
 const promptBox = () => dialog()!.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')!
 const startButton = () => buttonLabelled('Continue', dialog()!)!
 const submit = () => dialog()!.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-const focusPanel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+const focusPanel = () => document.querySelector<HTMLElement>('#dashFocus')!
 const startTag = (api: ReturnType<typeof launchBridge>) => (api.continueChat.mock.calls.at(-1)![0] as { startId: string }).startId
 
 async function openChats(all = true) {
@@ -418,7 +418,7 @@ describe('the dialog (§3.5)', () => {
     await settle()
     await settle()
     expect(dialog()).toBeNull()
-    expect(document.querySelector('.tab[data-tab="dashboard"]')!.getAttribute('aria-selected')).toBe('true')
+    expect(document.querySelector('.tab[data-tab="agents"]')!.getAttribute('aria-selected')).toBe('true')
     expect(focusPanel().hidden).toBe(false)
     expect(focusPanel().dataset.session).toBe(`launch:${LAUNCH}`)
     // the session panel's line, linked to Find's Chats chip
@@ -480,7 +480,7 @@ describe('a chat driven here (§3.5, §3.6)', () => {
     expect([show.textContent, show.type, show.title]).toEqual(['Show session', 'button', 'Open the session Agent Inbox drives for this chat'])
     click(show)
     await settle()
-    expect(document.querySelector('.tab[data-tab="dashboard"]')!.getAttribute('aria-selected')).toBe('true')
+    expect(document.querySelector('.tab[data-tab="agents"]')!.getAttribute('aria-selected')).toBe('true')
     expect(focusPanel().dataset.session).toBe(`launch:${LAUNCH}`)
   })
 

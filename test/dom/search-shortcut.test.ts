@@ -239,7 +239,7 @@ describe('the launcher\'s keys', () => {
     await settle()
 
     // a session panel: in a window that has focus it takes focus as it opens, and the launcher gives it back
-    const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+    const panel = () => document.querySelector<HTMLElement>('#dashFocus')!
     const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     click(document.querySelector('[data-session-card="session:s1"] .sc-doing'))
     await settle()

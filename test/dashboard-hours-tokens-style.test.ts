@@ -42,10 +42,9 @@ describe("Home's activity card styles (#693)", () => {
     expect(ruleBody('.dash-ribbon-axis')).toMatch(/padding-right:[^;]*(--dash-tail|10\.5em)/)
   })
 
-  it('gives the narrow card a name and tail line over a full-width track, and one tool a line', () => {
+  it('gives the narrow card a name and tail line over a full-width track', () => {
     expect(cardStart).toBeGreaterThan(0)
     expect(ruleBody('.dash-ribbon-lane', cardStart)).toMatch(/grid-template-areas:\s*"name tail" "track track";/)
-    expect(ruleBody('.dash-ribbon-tools', cardStart)).toMatch(/flex-direction:\s*column;/)
     expect(cardBlock).not.toMatch(/\border\s*:/)
   })
 

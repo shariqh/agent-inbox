@@ -912,7 +912,7 @@ describe('home-today.json', () => {
     expect(counts('other-mac')).toEqual([])
   })
 
-  it('holds the frame still through the answer and the polls: Home\'s badge, the first mark, the slot and the bar', () => {
+  it('holds the frame still through the answer and the polls: Home\'s badge, the first mark, the slot, its first item and the bar', () => {
     const still = (loadCase(file).steps as Array<{ do: string; selectors?: string[] }>).find((s) => s.do === 'still')
     expect(still?.selectors).toEqual([
       '.tab[data-tab="dashboard"]',
@@ -921,6 +921,8 @@ describe('home-today.json', () => {
       '.tab[data-tab="dashboard"] .tab-count',
       '#rail .rail-row:first-child .rail-tab',
       '#agentSlot',
+      // the first shown item's dot, not its box: the hold renames k1's task, so an item's width changes on purpose
+      '#agentSlot .strip-items > .ag:not([hidden]) .ag-dot',
       '#topbar',
     ])
   })
@@ -1230,27 +1232,38 @@ describe('look-agents.json', () => {
     expect(c.steps[0]).toEqual({ do: 'wait', polls: 1 })
   })
 
-  it('look-agents proves each surface is shown, not only built', () => {
+  it('look-agents proves each surface is shown, not only built: Home, then Agents, then a session page', () => {
     const steps = loadCase(file).steps as Loose[]
     const home = steps.findIndex((s) => s.do === 'picture' && s.name === 'home')
     expect(steps.slice(0, home).filter((s) => s.do === 'see')).toEqual([
-      { do: 'see', selector: '.dashboard-activity-total:not([hidden])' },
-      { do: 'see', selector: '.dash-ribbon:not([hidden])' },
       { do: 'see', selector: '.dashboard-outcome-list', text: 'Beds dug' },
       { do: 'see', selector: '.landed-count:not([hidden])' },
       { do: 'see', selector: '.dashboard-outcome > .ok-tick' },
-      { do: 'see', selector: '.dash-ribbon-mark.outcome' },
       // seven projects on a fresh profile give six slots and one stone, whatever order they are first painted in
       { do: 'see', selector: '.project-disc[data-slot="stone"]', views: ['this-mac', 'other-mac'] },
     ])
     expect(steps[home + 1]).toEqual({ do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] })
     expect(steps.slice(home + 2)).toEqual([
+      { do: 'key', key: 'g' },
+      { do: 'key', key: 'l' },
+      { do: 'see', selector: '#agentsTitle:focus' },
+      { do: 'count', selector: '#agents [data-session-card]', equals: 7, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: '#agents [data-session-card]', equals: 1, views: ['guest'] },
+      // Today is on Agents now (A4)
+      { do: 'see', selector: '#agents .dashboard-activity-total:not([hidden])' },
+      { do: 'see', selector: '#agents .dash-ribbon:not([hidden])' },
+      { do: 'see', selector: '.dash-ribbon-mark.outcome' },
+      { do: 'picture', name: 'agents' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      // on Agents, where the ribbon's outcome mark is drawn beside the discs and the pink mark (A4), so every pair matches;
       // a guest sees one project, so one disc, and its pairs would match nothing; the colours are the same at both sizes
       { do: 'measure', scope: 'body', checks: ['cvd'], views: ['this-mac', 'other-mac'], sizes: ['1440x900'] },
-      { do: 'press', selector: CARD },
+      { do: 'press', selector: '#agents [data-session-card]' },
       { do: 'see', selector: '#dashFocus:not([hidden])' },
       { do: 'picture', name: 'session' },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      { do: 'key', key: 'Escape' },
+      { do: 'see', selector: '#agents .agents-page:not([hidden])' },
     ])
     expect(steps.filter((s) => s.selector === '.dash-focus' || s.selector === '.dashboard-outcomes')).toEqual([])
   })
@@ -1491,6 +1504,12 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
   it('seeds three projects at work, seven pear asks, a plan with a step of every status, a done note, an answered ask and an archived attic', () => {
     const seed = loadCase(file).seed as Array<Record<string, any>>
     expect(seed.slice(0, 3).map((op) => [op.op, op.project])).toEqual([['status', 'garden'], ['status', 'kitchen'], ['status', 'orchard']])
+    // moved back right after their claims, so the agents tile's lanes have a stretch in them (release 5)
+    expect(seed.slice(3, 6)).toEqual([
+      { op: 'age', session: 'g1', minutes: 25 },
+      { op: 'age', session: 'k1', minutes: 20 },
+      { op: 'age', session: 'o1', minutes: 15 },
+    ])
     expect(seed.filter((op) => op.op === 'flag' && /pear/i.test(op.title)).map((op) => op.title)).toEqual([1, 2, 3, 4, 5, 6, 7].map((n) => `Pick pear ${n}`))
     expect(seed.filter((op) => op.op === 'row').map((op) => op.status ?? 'blocked').sort()).toEqual(['blocked', 'done', 'missing', 'na', 'partial', 'tracked'])
     expect(seed.filter((op) => op.op === 'flag' && op.kind === 'done')).toEqual([{ op: 'flag', session: 'g1', kind: 'done', title: 'Gate hung' }])
@@ -1523,9 +1542,9 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
         if (s.do === 'picture') expect(list[i + 1], `${view}: ${s.name}`).toEqual(expect.objectContaining({ do: 'measure', scope: '#launcher', checks: ['overlap', 'clip', 'contrast', 'colours'] }))
       })
     }
-    expect(steps('this-mac').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-archived', 'launcher-leave'])
-    expect(steps('other-mac').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-archived'])
-    expect(steps('guest').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results'])
+    expect(steps('this-mac').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-archived', 'launcher-leave', 'launcher-setting', 'launcher-action'])
+    expect(steps('other-mac').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-archived', 'launcher-setting', 'launcher-action'])
+    expect(steps('guest').filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['launcher-empty', 'launcher-tile-2', 'launcher-results', 'launcher-setting', 'launcher-action'])
     expect(loadCase(file).marks).toBeUndefined()
   })
 
@@ -1647,8 +1666,8 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
   it('(5) over New session with typed text: the leave question, Stay keeps the dialog open, its field focused, a second Escape closes it, Leave goes; a start in flight runs nothing', () => {
     const list = steps('this-mac')
     const from = list.findIndex((s) => s.do === 'press' && s.selector === '.ah-new')
-    const flow = list.slice(from).map(label)
-    expect(flow).toEqual([
+    // (5) ends where the settings and actions part starts (its first Escape), checked in that part's own test
+    const FLOW = [
       'press .ah-new', 'see dialog.launch-dialog[open] .launch-prompt:focus', 'type Water the beds', 'wait',
       'key meta k', 'see #launcher:modal', 'press #launcherInput', 'type plans', 'wait', 'key Enter',
       'see #launcherFoot .launcher-leave', 'see #launcherFoot button[data-leave="stay"]:focus', 'picture launcher-leave', 'measure #launcher',
@@ -1666,14 +1685,88 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
       'gone #boards:not([hidden])',
       'press dialog.launch-dialog .launch-dialog-actions button:not(.primary)', 'see dialog.launch-dialog .launch-dialog-message',
       'press dialog.launch-dialog .launch-dialog-actions button:not(.primary)', 'count dialog.launch-dialog',
-    ])
-    const seen = (selector: string) => list.slice(from).filter((s) => s.do === 'see' && s.selector === selector).map((s) => s.text)
+    ]
+    expect(list.slice(from, from + FLOW.length).map(label)).toEqual(FLOW)
+    const seen = (selector: string) => list.slice(from, from + FLOW.length).filter((s) => s.do === 'see' && s.selector === selector).map((s) => s.text)
     expect(seen('#launcherFoot .launcher-leave')).toEqual(['Leave New session? What you typed is kept for next time.'])
     expect(seen('#launcherLeaveText')).toEqual(['New session is starting. Stop it in its dialog first.'])
     expect(list.slice(from - 2, from).map(label)).toEqual(['key g', 'key l'])
     const escapes = list.map((s, i) => (i > from && s.do === 'key' && s.key === 'Escape' ? i : -1)).filter((i) => i >= 0)
     expect(list[escapes[0]! + 1]).toEqual({ do: 'count', selector: '#launcher', equals: 0, views: ['this-mac'] })
     expect(list[escapes[1]! + 1]).toEqual({ do: 'count', selector: 'dialog.launch-dialog', equals: 0, views: ['this-mac'] })
+  })
+
+  it('(6) then, from Home with nothing open, it finds two settings by name and lands on each, an Updates setting only on this Mac, Dismiss on an ask only for the owner and Note for all (P3)', () => {
+    const LATER = '#searchResults [data-entry="setting:inbox.later"]'
+    const UPDATES = '#searchResults [data-entry="setting:updates.automatic"]'
+    const DISMISS = '#searchResults [data-entry="action:act-02"]'
+    const NOTE = '#searchResults [data-entry="action:act-03"]'
+    const OPTION = '#searchResults [data-entry="action:act-15:0"]'
+    const ROW = '.settings-row:has(:focus)'
+    const OPEN = 'see #launcher:modal'
+    const CHOSEN = '#setup .settings-tab[aria-current="true"]'
+    const part = (view: 'this-mac' | 'other-mac' | 'guest') => [
+      // the reset: each view ends (5) or (4) elsewhere (this Mac on Home, the others on Find), with nothing open
+      'key Escape', 'key Escape', 'press #tabs [data-tab="dashboard"]', 'see #needsYouList .nrow-item',
+      'key meta k', 'type Later section', 'wait', `see ${LATER}`, 'picture launcher-setting', 'measure #launcher',
+      // a poll after the landing, so the index has followed the scroll: it names the setting's group
+      'key Enter', 'see #setup:not([hidden])', `see ${ROW}`, 'wait', `see ${CHOSEN}`,
+      'key meta k', 'type Copy text when I select it', 'wait', 'key Enter', `see ${ROW}`, 'key Escape',
+      // a 0 is read only in an open the launcher is seen in, so it is the view's filter and never a launcher that did not open
+      'key meta k', 'type Check for updates automatically', 'wait',
+      ...(view === 'this-mac' ? [`see ${UPDATES}`] : [OPEN, `count ${UPDATES}`]),
+      'key Escape', 'press #needsYouList .nrow-item .nrow-title',
+      'key meta k', 'type Dismiss', 'wait', ...(view === 'guest' ? [OPEN, `count ${DISMISS}`] : [`see ${DISMISS}`]), 'key Escape',
+      // the guest's control for that 0: an option answer, which like Dismiss is listed only on an ask that is an item
+      ...(view === 'guest' ? ['key meta k', 'type Answer with an option: Now', 'wait', `see ${OPTION}`, 'key Escape'] : []),
+      'key meta k', 'type Note', 'wait', `see ${NOTE}`, 'picture launcher-action', 'measure #launcher', 'key Escape',
+    ]
+    // where (5) or (4) ends in each view, so the reset meets a known page
+    const BEFORE = {
+      'this-mac': { do: 'count', selector: 'dialog.launch-dialog', equals: 0, views: ['this-mac'] },
+      'other-mac': { do: 'count', selector: '#launcher', equals: 0 },
+      'guest': { do: 'count', selector: '#closedProjectsTrigger', equals: 0, views: ['guest'] },
+    }
+    for (const view of VIEWS3) {
+      const list = steps(view)
+      const want = part(view)
+      // the part is the case's end in every view, right after (5) on this Mac and (4) in the others
+      const at = list.length - want.length
+      expect(list.slice(at).map(label), view).toEqual(want)
+      expect(list[at - 1], view).toEqual(BEFORE[view])
+      const tail = list.slice(at)
+      // the Home press comes before the part's first Command-K
+      const home = tail.findIndex((s) => s.do === 'press' && s.selector === '#tabs [data-tab="dashboard"]')
+      expect(home, view).toBe(2)
+      expect(tail.findIndex((s) => s.do === 'key' && s.key === 'k' && s.meta), view).toBeGreaterThan(home)
+      // no chip clear: #projectChip is hidden in every view when (5) or (4) ends, and a press on a hidden chip fails
+      expect(tail.some((s) => (s.selector ?? '').includes('project-chip-clear')), view).toBe(false)
+      expect(tail.filter((s) => s.do === 'see' && s.selector === ROW).map((s) => [s.text, s.exact]), view).toEqual([
+        ['Later section for pinned and snoozed asks', undefined], ['Copy text when I select it', undefined],
+      ])
+      expect(tail.filter((s) => s.do === 'see' && s.selector === CHOSEN).map((s) => [s.text, s.exact]), view).toEqual([['Inbox', true]])
+      // every action row seen names the pressed ask in its sub-line, so the owner and the guest act on the same ask
+      expect(tail.filter((s) => s.do === 'see' && (s.selector ?? '').includes('action:')).map((s) => [s.selector, s.text, s.exact]), view).toEqual([
+        ...(view === 'guest' ? [[OPTION, 'Pick pear 1', undefined]] : [[DISMISS, 'Pick pear 1', undefined]]),
+        [NOTE, 'Pick pear 1', undefined],
+      ])
+      // the press aims at an ask's title, never a plan row's or anything inside an opened card
+      expect(tail.filter((s) => s.do === 'press').map((s) => s.selector), view).toEqual(['#tabs [data-tab="dashboard"]', '#needsYouList .nrow-item .nrow-title'])
+      // the pictures sit right after the rows they show
+      expect(tail[tail.findIndex((s) => s.do === 'see' && s.selector === LATER) + 1], view).toEqual({ do: 'picture', name: 'launcher-setting' })
+      expect(tail[tail.findIndex((s) => s.do === 'see' && s.selector === NOTE) + 1], view).toEqual({ do: 'picture', name: 'launcher-action' })
+    }
+    // what a view must not list is counted 0 there, beside a see in the views that list it
+    const raw = loadCase(file).steps as Loose[]
+    const by = (selector: string) => raw.filter((s) => s.selector === selector).map((s) => [s.do, s.equals ?? null, s.views ?? null])
+    expect(by(UPDATES)).toEqual([['see', null, ['this-mac']], ['count', 0, ['other-mac', 'guest']]])
+    expect(by(DISMISS)).toEqual([['see', null, ['this-mac', 'other-mac']], ['count', 0, ['guest']]])
+    expect(by(OPTION)).toEqual([['see', null, ['guest']]])
+    expect(by(NOTE)).toEqual([['see', null, null]])
+    expect(by(LATER)).toEqual([['see', null, null]])
+    // the pins read each view's steps whatever their size, so a step kept to one size would pass them while running
+    // in half the combinations: no step of the case is kept to a size
+    expect(flat(raw).filter((s) => 'sizes' in s).map(label)).toEqual([])
   })
 
   it('uses only real input: a key, a type or a press opens, chooses and closes, never a script', () => {
@@ -1730,6 +1823,16 @@ describe('look-empty.json', () => {
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
       { do: 'count', selector: '#dashboard [data-session-card]', equals: 0 },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      { do: 'see', selector: '#sessionsIndicator .si-k', text: '0', exact: true },
+      { do: 'see', selector: '#agentSlot .strip-quiet', text: '0 quiet', exact: true },
+      { do: 'count', selector: '#agentSlot .ag', equals: 0 },
+      { do: 'key', key: 'g' },
+      { do: 'key', key: 'l' },
+      { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet on This Mac', exact: true, views: ['this-mac'] },
+      { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet on studio', exact: true, views: ['other-mac'] },
+      { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet in shared projects', exact: true, views: ['guest'] },
+      { do: 'picture', name: 'agents' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
   })
 })
@@ -1769,8 +1872,36 @@ describe('the rail and keys cases (release 2)', () => {
   const R15 = /^The archive cross \(R15\) sits at the selected mark's top right/
   const FIFTEEN = ['garden', 'kitchen', 'orchard', 'cellar', 'porch', 'workshop', 'cottage', 'barn', 'dairy', 'field', 'hall', 'larder', 'meadow', 'shed', 'terrace']
 
-  it.each(['look-rail-few', 'look-rail-many', 'look-keys'])('%s validates', (name) => {
+  it.each(['look-rail-few', 'look-rail-many', 'look-keys', 'look-strip'])('%s validates', (name) => {
     expect(validateCase(at(name))).toEqual([])
+  })
+
+  it('look-strip reads the strip back twice and holds the strip still through a start and an end', () => {
+    const c = at('look-strip')
+    type Read = { do: string; mode?: string; selectors?: string[]; op?: string; done?: boolean; during?: Read[] }
+    const steps = c.steps as Read[]
+    expect(steps.filter((s) => s.do === 'readback').map((s) => s.mode)).toEqual(['strip', 'strip'])
+    const still = steps.find((s) => s.do === 'still')!
+    expect(still.selectors).toEqual(['#agentSlot', '#sessionsIndicator', '#agentSlot .strip-items > .ag:not([hidden])', '#agentSlot .strip-rest'])
+    expect(still.during!.map((s) => [s.op, s.done ?? false])).toEqual([['status', false], ['status', true]])
+    expect(c.marks).toEqual(['.ag[data-working="true"] .ag-dot'])
+    expect(expandCase(c)).toHaveLength(12)
+  })
+
+  it('look-strip proves at 1000x700 that an item that gave way is not drawn, and a guest that a mark that is off is not drawn', () => {
+    const steps = at('look-strip').steps as Array<Loose & { exact?: boolean }>
+    const gaveWay = steps.findIndex((s) => s.selector === '#agentSlot .strip-more:not([hidden])')
+    // an item gave way in the owner's views at 1000x700 ("+N working" shows), so the strip's list holds one that is
+    // not drawn; were it drawn, the list (overflow hidden) would hold more than its width and the clip check would find it
+    expect(steps[gaveWay]).toEqual({ do: 'see', selector: '#agentSlot .strip-more:not([hidden])', text: 'working', views: ['this-mac', 'other-mac'], sizes: ['1000x700'] })
+    expect(steps[gaveWay + 1]).toEqual({ do: 'measure', scope: '#agentSlot', checks: ['overlap', 'clip'], sizes: ['1000x700'] })
+    // a guest's strip holds g1 alone, never asking, at both sizes: a drawn element's innerText leaves out what is not
+    // drawn, so the item reads without "asking you" only when its hidden mark is not drawn
+    expect(steps.filter((s) => s.exact && s.views?.join() === 'guest' && s.selector === '#agentSlot .ag[data-asking="false"]')).toEqual([
+      { do: 'see', selector: '#agentSlot .ag[data-asking="false"]', text: 'Weeding the beds garden \u00b7 1m', exact: true, views: ['guest'] },
+    ])
+    // g1 is moved back one minute, so its age reads 1m, not "now", and keeps its width through the hold (tabular figures)
+    expect(at('look-strip').seed.filter((op) => op.op === 'age' && op.session === 'g1')).toEqual([{ op: 'age', session: 'g1', minutes: 1 }])
   })
 
   it('look-rail-few and look-keys run in every view, look-rail-many in the owner\'s two', () => {
@@ -1871,7 +2002,7 @@ describe('every case', () => {
 
   it('turns colours on in every case and cvd in look-agents only (P14)', () => {
     const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
-    expect(names).toHaveLength(14)
+    expect(names).toHaveLength(15)
     for (const name of names) {
       const c = loadCase(join(dir, `${name}.json`))
       const measures = all(c.steps as Loose[]).filter((s) => s.do === 'measure')

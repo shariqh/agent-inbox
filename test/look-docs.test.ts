@@ -102,14 +102,20 @@ describe('DESIGN.md rules of the new look', () => {
     expect(design).not.toMatch(/\.dash-split|splits the lanes/)
     expect(readRepo('PRODUCT.md')).toMatch(/^- \*\*Agents\.\*\* /m)
   })
+  it('describes the live picture on Agents and the session page (release 5, PR 2)', () => {
+    expect(design).toMatch(/then the last 30 minutes as a timeline \(one lane per session/)
+    expect(design).toMatch(/three tiles \(Agent time, Tokens and Sessions now\) with charts over the Period, and agent time by project and by tool/)
+    expect(design).toMatch(/Under the facts, the session's last 30 minutes: its lane, a waiting line while it asks you, and a log/)
+    expect(readRepo('PRODUCT.md')).toMatch(/Agents shows each session's claimed work over the last 30 minutes\./)
+  })
 })
 
 describe('the Guide pages', () => {
   it('teaches no colour the look took away', () => {
     for (const name of readdirSync(new URL('../docs/guide/', import.meta.url)).filter((file) => file.endsWith('.md'))) {
-      expect(readRepo(`docs/guide/${name}`), name).not.toMatch(/turns red|colou?red dot/i)
+      expect(readRepo(`docs/guide/${name}`), name).not.toMatch(/turns red|colou?red dot|pink/i)
     }
-    expect(readRepo('docs/guide/inbox.md')).toContain('turns pink and bold')
+    expect(readRepo('docs/guide/inbox.md')).toContain('It stays grey')
     expect(readRepo('docs/guide/agent-cards.md')).toContain('Each card has a dot and a word')
   })
 })

@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { emptyState, launcherGroups } from '../public/launcher.js'
 import { ACTIONS } from '../public/palette.js'
 import { SETTINGS_GROUPS } from '../public/settings-groups.js'
 import { SETTINGS_INDEX } from '../public/settings-index.js'
@@ -35,31 +36,11 @@ const GOOD = [
 
 const swap = (from: string, to: string) => GOOD.replace(from, to)
 
-// Labels a guide page still names that the app no longer draws. The guide pages are customer-facing
-// words, changed only after the owner says yes, so a release that moves a control lists the label
-// here until the follow-up that rewrites the page's sentence, which removes the line.
-const AWAITING_NEW_WORDS: readonly { page: string; label: string; why: string }[] = [
-  { page: 'general', label: 'Keyboard', why: 'release 2 turned the Keyboard button into the Keys icon at the foot of the rail, named "Keyboard shortcuts"' },
-]
-
-// Settings labels their group's guide page does not name yet (G5). The guide pages are customer-facing words, changed
-// only after the owner says yes; the change that names a label on its page removes its id here.
-const GUIDE_WORDS_WAITING: readonly string[] = [
-  'drive.what', 'drive.mine', 'macs.your-name', 'macs.make-private', 'macs.looks-right', 'macs.switch-on-remove',
-  'macs.show-all', 'macs.join', 'macs.relay-turn-off',
-]
+// G5: every setting in the index is named on its group's guide page
 const named = (label: string, page: string) => new RegExp(`(?<![\\p{L}\\p{N}])${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(read(page).replace(/\*\*/g, ''))
 const pageOf = (group: string) => SETTINGS_GROUPS.find((g) => g.id === group)!.guide
 it('names every setting in the index on its group\'s guide page (G5)', () => {
-  for (const e of SETTINGS_INDEX.filter((x) => !GUIDE_WORDS_WAITING.includes(x.id))) {
-    expect({ id: e.id, named: named(e.label, pageOf(e.group)) }).toEqual({ id: e.id, named: true })
-  }
-})
-it('each setting waiting for guide words is still in the index and still not named on its page', () => {
-  for (const id of GUIDE_WORDS_WAITING) {
-    const e = SETTINGS_INDEX.find((x) => x.id === id)
-    expect({ id, inIndex: !!e, named: e ? named(e.label, pageOf(e.group)) : null }).toEqual({ id, inIndex: true, named: false })
-  }
+  expect(SETTINGS_INDEX.filter((e) => !named(e.label, pageOf(e.group))).map((e) => e.id)).toEqual([])
 })
 
 function literalTexts(name: string, source: string): string[] {
@@ -157,18 +138,8 @@ describe('guide pages', () => {
     const texts = drawnTexts()
     for (const id of GUIDE_ORDER) {
       for (const label of guideLabels(read(id))) {
-        if (AWAITING_NEW_WORDS.some((w) => w.page === id && w.label === label)) continue
         expect({ page: id, label, drawn: labelDrawn(label, texts) }).toEqual({ page: id, label, drawn: true })
       }
-    }
-  })
-
-  it('each label waiting for new guide words is still on its page and still not drawn', () => {
-    // so the line below goes in the same change that rewrites the page's sentence
-    const texts = drawnTexts()
-    for (const { page, label } of AWAITING_NEW_WORDS) {
-      expect({ page, label, onPage: guideLabels(read(page)).includes(label), drawn: labelDrawn(label, texts) })
-        .toEqual({ page, label, onPage: true, drawn: false })
     }
   })
 
@@ -227,13 +198,44 @@ describe('guide pages', () => {
     }
   })
 
+  it('the general page teaches the launcher by its real button, tiles and keys', () => {
+    const page = read('general')
+    const names = [...page.matchAll(/^## (.*)$/gm)].map((match) => match[1])
+    expect(names.slice(names.indexOf('Find the keyboard shortcuts'))).toEqual(['Find the keyboard shortcuts', 'Go to or do anything', 'What you should see', 'If something’s off'])
+    const section = page.split('\n## ').find((part) => part.startsWith('Go to or do anything\n'))!
+    const steps = section.split('\n').filter((line) => /^\d+\. \S/.test(line))
+    expect(steps.length).toBeGreaterThanOrEqual(4)
+    expect(steps.length).toBeLessThanOrEqual(6)
+    // the button's words are the ones the top bar draws, and the first step names it and the keys
+    expect(readFileSync(join(root, 'public', 'index.html'), 'utf8')).toContain('<span>Go to or do anything</span>')
+    expect(steps[0]).toContain('**Go to or do anything**')
+    expect(steps[0]).toContain('Command-K')
+    expect(steps[0]).toContain('Control-K')
+    expect(steps[0]).toContain('slash key')
+    // the four tiles named are the launcher's own, in its order, and so is the first tile's other title
+    const tiles = emptyState({ queue: [{ id: 'a' }], working: 0, plans: [], recent: [] }).tiles.map((tile) => tile.title)
+    expect(tiles).toEqual(['Answer the next ask', 'See what agents do', 'Open a plan', 'Find something old'])
+    for (const title of tiles) expect(steps[1]).toContain(`**${title}**`)
+    expect(steps[1]).toContain(`**${emptyState({ queue: [], working: 0, plans: [], recent: [] }).tiles[0]!.title}**`)
+    expect(steps[2]).toContain('Command-Enter')
+    expect(steps[4]).toContain('**Dismiss**')
+    expect(steps[4]).toContain('**Note**')
+    expect(ACTIONS.filter((action) => action.name === 'Dismiss' || action.name === 'Note')).toHaveLength(2)
+    expect(steps.at(-1)).toContain('Escape')
+    // the launcher finds the task by the words a person types, through its Guide row
+    const entry = { id: 'guide:general', kind: 'Guide', title: 'General settings', sub: 'Guide', keywords: ['Go to or do anything'], project: null, weak: false, keys: '', guest: true, action: { type: 'guide', id: 'general' } } as const
+    for (const query of ['do anything', 'go to or do', 'go to or do anything']) {
+      expect({ query, found: launcherGroups(query, { entries: [{ ...entry, keywords: [...entry.keywords] }], records: [], findCount: 0 }).groups.flatMap((g) => g.items.map((item) => item.id)) }).toEqual({ query, found: ['guide:general'] })
+    }
+  })
+
   it('each page carries its task headings', async () => {
     // the generated module holds one page per line, as JSON
     const built = buildGuideModule(guideDir).split('\n').filter((line: string) => line.startsWith('  {'))
       .map((line: string) => JSON.parse(line.trim().replace(/,$/, '')) as { id: string; headings: unknown })
     expect(built.map((page) => page.id)).toEqual([...GUIDE_ORDER])
     expect(built.find((page) => page.id === 'general')!.headings)
-      .toEqual(['Change how Agent Inbox looks', 'Make text bigger or smaller', 'Set copying and token counting', 'Find the keyboard shortcuts'])
+      .toEqual(['Change how Agent Inbox looks', 'Make text bigger or smaller', 'Set copying and token counting', 'Find the keyboard shortcuts', 'Go to or do anything'])
     for (const page of built) {
       const headings = page.headings as string[]
       expect({ id: page.id, list: Array.isArray(headings) }).toEqual({ id: page.id, list: true })

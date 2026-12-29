@@ -1,8 +1,8 @@
 // #693: Home's card, pure: agent time per project and tool, the token figures, and the exact words the owner approved.
 import { describe, expect, it } from 'vitest'
 import {
-  RANGE_KEYS, TOOL_LABELS, agentTime, blockTip, bucketSum, figureFor, figuresFor, formatDuration, laneSentence, laneTail, readTimelineBody, readUsageMacs,
-  splitTitle, studioToolLine, sumText, tipPlacement, tokenMode, toolFigures, toolMode, toolOf, toolsLine, totalFigure,
+  CHART_RANGES, agentTimeSeries, sessionsSeries, RANGE_KEYS, TOOL_LABELS, agentTime, clipSpan, blockTip, bucketSum, figureFor, figuresFor, formatDuration, laneSentence, laneTail, projectBlocks, readTimelineBody, readUsageMacs,
+  shares, splitTitle, studioToolLine, tipPlacement, tokenMode, toolFigures, toolMode, toolOf, toolsLine, tokenSeries, totalFigure,
 } from '../public/dash-tokens.js'
 import type { Tool } from '../public/dash-tokens.js'
 
@@ -261,29 +261,21 @@ describe('public/dash-tokens.js (#693)', () => {
   })
 
   describe('the owner-approved words', () => {
-    it('sumText', () => {
-      expect(sumText(tokens(2_000_000, 200_000))).toBe(' of agent time · 2.2M tokens')
-      expect(sumText({ kind: 'counting' })).toBe(' of agent time · calculating…')
-      expect(sumText({ kind: 'uncounted' })).toBe(' of agent time · not counted')
-      expect(sumText({ kind: 'none' })).toBe(' of agent time · no tokens counted')
-      for (const figure of [{ kind: 'off' as const }, { kind: 'hidden' as const }, null]) expect(sumText(figure)).toBe(' of agent time')
-    })
-
     describe('toolsLine', () => {
       const byTool = tools([['claude-code', 5 * H + 47 * M], ['copilot', H + 35 * M], ['opencode', 20 * M], ['other', 20 * M]])
       it('lists each tool in order with its words', () => {
         // release 2: Copilot and OpenCode show their own figures (release 1 said "tokens n/a")
         const figures = new Map([['copilot', tokens(300_000, 10_000)], ['opencode', tokens(40_000, 8_000)]])
         expect(toolsLine({ byTool, figure: tokens(2_000_000, 200_000), uncounted: 0, mode: 'ready', figures })).toEqual([
-          { name: 'Claude Code', rest: '5h 47m · 2.2M tokens' },
-          { name: 'Copilot', rest: '1h 35m · 310k tokens' },
-          { name: 'OpenCode', rest: '20m · 48k tokens' },
-          { name: 'Other', rest: '20m' },
+          { name: 'Claude Code', rest: '5h 47m · 2.2M tokens', tool: 'claude-code', time: '5h 47m' },
+          { name: 'Copilot', rest: '1h 35m · 310k tokens', tool: 'copilot', time: '1h 35m' },
+          { name: 'OpenCode', rest: '20m · 48k tokens', tool: 'opencode', time: '20m' },
+          { name: 'Other', rest: '20m', tool: 'other', time: '20m' },
         ])
       })
 
       it('says why Copilot or OpenCode has no tokens, and shows only their time without a figure (release 2)', () => {
-        const rest = (figures: Map<string, Parameters<typeof sumText>[0]>) => toolsLine({ byTool, figure: tokens(1, 0), uncounted: 0, mode: 'ready', figures: figures as never }).slice(1, 3).map((l) => l.rest)
+        const rest = (figures: Map<string, Parameters<typeof toolsLine>[0]['figure']>) => toolsLine({ byTool, figure: tokens(1, 0), uncounted: 0, mode: 'ready', figures: figures as never }).slice(1, 3).map((l) => l.rest)
         expect(rest(new Map([['copilot', { kind: 'none' }], ['opencode', { kind: 'none' }]]))).toEqual(['1h 35m · counted when chats end', '20m · no tokens counted'])
         expect(rest(new Map([['copilot', { kind: 'counting' }], ['opencode', { kind: 'uncounted' }]]))).toEqual(['1h 35m · calculating…', '20m · not counted'])
         expect(rest(new Map())).toEqual(['1h 35m', '20m'])
@@ -306,7 +298,10 @@ describe('public/dash-tokens.js (#693)', () => {
 
       it('shows times only while tokens are off', () => {
         expect(toolsLine({ byTool, figure: { kind: 'off' }, uncounted: 2, mode: 'off' })).toEqual([
-          { name: 'Claude Code', rest: '5h 47m' }, { name: 'Copilot', rest: '1h 35m' }, { name: 'OpenCode', rest: '20m' }, { name: 'Other', rest: '20m' },
+          { name: 'Claude Code', rest: '5h 47m', tool: 'claude-code', time: '5h 47m' },
+          { name: 'Copilot', rest: '1h 35m', tool: 'copilot', time: '1h 35m' },
+          { name: 'OpenCode', rest: '20m', tool: 'opencode', time: '20m' },
+          { name: 'Other', rest: '20m', tool: 'other', time: '20m' },
         ])
         expect(toolsLine({ byTool, figure: { kind: 'hidden' }, uncounted: 0, mode: 'hidden' }).map((l) => l.rest)).toEqual(['5h 47m', '1h 35m', '20m', '20m'])
       })
@@ -485,11 +480,10 @@ describe('public/dash-tokens.js (#693)', () => {
       it('puts a tool with tokens and no agent time on the tools line with its tokens only', () => {
         const figures = toolFigures({ mode: 'ready', timeline: week, byProject })
         const { figure, uncounted } = totalFigure({ mode: 'ready', timeline: week, byProject })
-        expect(sumText(figure)).toBe(' of agent time · 12M tokens')
         expect(toolsLine({ byTool, figure: figures.get('claude-code')!, uncounted, mode: 'ready', figures })).toEqual([
-          { name: 'Claude Code', rest: '2h · 126 tokens · 1 chat not counted' },
-          { name: 'Copilot', rest: '190k tokens' },
-          { name: 'OpenCode', rest: '11M tokens' },
+          { name: 'Claude Code', rest: '2h · 126 tokens · 1 chat not counted', tool: 'claude-code', time: '2h' },
+          { name: 'Copilot', rest: '190k tokens', tool: 'copilot', time: '' },
+          { name: 'OpenCode', rest: '11M tokens', tool: 'opencode', time: '' },
         ])
       })
 
@@ -619,5 +613,117 @@ describe('public/dash-tokens.js (#693)', () => {
     it('skips a Mac that has no figures', () => {
       expect(splitTitle([THIS, { mac: 'ab12cd34', added: false, why: 'update', tokens: null }], () => true, () => 'This Mac')).toBe('This Mac 1.92M')
     })
+  })
+})
+
+describe('chart ranges, clipping, shares and blocks (release 5)', () => {
+  const H = 3_600_000
+  const at = (hm: string) => Date.parse(`2026-03-04T${hm}:00Z`)
+  it('names the three ranges with their buckets (design 5 Chart range)', () => {
+    expect(CHART_RANGES).toEqual({ '24h': { ms: 86_400_000, bucketMs: 3_600_000, n: 24 }, '7d': { ms: 604_800_000, bucketMs: 14_400_000, n: 42 }, '30d': { ms: 2_592_000_000, bucketMs: 86_400_000, n: 30 } })
+    for (const r of Object.values(CHART_RANGES)) expect(r.ms / r.bucketMs).toBe(r.n)
+    expect([CHART_RANGES, ...Object.values(CHART_RANGES)].every((r) => Object.isFrozen(r))).toBe(true)
+  })
+  it('clips a span as agentTime does, a live one to the end', () => {
+    const closed = { started_at: '2026-03-04T13:30:00Z', ended_at: '2026-03-04T14:30:00Z', effective_ended_at: null }
+    const live = { started_at: '2026-03-04T14:30:00Z', ended_at: null, effective_ended_at: null }
+    expect(clipSpan(closed, at('14:00'), at('15:00'))).toEqual({ from: at('14:00'), to: at('14:30') })
+    expect(clipSpan(live, at('14:00'), at('15:00'))).toEqual({ from: at('14:30'), to: at('15:00') })
+    expect(clipSpan(closed, at('14:30'), at('15:00'))).toBeNull()
+  })
+  it('gives shares by largest remainder that add to 100 (spec 4.4)', () => {
+    expect(shares([430, 395, 200])).toEqual([42, 39, 19])
+    expect(shares([1, 1, 1])).toEqual([34, 33, 33])
+    expect(shares([0, 0])).toEqual([])
+    expect(shares([])).toEqual([])
+  })
+  it('names six projects, a lone seventh, and folds two or more into "others" (F1)', () => {
+    const by = (n: number) => new Map(Array.from({ length: n }, (_, i) => [`p${i}`, { tools: tools([['claude-code', (n - i) * H]]), chats: 1 }] as const))
+    expect(projectBlocks(by(7)).map((b) => ('others' in b ? `others ${b.others}` : b.project))).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6'])
+    const eight = projectBlocks(by(8))
+    expect(eight.map((b) => ('others' in b ? `others ${b.others}` : b.project))).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'others 2'])
+    expect(eight.at(-1)!.ms).toBe(3 * H)
+    expect(eight.reduce((sum, b) => sum + b.share, 0)).toBe(100)
+    expect(eight.map((b) => b.share)).toEqual([22, 20, 17, 14, 11, 8, 8])
+    expect(projectBlocks(new Map([['b', { tools: tools([['copilot', H]]), chats: 1 }], ['a', { tools: tools([['copilot', H]]), chats: 1 }], ['z', { tools: new Map(), chats: 1 }]]))
+      .map((b) => ('project' in b ? b.project : ''))).toEqual(['a', 'b'])
+  })
+  it('groups token buckets into chart buckets only when tokens are ready and the buckets divide', () => {
+    const timeline = readTimelineBody({ timeline: { startMs: at('00:00'), bucketMs: H, counting: false, chats: 1, uncounted: 0, projects: { garden: { in: [1, 2, 3, 4, 5, 6, 7, 8], out: [10, 10, 10, 10, 10, 10, 10, 10], uncounted: 0 } } } })
+    const byProject = new Map([['garden', { tools: tools([['claude-code', H]]), chats: 1 }]])
+    const include = () => true
+    expect(tokenSeries({ mode: 'ready', timeline, byProject, include, chartBucketMs: H })).toEqual([11, 12, 13, 14, 15, 16, 17, 18])
+    expect(tokenSeries({ mode: 'ready', timeline, byProject, include, chartBucketMs: 4 * H })).toEqual([50, 66])
+    expect(tokenSeries({ mode: 'ready', timeline, byProject, include, chartBucketMs: 1.5 * H })).toBeNull()
+    expect(tokenSeries({ mode: 'counting', timeline, byProject, include, chartBucketMs: H })).toBeNull()
+    expect(tokenSeries({ mode: 'ready', timeline, byProject, include, chartBucketMs: 0 })).toBeNull()
+  })
+  it("adds the parts the card's lens keeps, the same sum as totalFigure (L3)", () => {
+    const timeline = readTimelineBody({ timeline: { startMs: at('00:00'), bucketMs: H, counting: false, chats: 1, uncounted: 0, projects: { garden: { in: [1, 2], out: [10, 10], uncounted: 0 }, orchard: { in: [100, 0], out: [0, 0], uncounted: 0 } } } })
+    const byProject = new Map([['garden', { tools: tools([['claude-code', H]]), chats: 1 }]])
+    const sum = (series: number[] | null) => series!.reduce((total, n) => total + n, 0)
+    for (const [include, series] of [[() => true, [111, 12]], [(project: string) => project !== 'orchard', [11, 12]]] as const) {
+      const got = tokenSeries({ mode: 'ready', timeline, byProject, include, chartBucketMs: H })
+      expect(got).toEqual(series)
+      const figure = totalFigure({ mode: 'ready', timeline, byProject, include }).figure as { in: number; out: number }
+      expect(sum(got)).toBe(figure.in + figure.out)
+    }
+  })
+  it('adds only the parts totalFigure counts: none missing, none still counting', () => {
+    const include = () => true
+    const body = (copilot?: object) => ({ timeline: { startMs: at('00:00'), bucketMs: H, counting: false, chats: 1, uncounted: 0, projects: { garden: { in: [1, 2], out: [10, 10], uncounted: 0 } }, ...(copilot ? { copilot } : {}) } })
+    const kitchen = (counting: boolean) => ({ counting, chats: 1, uncounted: 0, projects: { kitchen: { in: [100, 0], out: [5, 0], uncounted: 0 } } })
+    const both = new Map([['garden', { tools: tools([['claude-code', H]]), chats: 1 }], ['kitchen', { tools: tools([['copilot', H]]), chats: 1 }]])
+    expect(tokenSeries({ mode: 'ready', timeline: readTimelineBody(body()), byProject: both, include, chartBucketMs: H })).toEqual([11, 12])
+    expect(tokenSeries({ mode: 'ready', timeline: readTimelineBody(body(kitchen(true))), byProject: both, include, chartBucketMs: H })).toEqual([11, 12])
+    const ready = readTimelineBody(body(kitchen(false)))
+    expect(tokenSeries({ mode: 'ready', timeline: ready, byProject: both, include, chartBucketMs: H })).toEqual([116, 12])
+    expect(totalFigure({ mode: 'ready', timeline: ready, byProject: both, include }).figure).toEqual({ kind: 'tokens', in: 103, out: 25 })
+  })
+  it('gives zero tokens a series of zeros', () => {
+    const zero = readTimelineBody({ timeline: { startMs: at('00:00'), bucketMs: H, counting: false, chats: 1, uncounted: 0, projects: { garden: { in: [0, 0], out: [0, 0], uncounted: 0 } } } })
+    expect(tokenSeries({ mode: 'ready', timeline: zero, byProject: new Map([['garden', { tools: tools([['claude-code', H]]), chats: 1 }]]), include: () => true, chartBucketMs: H })).toEqual([0, 0])
+  })
+})
+
+describe('chart series on solid time (release 5, L3)', () => {
+  const at = (hm: string) => Date.parse(`2026-03-04T${hm}:00Z`)
+  const stamp = (hm: string) => new Date(at(hm)).toISOString()
+  const sp = (session: string, project: string, agent: string, started: string, active: string, ended: string | null) =>
+    ({ session, project, agent, stream: null, doing: 'Pick pears', started_at: stamp(started), last_active_at: stamp(active), ended_at: ended ? stamp(ended) : null, effective_ended_at: null })
+  const spans = [
+    sp('s1', 'garden', 'claude-code', '12:30', '13:30', '13:30'),
+    sp('s2', 'kitchen', 'copilot', '13:00', '13:10', '13:30'),
+    sp('s3', 'garden', 'opencode', '14:40', '14:58', null),
+  ]
+
+  it("puts each claim's solid time in the buckets it crosses, and zeros in a range with none", () => {
+    expect(agentTimeSeries(spans, at('12:00'), at('15:00'), H)).toEqual([30 * M, 40 * M, 20 * M])
+    expect(agentTimeSeries(spans, at('12:00'), at('15:00'), H, 'kitchen')).toEqual([0, 10 * M, 0])
+    expect([agentTimeSeries([], at('12:00'), at('15:00'), H), sessionsSeries([], at('12:00'), at('15:00'), H)]).toEqual([[0, 0, 0], [0, 0, 0]])
+  })
+  it('skips a claim with no project, as agentTime does', () => {
+    const bare = [sp('s5', '', 'claude-code', '12:00', '12:30', '12:30')]
+    expect([agentTimeSeries(bare, at('12:00'), at('13:00'), H), sessionsSeries(bare, at('12:00'), at('13:00'), H), agentTime(bare, at('12:00'), at('13:00')).totalMs]).toEqual([[0], [0], 0])
+  })
+  it('counts less than agentTime, which counts claim time', () => {
+    const solid = agentTimeSeries(spans, at('12:00'), at('15:00'), H).reduce((a, b) => a + b, 0)
+    expect(solid).toBe(90 * M)
+    expect(agentTime(spans, at('12:00'), at('15:00')).totalMs).toBe(110 * M)
+  })
+  it('honours a held claim through ctx.rows', () => {
+    const held = [sp('s4', 'garden', 'claude-code', '14:00', '14:10', null)]
+    expect(agentTimeSeries(held, at('14:00'), at('15:00'), H)).toEqual([10 * M])
+    expect(agentTimeSeries(held, at('14:00'), at('15:00'), H, null, { rows: [{ session: 's4', claim_until: stamp('15:30') }] })).toEqual([60 * M])
+  })
+  it('counts the most sessions with solid time at once in each bucket', () => {
+    expect(sessionsSeries(spans, at('12:00'), at('15:00'), H)).toEqual([1, 2, 1])
+    const twice = [sp('s1', 'garden', 'claude-code', '12:10', '12:40', '12:40'), sp('s1', 'garden', 'claude-code', '12:20', '12:50', '12:50')]
+    expect(sessionsSeries(twice, at('12:00'), at('13:00'), H)).toEqual([1])
+    const one = (session: string, from: string, to: string) => sp(session, 'garden', 'claude-code', from, to, to)
+    // two sessions one after the other in the hour, two back to back, two that overlap
+    expect(sessionsSeries([one('a', '12:00', '12:20'), one('b', '12:30', '12:50')], at('12:00'), at('13:00'), H)).toEqual([1])
+    expect(sessionsSeries([one('a', '12:00', '12:30'), one('b', '12:30', '13:00')], at('12:00'), at('13:00'), H)).toEqual([1])
+    expect(sessionsSeries([one('a', '12:00', '12:40'), one('b', '12:30', '13:00')], at('12:00'), at('13:00'), H)).toEqual([2])
   })
 })

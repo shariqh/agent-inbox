@@ -4,7 +4,8 @@ import {
   RESULT_LIMIT, emptyState, goToEntries, launcherGroups, readRecent, rememberRecent, tilePictures,
 } from '/launcher.js'
 import { createLauncherPanel } from '/launcher-panel.js'
-import { laneOf, sessionCards } from '/sessions.js'
+import { cardForAsk, cardForKey, laneOf, sessionCards, stripModel } from '/sessions.js'
+import { buildTimeline, fitLabel, installTimelineHover, paintTimeline } from '/timeline.js'
 import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
 } from '/rail.js'
@@ -23,7 +24,7 @@ import { createStagedSend } from '/star.js'
 import {
   agentCounts, handledUndoRefusal, laterBreakdown, needsYouEntries, relMs, repliedEntries, rowModel,
   rowPickup, rowStarOption, runsAnswerWatcher, stagedLabel, staleFoldLabel, streamCounts, undoRefusal, urgencyChip,
-  ASK_SORT_OPTIONS, askTimeModel, sortLaterEntries, sortNeedsYouByAsk,
+  ASK_SORT_OPTIONS, askTimeModel, shortAge, sortLaterEntries, sortNeedsYouByAsk,
 } from '/rowview.js'
 import { cardSections, optionOrder, actionPresentation } from '/card.js'
 import { KEYBOARD_COMMANDS, keyAction, rovingIndex, ariaAnswerLabel, livenessGlyph, deckEntryAt } from '/keys.js'
@@ -49,9 +50,10 @@ import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
 import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
 import {
-  RANGE_KEYS, agentTime, blockTip, figureFor, figuresFor, formatDuration, laneSentence, laneTail, splitTitle, studioToolLine, sumText, tipPlacement, tokenMode, toolFigures, toolsLine,
+  RANGE_KEYS, agentTime, blockTip, figureFor, figuresFor, laneSentence, laneTail, splitTitle, studioToolLine, tipPlacement, tokenMode,
   totalFigure,
 } from '/dash-tokens.js'
+import { installAgentFigures, toolShape } from '/agent-figures.js'
 import { createDashUsage } from '/dash-usage.js'
 import { isChatsHash, titleView } from '/chats.js'
 import { createCopyOnSelect } from '/copy-on-select.js'
@@ -105,7 +107,7 @@ import { buildRelay, stamp } from '/relay.js'
 import { buildMission } from '/mission.js'
 import { buildDashboard } from '/dashboard.js'
 import { buildRibbon, ribbonWait, sinceKeepsOn, sinceLastLooked, trustedInput } from '/ribbon.js'
-import { isWorking, linkedPlan, planBarLabel, planSegments, planStepStates, sessionFocus } from '/lanes.js'
+import { isWorking, linkedPlan, pinLaneOrder, planBarLabel, planSegments, planStepStates, sessionFocus } from '/lanes.js'
 import { PANE_DEFAULTS, paneKeyValue, paneValueFromPointer, resolvePaneLayout } from '/panes.js'
 import { createThemeController } from '/theme.js'
 import { createMotionController } from '/motion.js'
@@ -264,7 +266,9 @@ const readSnapshot = createSnapshotReader((url, init) => stallLimited((signal) =
 // the active plans list, read as tags and then only the plans that changed (slow links, step 2)
 const readPlans = createPlansReader(readSnapshot)
 let dashboardRangeMs = 24 * 60 * 60 * 1000
-// #693: Home's card reads /api/usage?range= for its tokens, once per range (public/dash-usage.js says when)
+// A6: the Period radios' ranges, by each radio's data-range
+const RANGE_MS = { '24h': 86400000, '7d': 604800000, '30d': 2592000000 }
+// #693: Today's card reads /api/usage?range= for its tokens, once per range (public/dash-usage.js says when)
 const dashUsage = createDashUsage({
   // through All while it is chosen: the merged reply adds both Macs' tokens, or says why it cannot
   fetch: (url, init) => allFetch(url, init),
@@ -277,7 +281,7 @@ const dashUsage = createDashUsage({
   changed: () => paintDashUsage(),
 })
 function dashUsageWanted() {
-  const shown = activeTab === 'dashboard' && !settingsOpen() && document.visibilityState !== 'hidden'
+  const shown = activeTab === 'agents' && !settingsOpen() && document.visibilityState !== 'hidden'
   return shown && countTokensOn(localStorage) && ownerPage() ? RANGE_KEYS.get(dashboardRangeMs) ?? null : null
 }
 // what the card's last paint drew its token figures from
@@ -730,8 +734,6 @@ function setOpenRow(id, { resume = true } = {}) {
   if (id !== null) {
     // UX pass, slice 2: a row opened by any path is the ask in front again
     frontClosed = false
-    // one thing in front on a wide window: the ask, never with a session panel
-    if (layout === 'wide' && focusSession) closeSessionPanelQuietly()
   }
   syncAskFront()
   if (resume) resumeRender()
@@ -755,8 +757,9 @@ const rowBuilds = new WeakMap()
 // An ask is ready to come forward and only the lanes being in use holds it back:
 // the poll paints again once they no longer are (frameInputs).
 let frontWaitsOnLanes = false
-const lanesHoldFocus = () => Boolean(activeFocusElement()?.closest?.('#dashboard'))
-const lanesUnderPointer = () => Boolean(document.querySelector('#needsYou:hover, #dashboard:hover'))
+// A9: the lanes are on Home and Agents
+const lanesHoldFocus = () => Boolean(activeFocusElement()?.closest?.('#dashboard, #agents'))
+const lanesUnderPointer = () => Boolean(document.querySelector('#needsYou:hover, #dashboard:hover, #agents:hover'))
 const lanesInUse = () => lanesHoldFocus() || (pollPaint && editablePanesPainted && lanesUnderPointer())
 
 // body.ask-front: exactly while the window is wide, Home is showing and a row is
@@ -777,13 +780,11 @@ function syncAskFront() {
 // nothing, except that a keyboard user already in the list lands on that row.
 // While the page is in use it waits (lanesInUse: focus rests in the lanes, or the
 // pointer is over the list or the lanes on a later poll's frame): an ask coming
-// forward narrows them under whatever the person is using there. Two exceptions:
-// `fromPanel`, the person just closed the session panel, focus is back on that
-// session's card, and the ask they had in front returns now (closeSessionFocus);
-// and `steady`, the ask in front left the list in this frame, so the next one
+// forward narrows them under whatever the person is using there. One exception:
+// `steady`, the ask in front left the list in this frame, so the next one
 // takes its place without moving anything beside it: the waiting ask that followed
 // it in `place` (framePlace), else the nearest before it.
-function bringAskToFront({ fromPanel = false, steady = false, place = null } = {}) {
+function bringAskToFront({ steady = false, place = null } = {}) {
   frontWaitsOnLanes = false
   if (layout !== 'wide' || activeTab !== 'dashboard' || settingsOpen()) return
   const waiting = new Set(attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
@@ -802,7 +803,7 @@ function bringAskToFront({ fromPanel = false, steady = false, place = null } = {
   // pointer is over the list or the lanes (an ask coming forward narrows both under the pointer
   // before a press). `steady`: an ask was in front when this frame began and left the list, so
   // the next one takes its place and nothing beside it moves.
-  if (!fromPanel && !steady && lanesInUse()) {
+  if (!steady && lanesInUse()) {
     frontWaitsOnLanes = true
     return
   }
@@ -819,17 +820,6 @@ function bringAskToFront({ fromPanel = false, steady = false, place = null } = {
   markSelectedRow(id)
   if (listFocus && document.activeElement !== first) first.focus({ preventScroll: true })
   syncAskFront()
-}
-
-// Opening a session panel on a wide window closes the ask in front; its drafts
-// stay, as on any close.
-function closeFrontAsk() {
-  if (layout !== 'wide' || openRowId === null) return
-  const row = needsYouRowEl(openRowId)
-  setOpenRow(null, { resume: false })
-  row?.removeAttribute('data-open')
-  row?.setAttribute('aria-expanded', 'false')
-  row?.querySelector('.nrow-card')?.remove()
 }
 
 // Existing rows keep their relative order for the session; genuinely new work
@@ -2567,6 +2557,16 @@ function launcherRecent(entries) {
 
 const LAUNCHER_IDLE = { groups: [], findCount: 0, busy: false, status: '', tiles: [], recent: [] }
 
+// A Guide row's sub-line names three of its sections and is cut at its end: the sections the query names come first,
+// so the reason a row is listed is never the part cut off
+function guideSubFor(entry, q) {
+  if (entry.kind !== 'Guide' || entry.keywords.length === 0) return entry
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  const named = (heading) => words.every((word) => heading.toLowerCase().includes(word))
+  const order = [...entry.keywords.filter(named), ...entry.keywords.filter((heading) => !named(heading))]
+  return { ...entry, sub: `Guide · ${order.slice(0, 3).join(', ')}` }
+}
+
 // What the launcher draws for `query` (launcher-panel.js `model`)
 function launcherModel(query, group) {
   // before the first payload: nothing to read yet, the list waits
@@ -2593,7 +2593,10 @@ function launcherModel(query, group) {
   // page keeps only its guest rows, as launcherEntries does
   const actions = actionEntries(actionContext())
   const more = [...settingsEntries(), ...actions]
-  const listed = launcherGroups(q, { entries: [...entries, ...(viewKind() === 'guest' ? more.filter((entry) => entry.guest) : more)], records, findCount: 0 })
+  const listed = launcherGroups(q, {
+    entries: [...entries.map((entry) => guideSubFor(entry, q)), ...(viewKind() === 'guest' ? more.filter((entry) => entry.guest) : more)],
+    records, findCount: 0,
+  })
   const chatMatched = listed.groups.some((g) => g.kind === 'Chat')
   const findCount = records.length || chatMatched ? findCountFor(q) : 0
   const shown = listed.groups.flatMap((g) => g.items)
@@ -2778,9 +2781,16 @@ function actionScopes(target, t) {
       scopes = [...document.querySelectorAll('main > .panel:not([hidden])')]
       break
     case 'session': {
-      // the panel's key is a session id or launch:<id>; its card is the card agents-home drew for it
-      const cardId = agentsHome.cardFor(id)?.id ?? null
-      scopes = [focusSession === id ? document.getElementById('dashFocus') : null, cardId ? one(`[data-session-card="${CSS.escape(cardId)}"]`) : null]
+      // the page's key is a session id or launch:<id>; its card is the one the frame built for it (S4)
+      const cardId = cardForKey(globalCards, id)?.id ?? null
+      const card = cardId ? one(`[data-session-card="${CSS.escape(cardId)}"]`) : null
+      scopes = [focusSession === id ? document.getElementById('dashFocus') : null, card]
+      // the open page hides the Agents page its card sits in, and that card still holds the session's actions:
+      // it stays a scope while the hidden Agents page is its only hidden ancestor
+      const agentsPage = document.querySelector('#agents .agents-page')
+      if (card && focusSession === id && card.closest('[hidden]') === agentsPage && !agentsPage.parentElement?.closest('[hidden]')) {
+        return scopes.filter((el) => el === card || (el instanceof HTMLElement && !el.closest('[hidden]')))
+      }
       break
     }
     case 'chat':
@@ -2799,7 +2809,9 @@ function findActionControl(row, t) {
   const { selector, text } = row.run
   for (const scope of actionScopes(row.target, t)) {
     for (const el of scope.querySelectorAll(selector)) {
-      if (el.disabled || el.closest('[hidden]')) continue
+      // a [hidden] part inside the scope hides the control; the scope's own place was checked by actionScopes
+      const hidden = el.closest('[hidden]')
+      if (el.disabled || (hidden && scope.contains(hidden))) continue
       if (text !== undefined && (el.textContent ?? '').trim() !== text) continue
       return el
     }
@@ -2916,8 +2928,12 @@ function landBack(from) {
 function runAction(action, { from = null } = {}) {
   const row = ACTIONS.find((candidate) => candidate.id === action.id)
   const t = launcherTargets
-  // the leave question over a New session or Continue dialog waits after the check; a poll can answer the ask meanwhile
-  if (!row || !t || askLeft(row, t)) return
+  // the leave question over a New session or Continue dialog waits after the check; a poll can take the target
+  // (an ask, a project, a control) meanwhile, so it is checked again
+  if (!row || !t || !actionStillThere(action)) {
+    landBack(from)
+    return
+  }
   const run = row.run
   switch (run.type) {
     case 'intent': {
@@ -2953,7 +2969,7 @@ function runAction(action, { from = null } = {}) {
       break
     }
     case 'setting':
-      // C14: Settings opened at the control, never a press on it
+      // C11, C13: Settings opened at the control, never a press on it
       void openSettingsAt(run.id)
       return
     case 'updates':
@@ -2976,9 +2992,15 @@ function runAction(action, { from = null } = {}) {
   landBack(from)
 }
 
+// The other Mac's settings whose label names no Mac ("Update", "Show its Inbox"): their sub-line names it, as the
+// Settings page shows them beside its name
+const NAMES_THE_OTHER_MAC = new Set(['macs.show-inbox', 'macs.disconnect', 'macs.desk', 'macs.update', 'macs.join'])
+
 // C12: a Settings group and each setting of the groups this view's Settings draws, every state's (ruling 29)
 function settingsEntries() {
   const entries = []
+  // the name is read only while its block is shown: after Disconnect the span keeps the Mac that left
+  const otherMac = (document.querySelector('#connect-hub:not([hidden]) #connect-hub-name')?.textContent ?? '').trim()
   for (const group of groupsForView({ local: hubMode.local(), guest: guestHub() })) {
     entries.push({
       id: `group:${group.id}`, kind: 'Settings group', title: group.label, sub: 'Settings group', keywords: [],
@@ -2987,7 +3009,8 @@ function settingsEntries() {
     for (const entry of SETTINGS_INDEX) {
       if (entry.group !== group.id) continue
       entries.push({
-        id: `setting:${entry.id}`, kind: 'Setting', title: entry.label, sub: `Setting · ${group.label}`,
+        id: `setting:${entry.id}`, kind: 'Setting', title: entry.label,
+        sub: otherMac && NAMES_THE_OTHER_MAC.has(entry.id) ? `Setting · ${group.label} · ${otherMac}` : `Setting · ${group.label}`,
         keywords: [...entry.keywords], project: null, weak: entry.weak, keys: '', guest: true,
         action: { type: 'setting', id: entry.id },
       })
@@ -3025,10 +3048,11 @@ const SETTING_FOCUSABLE = 'button, input, select, textarea, summary, a[href]'
 const enabledControl = (el) => el instanceof HTMLElement && el.matches(SETTING_FOCUSABLE) && !el.disabled
 
 // C13: focus on the control itself, a radio group's chosen radio (ruling 31), else the first enabled control in
-// it, else its row; the row (or a control in no row) flashes
+// it, else its row; the row (or a control in no row) flashes. The group's select() scrolled to its start: the row
+// scrolls only as far as it must, as a centred row pulls the group above into the band the index follows.
 function landOnControl(control) {
   const row = control.closest('.settings-row') ?? control
-  row.scrollIntoView({ block: 'center' })
+  row.scrollIntoView({ block: 'nearest' })
   const group = control.matches('[role="radiogroup"]') ? control
     : control.closest('[role="radiogroup"]') ?? control.querySelector('[role="radiogroup"]')
   const radios = group ? [...group.querySelectorAll('input[type="radio"]')].filter((radio) => !radio.disabled) : []
@@ -3050,7 +3074,7 @@ function landOnFold(entry) {
   if (!row) return false
   fold.open = true
   row.tabIndex = -1
-  row.scrollIntoView({ block: 'center' })
+  row.scrollIntoView({ block: 'nearest' })
   row.focus({ preventScroll: true })
   flashSetting(row)
   return true
@@ -3076,6 +3100,8 @@ async function openSettingsAt(id) {
     paintSettingsFolds()
     if (folded(setup, entry.group).some((candidate) => candidate.id === id) && landOnFold(entry)) return true
     await nextFrame()
+    // Settings closed during the wait: nothing to land on
+    if (!settingsOpen()) return false
   }
   settingsGroups?.select(entry.group, { focus: true })
   return false
@@ -3148,13 +3174,14 @@ function runPaletteAction(action, { from = null } = {}) {
       runAction(action, { from })
       return
     case 'mac':
-      void hubStrip?.show(action.to)
+      // checked again after a leave question, as runAction does
+      if (actionStillThere(action)) void hubStrip?.show(action.to)
       landBack(from)
       return
     case 'agent': {
       // the select's own change path (initAgentSelect), as a person's choice there runs it
       const select = document.getElementById('agentSelect')
-      if (select) {
+      if (select && actionStillThere(action)) {
         select.value = action.value
         select.dispatchEvent(new Event('change', { bubbles: true }))
       }
@@ -3303,7 +3330,7 @@ function searchInUse() {
   return launcherOpen() && document.hasFocus() && launcherPanel.query().trim() !== ''
 }
 
-// The Live sessions the project and agent filters show the Dashboard.
+// The Live sessions the project and agent filters show on Home and Agents.
 function lensActivity(view) {
   return (view.activity ?? []).filter((a) =>
     (!projectFilter || a.project === projectFilter) && (!agentFilter || a.agent === agentFilter))
@@ -3324,10 +3351,12 @@ function historyWanted(view = lastData) {
   const older = olderHistory(summary, olderLens())
   if (relayOpen && older.outcomes > 0) return true
   if (activeTab === 'find' && older.items > 0 && (findHistoryPinned || findDrawsNothing(view, summary))) return true
-  // Recent outcomes, and the ribbon at a range longer than the default (#392).
-  if (activeTab === 'dashboard' && (older.outcomes > 0 || (older.items > 0 && ribbonReadsOlder()))) {
-    const model = dashboardModel(pageView(view), summary, lensActivity(view))
-    return model.recentOutcomesWait.history || ribbonRangeWait(model).history
+  // Just landed's recent outcomes on Home; the ribbon on Agents at a range longer than the default (#392, A9)
+  if (activeTab === 'dashboard' && older.outcomes > 0) {
+    return dashboardModel(pageView(view), summary, lensActivity(view)).recentOutcomesWait.history
+  }
+  if (activeTab === 'agents' && (older.outcomes > 0 || older.items > 0) && ribbonReadsOlder()) {
+    return ribbonRangeWait(dashboardModel(pageView(view), summary, lensActivity(view))).history
   }
   return false
 }
@@ -3374,8 +3403,10 @@ function archivedWanted(view = lastData) {
       || lens.archived.some((plan) => plan.id === focused && !lingers.has(plan.id))
   }
   if (activeTab === 'dashboard' && omitted > 0) {
-    const model = dashboardModel(lens, view.pageHistory, lensActivity(view))
-    return model.recentOutcomesWait.archived || ribbonRangeWait(model).archived
+    return dashboardModel(lens, view.pageHistory, lensActivity(view)).recentOutcomesWait.archived
+  }
+  if (activeTab === 'agents' && omitted > 0 && ribbonReadsOlder()) {
+    return ribbonRangeWait(dashboardModel(lens, view.pageHistory, lensActivity(view))).archived
   }
   return false
 }
@@ -3558,15 +3589,136 @@ function dashboardEntryProjectLabel(entry) {
 }
 
 function dashboardFocusBookmark() {
-  return activeFocusElement()?.closest?.('#dashboard [data-dashboard-focus-key]')?.dataset.dashboardFocusKey ?? null
+  return activeFocusElement()?.closest?.(`#${activeTab} [data-dashboard-focus-key]`)?.dataset.dashboardFocusKey ?? null
 }
 
 function restoreDashboardFocus(key) {
-  if (!key || activeTab !== 'dashboard') return false
-  const target = document.querySelector(`#dashboard [data-dashboard-focus-key="${CSS.escape(key)}"]`)
+  if (!key || (activeTab !== 'dashboard' && activeTab !== 'agents')) return false
+  const target = document.querySelector(`#${activeTab} [data-dashboard-focus-key="${CSS.escape(key)}"]`)
   if (!target) return false
   if (document.activeElement !== target) target.focus({ preventScroll: true })
   return document.activeElement === target
+}
+
+// A3: the one set of lanes moves into the chosen tab's .lanes-slot, only when it is elsewhere
+function placeLanes(tab) {
+  const slot = document.querySelector(`.lanes-slot[data-tab="${tab}"]`)
+  const lanes = agentsHome.element()
+  if (!slot || lanes.parentElement === slot) return
+  moveKeepingFocus(lanes, () => slot.append(lanes))
+}
+
+// A7: where the page's figures come from, for its lead (and, in pull request 2, its tiles)
+function figureScope() {
+  if (projectFilter) return { place: projectFilter, phrase: `in ${projectFilter}` }
+  if (guestHub()) return { place: 'Shared projects', phrase: 'in shared projects' }
+  if (allView.on()) return { place: 'Both Macs', phrase: 'on both Macs' }
+  if (!hubMode.local()) {
+    const name = hubMode.name()
+    return { place: name, phrase: `on ${name}` }
+  }
+  return { place: 'This Mac', phrase: 'on This Mac' }
+}
+
+// "Show on Agents ›" and the session page: the page key of the card holding an ask, whatever the lens (S4)
+function askCardKey(id) {
+  const card = cardForAsk(globalCards, id)
+  return card ? (card.launch ? card.id : card.session) : null
+}
+
+// A7, A6: Agents' head: the lead "N working, M quiet" in its scope, and the Period radio that is checked
+function paintAgentsHead() {
+  const counts = agentsHome.counts()
+  const lead = document.getElementById('agentsLead')
+  if (lead) setText(lead, counts ? `${counts.working} working, ${counts.quiet} quiet ${figureScope().phrase}` : 'Checking sessions…')
+  for (const radio of document.querySelectorAll('#agentsRange [role="radio"]')) {
+    const checked = RANGE_MS[radio.dataset.range] === dashboardRangeMs
+    setAttr(radio, 'aria-checked', checked ? 'true' : 'false')
+    setAttr(radio, 'tabindex', checked ? '0' : '-1')
+  }
+}
+
+// Release 5 (C2): the live picture's painters, made once (F5)
+let agentsFigures = null
+let timelineOrder = []
+let hoverReady = false
+
+// F7: the Tokens tile's "Turn on in Settings", which today's tools line held
+function openTokenSettings() {
+  openSettingsGroup('general')
+  const toggle = document.querySelector('#setup .count-tokens-toggle')
+  // the row, not the switch, so the label shows whole under the sticky top bar (style.css gives the row its margins);
+  // focusVisible makes the ring show after a click in the browsers that know it
+  toggle?.focus({ preventScroll: true, focusVisible: true })
+  toggle?.closest('.count-tokens-settings')?.scrollIntoView?.({ block: 'nearest' })
+}
+
+// L11, L13, L14, V2: one input for the timeline on Agents and on a session page. A session page's lane reads only its
+// own session's records, so its key (records plus the minute) moves with them alone and another session's poll writes
+// nothing on the page.
+function timelineInput(view, cards) {
+  const history = dashboardHistory()
+  const own = view === 'session' ? new Set(cards.flatMap((card) => card.sessions ?? [])) : null
+  const mine = (list) => (own ? list.filter((record) => own.has(record?.session)) : list)
+  const rows = mine(Array.isArray(lastData?.activity) ? lastData.activity : [])
+  // V2: the strip's own test (renderAgentStrip), so in All the quiet line counts online Macs only
+  const countable = new Set(allView.countable(rows))
+  const messages = lastData?.messages ?? null
+  return {
+    view,
+    // C103: the minute, not the second, so a call inside the minute moves nothing and the picture moves once a minute
+    nowMs: Math.floor(Date.now() / 60_000) * 60_000,
+    spans: history.state === 'ready' ? (own ? mine(history.spans) : lensSpans(history)) : history.state === 'error' ? null : [],
+    historyError: history.state === 'error',
+    cards,
+    rows,
+    items: mine(lastData?.g ? allItems(lastData.g) : []),
+    messages: own && messages ? { ...messages, open: mine(messages.open ?? []), closed: mine(messages.closed ?? []) } : messages,
+    frontSession: null,
+    guest: Boolean(guestHub()),
+    macName: allView.on() ? (record) => (macOf(record) === 'this' ? null : allView.label(macOf(record)) ?? 'the other Mac') : undefined,
+    all: allView.on(),
+    grey: allView.on() ? (record) => macGrey(record) !== null : undefined,
+    countable: (card) => !card.row || countable.has(card.row),
+    order: view === 'agents' ? timelineOrder : [],
+  }
+}
+
+const timelineDeps = { slotOf: (project) => pcolor(project).slot, toolShape }
+// the hover card's Mac for a lane whose row names none: this Mac's page says This Mac, another Mac's page that Mac
+const timelineMacLabel = () => (hubMode.local() ? 'This Mac' : hubMode.name())
+
+function paintAgentsTimeline() {
+  const host = document.getElementById('agentsTimeline')
+  if (!host) return
+  const model = buildTimeline(timelineInput('agents', agentsHome.cards()))
+  paintTimeline(host, model, { ...timelineDeps, guest: Boolean(guestHub()), macLabel: timelineMacLabel() })
+  timelineOrder = model.lanes.map((lane) => lane.key)
+  if (!hoverReady) {
+    installTimelineHover(host, timelineHoverDeps(host))
+    hoverReady = true
+  }
+}
+
+// spec 4.3: a card that would cover the sticky header or the timeline's head (below Agents' range control) shows below
+// its target instead, and its bottom stays 8 px above the strip
+function timelineHoverDeps(host) {
+  const bottom = (el) => el?.getBoundingClientRect().bottom ?? 0
+  return {
+    avoid: () => Math.max(bottom(document.querySelector('header')), bottom(host.querySelector('.tl-head, .sp-lane-head'))),
+    floor: () => document.getElementById('agentSlot')?.getBoundingClientRect().top ?? window.innerHeight,
+  }
+}
+
+// part 3: the session page's lane, waiting line and log; it reads globalCards' card (S4), so the lens never hides it.
+// The page's one .sp-lane keeps its one hover card: installTimelineHover gives a host one card only.
+function paintSessionLane(aside, card) {
+  const host = aside.querySelector('.sp-lane')
+  if (!host) return
+  setHidden(host, !card)
+  if (!card) return
+  paintTimeline(host, buildTimeline(timelineInput('session', [card])), { ...timelineDeps, guest: Boolean(guestHub()), macLabel: timelineMacLabel() })
+  installTimelineHover(host, timelineHoverDeps(host))
 }
 
 function renderDashboardAmbient(model, { forced = false } = {}) {
@@ -3575,22 +3727,23 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
   lastDashModel = model
   renderDashSince(host.querySelector('.dash-since'), model)
   // the cards first: the session panel shows one of them (#454), and the lane's session tags read them
-  agentsHome.paint(host, {
+  agentsHome.paint({
     activity: liveInLens(), boards: model.boards, attention: model.waitingEntries, closed: dashboardClosedProjects(), viewer: countReader(),
     // #454 A.1: answers not picked up yet (shown in the panel, never counted)
     answered: model.agentEntries,
     // #412 step 3: this app's launches, only with its switch on (§9: otherwise none is read or drawn)
     launches: launchesOn() ? launchesInLens() : null,
     outside: launchesOn() ? launchesOutsideLens() : 0,
-    nowMs: Date.now(), forced, selected: focusSession,
+    nowMs: Date.now(), forced,
   })
   // §3.5: the lens's plans with open steps, each naming its project only under All projects
   // #787: two plans of one title on two Macs say whose each is
   const planChips = chipsFor(model.plansInProgress, (plan) => plan.title)
   plansLane.paint({ plans: model.plansInProgress.map((plan) => ({ ...plan, mac: planChips.get(plan) ?? null, lastRead: macGrey(plan)?.lastRead ?? null, stale: macGrey(plan) !== null })), showProject: !projectFilter, nowMs: Date.now() })
   renderDashFocus(focusPanelEl, model, { forced })
-  placeFocusPanel()
-  renderDashRibbon(host.querySelector('.dashboard-activity'), model)
+  renderDashRibbon(document.querySelector('#agents .dashboard-activity'), model)
+  paintAgentsHead()
+  paintAgentsTimeline()
   renderDashboardOutcomes(host.querySelector('.dashboard-outcome-list'), model.recentOutcomes, model.recentOutcomesComplete,
     model.recentOutcomesWait, model.recentOutcomesHidden)
 }
@@ -3609,20 +3762,16 @@ function setHidden(el, hidden) {
   if (el.hidden !== hidden) el.hidden = hidden
 }
 
-// A display figure's text as HTML: each maximal run of ASCII letters (the units "h", "m", "M") is wrapped in
-// .fig-unit so the stylesheet can draw it small and grey. Spaces and figures stay text, so textContent is the input.
-function figureHtml(text) {
-  return String(text).split(/([A-Za-z]+)/).map((part, i) => i % 2 ? `<span class="fig-unit">${esc(part)}</span>` : esc(part)).join('')
-}
-
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 // relMs says "moments" under a minute; a chip says "<1m".
 const ageText = (ms) => relMs(ms) === 'moments' ? '<1m' : relMs(ms)
 
 // ── the Working and Quiet lanes (#454 design §3, dashboard lanes design §3.3–3.4) ──
-// The session panel's key, if open (#307, #454): a session id, or `launch:<id>` for a
-// launch's card, which outlives its sessions. agentsHome.cardFor() resolves it.
+// The session page's key, if open (#307, #454, release 5 S1): a session id, or `launch:<id>` for a
+// launch's card, which outlives its sessions. cardForKey(globalCards, key) resolves it.
 let focusSession = null
+// S2: where the open page goes back to, set by the first open only: { tab, scrollY, focusKey }, or null
+let sessionFrom = null
 let lastDashModel = null // the model the last paint drew, for a handler's own repaint
 // Its folds are window-local.
 // #617 PR 4b: Open desk, offered only where agentInboxDesk.available() says so (the hub's page shown
@@ -3670,9 +3819,9 @@ const agentsHome = installAgentsHome({
     return new Map(cards.map((card) => [card, card.row ? chips.get(card.row) ?? null : null]))
   },
   macGrey: (card) => (card.row ? macGrey(card.row) : null),
-  // a card's or row's click toggles its panel; Enter and Open open it at its head, Message,
-  // Transcript and Resume… at that part
-  openSession: (key, part, ask) => (part ? openSessionFocus(key, part, ask) : toggleSessionFocus(key)),
+  // a card's or row's click opens its page (S10); Enter and Open open it at its first ask, else its head
+  // (K3), Message, Transcript and Resume… at that part
+  openSession: (key, part, ask) => openSessionFocus(key, part, ask),
   // "Asking you · N": that session's first waiting ask, opened in front on Home as a click on its row opens it
   showAsk: (id) => {
     const entry = id ? waitingAskEntry(id) : null
@@ -3698,8 +3847,6 @@ const agentsHome = installAgentsHome({
   scrollBehavior: () => motion.scrollBehavior(),
   pulse: (el) => { if (dashboardMotion()) playOnce(el, 'pulse', 'dash-lane-pulse') },
   paintUndelivered,
-  // its own repaints (the folds) can remove the list the panel sits in (#463 review)
-  afterRepaint: () => placeFocusPanel(),
   // "N sessions outside this filter · Show all": the lens cleared, as the rail's All does
   showAll: () => {
     projectFilter = null
@@ -3754,7 +3901,7 @@ function playOnce(el, name, animation = `dash-lane-${name}`) {
 }
 
 // Activity motion runs only where the human allows it and can see it.
-const dashboardMotion = () => motion.activityMotion() && !document.getElementById('dashboard')?.hidden
+const dashboardMotion = () => motion.activityMotion() && (!document.getElementById('dashboard')?.hidden || !document.getElementById('agents')?.hidden)
 
 
 // The ask still in the attention set by its id (unlensed): answered, snoozed,
@@ -3767,31 +3914,12 @@ function waitingAskEntry(id) {
 
 
 // #454 A.2: "Show on Agents ›" on an ask's card: the ask in its session's
-// panel, at that ask; the lens widens to the ask's project when it hides it.
+// page, at that ask, whatever the lens (S4: the page reads every card, so the lens never changes).
 // An ask no card holds opens in front on Home instead.
 function openAskInSession(entry) {
   if (!entry) return
   const id = needsEntryId(entry)
-  let key = agentsHome.askKey(id)
-  const owner = entry.kind === 'row' ? entry.board : entry.item
-  if (!key && ((projectFilter && projectFilter !== owner.project) || (agentFilter && agentFilter !== owner.agent))) {
-    // Scope to the ask's project only where its session lives too: an
-    // @sessions approval (or an ask filed away from its session's project)
-    // needs both in the lens, so the lens clears instead.
-    const session = owner.session
-    const home = session
-      ? (lastData.activity ?? []).find((row) => row.session === session)?.project
-        ?? (lastData.launches ?? []).find((launch) => Array.isArray(launch.sessions) && launch.sessions.includes(session))?.project
-      : null
-    if (projectFilter && projectFilter !== owner.project) {
-      projectFilter = !isReservedProject(owner.project) && (!home || home === owner.project) ? owner.project : null
-    }
-    if (agentFilter && agentFilter !== owner.agent) agentFilter = null
-    resetPaging()
-    selectTab('dashboard', { paint: false, open: false })
-    forceRender()
-    key = agentsHome.askKey(id)
-  }
+  const key = askCardKey(id)
   if (!key) {
     openAskInInbox(entry)
     return
@@ -3800,7 +3928,7 @@ function openAskInSession(entry) {
 }
 
 // ── the session panel (#307 grown by #454, design §3.3) ─────────────────────
-// One session, from its card (agentsHome.cardFor): its state and summary, the
+// One session, from its card (cardForKey over globalCards): its state and summary, the
 // launch's action bar, an app session's approval answered in place (Q3, through
 // sendReply's signed path), its other asks answered in
 // place with the Inbox's own controls (#454 A.2, paintPanelAsks), the worktree, the transcript, the session's
@@ -3815,11 +3943,9 @@ function openAskInSession(entry) {
 const focusTargets = new Map() // data-focus-* value → what its button opens
 const focusPartHtml = new WeakMap()
 
-// The one panel element, made once: under 1280px it moves into the cards' grid
-// (placeFocusPanel), so it is always reached through this, never a selector.
+// The one page element, made once by renderDashboard and mounted after the Agents page (S1), so it is
+// always reached through this, never a selector.
 let focusPanelEl = null
-// The one split around the lanes and the panel (§3.6), made once by renderDashboard.
-let splitEl = null
 
 function dashFocusEl() {
   const aside = document.createElement('aside')
@@ -3831,42 +3957,54 @@ function dashFocusEl() {
   aside.innerHTML = `
     <div class="sp-head">
       <div class="dash-focus-head">
+        <button type="button" class="dash-focus-close sp-back" aria-label="Back to Agents" data-dashboard-focus-key="focus:close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"></path></svg><span class="sp-back-text">Agents</span></button>
+        <span class="sp-where"><i class="project-disc" aria-hidden="true"></i><span class="sp-where-text"></span></span>
         <span class="sp-state"></span>
-        <h2 id="dashFocusTitle" tabindex="-1"></h2>
-        <button type="button" class="dash-focus-close" aria-label="Close the session panel" title="Close (Esc)" data-dashboard-focus-key="focus:close">×</button>
+        <div class="sp-head-actions">
+          <section class="sp-place" aria-label="Where it runs" hidden><div class="dash-focus-place"></div></section>
+          <button type="button" class="sp-more" aria-expanded="false" aria-controls="dashFocusMore" aria-label="More for this session" data-dashboard-focus-key="focus:more" hidden>…</button>
+        </div>
       </div>
-      <p class="dash-focus-meta"></p>
+      <h2 id="dashFocusTitle" tabindex="-1"></h2>
       <p class="sp-chat" hidden></p>
       <p class="sp-hint" hidden></p>
+      <div class="sp-more-box" id="dashFocusMore" hidden>
+        <div class="sp-actions" role="group" aria-label="Session actions" hidden></div>
+        <section class="sp-desk" aria-label="Open desk" hidden><div class="dash-focus-desk"></div></section>
+      </div>
     </div>
-    <div class="sp-actions" role="group" aria-label="Session actions" hidden></div>
-    <p class="sp-note" role="status" hidden></p>
-    <div class="sp-body">
-      <p class="dash-focus-doing"></p>
-      <p class="dash-focus-detail"></p>
-      <p class="dash-focus-gone" hidden>This session is no longer listed, or is outside the current filters.</p>
-      <p class="dash-focus-sub" hidden></p>
-      <section class="dash-focus-part sp-place" aria-label="Where it runs" hidden><div class="dash-focus-place"></div></section>
-      <section class="dash-focus-part sp-approval" aria-label="Approval"><h3>Approval <span class="sp-approval-count"></span></h3><div class="dash-focus-approval"></div></section>
-      <section class="dash-focus-part sp-asks" aria-label="Asking you"><h3>Asking you <span class="sp-asks-count"></span></h3><div class="dash-focus-asks"></div></section>
-      <section class="dash-focus-part sp-worktree" aria-label="Worktree" hidden><h3>Worktree</h3><dl class="sp-worktree-box"></dl></section>
-      <section class="dash-focus-part sp-transcript" aria-label="Transcript" hidden><h3>Transcript <small>newest at the bottom</small></h3>
-        <div class="sp-transcript-box"><p class="sp-transcript-status"></p><ol class="sp-transcript-lines" aria-live="polite"></ol></div></section>
-      <section class="dash-focus-part" aria-label="Subagents"><h3>Subagents</h3><div class="dash-focus-children"></div></section>
-      <section class="dash-focus-part" aria-label="Plan"><h3>Plan</h3><div class="dash-focus-planbox"></div></section>
-      <section class="dash-focus-part" aria-label="Recent outcomes"><h3>Recent outcomes</h3><div class="dash-focus-outcomes"></div></section>
-      <section class="dash-focus-part" aria-label="Pull request"><h3>Pull request</h3><div class="dash-focus-source"></div></section>
-      <section class="dash-focus-part" aria-label="Links"><div class="dash-focus-links"></div></section>
-    </div>
-    <section class="dash-focus-message" aria-label="Message" hidden><div class="dash-focus-composer"></div></section>
-    <section class="sp-resume" aria-label="Resume and send" hidden>
-      <h3>Resume and send</h3><div class="sp-resume-slot"></div>
-      <div class="sp-resume-actions"><button type="button" class="launch-action primary" data-launch-action="resume">Resume and send</button></div>
-    </section>`
+    <div class="sp-body sp-columns">
+      <div class="sp-main">
+        <p class="sp-note" role="status" hidden></p>
+        <p class="dash-focus-detail"></p>
+        <p class="dash-focus-gone" hidden>This session is no longer listed.</p>
+        <p class="dash-focus-sub" hidden></p>
+        <section class="dash-focus-part sp-approval" aria-label="Approval"><h3>Approval <span class="sp-approval-count"></span></h3><div class="dash-focus-approval"></div></section>
+        <section class="dash-focus-part sp-asks" aria-label="Asking you"><h3>Asking you <span class="sp-asks-count"></span></h3><div class="dash-focus-asks"></div></section>
+        <section class="dash-focus-part" aria-label="Subagents"><h3>Subagents</h3><div class="dash-focus-children"></div></section>
+        <section class="dash-focus-message" aria-label="Message" hidden><div class="dash-focus-composer"></div></section>
+        <section class="sp-resume" aria-label="Resume and send" hidden>
+          <h3>Resume and send</h3><div class="sp-resume-slot"></div>
+          <div class="sp-resume-actions"><button type="button" class="launch-action primary" data-launch-action="resume">Resume and send</button></div>
+        </section>
+        <section class="dash-focus-part sp-worktree" aria-label="Worktree" hidden><h3>Worktree</h3><dl class="sp-worktree-box"></dl></section>
+        <section class="dash-focus-part sp-transcript" aria-label="Transcript" hidden><h3>Transcript <small>newest at the bottom</small></h3>
+          <div class="sp-transcript-box"><p class="sp-transcript-status"></p><ol class="sp-transcript-lines" aria-live="polite"></ol></div></section>
+      </div>
+      <div class="sp-side">
+        <section class="dash-focus-part" aria-label="Plan"><h3>Plan</h3><div class="dash-focus-planbox"></div></section>
+        <section class="dash-focus-part sp-facts-part" aria-label="About this session"><dl class="dash-focus-meta sp-facts"></dl></section>
+        <section class="sp-lane" hidden></section>
+        <section class="dash-focus-part" aria-label="Recent outcomes"><h3>Recent outcomes</h3><div class="dash-focus-outcomes"></div></section>
+        <section class="dash-focus-part" aria-label="Pull request"><h3>Pull request</h3><div class="dash-focus-source"></div></section>
+        <section class="dash-focus-part" aria-label="Links"><div class="dash-focus-links"></div></section>
+      </div>
+    </div>`
   aside.addEventListener('click', (event) => {
-    const control = event.target.closest?.('[data-focus-target], .dash-focus-close')
+    const control = event.target.closest?.('[data-focus-target], .dash-focus-close, .sp-more')
     if (!control || control.disabled || control.getAttribute('aria-disabled') === 'true') return
     if (control.matches('.dash-focus-close')) closeSessionFocus()
+    else if (control.matches('.sp-more')) setMore(control.getAttribute('aria-expanded') !== 'true')
     else focusTargets.get(control.dataset.focusTarget)?.()
   })
   aside.addEventListener('keydown', (event) => {
@@ -3876,9 +4014,29 @@ function dashFocusEl() {
     }
     event.preventDefault()
     event.stopPropagation()
-    closeSessionFocus()
+    escapeSessionPage()
   })
   return aside
+}
+
+// S8, K2: Esc closes an open "…" first, back on its button; else the page goes back. From inside the page
+// (its own keydown) and from outside it (initKeys) alike
+function escapeSessionPage() {
+  const more = focusPanelEl?.querySelector('.sp-more')
+  if (more?.getAttribute('aria-expanded') === 'true') {
+    setMore(false)
+    more.focus({ preventScroll: true })
+    return
+  }
+  closeSessionFocus()
+}
+
+// S8: the page's "…": shows or hides its actions and Open desk. Closed on every open and every close.
+function setMore(open) {
+  const aside = focusPanelEl
+  if (!aside) return
+  setAttr(aside.querySelector('.sp-more'), 'aria-expanded', open ? 'true' : 'false')
+  setHidden(aside.querySelector('#dashFocusMore'), !open)
 }
 
 // #454 A.2: on an ask's block in the panel (never while typing), S snoozes and
@@ -4142,20 +4300,25 @@ function panelAnsweredEl(entry, nowMs) {
 function followHeldAsk(aside) {
   const list = aside.querySelector('.dash-focus-asks')
   if (!list || !focusSession || list.dataset.panel !== focusSession) return
-  if (agentsHome.cardFor(focusSession)) return
+  if (cardForKey(globalCards, focusSession)) return
   const blocks = [...list.querySelectorAll('[data-panel-ask]')].filter((el) => holdsDraft(el.dataset.panelAsk))
   if (!blocks.length) return
   const active = document.activeElement
   if (active && aside.contains(active) && !blocks.some((el) => el.contains(active))) return
-  const key = blocks.map((el) => agentsHome.askKey(el.dataset.panelAsk)).find(Boolean)
+  const key = blocks.map((el) => askCardKey(el.dataset.panelAsk)).find(Boolean)
   if (!key || key === focusSession) return
   focusSession = key
   list.dataset.panel = key
-  const open = agentsHome.cardFor(key)?.id ?? null
-  for (const el of document.querySelectorAll('#dashboard [data-session-card]')) el.classList.toggle('sel', el.dataset.sessionCard === open)
+}
+
+// S1: the open page is shown in place of the Agents page
+function hideAgentsPage() {
+  const page = document.querySelector('#agents .agents-page')
+  if (page) setHidden(page, Boolean(focusSession))
 }
 
 function renderDashFocus(aside, model, { forced = false } = {}) {
+  hideAgentsPage()
   if (!aside) return
   setHidden(aside, !focusSession)
   if (!focusSession) {
@@ -4166,8 +4329,13 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
   }
   if (!forced) followHeldAsk(aside)
   setAttr(aside, 'data-session', focusSession)
-  const card = agentsHome.cardFor(focusSession)
+  // S4: every card, whatever the lens, so the page never says it is outside the filters
+  const card = cardForKey(globalCards, focusSession)
   setAttr(aside, 'data-card', card?.id ?? '')
+  // S5: back names where Esc goes
+  const backTo = PAGE_META[sessionFrom?.tab ?? 'agents']?.title ?? 'Agents'
+  setText(aside.querySelector('.sp-back-text'), backTo)
+  setAttr(aside.querySelector('.sp-back'), 'aria-label', `Back to ${backTo}`)
   // the launch's parts: action bar, worktree, transcript and Resume and send (none off, §9)
   launchUi?.paintPanel(aside, launchesOn() ? card?.launch?.id ?? null : null, Date.now())
   const resuming = !aside.querySelector('.sp-resume').hidden
@@ -4180,29 +4348,55 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
   // #411: a listed session can be messaged whether or not it is working now
   paintFocusComposer(aside, resuming || sub ? null : card?.session ?? (activityRow(focusSession) ? focusSession : null))
   setHidden(aside.querySelector('.dash-focus-gone'), Boolean(card))
-  for (const el of aside.querySelectorAll('.dash-focus-meta, .dash-focus-doing, .sp-state')) setHidden(el, !card)
+  for (const el of aside.querySelectorAll('.sp-facts-part, .sp-state, .sp-where')) setHidden(el, !card)
   focusTargets.clear()
+  const title = aside.querySelector('#dashFocusTitle')
   if (!card) {
     setHidden(aside.querySelector('.dash-focus-detail'), true)
-    setText(aside.querySelector('#dashFocusTitle'), 'Session')
+    setText(title, 'Session')
+    setAttr(title, 'title', 'Session')
     setHidden(aside.querySelector('.sp-hint'), true)
-    for (const el of aside.querySelectorAll('.dash-focus-part > div:not(.dash-focus-asks)')) setFocusPart(aside, el, '')
+    for (const el of aside.querySelectorAll('.dash-focus-part > div:not(.dash-focus-asks), .dash-focus-place, .dash-focus-desk')) setFocusPart(aside, el, '')
+    paintSessionLane(aside, null)
     paintPanelAsks(aside, null, { forced })
+    paintMore(aside)
     return
   }
   const state = aside.querySelector('.sp-state')
   setAttr(state, 'class', `sp-state tone-${card.state}`)
   setText(state, card.label)
-  setText(aside.querySelector('#dashFocusTitle'), [card.project, card.branch].filter(Boolean).join(' · '))
+  // S6: the heading is the task, on one line; project and branch go beside the disc
+  setText(title, card.line)
+  setAttr(title, 'title', card.line)
+  setText(aside.querySelector('.sp-where-text'), [card.project, card.branch].filter(Boolean).join(' · '))
+  const disc = aside.querySelector('.sp-where .project-disc')
+  const { slot, letter } = pcolor(card.project)
+  setAttr(disc, 'data-slot', String(slot))
+  setText(disc, letter)
   const build = card.row ? sessionBuild(card.row, liveVersion) : null
-  setText(aside.querySelector('.dash-focus-meta'), [`${card.host} · ${card.origin}`, placeLine(card.row),
-    card.launch && launchesOn() ? launchUi.panelSummary(card.launch) : card.recency, build?.label ?? ''].filter(Boolean).join(' · '))
+  // S8: the facts as rows of the same values, rebuilt only when one changes
+  const facts = aside.querySelector('.sp-facts')
+  const rows = [['Agent', `${card.host} · ${card.origin}`], ['Where it runs', placeLine(card.row)],
+    ['Last seen', card.launch && launchesOn() ? launchUi.panelSummary(card.launch) : card.recency], ['Build', build?.label ?? '']]
+    .filter(([, value]) => value)
+  const factsKey = JSON.stringify(rows)
+  if (facts.dataset.key !== factsKey) {
+    facts.dataset.key = factsKey
+    facts.replaceChildren(...rows.map(([term, value]) => {
+      const row = document.createElement('div')
+      row.className = 'sp-fact'
+      const dt = document.createElement('dt')
+      dt.textContent = term
+      const dd = document.createElement('dd')
+      dd.textContent = value
+      row.append(dt, dd)
+      return row
+    }))
+  }
   paintPlace(aside, card.row)
   const hint = aside.querySelector('.sp-hint')
   setText(hint, build?.older || build?.newer ? build.hint : '')
   setHidden(hint, !(build?.older || build?.newer))
-  const doing = card.line
-  setText(aside.querySelector('.dash-focus-doing'), doing)
   const detail = typeof card.row?.detail === 'string' ? card.row.detail : ''
   setText(aside.querySelector('.dash-focus-detail'), detail)
   setHidden(aside.querySelector('.dash-focus-detail'), !detail)
@@ -4219,13 +4413,13 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
     ? `<ul class="sp-children">${card.children.map((child) => `<li><strong>${esc(child.name)}</strong>${child.doing ? ` <span>${esc(child.doing)}</span>` : ''}` +
       `${child.state ? ` <small class="sp-child-state">${esc(child.state)}</small>` : ''}</li>`).join('')}</ul>`
     : '')
-  // #307's context, read from the card's session and plan
+  // #307's context, read from the card's session and plan, unfiltered: a page has no lens (S4)
   const focus = sessionFocus({ session: card.session ?? card.sessions[0] ?? '', plan: card.plan }, {
-    items: allItems(visibleData.g), boards: visibleData.boards, outcomes: model.outcomeEntries,
+    items: allItems(lastData.g), boards: lastData.boards, outcomes: globalOutcomes,
   })
   const plan = card.plan
   setFocusPart(aside, aside.querySelector('.dash-focus-planbox'), plan
-    ? `<div class="dash-focus-plan"><span class="dash-focus-plan-title">${esc(plan.title)}</span> <span class="dash-focus-plan-count">${plan.done}/${plan.countable} done</span></div>` +
+    ? `<div class="dash-focus-plan"><span class="dash-focus-plan-title">${esc(plan.title)}</span> <b class="sp-plan-n">${plan.done}</b><span class="sp-plan-u">of ${plan.countable} done</span></div>` +
       focusButton(`plan:${plan.id}`, 'Open plan', () => focusItem(plan.id), { className: 'dash-focus-plan-open' })
     : card.launch ? '' : '<p class="dash-focus-none">No plan linked to this session.</p>')
   setFocusPart(aside, aside.querySelector('.dash-focus-outcomes'), focus.outcomes.map((entry) => {
@@ -4267,6 +4461,15 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
     fileOn: (link) => (studioLink(link) && !(hubFiles.available() && allView.live(macs.get(link.key))) ? allView.label(macs.get(link.key)) ?? 'the other Mac' : null),
     labelOf: (mac) => allView.label(mac),
   }))
+  paintSessionLane(aside, card)
+  paintMore(aside)
+}
+
+// S8: "…" shows only while it holds something: the launch's actions or Open desk
+function paintMore(aside) {
+  const offered = !aside.querySelector('.sp-actions').hidden || !aside.querySelector('.sp-desk').hidden
+  setHidden(aside.querySelector('.sp-more'), !offered)
+  if (!offered) setMore(false)
 }
 
 // #617: where the session runs. "Open in claude.ai" is an ordinary link, built by the one safe
@@ -4286,13 +4489,13 @@ function paintPlace(aside, row) {
       { className: 'dash-focus-place-desk', attrs: ` title="${esc('Open this session’s tmux desk in your terminal')}" data-desk-session="${esc(desk)}"` }),
     '<span class="dash-focus-place-desk-note desk-open-note" role="status" hidden></span>',
   ].join('') : ''
+  // S8: Open desk sits behind "…"; the link and Copy (or the command's text) stay in the head
+  setFocusPart(aside, aside.querySelector('.dash-focus-desk'), deskHtml)
   setFocusPart(aside, aside.querySelector('.dash-focus-place'), there ? [
     url ? textLinkHtml(url, 'Open in claude.ai', 'web') : '',
-    deskHtml,
     command ? `<span class="dash-focus-place-text"><code>${esc(command)}</code> (on ${esc(there)})</span>` : '',
   ].join('') : [
     url ? textLinkHtml(url, 'Open in claude.ai', 'web') : '',
-    deskHtml,
     command ? focusButton('place:copy', 'Copy attach command', () => copyAttachCommand(aside, command), { className: 'dash-focus-place-copy' }) : '',
   ].join(''))
 }
@@ -4320,77 +4523,10 @@ function paintFocusComposer(aside, session) {
 }
 
 function paintSessionFocus() {
+  hideAgentsPage()
   if (!lastDashModel) return
   renderDashFocus(focusPanelEl, lastDashModel)
-  const open = agentsHome.cardFor(focusSession)?.id ?? null
-  for (const el of document.querySelectorAll('#dashboard [data-session-card]')) el.classList.toggle('sel', el.dataset.sessionCard === open)
-  placeFocusPanel()
 }
-
-// #454 A.3: under 1280px the panel opens after its card's row, spanning the
-// cards' grid (one card a row below 900px, so inline under it), or after its
-// Quiet row (dashboard lanes design §3.6); on a desktop, and with no card
-// drawn, it sits in the split after the lanes, and at 1280px and wider an open
-// one turns the split on, so it takes the column beside the lanes (syncSplit).
-// An open panel never moves while it holds focus: moving a focused node drops
-// the focus (the next paint after it leaves places it), unless the panel has
-// been cut off (#463 review: a removed group took it along, or a fold hid it),
-// when it goes home whatever held it.
-const narrowPanel = window.matchMedia('(max-width: 1279px)')
-const outOfSight = (el) => !el.isConnected || Boolean(el.parentElement?.closest('[hidden], details:not([open])'))
-function placeFocusPanel(aside = focusPanelEl) {
-  movePanel(aside)
-  syncSplit(aside)
-}
-narrowPanel.addEventListener?.('change', () => placeFocusPanel())
-
-// §3.6: the split is on only while the panel is shown, the window is 1280px or
-// wider and the panel is the split's own (held inline by focus, it is not). The
-// class flips here alone, and only a flip reads layout, so a poll or a switch
-// between sessions reads none and moves nothing. A flip reflows the lanes to
-// their new width, so the card the split is for is kept where it was on screen.
-let splitCard = null // data-session-card of the card the open split is for: close's anchor
-function syncSplit(aside) {
-  if (!splitEl || !aside) return
-  const open = !aside.hidden && !narrowPanel.matches && aside.parentElement === splitEl
-  const shown = open ? agentsHome.cardFor(focusSession)?.id ?? null : null
-  if (splitEl.classList.contains('open') === open) {
-    if (open) splitCard = shown ?? splitCard
-    return
-  }
-  const id = shown ?? splitCard
-  const anchor = activeTab === 'dashboard' && id
-    ? [...splitEl.querySelectorAll('.agents-home [data-session-card]')].find((el) => el.dataset.sessionCard === id && !outOfSight(el))
-    : null
-  keepOnScreen(anchor, () => splitEl.classList.toggle('open', open))
-  splitCard = shown
-}
-
-// Run a change that reflows the page, then scroll by however far it moved el
-// on screen, as restoreQueueView keeps the open Inbox row.
-function keepOnScreen(el, change) {
-  const before = el?.getBoundingClientRect().top
-  change()
-  if (before === undefined) return
-  const delta = el.getBoundingClientRect().top - before
-  if (Number.isFinite(delta) && Math.abs(delta) > 0.5) window.scrollBy(0, delta)
-}
-
-function movePanel(aside) {
-  const home = document.querySelector('#dashboard .dash-split > .agents-home')
-  if (!aside || !home) return
-  const id = focusSession && narrowPanel.matches ? agentsHome.cardFor(focusSession)?.id ?? null : null
-  const card = id ? [...home.querySelectorAll('[data-session-card]')].find((el) => el.dataset.sessionCard === id && !outOfSight(el)) : null
-  const row = card ? [...card.parentElement.children].filter((el) => el.dataset.sessionCard && el.offsetTop === card.offsetTop) : []
-  const anchor = row.at(-1) ?? home
-  if (aside.previousElementSibling === anchor) return
-  if (!outOfSight(aside) && !aside.hidden && aside.contains(document.activeElement)) return
-  // a forced re-home keeps the focus (and caret) it held
-  moveKeepingFocus(aside, () => anchor.after(aside))
-}
-
-// An element the human can see: no ancestor is hidden.
-const isShown = (el) => Boolean(el) && !el.closest('[hidden]')
 
 // Where an explicit open lands (#454): the part the human asked for.
 function focusPanelPart(part, ask = null) {
@@ -4423,89 +4559,81 @@ function focusPanelPart(part, ask = null) {
   }
 }
 
+// S2: the control a page was opened from, as the value of one of its data attributes, never a selector
+const OPENER_KEYS = [['dashboardFocusKey', 'data-dashboard-focus-key'], ['sessionCard', 'data-session-card'],
+  ['stripSession', 'data-strip-session'], ['cardId', 'data-card-id']]
+function openerKey(el) {
+  const owner = el?.closest?.(OPENER_KEYS.map(([, attr]) => `[${attr}]`).join(', '))
+  if (!owner) return null
+  const name = OPENER_KEYS.map(([key]) => key).find((key) => owner.dataset[key] !== undefined)
+  return name ? { name, value: owner.dataset[name] } : null
+}
+
+// the drawn, shown element carrying that value, matched by comparing values
+function findOpener(key) {
+  if (!key) return null
+  const attr = OPENER_KEYS.find(([name]) => name === key.name)?.[1]
+  if (!attr) return null
+  return [...document.querySelectorAll(`[${attr}]`)]
+    .find((el) => el.dataset[key.name] === key.value && el.isConnected && !el.closest('[hidden]')) ?? null
+}
+
 function openSessionFocus(session, part = null, ask = null) {
-  closeFrontAsk()
+  // S2: the page goes back to where the first open came from. Over Settings, that is the tab beneath
+  // (activeTab, which Settings never changes) at its own scroll, which showPanel kept in settingsCovered
+  const from = focusSession ? sessionFrom : {
+    tab: activeTab,
+    scrollY: settingsOpen() ? settingsCovered?.y ?? 0 : window.scrollY,
+    focusKey: openerKey(activeFocusElement()),
+  }
+  if (settingsOpen()) closeSettings({ restoreFocus: false })
   focusSession = session
+  sessionFrom = from
+  setMore(false)
   // #197: the build hint follows an install made since
   refreshLiveVersion()
-  // a launch outside the project and agent lens is scoped to its project, as jumpToSession does
-  const scoped = session.startsWith('launch:') && scopeToLaunch(session.slice('launch:'.length))
-  if (activeTab !== 'dashboard' || scoped) {
-    selectTab('dashboard', { paint: false, open: false })
-    forceRender()
+  if (activeTab !== 'agents') selectTab('agents', { paint: false, open: false, keepSession: true })
+  forceRender()
+  // K3: the page opens on its first ask, else on its heading. A card's Open and Enter pass 'head'
+  // (agents-home.js), which is the main way in, so 'head' lands on the first ask too
+  const card = cardForKey(globalCards, session)
+  const first = part && part !== 'head' ? null : card?.asks[0] ?? null
+  if (first) {
+    part = first.kind === 'item' && isLaunchAskItem(first.item) ? 'approval' : 'asks'
+    ask = first.kind === 'row' ? first.row?.id ?? null : first.item?.id ?? null
   }
-  paintSessionFocus()
-  if (part) focusPanelPart(part, ask)
-  else if (document.hasFocus()) document.getElementById('dashFocusTitle')?.focus({ preventScroll: true })
+  if (window.scrollY !== 0) window.scrollTo(0, 0)
+  // a part the person asked for takes focus as before; the first ask's landing, like the heading, only in a
+  // window that has focus (a background window's focus is never pulled)
+  if (part && (!first || document.hasFocus())) focusPanelPart(part, ask)
+  else if (!part && document.hasFocus()) document.getElementById('dashFocusTitle')?.focus({ preventScroll: true })
 }
 
+// S2: back to where the page was opened: its tab, its scroll, and the opener if it is drawn, else that
+// page's heading. No origin means Agents.
 function closeSessionFocus() {
-  const session = focusSession
-  const card = agentsHome.cardFor(session)?.id
-  // the heading of the lane its card is in, read before the panel lets go of it
-  const title = agentsHome.laneTitle(session)
-  const aside = focusPanelEl
-  const owned = Boolean(aside?.contains(activeFocusElement()))
+  const from = sessionFrom ?? { tab: 'agents', scrollY: 0, focusKey: null }
   focusSession = null
-  paintSessionFocus()
-  // "Message · draft" on the card the panel leaves
-  agentsHome.repaint({ selected: null, forced: false, nowMs: Date.now() })
-  // UX pass, slice 2: with the panel gone, the first waiting ask is in front again
-  bringAskToFront({ fromPanel: true })
-  if (!owned || !document.hasFocus()) return
-  const own = [...document.querySelectorAll('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === card)
-  ;[own?.querySelector('[data-ah-action]'), title]
-    .find(isShown)?.focus({ preventScroll: true })
+  sessionFrom = null
+  setMore(false)
+  selectTab(from.tab)
+  window.scrollTo(0, from.scrollY)
+  if (!document.hasFocus()) return
+  const opener = findOpener(from.focusKey)
+  if (opener) { opener.focus({ preventScroll: true }); return }
+  // the page's heading, never its panel: a panel holding focus keeps Home's list keys from it (lanesHoldFocus)
+  const heading = document.getElementById(from.tab === 'agents' ? 'agentsTitle' : 'pageTitle')
+  if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1
+  heading?.focus({ preventScroll: true })
 }
 
-// A trusted click outside the panel that is not on a card or a Quiet row (each
-// toggles it itself) closes it, moving no focus. A click, never a pointerdown: it fires
-// once the press has completed on one element, so nothing moves under the
-// pointer mid-press. At 1280px and wider the panel is the split's sticky
-// column (§3.6), so an outside click closes it, and syncSplit keeps the card
-// it was for in place while the lanes widen back. Inline (static: the compact
-// layout, or held inline by focus) it is part of the page, with its own close
-// and Esc, so an outside click never closes it there: the cards below it would
-// jump up under the press.
-// A row opened on a wide window closes the session panel as closeSessionFocus
-// does, moving no focus into the lanes (one thing in front).
-function closeSessionPanelQuietly() {
-  focusSession = null
-  paintSessionFocus()
-  agentsHome.repaint({ selected: null, forced: false, nowMs: Date.now() })
-}
-
-function closeSessionFocusOnClick(event) {
-  if (!focusSession || !trustedInput(event) || !(event.target instanceof Element)) return
-  if (event.target.closest('#dashboard .dash-focus, #dashboard [data-session-card]')) return
-  const aside = focusPanelEl
-  if (!aside || getComputedStyle(aside).position === 'static') return
-  focusSession = null
-  paintSessionFocus()
-}
-document.addEventListener('click', closeSessionFocusOnClick, true)
-
-function toggleSessionFocus(session) {
-  if (focusSession === session) closeSessionFocus()
-  else openSessionFocus(session)
-}
-
-// "Jump to session…" (#307): the Dashboard, scoped to the session's project as
-// a deep link scopes to its item's, with that session's panel open.
+// "Jump to session…" (#307): that session's page, the lens kept (S4).
 function jumpToSession(session) {
   const row = (lastData?.activity ?? []).find((candidate) => candidate.session === session)
   if (!row) return false
-  projectFilter = row.project
-  agentFilter = null
-  closeFrontAsk()
-  focusSession = session
+  // the chats' jump does not close the launcher first
   closeLauncher({ restoreFocus: false })
-  selectTab('dashboard', { paint: false, open: false })
-  forceRender()
-  // An explicit entry point (#184). Defensive: ⌘K lists results only once the
-  // older history is read, so it finds nothing omitted on the path that exists.
-  requestHistoryPaint()
-  if (document.hasFocus()) document.getElementById('dashFocusTitle')?.focus({ preventScroll: true })
+  openSessionFocus(session)
   return true
 }
 
@@ -4557,32 +4685,11 @@ function dashRibbonEl() {
   const panel = document.createElement('section')
   panel.className = 'dashboard-card dashboard-activity'
   panel.innerHTML = `
-    <div class="dashboard-card-head"><h2 class="dash-ribbon-title"></h2></div>
-    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-sum"></span><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome"></span> landed</span></div>
-    <div class="dash-ribbon-tools"></div>
+    <div class="dashboard-card-head"><h2 class="dash-ribbon-title"></h2><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome"></span> landed</span></div>
     <div class="dash-ribbon"></div>
     <div class="dash-ribbon-axis"><span class="dash-ribbon-from" aria-hidden="true"></span><span class="dash-ribbon-note"></span><span aria-hidden="true">now</span></div>
     <div class="dash-ribbon-more" hidden></div>
     <div class="dash-ribbon-tip" role="tooltip" hidden></div>`
-  const range = document.createElement('select')
-  range.className = 'dashboard-range'
-  range.dataset.dashboardFocusKey = 'activity-range'
-  range.setAttribute('aria-label', 'Home activity range')
-  for (const [value, [label]] of RIBBON_RANGES) {
-    const option = document.createElement('option')
-    option.textContent = label === 'Today' ? '24 hours' : label.replace('Last ', '')
-    option.value = String(value)
-    range.appendChild(option)
-  }
-  range.value = String(dashboardRangeMs)
-  range.addEventListener('change', () => {
-    dashboardRangeMs = Number(range.value)
-    forceRender()
-    // The human's own change is the only path that reads what a longer range
-    // needs (#392); the poll keeps it while historyWanted/archivedWanted say so.
-    requestHistoryPaint()
-  })
-  panel.querySelector('.dashboard-card-head').appendChild(range)
   wireBlockTip(panel)
   return panel
 }
@@ -4665,42 +4772,8 @@ function wireBlockTip(panel) {
   })
 }
 
-// The tools line is rebuilt only when its words change, so the Settings button keeps its node and focus.
-function renderDashTools(host, lines, off) {
-  const says = JSON.stringify([lines, off])
-  if (host.dataset.says === says) return
-  host.dataset.says = says
-  // an entry's `joiner` sits between its name and the rest ("studio: update to add its figures"); a space when it has none
-  host.replaceChildren(...lines.map(({ name, rest, joiner = ' ' }) => {
-    const el = document.createElement('span')
-    el.className = 'dash-ribbon-tool'
-    const label = document.createElement('span')
-    label.className = 'dash-ribbon-tool-name'
-    label.textContent = name
-    el.append(label, `${joiner}${rest}`)
-    return el
-  }))
-  if (!off) return
-  const el = document.createElement('span')
-  el.className = 'dash-ribbon-tool dash-ribbon-tokens-off'
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.className = 'dash-ribbon-settings chats-usage-settings'
-  button.textContent = 'Turn on in Settings'
-  button.addEventListener('click', () => {
-    openSettingsGroup('general')
-    const toggle = document.querySelector('#setup .count-tokens-toggle')
-    // the row, not the switch, so the label shows whole under the sticky top bar (style.css gives the row its margins);
-    // focusVisible makes the ring show after a click in the browsers that know it
-    toggle?.focus({ preventScroll: true, focusVisible: true })
-    toggle?.closest('.count-tokens-settings')?.scrollIntoView?.({ block: 'nearest' })
-  })
-  el.append('Tokens off · ', button)
-  host.append(el)
-}
-
 function paintDashUsage() {
-  if (lastDashModel) renderDashRibbon(document.querySelector('#dashboard .dashboard-activity'), lastDashModel)
+  if (lastDashModel) renderDashRibbon(document.querySelector('#agents .dashboard-activity'), lastDashModel)
 }
 
 function renderDashRibbon(panel, model) {
@@ -4741,44 +4814,49 @@ function renderDashRibbon(panel, model) {
   }
   if (failed) setAttr(notice, 'title', history.message ?? '')
   panel.classList.toggle('is-empty', Boolean(kind))
-  for (const part of ['.dashboard-activity-total', '.dash-ribbon', '.dash-ribbon-axis']) setHidden(panel.querySelector(part), Boolean(kind))
-  const totalEl = panel.querySelector('.dashboard-activity-total strong')
-  const totalText = formatDuration(ribbon.totalMs)
-  if (totalEl.textContent !== totalText) totalEl.innerHTML = figureHtml(totalText)
-  if (!kind) dashUsage.poke()
+  // A5: the empty and error states hide the legend, the only key to the ribbon's marks
+  for (const part of ['.dash-ribbon-legend', '.dash-ribbon', '.dash-ribbon-axis']) setHidden(panel.querySelector(part), Boolean(kind))
+  // the Tokens tile shows in the empty and error states too, so its read never waits on the ribbon's lanes
+  dashUsage.poke()
   const times = agentTime(spans, endMs - dashboardRangeMs, endMs)
   const { timeline, failed: readFailed } = dashUsage.view(RANGE_KEYS.get(dashboardRangeMs))
   const mode = tokenMode({ owner: ownerPage(), on: countTokensOn(localStorage), timeline, failed: readFailed })
   dashTokens = { mode, timeline, byProject: times.byProject }
-  // the total and the tools line count every chat in the range, with agent time or without, under the card's lens: a
+  // the Tokens tile and the by-tool legend count every chat in the range, with agent time or without, under the lens: a
   // project lens keeps its project, closed projects stay out, and an agent lens keeps the projects that agent has time in
   const closed = dashboardClosedSet()
   const include = (project) => !agentFilter && !closed.has(project) && (!projectFilter || project === projectFilter)
-  const { figure, uncounted } = totalFigure({ ...dashTokens, include })
-  // #787: in All the time covers both Macs. The tokens do when the reply added studio's: the sum names no Mac and its hover text
-  // splits it. Otherwise they are This Mac's alone, named so, and the tools line says why studio's are not in (a Mac not asked
-  // says nothing).
-  const sumEl = panel.querySelector('.dash-ribbon-sum')
+  const { figure } = totalFigure({ ...dashTokens, include })
+  // #787: in All the time covers both Macs. The tokens do when the reply added studio's: the Tokens tile names no Mac and its
+  // hover text splits it. Otherwise they are This Mac's alone, named so, and the by-tool legend says why studio's are not in
+  // (a Mac not asked says nothing).
   const macs = allView.on() ? timeline?.macs ?? [] : []
   const hubs = macs.filter((entry) => entry.mac !== 'this')
   const added = hubs.length > 0 && hubs.every((entry) => entry.added)
-  setText(sumEl, sumText(figure, { mac: allView.on() && !added ? 'This Mac' : null }))
-  // the split only where it can match the sum: a sum that shows tokens, and no agent lens (the sum then counts that agent's tool
-  // alone, while each Mac's tokens add every tool)
-  if (added && figure?.kind === 'tokens' && !agentFilter) setAttr(sumEl, 'title', splitTitle(macs, include, (mac) => allView.label(mac) ?? 'the other Mac'))
-  else if (sumEl.hasAttribute('title')) sumEl.removeAttribute('title')
-  const toolsHost = panel.querySelector('.dash-ribbon-tools')
-  // each tool's own figure on its line; the sum above adds them
-  const figures = toolFigures({ ...dashTokens, include })
-  const lines = toolsLine({ byTool: times.byTool, figure: figures.get('claude-code'), uncounted, mode, figures })
+  const extraLines = []
   if (mode !== 'off' && mode !== 'hidden') {
     for (const entry of hubs) {
       const line = studioToolLine(entry, allView.label(entry.mac) ?? 'the other Mac')
-      if (line) lines.push(line)
+      if (line) extraLines.push(line)
     }
   }
-  renderDashTools(toolsHost, lines, mode === 'off')
-  setHidden(toolsHost, Boolean(kind) || !toolsHost.childElementCount)
+  // Release 5 (F-D, F7): the tiles and the panel, at the page's range; today's total, sum and tools line are gone (A5)
+  agentsFigures ??= installAgentFigures({
+    stats: document.getElementById('agentsStats'),
+    usage: document.getElementById('agentsUsage'),
+    deps: { slotOf: (project) => pcolor(project).slot, openTokenSettings },
+  })
+  const scope = figureScope()
+  agentsFigures.paint({
+    range: RANGE_KEYS.get(dashboardRangeMs) ?? '24h', nowMs: endMs, spans: failed ? null : spans, error: failed,
+    rows: Array.isArray(lastData?.activity) ? lastData.activity : [], cards: agentsHome.cards(),
+    mode, timeline, include, place: scope.place, phrase: scope.phrase,
+    thisMacOnly: allView.on() && !added,
+    // the split only where it can match the figure: tokens shown, and no agent lens (the figure then counts that agent's
+    // tool alone, while each Mac's tokens add every tool)
+    split: added && figure?.kind === 'tokens' && !agentFilter ? splitTitle(macs, include, (mac) => allView.label(mac) ?? 'the other Mac') : null,
+    extraLines,
+  })
   setText(panel.querySelector('.dash-ribbon-from'), from)
   // Read aloud too: the axis labels are hidden from assistive tech, the note is not.
   // A read the range waits on that failed says so beside the note (#392).
@@ -5073,17 +5151,15 @@ function renderDashboard(model) {
 
   const grid = document.createElement('div')
   grid.className = 'dashboard-grid'
-  // #454, dashboard lanes design §3.3–3.4, §3.6: the Working and Quiet lanes and
-  // the session panel share one split, so the panel is never inside a card that
-  // could hide it: beside the lanes on a desktop, after its card's row or its
-  // Quiet row on a narrow screen (placeFocusPanel).
-  const split = document.createElement('div')
-  split.className = 'dash-split'
-  split.append(agentsHome.element(), dashFocusEl())
-  splitEl = split
-  grid.appendChild(split)
-  // §3.5: then Plans in progress, Just landed and Today, each a full-width lane, the ribbon
-  // last; DOM order is the page's order, so Tab follows it with no CSS order
+  // #454, dashboard lanes design §3.3 and §3.4: the Working and Quiet lanes live in Home's or Agents'
+  // .lanes-slot (release 5, A3; placeLanes). The session page is mounted once, after the Agents page (S1).
+  const lanesSlot = document.createElement('div')
+  lanesSlot.className = 'lanes-slot'
+  lanesSlot.dataset.tab = 'dashboard'
+  grid.appendChild(lanesSlot)
+  document.querySelector('#agents .agents-page').after(dashFocusEl())
+  // §3.5: then Plans in progress and Just landed, each a full-width lane; DOM order is the page's order, so Tab
+  // follows it with no CSS order. Today is on Agents (A4).
   grid.appendChild(plansLane.element())
 
   const outcomes = document.createElement('section')
@@ -5097,9 +5173,12 @@ function renderDashboard(model) {
   waiting.hidden = true
   outcomes.appendChild(waiting)
   grid.appendChild(outcomes)
-  grid.appendChild(dashRibbonEl())
+  // A4: Today is last on Agents, after its lanes
+  const agentsPage = document.querySelector('#agents .agents-page')
+  if (agentsPage && !agentsPage.querySelector('.dashboard-activity')) agentsPage.querySelector('.lanes-slot')?.after(dashRibbonEl())
 
   host.appendChild(grid)
+  placeLanes(activeTab === 'agents' ? 'agents' : 'dashboard')
   renderDashboardAmbient(model, { forced: true })
 }
 
@@ -5129,6 +5208,15 @@ function paintAmbient() {
   // AFTER renderRail: renderRail is what reconciles a stale projectFilter, and
   // withoutClosed reads projectFilter to decide whether this is a peek.
   visibleData = withoutClosed(lastData)
+  // T2: every session, whatever the lens: the session page and the strip read these (S4, T3). Every Mac's asks,
+  // as the lanes have them: a page shows an offline studio's asks greyed (A9); the strip counts by row (V2).
+  // Every closed project stays closed here, a peek into one included, so a peek never widens the strip
+  const everyAsk = buildRelay(allItems(lastData.g), lastData.boards, lastData.archived, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
+  globalCards = Array.isArray(lastData.activity) ? sessionCards({
+    activity: lastData.activity, launches: launchesOn() ? lastData.launches ?? [] : null, boards: lastData.boards,
+    attention: everyAsk.human, answered: everyAsk.agent, closed: lastData.closed ?? [], viewer: countReader(), nowMs: Date.now(),
+  }) : []
+  globalOutcomes = everyAsk.outcomes
   // Agents whose only items are closed history the page omitted stay selectable.
   const agents = collectAgents(projectScoped(visibleData),
     olderHistory(lastData.older, { project: projectFilter, hidden: dashboardClosedProjects() }).agents)
@@ -5137,7 +5225,7 @@ function paintAmbient() {
   const { g, boards, archived } = filtered
   const live = liveInLens()
   const dashboard = dashboardModel(filtered, lastData.older, live)
-  renderSessionsIndicator(lastData.activity) // the sidebar's Sessions line — GLOBAL, never scoped (§7 filter-blindness, generalized)
+  renderAgentStrip() // the strip: GLOBAL, never scoped (A8, T2); pink there is asking only (T11)
   // #411: a message the snapshot now holds was sent; one whose session left
   // goes to the unsent responses. Then the Dashboard, whose panel holds a composer.
   reconcileMessageDrafts()
@@ -5173,7 +5261,7 @@ function greyAsksInPlace() {
     if (compose && !note) compose.prepend(macStaleNote(grey))
   }
   // the session panel's asks too: a draft there holds its section as one in Needs you holds the list
-  for (const el of document.querySelectorAll('#dashboard .dash-focus [data-panel-ask]')) {
+  for (const el of document.querySelectorAll('#dashFocus [data-panel-ask]')) {
     const grey = macGrey({ id: el.dataset.panelAsk })
     if (el.classList.contains('mac-stale') !== (grey !== null)) el.classList.toggle('mac-stale', grey !== null)
     if (grey) greyControls(el, grey.reason)
@@ -5318,7 +5406,7 @@ function homeListInputs(shows) {
   return [
     ...listInputs(),
     JSON.stringify((lastData.activity ?? []).map((a) => `${a.session} ${a.stream ?? ''}`).sort()),
-    openRowId ? agentsHome.askKey(openRowId) : null,
+    openRowId ? askCardKey(openRowId) : null,
     revealDraftIds.size,
     shows,
   ]
@@ -6112,12 +6200,25 @@ async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {})
   // A row snooze moves the revision but leaves the ask's words alone, so a draft
   // on it stays in its editor and follows the row (#636, which replaced #272's
   // move to the unsent responses).
+  let leftPage = false
   if (res.ok) {
-    if (holdsDraft(ask.id)) keepDraftInView(entry)
+    if (holdsDraft(ask.id)) leftPage = keepDraftInView(entry)
     else if (openRowId === ask.id) setOpenRow(null, { resume: false })
     onSaved?.()
   }
   await reloadAndPaint()
+  if (leftPage) focusMovedDraft(ask.id)
+}
+
+// The press that set the ask aside was on a session page, now hidden: focus goes to the
+// draft in its Inbox card, brought into view, so a keyboard user is not left on the body.
+function focusMovedDraft(id) {
+  if (!document.hasFocus()) return
+  const editor = needsYouRowEl(id)?.querySelector('.reply-input:not(.reply-context-input)')
+  if (!editor) return
+  editor.focus({ preventScroll: true })
+  editor.setSelectionRange(editor.value.length, editor.value.length)
+  editor.scrollIntoView({ block: 'nearest' })
 }
 
 // #247 §2.3: with the Later section on, "I'll take a while" also defers the ask
@@ -6170,14 +6271,18 @@ function holdsDraft(id) {
 // A Review queue opened with `t` on another tab would return there when it
 // closes, so Home becomes the visible page and the queue returns to its
 // Review queue button instead; nothing is focused now.
+// Returns whether it left a session page, so the caller can focus the draft once Home is painted.
 function keepDraftInView(entry) {
   if (triageDeck && activeTab !== 'dashboard') {
     selectTab('dashboard', { paint: false })
     triageReturnFocus = { kind: 'triageButton' }
     showQueueTools()
   }
+  // release 5 (S1): an ask set aside from the session page goes to its Inbox card on Home, the page closed (S3)
+  const leftPage = Boolean(focusSession && activeTab === 'agents')
+  if (leftPage) selectTab('dashboard', { paint: false })
   const ask = entryEntity(entry)
-  if (openRowId === ask.id) return
+  if (openRowId === ask.id) return leftPage
   const owner = entry.kind === 'row' ? entry.board : entry.item
   if (projectFilter && projectFilter !== owner.project) projectFilter = owner.project
   if (agentFilter && agentFilter !== owner.agent) agentFilter = null
@@ -6187,6 +6292,7 @@ function keepDraftInView(entry) {
   }
   selectedId = ask.id
   setOpenRow(ask.id, { resume: false })
+  return leftPage
 }
 
 // Issue #217 — "I'll take a while". Only a Copilot or opencode session (#704) runs the answer
@@ -7630,9 +7736,15 @@ let activeTab = DEFAULT_TAB
 
 // single routing entry point: state + DOM together, so no caller can set one
 // without the other
-function selectTab(id, { paint = true, open = true } = {}) {
+function selectTab(id, { paint = true, open = true, keepSession = false } = {}) {
   // the Agent cards tab exists only while it shows (agentCardsShown): a key, link or stale caller does nothing
   if (!TAB_IDS.includes(id) || (id === 'cards' && !agentCardsShown())) return
+  // S3: any other choice closes the session page quietly, moving no focus; openSessionFocus keeps it
+  if (!keepSession && focusSession) {
+    focusSession = null
+    sessionFrom = null
+    setMore(false)
+  }
   const from = activeTab
   // Choosing a tab supersedes a deep link still waiting on older history or
   // archived plans, and leaving History releases the omitted target it was
@@ -7660,6 +7772,7 @@ function selectTab(id, { paint = true, open = true } = {}) {
   // entering Find reads the chats under their 60-second rule (step B)
   const findWasHidden = document.getElementById('find').hidden
   if (from === 'dashboard' && id !== 'dashboard') homeOffsetsLost = true
+  if (id === 'dashboard' || id === 'agents') placeLanes(id)
   showPanel(id)
   if (id === 'find' && findWasHidden) chatsView.opened()
   if (paint) {
@@ -7713,6 +7826,7 @@ function filterData({ g, boards, archived }) {
 const PAGE_META = {
   dashboard: { kicker: '', title: 'Home' },
   boards: { kicker: '', title: 'Plans' },
+  agents: { kicker: '', title: 'Agents' },
   // the bar shows this title as it shows every page's, and Find's own field sits below it in the page
   find: { kicker: '', title: 'Find' },
   // with an agent's page open, the kicker is the tab and the title the agent's name
@@ -7788,6 +7902,10 @@ const authoritativeRefreshWaiters = new Set()
 // lastData minus the closed projects — what the DEFAULT view may show. Set once
 // per render(), read by every panel renderer that must agree with the badge.
 let visibleData = null
+// T2: the frame's every session card, whatever the lens (the session page and the strip read them, S4), and the
+// outcomes beside them; [] before the first read
+let globalCards = []
+let globalOutcomes = []
 // ── responsive (spec §14) ────────────────────────────────────────────────────
 // Pure breakpoint check lives in layout.js; this is just the mode + the media
 // query that keeps it live. renderRail reads `layout` to turn project slugs into
@@ -8492,7 +8610,8 @@ async function showHubAgain() {
 function closeSettings({ restoreFocus = false, back = false } = {}) {
   if (!settingsOpen()) return false
   const toHub = back && settingsFromHub
-  selectTab(activeTab)
+  // Settings never changes activeTab, so closing it is no tab change: an open session page stays
+  selectTab(activeTab, { keepSession: true })
   if (restoreFocus) document.getElementById('gear').focus()
   if (toHub) void showHubAgain()
   return true
@@ -9179,40 +9298,199 @@ function undeliveredFold(focusAttr) {
   return fold
 }
 
-// ── the Sessions indicator (#454, design §3.5) ──────────────────────────────
-// The sidebar's one session signal on every tab, where the Live strip was: a
-// dot with the freshest working session's tone, "2 working · 5 connected" and
-// "1 on an older build". Global (never lens- or closed-filtered), presence only:
-// no attention tone, badge or "needs you" number. A click opens the Dashboard
-// with its Working lane's heading focused. Ambient: it never steals focus.
-function renderSessionsIndicator(activity) {
+// ── the strip (#454, release 5) ─────────────────────────────────────────────
+// T1 to T10: the strip. It reads globalCards, so no lens narrows it (A8, T2); an offline Mac's sessions are not
+// counted (V2); pink is the asking mark alone (T11). Its count and "+N working" open Agents, an item its page.
+// Ambient: it never steals focus, and it is measured on an item change or a resize, never on a timer (T6).
+let stripOrder = []
+const stripShown = new Map()
+let stripRoom = ''
+
+function stripItemEl(key) {
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = 'ag'
+  el.dataset.stripSession = key
+  el.innerHTML = '<span class="project-disc ag-dot" aria-hidden="true"></span><span class="ag-doing"></span><span class="ag-meta"></span><span class="ask-mark" hidden>asking you</span>'
+  return el
+}
+
+// the width a task takes in the strip's own font, read from the hidden .strip-measure span
+function stripMeasure(text) {
+  const probe = document.querySelector('#agentSlot .strip-measure')
+  if (!probe) return 0
+  probe.textContent = text
+  return probe.getBoundingClientRect().width
+}
+
+function paintStripItem(el, item) {
+  const mac = allView.on() && item.mac !== 'this' ? allView.label(item.mac) ?? '' : ''
+  const age = item.lastCallAt ? shortAge(Date.now() - Date.parse(item.lastCallAt)) : ''
+  setAttr(el, 'data-asking', String(item.asking))
+  setAttr(el, 'data-working', String(item.working))
+  setAttr(el, 'data-key-hint-owner', `strip:${item.key}`)
+  setAttr(el, 'data-key-hint-version', item.doing)
+  setAttr(el.querySelector('.ag-dot'), 'data-slot', String(pcolor(item.project).slot))
+  const doing = el.querySelector('.ag-doing')
+  // T4: cut once per task, so an unchanged frame measures and writes nothing
+  if (doing.getAttribute('title') !== item.doing) {
+    setText(doing, fitLabel(item.doing, 220, stripMeasure))
+    setAttr(doing, 'title', item.doing)
+  }
+  setText(el.querySelector('.ag-meta'), [item.project, mac, age].filter(Boolean).join(' · '))
+  setHidden(el.querySelector('.ask-mark'), !item.asking)
+  setAttr(el, 'aria-label', `${[item.doing, item.project, mac, age].filter(Boolean).join(', ')}${item.asking ? ', asking you' : ''}`)
+}
+
+function renderAgentStrip() {
+  const slot = document.getElementById('agentSlot')
   const el = document.getElementById('sessionsIndicator')
-  if (!el) return
-  const s = sessionsSummary(Array.isArray(activity) ? allView.countable(activity) : activity, Date.now(), (row) => sessionBuild(row, liveVersion))
+  const list = slot?.querySelector('.strip-items')
+  if (!slot || !el || !list) return
+  const read = Array.isArray(lastData.activity)
+  // C87: a closed project's sessions are out of the strip, its tone and older count too, a peek included,
+  // by the same closed list globalCards reads
+  const shut = new Set(lastData.closed ?? [])
+  const rows = read ? allView.countable(lastData.activity).filter((row) => !isClosedFor(shut, row)) : lastData.activity
+  const s = sessionsSummary(rows, Date.now(), (row) => sessionBuild(row, liveVersion))
   setAttr(el, 'data-tone', s.tone)
-  setText(el.querySelector('.si-v'), s.label)
-  setText(el.querySelector('.si-s'), s.sub)
-  const older = el.querySelector('.si-older')
+  const quiet = slot.querySelector('.strip-quiet')
+  const older = slot.querySelector('.si-older')
+  const offline = slot.querySelector('.strip-offline')
   setText(older, s.older ? `${s.older} on an older build` : '')
-  setHidden(older, !s.older)
-  const title = ['Sessions', s.label, s.sub, older.textContent].filter(Boolean).join(' · ')
-  setAttr(el, 'title', title)
-  setAttr(el, 'aria-label', `${title}. Show the sessions on Home`)
+  setHidden(older, !read || !s.older)
+  let items = []
+  if (!read) {
+    // T7: "Checking sessions…" before the first read
+    setText(el.querySelector('.si-k'), '')
+    setText(el.querySelector('.si-v'), 'Checking sessions…')
+    setAttr(el, 'aria-label', 'Checking sessions…, show Agents')
+    setHidden(quiet, true)
+    setHidden(offline, true)
+  } else {
+    const countable = new Set(allView.countable(lastData.activity))
+    const model = stripModel(globalCards.filter((card) => !card.row || countable.has(card.row)))
+    setText(el.querySelector('.si-k'), String(model.working))
+    setText(el.querySelector('.si-v'), 'working')
+    setAttr(el, 'aria-label', `${model.working} working, show Agents`)
+    setText(quiet, `${model.quiet} quiet`)
+    setHidden(quiet, false)
+    const away = allView.on() ? (allView.status()?.macs ?? [])
+      .filter((mac) => mac.id !== 'this' && !allView.live(mac.id))
+      .map((mac) => `${allView.label(mac.id) ?? 'the other Mac'} offline`).join(' · ') : ''
+    setText(offline, away)
+    setHidden(offline, !away)
+    // T5: the held order; a stopped item stays while the pointer or focus is on the strip
+    const held = slot.matches(':hover') || slot.contains(document.activeElement)
+    const byKey = new Map(model.items.map((item) => [item.key, item]))
+    const gone = held ? [...stripShown.keys()].filter((key) => !byKey.has(key)) : []
+    stripOrder = pinLaneOrder(stripOrder, [...model.items, ...gone.map((key) => ({ key }))].map((item) => ({ session: item.key })))
+    items = stripOrder.map((key) => byKey.get(key) ?? stripShown.get(key))
+  }
+  stripShown.clear()
+  for (const item of items) stripShown.set(item.key, item)
+  // reconcile the items in place: an unchanged frame keeps every element and writes nothing
+  const before = [...list.children]
+  const kept = new Map(before.map((child) => [child.dataset.stripSession, child]))
+  // what the fit reads: an item's words and whether it asks
+  const look = (node) => `${node.dataset.asking}\n${node.textContent}`
+  const was = before.map(look)
+  const els = items.map((item) => {
+    const node = kept.get(item.key) ?? stripItemEl(item.key)
+    paintStripItem(node, item)
+    return node
+  })
+  const changed = els.length !== before.length || els.some((node, i) => node !== before[i] || look(node) !== was[i])
+  // T6: the count and the rest of the line take room from the items too, so a change there fits again
+  const room = [el, ...slot.querySelectorAll('.strip-rest > *')].map((node) => node.hidden ? '' : node.textContent).join('\n')
+  const roomChanged = room !== stripRoom
+  stripRoom = room
+  if (!changed && !roomChanged) return
+  if (changed) moveKeepingFocus(list, () => {
+    for (const child of before) if (!els.includes(child)) child.remove()
+    els.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null) })
+  })
+  fitStrip()
+}
+
+// T6: items that do not fit give way, those without an ask last first, then the asking ones, last first,
+// counted by "+N working". Run on an item change, a change in the room the rest of the slot takes, the
+// slot's ResizeObserver and the web font's load, never from a timer.
+function fitStrip() {
+  const slot = document.getElementById('agentSlot')
+  const list = slot?.querySelector('.strip-items')
+  const more = slot?.querySelector('.strip-more')
+  if (!list || !more) return
+  const items = [...list.children]
+  for (const node of items) setHidden(node, false)
+  setHidden(more, true)
+  const gap = parseFloat(getComputedStyle(list).columnGap) || 0
+  const order = [...items.filter((node) => node.dataset.asking !== 'true').reverse(), ...items.filter((node) => node.dataset.asking === 'true').reverse()]
+  const used = () => {
+    const shown = items.filter((node) => !node.hidden)
+    return shown.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0) + gap * Math.max(0, shown.length - 1)
+  }
+  let hidden = 0
+  while (hidden < order.length && used() > list.getBoundingClientRect().width) {
+    setHidden(order[hidden], true)
+    hidden += 1
+    // "+N working" takes room from the list, so the next pass measures the list again
+    setText(more, `+${hidden} working`)
+    setHidden(more, false)
+  }
 }
 
 
-// The indicator and G L: Home, its Working lane's heading focused.
+// K1: G L and the strip's count: Agents, its heading focused
 // Each re-reads the build state (#197), as opening the Live drawer did; the next tick paints it.
-function showAgentsHome() {
+function showAgents() {
   refreshLiveVersion()
-  if (activeTab !== 'dashboard') selectTab('dashboard')
-  const title = document.getElementById('workingLaneTitle')
-  title?.scrollIntoView?.({ block: 'nearest' })
-  title?.focus({ preventScroll: true })
+  selectTab('agents')
+  if (window.scrollY !== 0) window.scrollTo(0, 0)
+  document.getElementById('agentsTitle')?.focus({ preventScroll: true })
+}
+
+// A6: the Period radios write the range as the select did, and take the arrows, Home and End
+function initAgentsRange() {
+  const group = document.getElementById('agentsRange')
+  if (!group) return
+  const choose = (button) => {
+    const ms = RANGE_MS[button?.dataset.range]
+    if (!ms || ms === dashboardRangeMs) return
+    dashboardRangeMs = ms
+    forceRender()
+    requestHistoryPaint()
+  }
+  group.addEventListener('click', (event) => choose(event.target.closest?.('[role="radio"]')))
+  group.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const radios = [...group.querySelectorAll('[role="radio"]')]
+    const next = radios[rovingIndex(radios.indexOf(document.activeElement), event.key, radios.length)]
+    choose(next)
+    next?.focus()
+  })
 }
 
 function initSessionsIndicator() {
-  document.getElementById('sessionsIndicator')?.addEventListener('click', showAgentsHome)
+  document.getElementById('sessionsIndicator')?.addEventListener('click', showAgents)
+  const slot = document.getElementById('agentSlot')
+  slot?.querySelector('.strip-more')?.addEventListener('click', showAgents)
+  slot?.querySelector('.strip-items')?.addEventListener('click', (event) => {
+    const item = event.target.closest?.('.ag')
+    if (!item?.dataset.stripSession) return
+    // the pressed item is the opener back returns to (S2), as Chrome focuses a pressed button
+    if (document.activeElement !== item) item.focus({ preventScroll: true })
+    openSessionFocus(item.dataset.stripSession)
+  })
+  // T5: a held item goes once the pointer and focus have left the strip
+  slot?.addEventListener('pointerleave', () => renderAgentStrip())
+  slot?.addEventListener('focusout', (event) => { if (!slot.contains(event.relatedTarget)) renderAgentStrip() })
+  if (slot && typeof ResizeObserver === 'function') new ResizeObserver(() => fitStrip()).observe(slot)
+  // a web font that loads after the first fit changes every width once
+  document.fonts?.ready?.then(() => fitStrip())
+  initAgentsRange()
   // #197: read outside the poll; the next paint shows the build hints. A failed
   // or older viewer leaves the build state unknown, which hides every hint.
   // Booting is never an open (Agent cards step 1, D5): only entering the Agent cards is.
@@ -10243,14 +10521,14 @@ function rowCardBodyEl(entry, m, nowMs) {
     const where = document.createElement('div')
     where.className = 'nrow-card-session'
     if (session) where.append(Object.assign(document.createElement('span'), { className: `nrow-session${session.live ? ' live' : ''}`, textContent: session.text }))
-    if (agentsHome.askKey(m.id) !== null || session?.live) {
+    if (askCardKey(m.id) !== null || session?.live) {
       const show = btn('Show on Agents ›', (ev) => {
         ev.stopPropagation()
         openAskInSession(entry)
       })
       show.type = 'button'
       show.className = 'nrow-show-agents'
-      show.title = 'Open this ask in its session’s panel'
+      show.title = 'Open this ask in its session’s page'
       where.append(show)
     }
     if (where.childElementCount) heading.append(where)
@@ -14281,7 +14559,7 @@ function navigateKeyboard(destination) {
   } else if (destination === 'projects') {
     focusProjectFallback(projectFilter)
   } else if (destination === 'sessions') {
-    showAgentsHome()
+    showAgents()
   } else if (destination === 'needsYou') {
     // G I: the asks on Home, no longer a tab of their own
     selectTab('dashboard')
@@ -14373,6 +14651,12 @@ function initKeys() {
       if (!(meshSetup.open() && meshSetup.back())) closeMeshAgent()
       return
     }
+    // K2: Esc on the session page goes back to where it was opened (release 9 owns one Esc order)
+    if (e.key === 'Escape' && !typing && activeTab === 'agents' && focusSession && activeScope === document) {
+      e.preventDefault()
+      escapeSessionPage()
+      return
+    }
     // optionCount must come from the SAME target runIntent will answer — the
     // deck entry while it's open, the list selection otherwise — or a keyboard
     // '1'-'4' can validate against one item and answer another (see
@@ -14386,6 +14670,8 @@ function initKeys() {
       optionCount: optionOrder(keyTargetItem()?.options).length,
     })
     if (!intent) return
+    // A6: arrows in a radiogroup move its radio, never a lane
+    if (intent.type === 'move' && e.target instanceof Element && e.target.closest('[role="radiogroup"]')) return
     // only Home has rows to move through and an ask to close: elsewhere the arrows scroll the page
     // and Escape is left alone
     // P18: with Settings open, the arrows, J and K scroll the page, never Home's hidden list
@@ -14747,8 +15033,8 @@ function agentLine(host, label, mark) {
 function paintAgents(agents) {
   const block = agentsBlock
   if (!block) return
-  // Settings re-reads the agents as it opens, right after the launcher landed on this block's button: focus and
-  // the flash move to the button drawn in its place
+  // focus in this block's actions survives any repaint (Settings re-reads the agents as it opens, right after the
+  // launcher landed on this block's button): it and the flash move to the button drawn in its place
   const held = block.actions.contains(document.activeElement) ? document.activeElement : null
   block.actions.replaceChildren()
   const current = typeof agents.current === 'string' ? agents.current : null
@@ -14799,13 +15085,13 @@ function paintAgents(agents) {
     agentsHint(hooks.text, hooks.guide)
     if (hooks.command) agentsCommand(hooks.command)
   }
-  const again = held instanceof HTMLButtonElement
-    ? [...block.actions.querySelectorAll('button')].find((el) => el.classList.contains(held.classList[0])) ?? null
-    : null
+  // the same button again, else (Update agents became Set up again) the block's first enabled one, else its heading
+  const drawn = held instanceof HTMLButtonElement ? [...block.actions.querySelectorAll('button')] : []
+  const again = drawn.find((el) => el.classList.contains(held.classList[0])) ?? drawn.find((el) => !el.disabled) ?? null
   if (again) {
     moveSettingsFlash(held, again)
     again.focus({ preventScroll: true })
-  }
+  } else if (held instanceof HTMLButtonElement) settingsGroups?.select('agents', { focus: true })
 }
 
 // A command the viewer built and quoted, shown as text with a Copy button.

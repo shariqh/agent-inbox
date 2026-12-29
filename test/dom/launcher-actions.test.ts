@@ -6,7 +6,7 @@
 // studio, laptop, garden, kitchen, owner@example.com.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { closeProject, createLaunch, insertItem, parkLaunch, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
+import { advanceBoardRow, closeProject, createLaunch, insertItem, listBoards, parkLaunch, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import type { ChatEntry, ChatIndex } from '../../src/chat-index.js'
 import { createViewer } from '../../src/viewer.js'
 import { ACTIONS } from '../../public/palette.js'
@@ -16,8 +16,9 @@ import { HUB, freshDb as freshAllDb } from '../all-fixtures.js'
 import { releaseRuntime } from '../release-runtime.js'
 import { scratchDir } from '../scratch.js'
 import { bootAll, useAllBridges } from './all-page.js'
+import type { AllPage } from './all-page.js'
 import {
-  advanceClock, bootApp, changedPollTick, click, freshDb, openChatRow, openFindChats, pollTick, row, searchFor, settle, T0, type, useDomTest,
+  advanceClock, answerInput, bootApp, changedPollTick, click, freshDb, openChatRow, openFindChats, pollTick, row, searchFor, settle, showInbox, T0, type, useDomTest,
 } from './harness.js'
 import type { BootOptions, ViewerBridge } from './harness.js'
 import { agent, fakeMesh } from './agent-cards-fake.js'
@@ -148,8 +149,8 @@ const subOf = (id: string) => option(id)?.querySelector('.search-result-context'
 const keysOf = (id: string) => option(id)?.querySelector('.search-result-keys')?.textContent ?? ''
 const titled = (title: string) => [...document.querySelectorAll<HTMLElement>('#searchResults [role="option"]')]
   .find((o) => o.querySelector('.search-result-main')?.textContent === title) ?? null
-const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
-const card = (key: string) => [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
+const panel = () => document.querySelector<HTMLElement>('#dashFocus')!
+const card = (key: string) => [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
 const posts = (bridge: ViewerBridge) => bridge.posts.map((p) => p.url)
 
 function key(target: EventTarget | null, init: KeyboardEventInit) {
@@ -396,6 +397,46 @@ describe('an action and its target (C11)', () => {
     expect(posts(bridge).filter((url) => url.startsWith('/api/'))).toEqual([])
   })
 
+  it('a project archived while the leave question waits runs no Archive after Leave', async () => {
+    launchBridge()
+    const { db } = seed()
+    const bridge = await bootApp(db)
+    await pollTick()
+    await draftInNewSession()
+    await searchFor('Archive garden')
+    option('action:act-61:garden')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+    key(field(), { key: 'Enter' })
+    await settle()
+    expect(leaveAsked()).toBe(true)
+    closeProject(db, 'garden')
+    await changedPollTick(db)
+    expect(document.querySelector('#rail .rail-tab[data-project="garden"]')).toBeNull()
+    click(document.querySelector('#launcher button[data-leave="go"]'))
+    await settle()
+    expect(bridge.posts.filter((p) => p.url === '/api/projects/close')).toEqual([])
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('an agent gone from the picker while the leave question waits filters nothing after Leave', async () => {
+    launchBridge()
+    const { db } = seed()
+    await bootApp(db)
+    await pollTick()
+    const select = document.getElementById('agentSelect') as HTMLSelectElement
+    await draftInNewSession()
+    await searchFor('Filter by agent')
+    titled('Filter by agent: copilot')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+    key(field(), { key: 'Enter' })
+    await settle()
+    expect(leaveAsked()).toBe(true)
+    for (const o of [...select.options]) if (o.value === 'copilot') o.remove()
+    click(document.querySelector('#launcher button[data-leave="go"]'))
+    await settle()
+    // the picker keeps the choice it had, never a blank one
+    expect(select.value).toBe('')
+    expect(select.selectedIndex).toBe(0)
+  })
+
   it('a project archived elsewhere while the list is held runs no Archive at Enter', async () => {
     launchBridge()
     const { db } = seed()
@@ -444,6 +485,66 @@ describe('an action and its target (C11)', () => {
     expect(archive.textContent).toBe('Really archive?')
     expect(document.activeElement).toBe(archive)
     expect(posts(bridge).filter((url) => url.startsWith('/api/'))).toEqual([])
+  })
+
+  it('an unsent response\'s actions only while it is beside its row', async () => {
+    const d = freshDb()
+    dbs.push(d)
+    const plan = { project: 'garden', stream: 'main', agent: 'claude', title: 'Spring planting' } as const
+    upsertBoard(d, {
+      ...plan,
+      rows: [{ label: 'Bed layout', status: 'blocked', note: 'Two layouts are drawn.', next_step: 'Choose a layout', action_owner: 'decision', impact: 'Planting' }],
+    } as never)
+    const rowId = listBoards(d)[0]!.rows[0]!.id
+    await bootApp(d)
+    await showInbox()
+    click(row(rowId))
+    await settle()
+    await searchFor('Discard')
+    expect(optionIds()).not.toContain('action:act-21')
+    await escape()
+    // text typed for the row, then the row moved on to its next step while the person was away (#563, #636)
+    type(answerInput(rowId), 'The north layout')
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    advanceClock(10 * 60_000)
+    const board = listBoards(d)[0]!
+    const step = board.rows[0]!
+    expect(advanceBoardRow(d, {
+      ...plan, label: step.label, expectedBoardVersion: board.revision, expectedRevision: step.revision,
+      note: 'The north layout is in.', next_step: 'Order the seeds', action_owner: 'decision', impact: 'Planting',
+    } as never).ok).toBe(true)
+    await pollTick()
+    await showInbox()
+    click(row(rowId))
+    await settle()
+    expect(row(rowId)?.querySelector('.row-recovery[data-recovery-line]')).not.toBeNull()
+    await searchFor('Discard')
+    expect(optionIds('Action')).toContain('action:act-21')
+    expect(subOf('action:act-21')).toBe('Action · unsent response')
+  })
+
+  it('a page\'s actions only on that page: Hide completed rows on Plans, never on Home', async () => {
+    // completed rows shown, so the button offers to hide them
+    localStorage.setItem('agent-inbox-hide-completed', 'false')
+    const { db } = seed()
+    await bootApp(db)
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    // the button is under the Plans header's View, out of sight until it is used
+    click(document.getElementById('plans-view-toggle'))
+    await settle()
+    expect(document.getElementById('plans-hide-done')?.closest('[hidden]')).toBeNull()
+    await searchFor('Hide completed rows')
+    expect(optionIds('Action')).toContain('action:act-30')
+    expect(subOf('action:act-30')).toBe('Action')
+    await escape()
+    // Home is in front: the Plans panel and its button are still drawn, under a hidden page
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    expect(document.getElementById('plans-hide-done')).not.toBeNull()
+    await searchFor('Hide completed rows')
+    expect(optionIds()).not.toContain('action:act-30')
   })
 
   it('a plan\'s actions only with the plan open', async () => {
@@ -545,6 +646,78 @@ describe('an action and its target (C11)', () => {
   })
 })
 
+// C65: an Action row listed only because the typed words match its target's title (its sub-line) is listed at most
+// twice a target, the first two of the table this viewer may run; one its own name matches is always listed
+describe('a target\'s title lists two of its actions (C65)', () => {
+  const askTitles = () => [...document.querySelectorAll<HTMLElement>('#searchResults [data-launcher-kind="Ask"] [role="option"]')]
+    .map((o) => o.querySelector('.search-result-main')?.textContent ?? '')
+
+  it('an ask\'s title lists the ask and the first two of its actions', async () => {
+    const { db, soil } = seed()
+    await bootApp(db)
+    await openAsk(soil)
+    await searchFor('Which soil')
+    expect(askTitles()).toEqual([SOIL])
+    expect(optionIds('Action')).toEqual(['action:act-01', 'action:act-02'])
+    for (const id of optionIds('Action')) expect(subOf(id), id).toBe(`Action · ${SOIL}`)
+  })
+
+  it('an action\'s own name still lists it on the ask', async () => {
+    const { db, soil } = seed()
+    await bootApp(db)
+    await openAsk(soil)
+    await searchFor('tomorrow')
+    expect(optionIds('Action')).toEqual(['action:act-06'])
+    expect(subOf('action:act-06')).toBe(`Action · ${SOIL}`)
+  })
+
+  it('a word in both an action\'s name and the ask\'s title keeps the name\'s match', async () => {
+    const d = freshDb()
+    dbs.push(d)
+    const ask = insertItem(d, { project: 'garden', stream: 'main', agent: 'copilot', kind: 'question', title: 'Tomorrow or next week for the beans?' })
+    await bootApp(d)
+    await openAsk(ask)
+    await searchFor('tomorrow')
+    // Tomorrow by its own name, then the first two through the title; Next week, matched only through it, is not listed
+    expect(optionIds('Action')).toEqual(['action:act-06', 'action:act-01', 'action:act-02'])
+  })
+
+  it('a guest gets the first two a guest may run', async () => {
+    const { db, soil } = seed()
+    await bootGuest(db)
+    await openAsk(soil)
+    await searchFor('Which soil')
+    expect(askTitles()).toEqual([SOIL])
+    const listed = optionIds('Action')
+    expect(listed).toEqual(['action:act-03', 'action:act-14'])
+    for (const id of listed) expect(ACTIONS.find((r) => r.id === id.split(':')[1])!.guest, id).toBe(true)
+  })
+
+  it('the other Mac\'s view gets the first two it may run', async () => {
+    otherMac()
+    const { db, soil } = seed()
+    await bootApp(db)
+    await openAsk(soil)
+    await searchFor('Which soil')
+    expect(askTitles()).toEqual([SOIL])
+    expect(optionIds('Action')).toEqual(['action:act-01', 'action:act-02'])
+  })
+
+  it('a plan\'s title lists the first two of its actions', async () => {
+    const { db } = seed()
+    await bootApp(db)
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    click(document.querySelector('#boards details.board[data-card-id] > summary'))
+    await settle()
+    document.querySelector<HTMLElement>('#boards details.board[data-card-id] > summary')!.focus()
+    await searchFor('Spring planting')
+    expect(optionIds('Action')).toEqual(['action:act-25', 'action:act-27'])
+    for (const id of optionIds('Action')) expect(subOf(id), id).toBe('Action · Spring planting')
+  })
+
+})
+
 describe('Settings and the app (C13, C14)', () => {
   it('connect and add actions only open Settings', async () => {
     updatesBridge('current')
@@ -622,6 +795,31 @@ describe('Settings and the app (C13, C14)', () => {
     expect(install).not.toHaveBeenCalled()
   })
 
+  it('Update agents whose agents were updated elsewhere lands on the button drawn in its place', async () => {
+    const release = releaseRuntime('2.0.0')
+    for (const host of ['claude', 'copilot'] as const) release.register(host, release.installVersion('1.2.8'))
+    const install = vi.fn(async (target: unknown) => ({ ok: true, exitCode: 0, target: String(target), timedOut: false, output: '' }))
+    Object.defineProperty(window, 'agentInboxSetup', { configurable: true, value: { available: async () => true, install } })
+    const { db } = seed()
+    await bootApp(db, { viewer: { ...release.viewer, stamp: async () => null as never } })
+    await settle()
+    expect(document.querySelector('#setup .agents-update-btn')).not.toBeNull()
+    // updated in a terminal since the block was drawn: Settings' opening read draws Set up again instead
+    for (const host of ['claude', 'copilot'] as const) release.register(host, release.install())
+    await searchFor('Update agents')
+    await choose('action:act-81')
+    await settle()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(document.querySelector('#setup .agents-update-btn')).toBeNull()
+    const again = document.querySelector<HTMLElement>('#setup .agents-setup-btn')!
+    expect(again).not.toBeNull()
+    expect(document.activeElement).toBe(again)
+    expect([...document.querySelectorAll('.settings-flash')]).toEqual([again.closest('.settings-row') ?? again])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(document.querySelectorAll('.settings-flash')).toHaveLength(0)
+    expect(install).not.toHaveBeenCalled()
+  })
+
   it('no Update agents while the agents block offers Set up agents', async () => {
     await bootAgents('2.0.0')
     expect(document.querySelector('#setup .agents-setup-btn')).not.toBeNull()
@@ -663,6 +861,24 @@ describe('Settings and the app (C13, C14)', () => {
     await choose('action:act-34')
     await settle()
     expect(document.querySelector('dialog.launch-dialog')).not.toBeNull()
+  })
+
+  it('New session switched off before Enter runs nothing and the launcher stays open', async () => {
+    const api = launchBridge()
+    const { db } = seed()
+    await bootApp(db)
+    await pollTick()
+    await searchFor('New session')
+    const row = option('action:act-34')
+    expect(row).not.toBeNull()
+    // the switch in Settings turned off, as a person turns it off there
+    api.available.mockImplementation(async () => ({ owned: true, enabled: false, available: false, canEnable: true }))
+    click(document.getElementById('launch-switch'))
+    await settle()
+    expect(api.setEnabled).toHaveBeenCalledWith(false)
+    await chooseNode(row, 'action:act-34')
+    expect(launcher()).not.toBeNull()
+    expect(document.querySelector('dialog.launch-dialog')).toBeNull()
   })
 
   it('Show keys shows the key caps', async () => {
@@ -725,6 +941,19 @@ describe('agents and Macs (C15)', () => {
     expect(option('action:act-60:copilot')).toBeNull()
   })
 
+  it('an agent gone from the picker before Enter runs nothing and the launcher stays open', async () => {
+    const { db } = seed()
+    await bootApp(db)
+    const select = document.getElementById('agentSelect') as HTMLSelectElement
+    await searchFor('Filter by agent')
+    const row = titled('Filter by agent: copilot')
+    expect(row).not.toBeNull()
+    for (const o of [...select.options]) if (o.value === 'copilot') o.remove()
+    await chooseNode(row, 'Filter by agent: copilot')
+    expect(launcher()).not.toBeNull()
+    expect(select.selectedIndex).toBe(0)
+  })
+
   it('no Mac rows without the strip', async () => {
     const { db } = seed()
     await bootApp(db)
@@ -756,6 +985,18 @@ describe('agents and Macs (C15)', () => {
     expect(document.activeElement).toBe(gear)
   })
 
+  it('a Mac row the strip disables before Enter runs nothing and the launcher stays open', async () => {
+    const page = await bootStrip()
+    await searchFor('Show all Inboxes')
+    const row = option('action:act-65')
+    expect(row).not.toBeNull()
+    document.querySelector<HTMLButtonElement>('#hubStrip .hub-strip-all')!.disabled = true
+    page.connect.show.mockClear()
+    await chooseNode(row, 'action:act-65')
+    expect(launcher()).not.toBeNull()
+    expect(page.connect.show).not.toHaveBeenCalled()
+  })
+
   /** The strip's page, with main's answers about studio's update (settings-connect.test.ts READY): studio can update. */
   async function bootStudioUpdate() {
     const page = await bootStrip()
@@ -778,6 +1019,62 @@ describe('agents and Macs (C15)', () => {
     expect(document.getElementById('setup')!.hidden).toBe(false)
     expect(document.getElementById('connect-update')!.contains(document.activeElement)).toBe(true)
     expect(updateHub).not.toHaveBeenCalled()
+  })
+
+  it('a Macs setting that names no Mac in its label names the other Mac in its sub-line', async () => {
+    await bootStudioUpdate()
+    expect(document.getElementById('connect-hub-name')?.textContent).toBe('studio')
+    await searchFor('Update')
+    expect(subOf('setting:macs.update')).toBe('Setting · Macs · studio')
+    await escape()
+    await searchFor('Show its Inbox')
+    expect(subOf('setting:macs.show-inbox')).toBe('Setting · Macs · studio')
+    await escape()
+    // a label that says what it changes keeps the plain sub-line
+    await searchFor('Show all Inboxes')
+    expect(subOf('setting:macs.show-all')).toBe('Setting · Macs')
+  })
+
+  it('after Disconnect the Macs settings name no Mac, and name it again once it is connected again', async () => {
+    await bootStudioUpdate()
+    // main's bridge as bootAll installs it: its view says studio is set up until `gone`
+    const connect = (window as unknown as { agentInboxConnect: AllPage['connect'] }).agentInboxConnect
+    const connected = connect.view.getMockImplementation()!
+    let gone = false
+    connect.view.mockImplementation(async () => (gone ? { ...(await connected()), hub: null } as never : await connected()))
+    const NAMED: Array<[string, string]> = [
+      ['Show its Inbox', 'setting:macs.show-inbox'], ['Disconnect', 'setting:macs.disconnect'],
+      ['Open desk command', 'setting:macs.desk'], ['Update', 'setting:macs.update'],
+      ['Your project that joins it', 'setting:macs.join'],
+    ]
+    const subs = async () => {
+      const found: string[] = []
+      for (const [query, id] of NAMED) {
+        await searchFor(query)
+        found.push(subOf(id) ?? `${id} not listed`)
+        await escape()
+      }
+      return found
+    }
+    expect(await subs()).toEqual(NAMED.map(() => 'Setting · Macs · studio'))
+    gone = true
+    connect.setHub({})
+    await settle()
+    expect(document.getElementById('connect-hub')?.hidden).toBe(true)
+    expect(await subs()).toEqual(NAMED.map(() => 'Setting · Macs'))
+    gone = false
+    connect.setHub({})
+    await settle()
+    expect(document.getElementById('connect-hub')?.hidden).toBe(false)
+    expect(await subs()).toEqual(NAMED.map(() => 'Setting · Macs · studio'))
+  })
+
+  it('with no other Mac set up, a Macs setting keeps the plain sub-line', async () => {
+    updatesBridge('current')
+    const { db } = seed()
+    await bootApp(db)
+    await searchFor('Show its Inbox')
+    expect(subOf('setting:macs.show-inbox')).toBe('Setting · Macs')
   })
 
   it('no Update studio while its block is switched off', async () => {
@@ -878,6 +1175,8 @@ describe('the views (decisions part 4, V1)', () => {
     await openSession('session:k2')
     expect(panel().hidden).toBe(false)
     expect(await listedOf(DESKTOP_ONLY)).toEqual([])
+    // release 5 (S1): the page is in Agents; the ask's row is on Home
+    await showInbox()
     await openAsk(soil)
     await searchFor('Dismiss')
     expect(option('action:act-02')).not.toBeNull()

@@ -103,7 +103,8 @@ describe('A1 · one tab, find', () => {
     seed(db)
     await bootApp(db)
     const tabs = [...document.querySelectorAll<HTMLElement>('#tabs .tab')].map((t) => t.dataset.tab)
-    expect(tabs.indexOf('find')).toBe(tabs.indexOf('boards') + 1)
+    // release 5 (A1): Agents sits between Plans and Find
+    expect(tabs.indexOf('find')).toBe(tabs.indexOf('agents') + 1)
     const tab = document.querySelector('.tab[data-tab="find"]')!
     expect(tab.querySelector('.tab-name')?.textContent).toBe('Find')
     expect(tab.querySelector('svg circle')).not.toBeNull()

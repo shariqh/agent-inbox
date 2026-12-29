@@ -10,7 +10,7 @@ it('paints its own element, mounted outside any dashboard grid', () => {
   slot.className = 'lanes-slot'
   document.body.append(slot)
   slot.append(el)
-  home.paint(null as never, { activity: [], nowMs: Date.parse('2026-12-28T12:00:00.000Z') })
+  home.paint({ activity: [], nowMs: Date.parse('2026-12-28T12:00:00.000Z') })
   expect(el.classList.contains('reading')).toBe(false)
   expect(home.counts()).toEqual({ working: 0, quiet: 0 })
   expect(el.querySelector<HTMLElement>('.working-lane .ah-empty')!.hidden).toBe(false)

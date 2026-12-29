@@ -44,7 +44,8 @@ describe('cards, panels and lists at 26 (K20, K21)', () => {
   it.each([
     ['.relay-lane', [PANEL]], ['.mission-graph', [PANEL]], ['.board', [PANEL]], ['.item', [PANEL]],
     ['.calm-panel', [PANEL, PANEL]], ['.nrow-card', [PANEL]], ['.item, .board, .settings-list', [PANEL]], ['.dashboard-card', [PANEL]],
-    ['.dash-focus', [PANEL]], ['.ma-card', [PANEL]], ['.ms-rows', [PANEL]], ['.ms-review', [PANEL]], ['.chats-usage-block', [PANEL]],
+    // release 5 (S1, S7): the session is a page in Agents, not a card
+    ['.ma-card', [PANEL]], ['.ms-rows', [PANEL]], ['.ms-review', [PANEL]], ['.chats-usage-block', [PANEL]],
     ['.sc', [PANEL]], ['#boards .board[data-form="full"]', [PANEL]], ['.stalled-fold', [PANEL]],
   ] as const)('%s takes the panel corner', (selector, want) => {
     expect(cornersOf(selector)).toEqual(want)
@@ -108,6 +109,18 @@ describe('rows and controls at 12, hint keys at 7 (K20, K21, S27)', () => {
   it('keeps the logo on the logo corner (R3)', () => expect(rule(flat, '.brand-mark')).toContain(`border-radius: ${SMALL};`))
   it.each(['.lb-shortcuts kbd', '.floating-search-key', '[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.hub-strip-switch button'])('%s takes the hint corner', (selector) => {
     expect(cornersOf(selector)).toEqual([HINT])
+  })
+})
+
+describe("the live picture's corners (release 5)", () => {
+  it('draws its cards at 26, the hover card at 16, pills at 6, and capsules round', () => {
+    expect(cornersOf('.tl-card')).toEqual([PANEL])
+    expect(cornersOf('.sp-lane')).toEqual([PANEL])
+    expect(cornersOf('.stats')).toEqual([PANEL])
+    expect(cornersOf('.usage-panel')).toEqual([PANEL])
+    expect(cornersOf('.tl-hover')).toEqual([MENU])
+    expect(cornersOf('.tl-pill')).toEqual(['var(--radius-lane)'])
+    for (const selector of ['.tl-rail', '.ap-seg', '.at-seg']) expect(cornersOf(selector), selector).toEqual([PILL])
   })
 })
 

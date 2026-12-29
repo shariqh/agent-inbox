@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ACTIONS, NOT_BUILT, actionEntries } from '../public/palette.js'
+import { launcherGroups } from '../public/launcher.js'
 import type { ActionContext, ActionEntry, ActionRow } from '../public/palette.js'
 import { GUEST_HIDDEN, guestWriteAllowed } from '../public/guest-view.js'
 import { KEYBOARD_COMMANDS } from '../public/keys.js'
@@ -223,6 +224,31 @@ describe('the action table (release 4)', () => {
     expect(of('session')).toEqual(['act-33', 'act-35', 'act-36', 'act-37', 'act-38', 'act-39', 'act-40', 'act-41', 'act-42', 'act-43'])
     expect(of('chat')).toEqual(['act-44', 'act-45', 'act-46', 'act-47', 'act-48'])
     expect(of('card')).toEqual(['act-85', 'act-86', 'act-87', 'act-88'])
+  })
+
+  it('a row on a target names it in `via`, so the launcher lists two a target through its title (C65)', () => {
+    const all = actionEntries(ctx({ ask, plan: { id: 'p1', title: 'Spring planting' }, page: { title: null }, drawn: ALL_IDS }))
+    for (const entry of all) {
+      const target = row(actOf(entry)).target
+      if (target === 'ask') expect(entry.via, entry.id).toEqual({ target: 'ask', title: ask.title })
+      else if (target === 'plan') expect(entry.via, entry.id).toEqual({ target: 'plan', title: 'Spring planting' })
+      else expect(entry.via, entry.id).toBeUndefined()
+    }
+    const actionsFor = (query: string) => launcherGroups(query, { entries: all, records: [], findCount: 0 }).groups
+      .filter((g) => g.kind === 'Action').flatMap((g) => g.items.map(actOf))
+    expect(actionsFor('raised beds')).toEqual(['act-01', 'act-02'])
+    expect(actionsFor('spring planting')).toEqual(['act-25', 'act-27'])
+    expect(actionsFor('tomorrow')).toEqual(['act-06'])
+    // every other target that lends its title to its rows' sub-line
+    const firstTwo = (key: 'unsent' | 'session' | 'chat' | 'card', title: string) => {
+      const entries = actionEntries(ctx({ [key]: { id: 't1', title }, drawn: ALL_IDS }))
+      return launcherGroups(title, { entries, records: [], findCount: 0 }).groups
+        .filter((g) => g.kind === 'Action').flatMap((g) => g.items.map(actOf))
+    }
+    expect(firstTwo('unsent', 'unsent response')).toEqual(['act-19', 'act-20'])
+    expect(firstTwo('session', 'Weeding the beds')).toEqual(['act-33', 'act-35'])
+    expect(firstTwo('chat', 'Fix the parser')).toEqual(['act-44', 'act-45'])
+    expect(firstTwo('card', 'unslop-code')).toEqual(['act-85', 'act-86'])
   })
 
   it('a probed action needs its control', () => {

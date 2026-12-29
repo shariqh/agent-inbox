@@ -41,7 +41,8 @@ async function openOnHome(d: Database.Database, id: string): Promise<HTMLElement
 
 const sessionDoing = (session: string) =>
   document.querySelector(`[data-session-card="session:${session}"] .sc-doing`)?.textContent ?? null
-const sessionsLine = () => document.querySelector('#sessionsIndicator .si-v')?.textContent ?? ''
+// release 5 (T7): the strip's figure and its word
+const sessionsLine = () => [document.querySelector('#sessionsIndicator .si-k')?.textContent, document.querySelector('#sessionsIndicator .si-v')?.textContent].filter(Boolean).join(' ')
 const asked = (id: string) => row(id)?.querySelector('.nrow-asked')?.textContent ?? ''
 const chip = (id: string) => row(id)?.querySelector('.nrow-meta > .chip')?.lastChild?.textContent?.trim() ?? ''
 

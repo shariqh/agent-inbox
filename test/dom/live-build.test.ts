@@ -52,13 +52,13 @@ function seed(d: Database.Database, s: Seed): void {
 
 // a session's card, by the project it runs in
 const cardOf = (project: string): HTMLElement | undefined =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')]
+  [...document.querySelectorAll<HTMLElement>('[data-session-card]')]
     .find((el) => el.getAttribute('aria-label')?.includes(` in ${project}`))
 // #454 A.3 (V1): a card names no build; its panel's hint does, for an older or newer one
 function hint(project: string): string | null {
   const card = cardOf(project)
   if (!card) return null
-  const aside = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+  const aside = document.querySelector<HTMLElement>('#dashFocus')!
   const opened = aside.hidden || aside.dataset.card !== card.dataset.sessionCard
   if (opened) click(card.querySelector('.sc-doing'))
   const text = panelHint()
@@ -72,14 +72,16 @@ const chip = (project: string): { textContent: string } | null => {
 // the session panel's meta line, which names the build
 function meta(project: string): string {
   click(cardOf(project)?.querySelector('.sc-doing'))
-  return document.querySelector('#dashboard .dash-focus .dash-focus-meta')?.textContent ?? ''
+  // release 5 (S8): the facts are rows; joined, they read as the one line did
+  return [...document.querySelectorAll('#dashFocus .sp-fact dd')].map((el) => el.textContent).join(' · ')
 }
 const panelHint = (): string | null => {
-  const el = document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-hint')
+  const el = document.querySelector<HTMLElement>('#dashFocus .sp-hint')
   return el && !el.hidden ? el.textContent : null
 }
 const older = (): string | null => {
-  const el = document.querySelector<HTMLElement>('#sessionsIndicator .si-older')
+  // release 5 (T1): the older count sits in the strip's .strip-rest, beside the count button
+  const el = document.querySelector<HTMLElement>('#agentSlot .si-older')
   return el && !el.hidden ? el.textContent : null
 }
 
@@ -322,7 +324,7 @@ describe('the Agents home shows the build each session runs (#197, #454)', () =>
     expect(hint('beta')).toBe('older build (v1.2.6)')
   })
 
-  it('is presence, not attention: an older build moves no badge or count', async () => {
+  it('an older build moves no badge or count; an asking session is pink in the strip and still counts once (T11)', async () => {
     const d = open()
     const asked = insertItem(d, { project: 'beta', stream: 'main', agent: 'claude-code', kind: 'question', title: 'Ship the fix?', session: 'stale' })
     advanceClock()
@@ -334,8 +336,9 @@ describe('the Agents home shows the build each session runs (#197, #454)', () =>
     await bootApp(d, { viewer: releaseRuntime('2.0.0').viewer })
     await pollTick()
     expect(['alpha', 'beta', 'gamma'].map(chip).filter(Boolean)).toHaveLength(2)
-    expect(document.querySelector('#dashboard [data-session-card] .tone-warn')).toBeNull()
+    expect(document.querySelector('[data-session-card] .tone-warn')).toBeNull()
     expect(older()).toBe('2 on an older build')
+    expect(document.querySelector('#agentSlot [data-strip-session="stale"]')?.getAttribute('data-asking')).toBe('true')
     await showInbox()
 
     // exactly the two open questions — the two older builds add nothing

@@ -3930,3 +3930,54 @@ body.hub-reconnecting #status { display: none; }
 .mac-approval-show { padding: var(--sp-1) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 600; cursor: pointer; }
 .file-elsewhere { color: var(--app-text-soft); }
 .dash-focus-place-text { color: var(--app-text-soft); }
+
+/* release 6: the Undo line (U8). The newest hold's words and Undo, centred 16 px above the slot:
+   over the ask's card (25), the rail, the slot and the wide guide sheet (30), under the rail's
+   tip (40). The narrow guide sheet (90) covers it; Z still works. The mockup's toast, in the
+   look's tokens. */
+#undoLine {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--slot-h) + var(--sp-4));
+  z-index: 35;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  max-width: min(640px, calc(100vw - 120px));
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-14px);
+  padding: var(--sp-6px) var(--sp-6px) var(--sp-6px) var(--sp-18px);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--app-primary);
+  color: var(--app-on-primary);
+  box-shadow: var(--app-float-sm), var(--app-rim);
+  font-size: var(--fs-body);
+  animation: undo-rise var(--motion-base) var(--motion-ease-out);
+}
+#undoLine[hidden] { display: none; }
+@keyframes undo-rise { from { opacity: 0; transform: translate(-50%, var(--sp-6px)); } to { opacity: 1; transform: translateX(-50%); } }
+.undo-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo-line-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6px);
+  height: 32px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--app-on-primary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.undo-line-btn:hover { text-decoration: underline; }
+.undo-line-btn:focus-visible { outline: 2px solid var(--app-on-primary); outline-offset: 2px; }
+.undo-line-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.undo-line-btn kbd { font: inherit; font-size: var(--fs-meta); font-weight: 500; }
+/* U9: calm Home (the lanes, shown only when nothing waits) keeps the Undo line's room at its foot,
+   so the line never covers its last row */
+#dashboard { padding-bottom: calc(var(--lane-gap) + var(--undo-room)); }

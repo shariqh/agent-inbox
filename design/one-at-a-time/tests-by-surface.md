@@ -212,6 +212,7 @@ DOM tests (`test/dom`):
 - `test/dom/text-selection.test.ts`: `.tab[data-tab=`, `tabCount(`, `showInbox(`
 - `test/dom/toggle-row-2.test.ts`: `showInbox(`
 - `test/dom/toggle-row.test.ts`: `#pauseHint`
+- `test/dom/undo-guest.test.ts`: `.tab[data-tab=`
 - `test/dom/undo-hold.test.ts`: `#tabs`, `showInbox(`
 - `test/dom/undo-keys.test.ts`: `#tabs`, `showInbox(`
 - `test/dom/undo-ways.test.ts`: `#tabs`, `showInbox(`
@@ -392,6 +393,7 @@ DOM tests (`test/dom`):
 - `test/dom/theme.test.ts`: `row(`
 - `test/dom/toggle-row-2.test.ts`: `.nrow-title`, `row(`, `frontId(`
 - `test/dom/toggle-row.test.ts`: `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`, `rowTitles(`
+- `test/dom/undo-guest.test.ts`: `.nrow-card`, `row(`, `frontId(`
 - `test/dom/undo-hold.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `frontId(`, `queueLines(`
 - `test/dom/undo-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `frontId(`, `queueLines(`
 - `test/dom/undo-ways.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `frontId(`, `queueLines(`
@@ -444,7 +446,7 @@ DOM tests (`test/dom`):
 - `test/dom/agents-home.test.ts`: `.opt-pill`
 - `test/dom/all-hub-only.test.ts`: `.opt-pill`, `.write-error`
 - `test/dom/all-offline.test.ts`: `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/all-writes.test.ts`: `.opt-pill`, `data-press-control`, `answerInput(`, `sendButton(`
+- `test/dom/all-writes.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/annotation-pickup.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/ask-sort.test.ts`: `answerInput(`
 - `test/dom/async-draft-ownership.test.ts`: `.reply-input`, `.write-error`, `answerInput(`
@@ -505,6 +507,7 @@ DOM tests (`test/dom`):
 - `test/dom/text-selection.test.ts`: `answerInput(`
 - `test/dom/theme.test.ts`: `answerInput(`
 - `test/dom/toggle-row.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
+- `test/dom/undo-guest.test.ts`: `.opt-pill`, `data-press-control`
 - `test/dom/undo-hold.test.ts`: `.opt-pill`
 - `test/dom/undo-keys.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/undo-ways.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
@@ -576,6 +579,7 @@ DOM tests (`test/dom`):
 - `test/dom/stranded-answers.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/structured-text.test.ts`: `#boards`, `.board-row`, `.row-panel`
 - `test/dom/text-selection.test.ts`: `#boards`
+- `test/dom/undo-guest.test.ts`: `#boards`, `.board-row`
 - `test/dom/undo-hold.test.ts`: `#boards`, `.board-row`
 - `test/dom/undo-ways.test.ts`: `#boards`, `.board-row`
 - `test/dom/ux-ask.test.ts`: `.row-panel`

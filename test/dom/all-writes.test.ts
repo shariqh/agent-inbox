@@ -5,9 +5,9 @@
 // input events. Synthetic values: studio `ab12cd34`; projects garden, kitchen, orchard.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { claimDriverSlot, closedProjects, createLaunch, getBoard, getItem, holdDriverLeases, markDriverTurn, recordActivityCall, upsertActivity, upsertBoard } from '../../src/store.js'
+import { claimDriverSlot, closedProjects, createLaunch, getBoard, getItem, holdDriverLeases, insertItem, markDriverTurn, recordActivityCall, upsertActivity, upsertBoard } from '../../src/store.js'
 import { HUB, ask, freshDb } from '../all-fixtures.js'
-import { advanceClock, answerInput, badgeCount, buttonLabelled, changedPollTick, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
+import { advanceClock, answerInput, badgeCount, buttonLabelled, changedPollTick, holdPast, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
 useDomTest()
@@ -42,6 +42,7 @@ async function answer(id: string, text: string): Promise<void> {
   type(answerInput(id), text)
   press(sendButton(id))
   await settle()
+  await holdPast()
 }
 
 function present(db: Database.Database, session: string, project: string): void {
@@ -66,7 +67,7 @@ describe('writes in All go to the Mac that holds the record', () => {
     expect(status()).toBe('')
   })
 
-  it('shows a studio card answered right after the write, with no poll tick', async () => {
+  it('shows a studio card and step answered as soon as each held write lands', async () => {
     const laptop = freshDb()
     const studio = freshDb()
     const question = ask(studio, { project: 'orchard', title: 'Prune the pear trees?' })
@@ -79,8 +80,6 @@ describe('writes in All go to the Mac that holds the record', () => {
     const decision = `${HUB}_${step('Pick the pears').id}`
     const task = `${HUB}_${step('Wash the crates').id}`
     await bootAll(laptop, studio)
-    // the page polls every 3 s: under that, no poll tick ran
-    const started = Date.now()
 
     await answer(`${HUB}_${question}`, 'In March.')
     expect(row(`${HUB}_${question}`)?.className).toContain('answered')
@@ -90,6 +89,7 @@ describe('writes in All go to the Mac that holds the record', () => {
     await settle()
     press(row(decision)?.querySelector('.opt-pill[data-press-control="option:Hold"]'))
     await settle()
+    await holdPast()
     expect(step('Pick the pears').annotation).toBe('Hold')
     expect(row(decision)?.className).toContain('answered')
 
@@ -97,9 +97,9 @@ describe('writes in All go to the Mac that holds the record', () => {
     await settle()
     press(buttonLabelled('I’ve done my part', row(task)!))
     await settle()
+    await holdPast()
     expect(step('Wash the crates').handled_at).not.toBeNull()
     expect(row(task)?.className).toContain('answered')
-    expect(Date.now() - started).toBeLessThan(3_000)
     expect(status()).toBe('')
   })
 
@@ -219,5 +219,106 @@ describe('writes in All go to the Mac that holds the record', () => {
     expect(sent).toContain('/api/all/sessions/mcp-1/messages')
     expect(sent).toContain(`/api/launches/${LAUNCH}/interrupt`)
     expect(sent.some((url) => url.startsWith('/api/all/launches'))).toBe(false)
+  })
+})
+
+describe('holds in All (part 4)', () => {
+  it('holds a studio answer here and sends it to studio at 5 s; Undo sends nothing to either Mac', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    const theirs = ask(studio, { project: 'orchard', title: 'Prune the pear trees?' })
+    const page = await bootAll(laptop, studio)
+    const id = `${HUB}_${theirs}`
+    press(row(id))
+    await settle()
+    type(answerInput(id), 'In March.')
+    press(sendButton(id))
+    await settle()
+    expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe('Sent “In March.” · Prune the pear trees?')
+    press(document.querySelector('#undoLine .undo-line-btn'))
+    await settle()
+    await holdPast()
+    expect(posts(page).filter((u) => u.endsWith('/reply'))).toEqual([])
+    press(sendButton(id))
+    await settle()
+    expect(posts(page).filter((u) => u.endsWith('/reply'))).toEqual([])
+    await holdPast()
+    expect(posts(page)).toContain(`/api/all/items/${id}/reply`)
+    expect(getItem(studio, theirs)?.reply).toBe('In March.')
+  })
+
+  it('studio going offline mid-hold: today\'s words, nothing written, the draft kept', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    const theirs = ask(studio, { project: 'orchard', title: 'Prune the pear trees?' })
+    const page = await bootAll(laptop, studio)
+    const id = `${HUB}_${theirs}`
+    press(row(id))
+    await settle()
+    type(answerInput(id), 'In March.')
+    press(sendButton(id))
+    await settle()
+    page.channel.set({ state: 'offline', since: new Date().toISOString() })
+    await holdPast()
+    expect(status()).toBe('studio can\'t be reached; try again')
+    expect(getItem(studio, theirs)?.reply ?? null).toBeNull()
+    press(row(id))
+    await settle()
+    expect(answerInput(id)?.value).toBe('In March.')
+  })
+
+  it('hiding the window sends a held studio answer once', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    // a question with options, so its card draws a tile to press (the ask fixture has none)
+    const theirs = insertItem(studio, {
+      project: 'orchard', stream: 'main', agent: 'planter', kind: 'question', title: 'Prune the pear trees?',
+      options: [{ label: 'In March', recommended: true }, { label: 'In April' }],
+    })
+    const page = await bootAll(laptop, studio)
+    const id = `${HUB}_${theirs}`
+    press(row(id))
+    await settle()
+    press(row(id)?.querySelector('.opt-pill'))
+    await settle()
+    expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe('Answered “In March” · Prune the pear trees?')
+    expect(posts(page).filter((u) => u.endsWith('/reply'))).toEqual([])
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    Reflect.deleteProperty(document, 'visibilityState')
+    // sent on hiding, not at its 5 s
+    expect(posts(page).filter((u) => u === `/api/all/items/${id}/reply`)).toHaveLength(1)
+    await holdPast()
+    expect(posts(page).filter((u) => u === `/api/all/items/${id}/reply`)).toHaveLength(1)
+    expect(getItem(studio, theirs)?.reply).toBe('In March')
+  })
+
+  it('holds nothing for a greyed Mac: its answer is refused with today\'s words', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    const theirs = ask(studio, { project: 'orchard', title: 'Prune the pear trees?' })
+    const page = await bootAll(laptop, studio)
+    const id = `${HUB}_${theirs}`
+    page.channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    press(row(id))
+    await settle()
+    type(answerInput(id), 'In March.')
+    press(sendButton(id))
+    await settle()
+    expect(document.getElementById('undoLine')!.hidden).toBe(true)
+    expect(posts(page).filter((u) => u.endsWith('/reply'))).toEqual([])
+    // Send is off on a greyed Mac's card, with the refusal as its title; ⌘Enter in the field reaches the
+    // answer's own refusal, which says the same words beside the card and starts no hold
+    expect(sendButton(id)?.disabled).toBe(true)
+    expect(sendButton(id)?.title).toBe('studio can\'t be reached')
+    answerInput(id)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }))
+    await settle()
+    expect(row(id)!.querySelector(`.write-error[data-error-for="${id}"]`)?.textContent).toBe('studio can\'t be reached')
+    expect(document.getElementById('undoLine')!.hidden).toBe(true)
+    await holdPast()
+    expect(posts(page).filter((u) => u.endsWith('/reply'))).toEqual([])
+    expect(answerInput(id)?.value).toBe('In March.')
   })
 })

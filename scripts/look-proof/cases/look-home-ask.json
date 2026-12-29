@@ -11,7 +11,7 @@
   "seed": [
     {"op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds"},
     {"op": "flag", "session": "g1", "ref": "soil", "title": "Which soil for the raised beds?", "options": ["Loam", "Compost mix"], "next_step": "Pick the soil for the raised beds."},
-    {"op": "flag", "session": "g1", "ref": "orchard", "title": "Which way should the new orchard walk go, past the old pear trees or along the east fence by the shed?", "options": ["Past the pear trees", "Along the east fence", "Through the middle", "Wait until spring"], "next_step": "Choose the orchard walk."},
+    {"op": "flag", "session": "g1", "ref": "orchard", "title": "Which way should the new orchard walk go, past the old pear trees or along the east fence by the shed?", "options": ["Past the pear trees", "Along the east fence", "Through the middle", "Wait until spring"], "next_step": "Choose the orchard walk: past the old pear trees, along the east fence by the shed, through the middle, or wait until spring."},
     {"op": "row", "session": "g1", "board": "Spring plan", "label": "Order seeds", "options": ["Order now", "Wait"]},
     {"op": "row", "session": "g1", "board": "Spring plan", "label": "Water the beds", "action_owner": "task"},
     {"op": "flag", "session": "g1", "ref": "q01", "title": "Which seed for row 1?", "options": ["Beans", "Peas"]},
@@ -43,6 +43,7 @@
     {"do": "key", "key": "j"},
     {"do": "see", "selector": "#needsYouList .queue-list > .nrow[data-open=\"1\"][data-card-id=\"{orchard}\"]"},
     {"do": "see", "selector": "#askTitle.ask-title:focus"},
+    {"do": "see", "selector": "#askTitle.ask-title.long"},
     {"do": "fit"},
     {"do": "picture", "name": "long"},
     {"do": "key", "key": "j"},
@@ -95,6 +96,7 @@
     {"do": "picture", "name": "fold"},
     {"do": "measure", "scope": "#needsYouList", "checks": ["overlap", "clip"]},
     {"do": "fit", "sizes": ["1440x900"]},
+    {"do": "blur"},
     {"do": "key", "key": "t"},
     {"do": "see", "selector": "#needsYouList .queue-list > .nrow[data-open=\"1\"][data-card-id=\"{soil}\"]"},
     {"do": "key", "key": "m"},
@@ -103,8 +105,8 @@
     {"do": "measure", "scope": "#needsYouList", "checks": ["clip"]},
     {"do": "key", "key": "Escape"},
     {"do": "count", "selector": "#needsYouList .nrow[data-open=\"1\"] .nrow-card details.ask-more[open]", "equals": 0},
-    {"do": "scroll", "selector": "#needsYouList .queue-list", "dy": 200, "sizes": ["1000x700"]},
-    {"do": "hover", "selector": "#needsYouList .queue-list", "sizes": ["1000x700"]},
+    {"do": "scroll", "selector": "#needsYouList .queue-list", "dy": 200, "sizes": ["1440x900"]},
+    {"do": "hover", "selector": "#needsYouList .queue-list", "sizes": ["1440x900"]},
     {
       "do": "still",
       "selectors": [
@@ -114,7 +116,7 @@
       "during": [
         {"do": "seed", "op": "status", "session": "g1", "project": "garden", "doing": "Raking the paths"}
       ],
-      "sizes": ["1000x700"]
+      "sizes": ["1440x900"]
     }
   ]
 }

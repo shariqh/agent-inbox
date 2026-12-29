@@ -300,8 +300,9 @@ function expectedOf(ids: string[]): Record<string, string[]> {
 // the Mac whose folder each view's combinations use
 const MAC: Record<View, string> = { 'this-mac': 'laptop', 'other-mac': 'studio', guest: 'studio' }
 // the fewest controls home-today's first measure step must find, so it never passes on an empty page: floors from
-// when it measured main alone, where a guest's page at 1000x700 has four (Show keys, Keyboard, Filter, and one
-// session's Open; a guest sends no messages); the whole page on release 6's Home holds those and the ask in front's
+// when it measured main alone, where a guest's page at 1000x700 had four; release 6's Home has no Filter and hides the
+// lanes while an ask waits, so the floors now hold on the ask in front's card alone (two answers, the reply field, Send
+// and Details)
 const MIN_CONTROLS: Record<View, number> = { 'this-mac': 5, 'other-mac': 5, guest: 4 }
 // the board row's card, which home-today opens and measures
 const HOME_CARD = '#needsYouList .nrow.nrow-row .nrow-card'
@@ -321,10 +322,14 @@ const SHEETS_PRESSES: Record<View, number> = { 'this-mac': 16, 'other-mac': 7, g
 const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> = {
   'home-today': (combo, view) => {
     expect(typeof combo.gutter, combo.id).toBe('number')
+    // the queue's list is drawn 0 high and hidden at 1000x700 (L12): there J three times brings soil forward, so only the
+    // answer is a press; at 1440x900 the soil line is pressed too
+    const big = combo.id.endsWith('1440x900')
     const still = combo.steps.find((s) => s.do === 'still')!
     const presses = (still.during ?? []).filter((s) => s.do === 'press')
-    expect(presses.map((p) => p.landed), combo.id).toEqual([true, true])
-    expect(presses.map((p) => p.trusted), combo.id).toEqual([true, true])
+    expect(presses.map((p) => p.landed), combo.id).toEqual(big ? [true, true] : [true])
+    expect(presses.map((p) => p.trusted), combo.id).toEqual(big ? [true, true] : [true])
+    expect((still.during ?? []).filter((s) => s.do === 'key').map((s) => s.ok), combo.id).toEqual(big ? [] : [true, true, true])
     expect(still.boxes, combo.id).toHaveLength(5)
     const measure = combo.steps.find((s) => s.do === 'measure')!
     expect(measure.texts, combo.id).toBeGreaterThanOrEqual(20)
@@ -339,8 +344,11 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     // and none of another view's
     const others = Object.values(OWN_SEES).flat().filter((s) => !OWN_SEES[view].includes(s)).map((s) => s.selector)
     expect(sees.filter((s) => others.includes(s.selector as string)), combo.id).toEqual([])
-    // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open
-    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(5).fill([true, true]))
+    // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open; the board
+    // row's own line is pressed at 1440x900 and brought forward by T at 1000x700, after focus leaves the answered ask's card
+    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(big ? 5 : 4).fill([true, true]))
+    // the keys of the case itself: Tab into More, F and Escape, and T at 1000x700 (a key's record names no key)
+    expect(combo.steps.filter((s) => s.do === 'key').map((s) => s.ok), combo.id).toEqual(Array(big ? 3 : 4).fill(true))
     // the pointer stood on Decline in More, on a plain answer, on Send and on the recommended answer, each for its own
     // measure
     expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true, true, true, true])
@@ -364,11 +372,11 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     expect(focus.map((s) => s.ok), combo.id).toEqual(Array(big ? 9 : 6).fill(true))
     const keys = combo.steps.filter((s) => s.do === 'key')
     expect(keys.every((s) => s.ok !== false), combo.id).toBe(true)
-    // the queue's own scroll, held still through a poll with the pointer on the list, runs at 1000x700 only: a wheel,
-    // the pointer, then the boxes before, after the seed and after two polls
+    // the queue's own scroll, held still through a poll with the pointer on the list, runs at 1440x900 only (at 1000x700 the
+    // list is drawn 0 high and hidden, L12): a wheel, the pointer, then the boxes before, after the seed and after two polls
     const held = combo.steps.filter((s) => s.do === 'scroll' || s.do === 'hover' || s.do === 'still')
-    expect(held.map((s) => [s.do, s.ok]), combo.id).toEqual(big ? [] : [['scroll', true], ['hover', true], ['still', true]])
-    if (!big) expect(combo.steps.find((s) => s.do === 'still')!.boxes, combo.id).toHaveLength(4)
+    expect(held.map((s) => [s.do, s.ok]), combo.id).toEqual(big ? [['scroll', true], ['hover', true], ['still', true]] : [])
+    if (big) expect(combo.steps.find((s) => s.do === 'still')!.boxes, combo.id).toHaveLength(4)
   },
   'look-sheets': (combo, view) => {
     const steps = combo.steps.slice(0, combo.steps.findIndex((s) => s.do === 'press' && s.selector === '#keyboardHelp'))

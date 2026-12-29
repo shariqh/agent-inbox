@@ -285,17 +285,23 @@ Three asks and one board row wait on Home, with two sessions at work. The case c
 the queue (`#needsYouList .queue-list > .nrow`, the board row too), brings the soil ask forward by
 pressing its line, waits one poll, then presses its recommended answer. The wait is for the page's
 guard: a pointer press on a new front ask's answers is ignored for 400 ms (L18), and one poll is the
-tool's only wait. The answered ask leaves the queue for the closed With the agent fold, so the case
-counts no soil line in the queue and sees the fold's summary, not the ask's line. It then brings the
-board row forward and opens its Details with the foot's own button, so each disclosure below is the
-board row's. Since release 6 the kitchen session's card is proved in `look-calm`: Home hides the lanes
+tool's only wait. At 1000x700 the queue's list is drawn 0 high and hidden (L12), so no line can be
+pressed: there J, three times, brings soil forward (the board row is in front, then fence, tomatoes,
+soil). The answered ask leaves the queue for the With the agent fold, which opens to hold it while it
+stays in front, so the case counts no soil line in the queue and sees the fold's summary, not the
+ask's line. It then brings the board row forward and opens its Details with the foot's own button, so
+each disclosure below is the board row's: at 1440x900 by pressing its line, at 1000x700 by T, after a
+`blur`, since the answered ask is drawn inside its footer line, whose role is button, so a key typed
+on its card goes to that button until focus leaves the card. Since release 6 the kitchen session's card is proved in `look-calm`: Home hides the lanes
 while an ask waits.
 
 The findings below hold in all three views.
 
 Each finding is named with the state it shows in, which is also the picture to find it in: `home`
 (the first picture, measured over the whole page), `details` (the board row's card with its Details
-open), `more` (the same card with its More open instead), `decline-hover` (More alone, with the
+open), `more` (the same card with its More open instead, measured for clipping and colour but not overlap:
+More is a menu drawn over the card's compose area, and the overlap check compares boxes without
+stacking), `decline-hover` (More alone, with the
 pointer on its `Decline`, measured for contrast), `hover` (the card with More closed again and the
 pointer on its plain answer, `Wait`, measured for contrast), `send-hover` (the card's reply row
 alone, with the pointer on `Send`, measured for contrast), `rec-hover` (the card with the pointer on
@@ -311,7 +317,8 @@ case sees each one `[open]` before its picture and counts Details closed again b
 and More closed again before the hover.
 
 The hold keeps five boxes still through the answer and three polls, and the list's own box is the
-first: `#needsYouList`; the queue's head above 1180 px or the compact line at or below (the head is
+first: `#needsYouList` above 1180 px, or the compact line at or below, where the list's box grows by
+the footer's rows once an ask is answered (the compact line stays put); the queue's head above 1180 px or the compact line at or below (the head is
 hidden when Home folds); the queue's count above 1180 px or the compact line at or below; `#agentSlot`;
 and, since release 5, the strip's first shown item's dot. It holds the dot, not the item: the hold
 renames kitchen's task, so the item's width changes on purpose, while its dot, at the item's left
@@ -355,7 +362,7 @@ Lines in `TODAY`: 0.
 
 Home with twenty asks waiting and one answered, oldest first (`agent-inbox-default-sort` is stored as
 `oldest`, so the order does not rest on the default sort's tie rules): a short question (soil), a
-question past 90 characters with four answers, a plan step with answers and a task step come first,
+question whose headline, its next step, is past 90 characters, with four answers, a plan step with answers and a task step come first,
 then sixteen plain questions (`q01` to `q16`), then `gate`, answered, which sits in the closed With
 the agent fold. The case counts twenty lines in the queue, sees soil in front and takes `fit`, which
 fails when the page scrolls, with each of the four shapes in front in turn (J moves to the long
@@ -372,10 +379,13 @@ for) leaves the panel open on the same choice, the panel is measured alone and E
 focus on its button; Priority is hidden at 1180 px and below, so none of this runs at 1000x700.
 
 The footer's With the agent line opens, the answered ask's line is pressed and the ask comes forward
-with no write; the footer is measured for overlap and clipping over the card. Last, T returns to soil,
-M opens More as a menu over the card and measures `#needsYouList` for clipping (the picture `more`
-shows where it rises), and, at 1000x700 only, the queue's own list is scrolled with the wheel, the
-pointer is left on it and the box of one line held still through a seeded poll and two more.
+with no write; the footer is measured for overlap and clipping over the card. Last, focus leaves the
+card (`blur`: the ask a footer line brings forward is drawn inside that line, whose role is button, so
+a key typed on its card goes to that button), T returns to soil, M opens More as a menu over the card
+and measures `#needsYouList` for clipping (the picture `more` shows where it rises), and, at 1440x900
+only, the queue's own list is scrolled with the wheel, the pointer is left on it and the box of one
+line held still through a seeded poll and two more. The list is drawn 0 high and hidden at 1000x700
+(L12), so a wheel or the pointer cannot be put on it there.
 
 The pinned numbers: 20 queue lines; `fit` five times at 1440x900 and four at 1000x700; `writes` four
 times; presses four at 1440x900 and two at 1000x700; `:focus` sees nine at 1440x900 and six at
@@ -658,8 +668,8 @@ Handoffs off Home, so the case no longer opens them. In this-mac and other-mac, 
 projects (`archived`): at both sizes the case sees the rail's Archived trigger (`#closedProjectsTrigger`), presses it and sees
 the launcher open on its group "Archived projects (1)"; the launcher lies over the page in the top
 layer and is measured alone (`#launcher`). It sees Reopen on cellar's row, then presses Enter, which
-looks at cellar: the launcher closes and the page shows cellar's archived banner. Handoffs and the
-launcher find nothing. A guest, given garden only, has no archived project: the case counts no
+looks at cellar: the launcher closes and the page shows cellar's archived banner. The
+launcher finds nothing. A guest, given garden only, has no archived project: the case counts no
 Archived trigger, by the selector the owner's views see, and measures Home as `home`; then it opens
 the launcher with Command-K, types `cellar`, waits one poll and counts no archived project and no
 Reopen. The guest is given garden only, so cellar never reaches its page: this shows the guest finds

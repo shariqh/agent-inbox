@@ -1009,7 +1009,9 @@ describe('home-today.json', () => {
   it('holds Home still through the answer and the polls: the list, its head, its count, the slot and the strip\'s first dot (W56, W57)', () => {
     const still = (loadCase(file).steps as Array<{ do: string; selectors?: string[]; polls?: number; during?: unknown[] }>).find((s) => s.do === 'still')
     expect(still?.selectors).toEqual([
-      '#needsYouList',
+      // at 1000x700 the list's own box grows by the footer's rows once an ask is answered (the fold appears under the
+      // card), so the compact line, which stays put, stands in for it there
+      'body:not(.home-one-line) #needsYouList, body.home-one-line #needsYouList .queue-compact',
       // the head is hidden at 1180 px and below (W5), where the compact line stands in for it
       'body:not(.home-one-line) #needsYouList .queue-head, body.home-one-line #needsYouList .queue-compact',
       'body:not(.home-one-line) #needsYouList .queue-count, body.home-one-line #needsYouList .queue-compact',
@@ -1018,9 +1020,14 @@ describe('home-today.json', () => {
       '#agentSlot .strip-items > .ag:not([hidden]) .ag-dot',
     ])
     expect(still?.polls).toBe(3)
-    // a pointer press on a new front ask's answers is ignored for 400 ms (L18), so one poll passes before the answer
+    // a pointer press on a new front ask's answers is ignored for 400 ms (L18), so one poll passes before the answer; at
+    // 1000x700 the queue's list is drawn 0 high and hidden (L12), so no line can be pressed and J three times brings soil
+    // forward (the board row is in front, then fence, tomatoes, soil)
     expect(still?.during).toEqual([
-      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"] .nrow-title' },
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"] .nrow-title', sizes: ['1440x900'] },
+      { do: 'key', key: 'j', sizes: ['1000x700'] },
+      { do: 'key', key: 'j', sizes: ['1000x700'] },
+      { do: 'key', key: 'j', sizes: ['1000x700'] },
       { do: 'picture', name: 'open' },
       { do: 'wait', polls: 1 },
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"] .nrow-card .opt-pill.rec' },
@@ -1053,7 +1060,7 @@ describe('home-today.json', () => {
     const steps = loadCase(file).steps as Array<{ do: string; selector?: string; name?: string; scope?: string }>
     const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
     expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
-      'press', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
+      'press', 'blur', 'key', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
       'hover', 'picture decline-hover', 'measure', 'press', 'count', 'hover', 'picture hover', 'measure', 'hover', 'picture send-hover', 'measure',
       'hover', 'picture rec-hover', 'measure', 'see', 'key', 'see', 'picture keys-shown', 'measure', 'key', 'count',
     ])
@@ -1065,6 +1072,18 @@ describe('home-today.json', () => {
       `${card} .ask-details`,
       `${card} details.disposition-menu > summary`,
       `${card} details.disposition-menu > summary`,
+    ])
+  })
+
+  it('brings the board row forward by its line at 1440x900 and by T at 1000x700, with focus off the answered ask\'s card first', () => {
+    // the queue's list is drawn 0 high and hidden at 1000x700 (L12). The answered ask stays in front inside its footer line,
+    // whose role is button, so a key typed on its card goes to that button (nativeKeyOwner): focus goes to the body first
+    const all = loadCase(file).steps as Array<{ do: string; selector?: string; key?: string; name?: string; sizes?: string[] }>
+    const at = all.findIndex((s) => s.do === 'picture' && s.name === 'answered')
+    expect(all.slice(at + 1, at + 4)).toEqual([
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow.nrow-row .nrow-title', sizes: ['1440x900'] },
+      { do: 'blur', sizes: ['1000x700'] },
+      { do: 'key', key: 't', sizes: ['1000x700'] },
     ])
   })
 
@@ -1091,6 +1110,16 @@ describe('home-today.json', () => {
     const detailsPresses = steps.filter((s) => s.do === 'press' && s.selector === `${card} .ask-details`)
     expect(detailsPresses).toHaveLength(2)
     expect(steps.indexOf(detailsPresses[1]!)).toBeLessThan(steps.indexOf(checks[1]!))
+  })
+
+  it('measures the card with Details open for overlap, and with More open for clipping and colour only', () => {
+    // More is a menu drawn over the card's compose area (LOOK-3), and the overlap check compares boxes without stacking, so
+    // the menu's buttons would cross the reply row's under them by design
+    const card = '#needsYouList .nrow.nrow-row .nrow-card'
+    const steps = loadCase(file).steps as Array<{ do: string; scope?: string; checks?: string[]; name?: string }>
+    const after = (name: string) => steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) + 1]
+    expect(after('details')).toEqual({ do: 'measure', scope: card, checks: ['overlap', 'clip', 'contrast', 'colours'] })
+    expect(after('more')).toEqual({ do: 'measure', scope: card, checks: ['clip', 'contrast', 'colours'] })
   })
 
   it('measures the whole page first', () => {
@@ -1964,7 +1993,9 @@ describe('look-home-ask.json', () => {
     ])
     // a short question, a question past 90 characters with four answers, a plan step with answers, a task step
     expect(seed[1]).toMatchObject({ options: ['Loam', 'Compost mix'] })
-    expect(String(seed[2]!.title).length).toBeGreaterThan(90)
+    // the headline an open question shows is its next step, not its title (actionPresentation), so the next step is the
+    // one past 90 characters, which draws `.ask-title.long`
+    expect(String(seed[2]!.next_step).length).toBeGreaterThan(90)
     expect(seed[2]!.options).toHaveLength(4)
     expect(seed[3]).toMatchObject({ board: 'Spring plan', options: ['Order now', 'Wait'] })
     expect(seed[4]).toMatchObject({ board: 'Spring plan', action_owner: 'task' })
@@ -1979,6 +2010,16 @@ describe('look-home-ask.json', () => {
     ])
   })
 
+  it('sees the long headline drawn when the long question is in front', () => {
+    const list = loadCase(file).steps as Loose[]
+    const at = list.findIndex((s) => s.do === 'see' && String(s.selector).includes('{orchard}'))
+    expect(list.slice(at, at + 3)).toEqual([
+      list[at],
+      { do: 'see', selector: '#askTitle.ask-title:focus' },
+      { do: 'see', selector: '#askTitle.ask-title.long' },
+    ])
+  })
+
   it('fits five times at 1440x900 and four at 1000x700, and checks writes four times', () => {
     expect(steps(BIG).filter((s) => s.do === 'fit')).toHaveLength(5)
     expect(steps(SMALL).filter((s) => s.do === 'fit')).toHaveLength(4)
@@ -1989,16 +2030,18 @@ describe('look-home-ask.json', () => {
     expect(all.find((s) => s.do === 'count')).toEqual({ do: 'count', selector: '#needsYouList .queue-list > .nrow', equals: 20 })
   })
 
-  it('limits the Tab order, Priority and the last fit to 1440x900', () => {
+  it('limits the Tab order, Priority, the last fit and the queue\'s own scroll to 1440x900', () => {
     const all = loadCase(file).steps as Loose[]
     const only = all.filter((s) => s.sizes !== undefined)
-    // the Priority label press, a fit and the Tab order and Priority steps run at 1440x900 only; the queue's scroll at 1000x700 only
+    // the Priority label press, a fit, the Tab order and Priority steps and the queue's scroll run at 1440x900 only: at
+    // 1000x700 the queue's list is drawn 0 high and hidden (L12), so a wheel or the pointer cannot be put on it
     const big = only.filter((s) => s.sizes!.join() === BIG)
     expect(big.map((s) => s.do)).toEqual([
-      'key', 'see', 'key', 'see', 'press', 'see', 'press', 'see', 'see', 'picture', 'measure', 'key', 'count', 'see', 'fit',
+      'key', 'see', 'key', 'see', 'press', 'see', 'press', 'see', 'see', 'picture', 'measure', 'key', 'count', 'see', 'fit', 'scroll', 'hover', 'still',
     ])
     expect(big.filter((s) => s.do === 'key').map((s) => [s.key, s.shift ?? null])).toEqual([['Tab', true], ['Tab', true], ['Escape', null]])
-    expect(big.at(-1)).toEqual({ do: 'fit', sizes: [BIG] })
+    expect(big.find((s) => s.do === 'fit')).toEqual({ do: 'fit', sizes: [BIG] })
+    expect(only.filter((s) => s.sizes!.join() === SMALL)).toEqual([])
     // the head and Priority are hidden at 1180 px and below (W5), and an open footer fold pushes the page (W34)
     for (const s of steps(SMALL)) expect(JSON.stringify(s), JSON.stringify(s)).not.toContain('priorityMenu')
     expect(steps(SMALL).filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
@@ -2018,6 +2061,19 @@ describe('look-home-ask.json', () => {
       '#needsYouList .nrow[data-open="1"] .nrow-card .opt-pill:focus',
     ])
     expect(steps(BIG).filter((s) => s.do === 'see' && String(s.selector).endsWith(':focus'))).toHaveLength(9)
+  })
+
+  it('lets focus leave the card before the T that follows a footer line, in both sizes', () => {
+    // the ask a footer line brings forward is drawn inside that line, whose role is button; a key typed on its title or its
+    // controls goes to that button (nativeKeyOwner), so T does nothing until focus is on the body
+    for (const size of [BIG, SMALL] as const) {
+      const list = steps(size)
+      const at = list.findLastIndex((s) => s.do === 'key' && s.key === 't')
+      expect(list.slice(at - 1, at + 2), size).toEqual([
+        { do: 'blur' }, { do: 'key', key: 't' },
+        { do: 'see', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{soil}"]' },
+      ])
+    }
   })
 
   it('presses the words of a Priority choice and finds the panel still open on the same choice', () => {
@@ -2043,9 +2099,9 @@ describe('look-home-ask.json', () => {
         { do: 'measure', scope: '#needsYouList', checks: ['clip'] }, { do: 'key', key: 'Escape' }, { do: 'count', selector: card, equals: 0 },
       ])
     }
-    expect(steps(BIG).some((s) => s.do === 'scroll' || s.do === 'hover' || s.do === 'still')).toBe(false)
-    const small = steps(SMALL)
-    expect(small.slice(-3)).toMatchObject([
+    expect(steps(SMALL).some((s) => s.do === 'scroll' || s.do === 'hover' || s.do === 'still')).toBe(false)
+    const big = steps(BIG)
+    expect(big.slice(-3)).toMatchObject([
       { do: 'scroll', selector: '#needsYouList .queue-list', dy: 200 },
       { do: 'hover', selector: '#needsYouList .queue-list' },
       { do: 'still', selectors: ['#needsYouList .queue-list > .nrow[data-card-id="{q08}"]'], polls: 2 },

@@ -2105,12 +2105,9 @@ describe('the live picture cases (release 5, P1, P2, P7)', () => {
       { do: 'readback', mode: 'rails' },
       { do: 'count', selector: '#agentsTimeline .tl [tabindex], #agentsTimeline .tl button, #agentsTimeline .tl a, #agentsTimeline .tl input', equals: 0 },
     ])
-    // PP-6: a run with no exception for the pills found no pill text under the floor, so only the hatch is excepted
-    expect(c.exceptions).toEqual({
-      contrast: [
-        { selector: '.tl-tail', reason: `${DESIGN_9}the quiet tail's hatch, which is decoration.` },
-      ],
-    })
+    // PP-6: a run with no exception for the pills found no pill text under the floor. PQ-2: the tail's hatch holds no
+    // text, so an exception for it excepted nothing; the case has no exception of any kind
+    expect(c.exceptions).toBeUndefined()
   })
 
   it('look-timeline ages every claim it reads, after its last call, the one that ends before it ends (C103)', () => {

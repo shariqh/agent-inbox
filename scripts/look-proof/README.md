@@ -871,8 +871,8 @@ or a line with no box is a problem of the step, not a mark the tool skips. The t
 drawn by a pseudo-element on its own host, so the rail and the answer line stand for their dots. The
 rail's dot is the rail's own colour. The answer line is the page's soft text colour and its dots the
 muted one, which is the stronger of the two, so the line bounds them; they do not share a colour.
-Its one contrast exception, with its reason in the case file, is the quiet tail's hatch, decoration;
-a run with no exception for the pills found no pill text under the floor.
+The case has no contrast exception: a run with no exception for the pills found no pill text under
+the floor, and the quiet tail's hatch holds no text, so an exception for it excepted nothing.
 
 - **Clipping, Home's Quiet rows**, in `agents`, in the owner's views: the case needs an ended session
   (cellar's), so Agents shows a Quiet row, cut as `look-strip` finds it on Home (issue 856, item 6):

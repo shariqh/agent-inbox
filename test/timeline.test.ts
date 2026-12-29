@@ -828,6 +828,52 @@ describe('the home view (release 6)', () => {
     expect(Object.fromEntries(lanes.map((lane) => [lane.session, lane.tall]))).toEqual({ s1: true, s3: false, s4: true })
   })
 
+  describe('the order on Home: an answer moves no lane', () => {
+    const lanesOf = (model: ReturnType<typeof buildTimeline>) => model.lanes.map((lane) => lane.session)
+    const homeOf = (list: ReturnType<typeof cardOf>[], order: string[], extra: Record<string, unknown> = {}) => buildTimeline({
+      view: 'home', nowMs, cards: list, rows: list.map((c) => c.row), items: [], messages: { open: [], closed: [] }, order,
+      spans: list.map((c) => span({ session: c.session, agent: 'claude-code', started: '14:35', active: '14:59' })), ...extra,
+    } as never)
+    const asking = (session: string, at = '14:50') => cardOf(session, [{ kind: 'item', item: ask(`a-${session}`, session, at) }])
+    const drawn = ['session:s2', 'session:s1', 'session:s3', 'session:s4']
+
+    it('keeps the drawn order when a waiting lane is answered, and when a working lane asks', () => {
+      const waiting = homeOf([asking('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], drawn)
+      expect(lanesOf(waiting)).toEqual(['s2', 's1', 's3', 's4'])
+      expect(waiting.lanes.map((l) => l.state)).toEqual(['working', 'waiting', 'working', 'working'])
+      const answered = homeOf([cardOf('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], drawn)
+      expect(lanesOf(answered)).toEqual(['s2', 's1', 's3', 's4'])
+      expect(answered.lanes.map((l) => l.state)).toEqual(['working', 'working', 'working', 'working'])
+      const asks = homeOf([cardOf('s1'), cardOf('s2'), asking('s3'), cardOf('s4')], drawn)
+      expect(lanesOf(asks)).toEqual(['s2', 's1', 's3', 's4'])
+    })
+
+    it('draws a quiet lane that wakes, and a new lane, at the end of the active band, above the quiet lanes', () => {
+      const idle = (session: string) => ({ ...cardOf(session), base: 'idle' })
+      const quiet = (session: string) => span({ session, agent: 'claude-code', started: '14:31', active: '14:35', ended: '14:35' })
+      const order = ['session:s1', 'session:s2', 'session:s3', 'session:z9', 'session:q1']
+      const before = homeOf([cardOf('s1'), asking('s2'), cardOf('s3'), idle('q1'), idle('z9')], order, { spans: [...['s1', 's2', 's3'].map((s) => span({ session: s, agent: 'claude-code', started: '14:35', active: '14:59' })), quiet('q1'), quiet('z9')] })
+      expect(lanesOf(before)).toEqual(['s1', 's2', 's3', 'z9', 'q1'])
+      // q1 wakes and n5 is new: both join the active band's end, whatever the lanes' states are
+      const woke = homeOf([cardOf('s1'), asking('s2'), cardOf('s3'), cardOf('q1'), idle('z9'), asking('n5')], ['session:s1', 'session:s2', 'session:s3', 'session:z9', 'session:q1'], {
+        spans: [...['s1', 's2', 's3', 'q1', 'n5'].map((s) => span({ session: s, agent: 'claude-code', started: '14:35', active: '14:59' })), quiet('z9')],
+      })
+      expect(lanesOf(woke)).toEqual(['s1', 's2', 's3', 'q1', 'n5', 'z9'])
+      expect(woke.lanes.map((l) => l.state)).toEqual(['working', 'waiting', 'working', 'working', 'waiting', 'quiet'])
+    })
+
+    it('orders the active band by working, then waiting, then newest, when it has no order to keep', () => {
+      expect(lanesOf(homeOf([asking('s1'), cardOf('s2'), asking('s3', '14:55'), cardOf('s4')], []))).toEqual(['s2', 's4', 's3', 's1'])
+    })
+
+    it('puts the live line on the first working lane in the drawn order, after an answer too', () => {
+      const liveOn = (model: ReturnType<typeof buildTimeline>) => model.lanes.filter((l) => l.live).map((l) => l.session)
+      const order = ['session:s2', 'session:s1', 'session:s3', 'session:s4']
+      expect(liveOn(homeOf([cardOf('s1'), asking('s2'), cardOf('s3'), cardOf('s4')], order))).toEqual(['s1'])
+      expect(liveOn(homeOf([cardOf('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], order))).toEqual(['s2'])
+    })
+  })
+
   it('describes Home in the words of Agents', () => {
     expect(describeTimeline(buildTimeline(input('home')))).toBe('Last 30 minutes: 3 working, 1 waiting on you, 0 quiet.')
   })

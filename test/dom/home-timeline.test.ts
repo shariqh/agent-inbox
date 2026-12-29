@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { agentTimeSeries } from '../../public/dash-tokens.js'
-import { homeLineBudget } from '../../public/timeline.js'
+import { HOME_ROWS, homeLineBudget } from '../../public/timeline.js'
 import { endActivity, insertItem, listActivitySpans, recordActivityCall, touchActivity, upsertActivity, upsertBoard } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import { scratchDir } from '../scratch.js'
@@ -39,6 +39,19 @@ const readRepo = (path: string) => readFileSync(resolve(import.meta.dirname, '..
 
 const section = () => document.getElementById('homeTimeline')!
 const rowsOf = () => [...section().querySelectorAll<HTMLElement>('.tl-row')]
+// jsdom lays nothing out, so a lane's box is what the stage's row heights give it: its top is the heights of the lanes
+// above, its height the stage's row plus 6 px when it is tall; the timeline's own box is its stage, band and live line
+const boxesOf = () => {
+  const row = section().dataset.stage === 'tight' ? HOME_ROWS.tight : HOME_ROWS.full
+  let top = 0
+  const lanes = rowsOf().map((el) => {
+    const height = row + (el.dataset.tall === 'true' ? HOME_ROWS.tall : 0)
+    const box = { lane: el.dataset.lane, top, height }
+    top += height
+    return box
+  })
+  return { lanes, box: [section().dataset.stage, section().dataset.band, section().dataset.live, top] }
+}
 
 // garden and kitchen work and each asks (two waiting lanes, each with a rail, so tall); orchard ended 20 minutes ago
 // (a lane with no card: quiet); cellar is listed and idle with nothing in the window (the quiet line's one session)
@@ -124,10 +137,8 @@ describe('the Home timeline (H1)', () => {
     click(document.querySelector(`#needsYouList .nrow[data-card-id="${soil}"] .opt-pill`) ?? document.querySelector('#needsYouList .nrow-card .opt-pill'))
     await settle()
     expect(section()).toBe(host)
-    // the answered lane turns working and moves up, so the rows are compared by lane, not by place
-    const after = rowsOf()
-    expect(after.map((row) => row.dataset.lane).sort()).toEqual(before.map((row) => row.dataset.lane).sort())
-    expect(after.every((row) => before.includes(row))).toBe(true)
+    // an answer moves no lane: every row keeps its node and its place
+    expect(rowsOf()).toEqual(before)
   })
 
   it('never grows the box on an answer: the answered lane turns working, and its live line waits for a refit (T24)', async () => {
@@ -143,6 +154,124 @@ describe('the Home timeline (H1)', () => {
     expect(box(), 'the answer’s frame').toEqual(['full', 'true', 'false'])
     await pollTick()
     expect(box(), 'the poll after it').toEqual(['full', 'true', 'false'])
+  })
+})
+
+describe('an answer moves no lane (H1, H3)', () => {
+  const lanesOf = () => rowsOf().map((row) => row.dataset.lane)
+  const pressFront = async () => {
+    click(document.querySelector('#needsYouList .nrow-card .opt-pill'))
+    await settle()
+  }
+  const bringToFront = async (id: string) => {
+    click(document.querySelector(`#needsYouList .queue-list .nrow[data-card-id="${id}"] .nrow-title`))
+    await settle()
+  }
+
+  it('keeps every lane’s box when the ask in front is answered, which is the lane drawn second', async () => {
+    setViewport(1440)
+    const { soil } = await homeWithWork()
+    const before = boxesOf()
+    expect(before.lanes.map((box) => box.lane)).toEqual(['session:k1', 'session:g1', 'span:o1'])
+    click(document.querySelector(`#needsYouList .nrow[data-card-id="${soil}"] .opt-pill`) ?? document.querySelector('#needsYouList .nrow-card .opt-pill'))
+    await settle()
+    expect(rowsOf().find((row) => row.dataset.lane === 'session:g1')?.dataset.state).toBe('working')
+    expect(boxesOf()).toEqual(before)
+    await pollTick()
+    expect(boxesOf(), 'the poll after it').toEqual(before)
+  })
+
+  it('keeps every lane’s box when a plan row’s ask is answered', async () => {
+    setViewport(1440)
+    const d = open()
+    claim(d, 'g1', T0 - 16 * MIN, 'Weeding the beds')
+    call(d, 'g1', T0 - 2 * MIN)
+    claim(d, 'k1', T0 - 12 * MIN, 'Sorting the spice rack', { project: 'kitchen' })
+    call(d, 'k1', T0 - MIN)
+    const board = (project: string, session: string, label: string) => {
+      advanceClock()
+      upsertBoard(d, { ...G, project, session, title: `Plan for ${project}`, rows: [{ label, status: 'blocked', note: 'Pick one.', next_step: `${label}.`, action_owner: 'approval', impact: 'Unblocks it.', options: [{ label: 'Loam' }, { label: 'Clay' }] }] })
+    }
+    board('garden', 'g1', 'Pick the soil')
+    board('kitchen', 'k1', 'Pick the jars')
+    vi.setSystemTime(T0)
+    await bootApp(d)
+    const before = boxesOf()
+    expect(before.lanes.map((box) => box.lane)).toEqual(['session:k1', 'session:g1'])
+    expect(rowsOf().map((row) => row.dataset.state)).toEqual(['waiting', 'waiting'])
+    // the ask in front is the kitchen's, the lane drawn first; bring the garden's, the lane drawn second, to the front
+    click([...document.querySelectorAll('#needsYouList .queue-list .nrow .nrow-title')].at(-1))
+    await settle()
+    await pressFront()
+    expect(rowsOf().find((row) => row.dataset.lane === 'session:g1')?.dataset.state).toBe('working')
+    expect(boxesOf()).toEqual(before)
+    await pollTick()
+    expect(boxesOf(), 'the poll after it').toEqual(before)
+  })
+
+  it('keeps the place of a working lane that asks', async () => {
+    const d = open()
+    claim(d, 'g1', T0 - 16 * MIN, 'Weeding the beds')
+    claim(d, 'k1', T0 - 12 * MIN, 'Sorting the spice rack', { project: 'kitchen' })
+    claim(d, 'o1', T0 - 10 * MIN, 'Picking pears', { project: 'orchard' })
+    call(d, 'g1', T0 - 2 * MIN)
+    call(d, 'k1', T0 - MIN)
+    call(d, 'o1', T0 - MIN)
+    // orchard already asks, so Home is not calm and the new ask does not measure row 1 again
+    question(d, 'Which pears?', { session: 'o1', project: 'orchard', options: [{ label: 'Anjou' }, { label: 'Bosc' }] })
+    vi.setSystemTime(T0)
+    await bootApp(d)
+    const before = lanesOf()
+    const first = before[0]!
+    expect(rowsOf().map((row) => row.dataset.state)).toEqual(['working', 'working', 'waiting'])
+    // the lane drawn first asks: it turns waiting and, drawn above a working lane, stays above it
+    insertItem(d, { ...G, project: first === 'session:g1' ? 'garden' : 'kitchen', session: first.replace('session:', ''), kind: 'question', title: 'Which soil?', options: [{ label: 'Loam' }, { label: 'Clay' }] })
+    vi.setSystemTime(T0)
+    await pollTick()
+    expect(rowsOf().find((row) => row.dataset.lane === first)?.dataset.state).toBe('waiting')
+    expect(lanesOf()).toEqual(before)
+  })
+
+  it('draws a quiet lane that wakes at the end of the active band, and keeps the others', async () => {
+    const d = open()
+    seedWork(d)
+    await bootApp(d)
+    const before = lanesOf()
+    expect(before.at(-1)).toBe('span:o1')
+    claim(d, 'o1', T0 - 1 * MIN, 'Picking pears', { project: 'orchard' })
+    call(d, 'o1', T0 - 30_000)
+    vi.setSystemTime(T0)
+    await pollTick()
+    const after = rowsOf()
+    expect(after.map((row) => row.dataset.lane).slice(0, 2)).toEqual(before.slice(0, 2))
+    expect(after.at(-1)?.dataset.state).not.toBe('quiet')
+  })
+
+  const pressSoil = async (soil: string) => {
+    click(document.querySelector(`#needsYouList .nrow[data-card-id="${soil}"] .opt-pill`) ?? document.querySelector('#needsYouList .nrow-card .opt-pill'))
+    await settle()
+  }
+
+  it('draws the first-paint order again after a resize, which is where the stage is forgotten', async () => {
+    const { soil } = await homeWithWork()
+    const first = lanesOf()
+    await pressSoil(soil)
+    // the answered lane works now, and it keeps its place
+    expect(lanesOf()).toEqual(first)
+    window.dispatchEvent(new Event('resize'))
+    await settle()
+    await pollTick()
+    // refit forgot the order, so the active band is ordered by state again: the working lane first
+    expect(rowsOf().map((row) => row.dataset.state)).toEqual(['working', 'waiting', 'quiet'])
+  })
+
+  it('draws the live line on the first working lane in the drawn order, after an answer too', async () => {
+    const { soil } = await homeWithWork()
+    const liveLane = () => rowsOf().filter((row) => row.querySelector('.tl-live')).map((row) => row.dataset.lane)
+    expect(liveLane()).toEqual([])
+    await pressSoil(soil)
+    const firstWorking = rowsOf().find((row) => row.dataset.state === 'working')!.dataset.lane
+    expect(liveLane()).toEqual([firstWorking])
   })
 })
 

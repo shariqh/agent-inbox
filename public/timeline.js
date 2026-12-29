@@ -460,9 +460,12 @@ export function buildTimeline(input) {
   }
 
   const ordered = []
-  for (const state of STATE_ORDER) {
-    const group = lanes.filter((lane) => lane.state === state)
-      .sort((a, b) => latestMoment(b) - latestMoment(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  // Home draws two bands: working and waiting together, then quiet. An answer (waiting to working) or a new ask moves
+  // no lane, so the active band keeps the last paint's order across its two states; a lane new to it joins at its end
+  const bands = view === 'home' ? [['working', 'waiting'], ['quiet']] : STATE_ORDER.map((state) => [state])
+  for (const band of bands) {
+    const group = lanes.filter((lane) => band.includes(lane.state))
+      .sort((a, b) => band.indexOf(a.state) - band.indexOf(b.state) || latestMoment(b) - latestMoment(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
     const byKey = new Map(group.map((lane) => [lane.key, lane]))
     for (const key of pinLaneOrder(input.order ?? [], group.map((lane) => ({ session: lane.key })))) ordered.push(byKey.get(key))
   }

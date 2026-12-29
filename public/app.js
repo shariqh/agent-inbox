@@ -3773,6 +3773,13 @@ function paintSessionLane(aside, card) {
   installTimelineHover(host, timelineHoverDeps(host))
 }
 
+// the drawn order is kept for the next paint: an answer moves no lane
+function paintHomeTimeline() {
+  const homeModel = buildTimeline(timelineInput('home', agentsHome.cards()))
+  homeTimeline.paint(homeModel) // no `forced`: a paint never loosens the stage (T24)
+  homeOrder = homeModel.lanes.map((lane) => lane.key)
+}
+
 function renderDashboardAmbient(model, { forced = false } = {}) {
   const host = document.querySelector('#dashboard .dashboard')
   if (!host?.querySelector('.dashboard-grid')) return
@@ -3789,9 +3796,7 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
     nowMs: Date.now(), forced,
   })
   // Release 6 (H1): Home's timeline, under the ask; frontSession stays null so a new front changes nothing (T3)
-  const homeModel = buildTimeline(timelineInput('home', agentsHome.cards()))
-  homeTimeline.paint(homeModel) // no `forced`: a paint never loosens the stage (T24)
-  homeOrder = homeModel.lanes.map((lane) => lane.key)
+  paintHomeTimeline()
   renderDashFocus(focusPanelEl, model, { forced })
   renderDashRibbon(document.querySelector('#agents .dashboard-activity'), model)
   paintAgentsHead()
@@ -9821,6 +9826,10 @@ function homeAskHeight() {
   homeRoomParts = parts
   homeAskPx = Math.round(Math.min(tallest, room)) // the value just written to --home-ask-h
   homeTimeline.refit()
+  // the kept lane order goes where the stage does: the active band is ordered by state again, drawn now so that the
+  // order kept from here on is the one on screen
+  homeOrder = []
+  paintHomeTimeline()
   homeAskStale = false
 }
 

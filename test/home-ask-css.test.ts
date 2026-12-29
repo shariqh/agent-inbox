@@ -126,7 +126,9 @@ describe('the 1180 fold (L4, L5, W4)', () => {
     expect(card).toMatch(/visibility: visible/)
     expect(card).toMatch(/top: var\(--q-compact-h\)/)
     expect(card).toMatch(/width: min\(760px, 100%\)/)
-    expect(body('body.home-one-line .queue-footer')).toMatch(/margin-top: var\(--home-ask-h\)/)
+    // the footer makes room for the card only while one is in front: calm Home keeps its footer under the calm line
+    expect(body('body.home-one-line .queue-footer')).not.toMatch(/--home-ask-h/)
+    expect(body('body.ask-front.home-one-line .queue-footer')).toMatch(/margin-top: var\(--home-ask-h\)/)
     expect(body('body.ask-front.home-one-line #needsYouList')).toMatch(/min-height: calc\(var\(--home-ask-h\) \+ var\(--q-compact-h\) \+ var\(--q-foot-h\)\)/)
   })
   it('shows the hidden head while its Priority panel is open, for pull request 3’s launcher (W79)', () => {

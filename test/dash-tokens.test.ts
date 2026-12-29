@@ -716,5 +716,10 @@ describe('chart series on solid time (release 5, L3)', () => {
     expect(sessionsSeries(spans, at('12:00'), at('15:00'), H)).toEqual([1, 2, 1])
     const twice = [sp('s1', 'garden', 'claude-code', '12:10', '12:40', '12:40'), sp('s1', 'garden', 'claude-code', '12:20', '12:50', '12:50')]
     expect(sessionsSeries(twice, at('12:00'), at('13:00'), H)).toEqual([1])
+    const one = (session: string, from: string, to: string) => sp(session, 'garden', 'claude-code', from, to, to)
+    // two sessions one after the other in the hour, two back to back, two that overlap
+    expect(sessionsSeries([one('a', '12:00', '12:20'), one('b', '12:30', '12:50')], at('12:00'), at('13:00'), H)).toEqual([1])
+    expect(sessionsSeries([one('a', '12:00', '12:30'), one('b', '12:30', '13:00')], at('12:00'), at('13:00'), H)).toEqual([1])
+    expect(sessionsSeries([one('a', '12:00', '12:40'), one('b', '12:30', '13:00')], at('12:00'), at('13:00'), H)).toEqual([2])
   })
 })

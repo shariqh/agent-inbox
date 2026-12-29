@@ -51,6 +51,12 @@ describe('installAgentFigures (release 5)', () => {
     expect([...time.querySelectorAll('.stat-axis span')].map((el) => el.textContent)).toEqual(['24h ago', '12h', 'now'])
     const sessions = tile('sessions')!
     expect([sessions.dataset.working, said('sessions'), sessions.querySelector('.stat-sub')!.textContent]).toEqual(['2', '2 working', '1 quiet'])
+    // one session in each of the hours from 10:00, 11:00 and 13:00; the last of 24 bars is now's
+    const bars = sessions.querySelector('svg.stat-chart')!
+    expect([bars.hasAttribute('hidden'), bars.getAttribute('data-sum')]).toEqual([false, '3'])
+    const rects = [...bars.querySelectorAll('rect.stat-bar')]
+    expect([rects.length, rects.filter((r) => r.classList.contains('now')).length, rects.at(-1)!.classList.contains('now')]).toEqual([24, 1, true])
+    expect([rects[19]!.getAttribute('height'), rects[21]!.getAttribute('height'), rects[22]!.getAttribute('height')]).toEqual(['48', '1.5', '48'])
   })
 
   it('puts each chart first in its tile, so the text is drawn over it (spec 4.4)', () => {
@@ -78,12 +84,44 @@ describe('installAgentFigures (release 5)', () => {
     expect(usage.querySelector<HTMLElement>('.ap-seg[data-others]')!.dataset.slot).toBe('stone')
   })
 
+  it('names a seventh project in stone when there are exactly seven (F1)', () => {
+    const end = (i: number) => `0${i}:${String((8 - i) * 5).padStart(2, '0')}`
+    const seven = Array.from({ length: 7 }, (_, i) => sp(`s${i}`, `p${i}`, 'claude-code', `0${i}:00`, end(i), end(i)))
+    installAgentFigures({ stats, usage, deps }).paint(input({ spans: seven }))
+    const blocks = [...usage.querySelectorAll<HTMLElement>('.ap-block')]
+    expect([blocks.length, usage.querySelectorAll('[data-others]').length, blocks.at(-1)!.dataset.project]).toEqual([7, 0, 'p6'])
+    expect([...usage.querySelectorAll<HTMLElement>('.ap-seg')].map((el) => el.dataset.slot)).toEqual(['3', '3', '3', '3', '3', '3', 'stone'])
+    expect(blocks.map((b) => b.querySelector<HTMLElement>('.ap-name')!.dataset.slot)).toEqual(['3', '3', '3', '3', '3', '3', 'stone'])
+  })
+
+  it("keeps a held claim solid on the time chart through the rows (L12)", () => {
+    const held = [sp('h1', 'garden', 'claude-code', '14:00', '14:10', null)]
+    const figures = installAgentFigures({ stats, usage, deps })
+    const sum = () => tile('time')!.querySelector('svg.stat-chart')!.getAttribute('data-sum')
+    figures.paint(input({ spans: held }))
+    expect(sum()).toBe(String(10 * 60_000))
+    figures.paint(input({ spans: held, rows: [{ session: 'h1', claim_until: iso('15:30') }] }))
+    expect(sum()).toBe(String(H))
+  })
+
+  it("draws no by-tool segment for a tool with tokens and no time, and grows each by its minutes (L3)", () => {
+    const copilot = { counting: false, chats: 1, uncounted: 0, projects: { kitchen: { in: [300, 0], out: [30, 0], uncounted: 0 } } }
+    const timeline = readTimelineBody({ timeline: { startMs: at('00:00'), bucketMs: H, counting: false, chats: 1, uncounted: 0, projects: { garden: { in: [1000, 0], out: [200, 0], uncounted: 0 } }, copilot } })
+    installAgentFigures({ stats, usage, deps }).paint(input({ spans: [SPANS[0]], mode: 'ready', timeline }))
+    expect([...usage.querySelectorAll('.at-legend li')].map((li) => (li as HTMLElement).dataset.tool)).toEqual(['claude-code', 'copilot'])
+    const segs = [...usage.querySelectorAll<HTMLElement>('.at-seg')]
+    expect(segs.map((el) => [el.dataset.tool, el.dataset.ms, el.style.flexGrow])).toEqual([['claude-code', String(2 * H), '120']])
+    expect(tile('time')!.dataset.ms).toBe(String(2 * H))
+  })
+
   it("shows tokens only while they are counted, and today's words otherwise (F7)", () => {
     const timeline = readTimelineBody({ timeline: { startMs: at('00:00'), bucketMs: H, counting: false, chats: 1, uncounted: 0, projects: { garden: { in: [1000, 0], out: [200, 0], uncounted: 0 } } } })
     const figures = installAgentFigures({ stats, usage, deps })
     figures.paint(input({ mode: 'ready', timeline }))
     const tokens = tile('tokens')!
     expect([said('tokens'), tokens.dataset.tokensIn, tokens.dataset.tokensOut, tokens.querySelector('.stat-sub')!.textContent]).toEqual(['1.2k', '1000', '200', '1k in · 200 out'])
+    const chart = tokens.querySelector('svg.stat-chart')!
+    expect([chart.hasAttribute('hidden'), chart.getAttribute('data-sum'), chart.querySelectorAll('.stat-area, .stat-line').length]).toEqual([false, '1200', 2])
     figures.paint(input({ mode: 'ready', timeline, thisMacOnly: true, split: 'This Mac 1.2k · studio 300' }))
     expect([tokens.querySelector('.stat-sub')!.textContent, tokens.getAttribute('title')]).toEqual(['This Mac only', 'This Mac 1.2k · studio 300'])
     figures.paint(input({ mode: 'counting' }))
@@ -124,11 +162,19 @@ describe('installAgentFigures (release 5)', () => {
     figures.paint(input({ spans: [], range: '7d' }))
     expect(usage.querySelector('.ap-empty')!.textContent).toBe('No agent time in the last 7 days')
     expect([...tile('time')!.querySelectorAll('.stat-axis span')].map((el) => el.textContent)).toEqual(['7d ago', '3.5d', 'now'])
+    figures.paint(input({ spans: [], range: '30d' }))
+    expect([...tile('time')!.querySelectorAll('.stat-axis span')].map((el) => el.textContent)).toEqual(['30d ago', '15d', 'now'])
+    expect([tile('time')!.querySelector('.stat-sub')!.textContent, usage.querySelector('.ap-empty')!.textContent]).toEqual(['This Mac, last 30 days', 'No agent time in the last 30 days'])
   })
 
   it('says History unavailable and hides the panel when history failed (F6)', () => {
     installAgentFigures({ stats, usage, deps }).paint(input({ spans: null, error: true }))
     expect([tile('time')!.querySelector('.stat-word')!.textContent, tile('time')!.hasAttribute('data-ms'), usage.hidden]).toEqual(['History unavailable', false, true])
+    // no history read: neither history chart shows or says a sum
+    for (const f of ['time', 'sessions']) {
+      const chart = tile(f)!.querySelector('svg.stat-chart')!
+      expect([chart.hasAttribute('hidden'), chart.hasAttribute('data-sum')], f).toEqual([true, false])
+    }
   })
 
   it('shows no money sign, and patches in place', () => {

@@ -298,7 +298,7 @@ export function installAgentFigures({ stats, usage, deps }) {
       paintSub(tile, turnOn)
       return
     }
-    // today's words (sumText's, without " of agent time · "); with no figure at all, as with one of none
+    // today's words without " of agent time · "; with no figure at all, as with one of none
     const kind = figure?.kind ?? (mode === 'counting' || mode === 'uncounted' ? mode : 'none')
     paintFigure(tile, kind === 'counting' ? 'calculating…' : kind === 'uncounted' ? 'not counted' : 'no tokens counted', 'word')
     paintSub(tile, input.thisMacOnly ? 'This Mac only' : '')
@@ -311,7 +311,8 @@ export function installAgentFigures({ stats, usage, deps }) {
     setAttr(tile.el, 'data-working', String(working))
     paintFigure(tile, `${working} working`, 'dots')
     paintSub(tile, `${quiet} quiet`)
-    paintChart(tile, sessionsSeries(input.spans, startMs, input.nowMs, r.bucketMs, { rows: input.rows }), 'bars')
+    // F6: with no history read the chart has no series, so it says no sum (the figure counts the cards, not history)
+  paintChart(tile, input.error ? null : sessionsSeries(input.spans, startMs, input.nowMs, r.bucketMs, { rows: input.rows }), 'bars')
   }
 
   function paintProjects(input, times) {

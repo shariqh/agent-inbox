@@ -26,6 +26,8 @@ Agent Inbox is where your coding agents ask you questions and you answer them.
 
 Each agent in the Agents list shows a tick once it is set up. Home lists every ask waiting for you under **Needs you**. Below it are two lanes. **Working** has a card for each busy session, grouped by project. **Quiet** has one row for each idle session.
 
+**Agents** shows the same lanes with Today below them, and opens a session as its own page.
+
 ## If something’s off
 
 - Home says there are no sessions yet. A session appears only after the chat has started and Agent Inbox has started with it, so start a new chat after setting up.

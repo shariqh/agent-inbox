@@ -338,6 +338,15 @@ describe('the ask in front (L13, L18)', () => {
     last.blur()
     last.focus()
     expect(compose().scrollTop).toBe(0)
+    // a control above the area, scrolled past: the area scrolls back up by the 20 px it starts above
+    compose().scrollTop = 60
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const [top, bottom] = this.matches('.nrow-card-compose') ? [400, 500] : this === last ? [380, 428] : [0, 0]
+      return { x: 0, y: top, top, left: 0, right: 0, bottom, width: 0, height: bottom - top, toJSON: () => ({}) } as DOMRect
+    })
+    last.blur()
+    last.focus()
+    expect(compose().scrollTop).toBe(40)
   })
 })
 

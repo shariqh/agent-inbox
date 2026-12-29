@@ -317,6 +317,30 @@ describe('the ask in front (L13, L18)', () => {
     await holdPast()
     expect(bridge.posts.filter((p) => p.url.includes(`/api/items/${id}/reply`))).toHaveLength(1)
   })
+
+  it('a double-click on "I’ve done my part" marks only the first of two task steps (L18)', async () => {
+    db = freshDb()
+    upsertBoard(db, { ...AGENT, title: 'Spring plan', rows: [
+      { label: 'Order seeds', status: 'blocked', next_step: 'Order the seeds.', action_owner: 'task' },
+      { label: 'Water the beds', status: 'blocked', next_step: 'Water them at dawn.', action_owner: 'task' },
+    ] })
+    await home(db)
+    const first = frontId()!
+    const done = () => card()!.querySelector<HTMLElement>('[data-press-control="handled"]')!
+    advanceClock(400)
+    done().dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+    await settle()
+    expect(frontId(), 'the next step came forward').not.toBe(first)
+    const marked = document.querySelector('#undoLine .undo-words')!.textContent
+    expect(marked).toMatch(/^Marked done · /)
+    // the second click of the double-click lands on the next step's own button, inside the guard
+    done().dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }))
+    await settle()
+    expect(document.querySelector('#undoLine .undo-words')!.textContent, 'the line still names the first step').toBe(marked)
+    expect(queueLines()).toHaveLength(1)
+    await holdPast()
+    expect(listBoards(db)[0]!.rows.filter((r) => r.handled_at !== null)).toHaveLength(1)
+  })
 })
 
 describe('the footer lines (L7, L8)', () => {

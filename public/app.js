@@ -10923,14 +10923,14 @@ function rowCardBodyEl(entry, m, nowMs, { place = null, fold = null, measure = f
       host.addEventListener('wheel', trackScroll, { passive: true })
       host.addEventListener('scroll', trackScroll, { passive: true })
     }
-    // L18 (W9): a pointer press on a new front ask's answers within FRONT_GUARD_MS is dropped, so a double-click
+    // L18 (W9): a pointer press on a new front ask's answers or controls within FRONT_GUARD_MS is dropped, so a double-click
     // never answers the next ask unread; a key press is deliberate and goes through
     if (m.id !== frontPaintedId) {
       frontPaintedId = m.id
       frontShownAt = Date.now()
     }
     body.addEventListener('click', (event) => {
-      if (event.detail > 0 && event.target.closest?.('.opt-pill') && Date.now() - frontShownAt < FRONT_GUARD_MS) {
+      if (event.detail > 0 && event.target.closest?.('.opt-pill, [data-press-control]') && Date.now() - frontShownAt < FRONT_GUARD_MS) {
         event.preventDefault()
         event.stopPropagation()
       }

@@ -9256,7 +9256,7 @@ function paintStripItem(el, item) {
   setAttr(el, 'data-working', String(item.working))
   setAttr(el, 'data-key-hint-owner', `strip:${item.key}`)
   setAttr(el, 'data-key-hint-version', item.doing)
-  setAttr(el.querySelector('.ag-dot'), 'data-slot', String(projectColor(item.project).slot))
+  setAttr(el.querySelector('.ag-dot'), 'data-slot', String(pcolor(item.project).slot))
   const doing = el.querySelector('.ag-doing')
   // T4: cut once per task, so an unchanged frame measures and writes nothing
   if (doing.getAttribute('title') !== item.doing) {

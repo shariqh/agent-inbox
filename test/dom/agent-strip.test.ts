@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, recordActivityCall, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
+import { projectColor } from '../../public/colors.js'
 import { advanceClock, badgeCount, bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
 
 useDomTest()
@@ -67,6 +68,10 @@ describe('the strip (release 5)', () => {
     expect(item('g1').getAttribute('aria-label')).toBe('Weeding the beds, garden, now')
     expect(item('g1').dataset.keyHintOwner).toBe('strip:g1')
     expect(item('g1').dataset.keyHintVersion).toBe('Weeding the beds')
+    // T4, T9: the dot carries its project's colour, the slot the lanes and the rail use
+    const slot = item('g1').querySelector<HTMLElement>('.ag-dot')!.dataset.slot
+    expect(slot).toBe(projectColor('garden', localStorage).slot)
+    expect(slot).not.toBe('stone')
   })
 
   it('shows a quiet session that is asking, in pink, and moves no count (T3, T11)', async () => {

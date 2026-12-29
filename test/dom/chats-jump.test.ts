@@ -150,6 +150,20 @@ describe('Chats tab: Jump to session (#586)', () => {
     expect(focusPanel().querySelector('.sp-where-text')!.textContent).toContain('beta')
   })
 
+  it('keeps the lens: a jump under another project’s filter leaves the filter as it was (S4)', async () => {
+    await boot()
+    click(document.querySelector('#rail button.rail-tab[data-project="beta"]'))
+    await settle()
+    expect(document.getElementById('projectChip')!.textContent).toContain('beta')
+    await openChats()
+    click(jumpFor(1))
+    await settle()
+    expect(focusPanel().hidden).toBe(false)
+    expect(focusPanel().dataset.session).toBe(CLAUDE_SESSION)
+    expect(document.getElementById('projectChip')!.textContent).toContain('beta')
+    expect(document.getElementById('projectChip')!.textContent).not.toContain('alpha')
+  })
+
   it('finds a session that started after the page last read its sessions', async () => {
     const { db: d } = await boot(() => {})
     // the server starts between two polls: the list names it, the page has not read it yet

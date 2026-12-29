@@ -7,7 +7,7 @@
 // None of it reaches attention: PR and CI chips in the panel included.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem, recordActivityCall, resolveItem, setActivityPlace, upsertActivity, upsertBoard, upsertSourceLink } from '../../src/store.js'
+import { endActivity, insertItem, recordActivityCall, resolveItem, setActivityPlace, upsertActivity, upsertBoard, upsertSourceLink } from '../../src/store.js'
 import {
   advanceClock, badgeCount, bootApp, click, freshDb, pollTick, row, searchFor, settle, tabCount,
   useDomTest,
@@ -611,6 +611,23 @@ describe('where a session runs, in the session panel (#617)', () => {
     expect(place().querySelector('button')).toBeNull()
     expect(place().querySelector('a')?.getAttribute('href')).toBe('https://claude.ai/code/session_abc123')
     expect(meta()).not.toContain('hub · api')
+  })
+
+  it('clears the head’s link, Copy and the desk when the session leaves while its page is open (C3)', async () => {
+    const d = open()
+    placed(d)
+    await bootApp(d)
+    openCard('mine')
+    expect(place().hidden).toBe(false)
+    endActivity(d, 'mine')
+    await pollTick()
+    await settle()
+    expect(panel()!.hidden).toBe(false)
+    expect(panel()!.querySelector<HTMLElement>('.dash-focus-gone')!.hidden).toBe(false)
+    expect(place().hidden).toBe(true)
+    expect(panel()!.querySelector('.dash-focus-place')!.innerHTML).toBe('')
+    expect(panel()!.querySelector<HTMLElement>('.sp-desk')!.hidden).toBe(true)
+    expect(panel()!.querySelector<HTMLElement>('.sp-more')!.hidden).toBe(true)
   })
 })
 

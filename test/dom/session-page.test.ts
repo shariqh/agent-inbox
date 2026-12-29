@@ -2,12 +2,12 @@
 // Release 5: a session opens as a page in Agents, and goes back to where it was opened (S1 to S10, K2, K3).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem, recordActivityCall, upsertActivity } from '../../src/store.js'
+import { insertItem, recordActivityCall, setActivityPlace, upsertActivity, upsertBoard } from '../../src/store.js'
 import { advanceClock, bootApp, click, freshDb, settle, showAgents, useDomTest } from './harness.js'
 
 useDomTest()
 let db: Database.Database | null = null
-afterEach(() => { db?.close(); db = null; vi.restoreAllMocks() })
+afterEach(() => { db?.close(); db = null; vi.restoreAllMocks(); Reflect.deleteProperty(window, 'agentInboxDesk') })
 const work = (d: Database.Database, session: string, project: string, doing: string) => {
   upsertActivity(d, { session, project, stream: 'main', agent: 'claude-code', doing })
   recordActivityCall(d, session)
@@ -16,6 +16,20 @@ const work = (d: Database.Database, session: string, project: string, doing: str
 const esc = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
 const page = () => document.getElementById('dashFocus') as HTMLElement
 const openOf = (session: string) => document.querySelector<HTMLElement>(`[data-session-card="session:${session}"] [data-ah-action="open"]`)!
+const stripItem = (session: string) => document.querySelector<HTMLElement>(`#agentSlot .ag[data-strip-session="${session}"]`)!
+// the hub's page shown from another Mac, where Open desk is offered, so a page's "…" has something to show
+function hubDesk() {
+  const state = { mode: 'hub', label: 'studio', state: 'online', version: '2.13.0' }
+  Object.defineProperty(window, 'agentInboxDesk', {
+    configurable: true,
+    value: {
+      available: vi.fn(async () => ({ open: true })),
+      open: vi.fn(async () => ({ ok: true })),
+      connection: vi.fn(async () => state),
+      onConnection: vi.fn(() => () => {}),
+    },
+  })
+}
 
 describe('the session page (release 5)', () => {
   it('opens from a card on Home in Agents, and Esc goes back with the scroll and the focus', async () => {
@@ -135,6 +149,10 @@ describe('the session page (release 5)', () => {
 
   it('shows the facts as rows, and the plan as a figure', async () => {
     db = freshDb()
+    upsertBoard(db, {
+      project: 'garden', stream: 'main', agent: 'claude-code', title: 'Spring plan', session: 'g1',
+      rows: [{ label: 'Dig the beds', status: 'done', outcome: 'Beds dug' }, { label: 'Sow the seeds', status: 'partial' }],
+    })
     work(db, 'g1', 'garden', 'Weeding the beds')
     await bootApp(db)
     click(openOf('g1'))
@@ -145,5 +163,75 @@ describe('the session page (release 5)', () => {
     expect(page().querySelector('.sp-columns > .sp-main')).not.toBeNull()
     expect(page().querySelector('.sp-columns > .sp-side .sp-facts')).not.toBeNull()
     expect(page().querySelector<HTMLElement>('.sp-more')!.hidden).toBe(true)
+    // S7: the plan's figure, "n" and "of m done", in place of "n/m done"
+    expect(page().querySelector('.sp-plan-n')!.textContent).toBe('1')
+    expect(page().querySelector('.sp-plan-u')!.textContent).toBe('of 2 done')
+    expect(page().querySelector('.dash-focus-plan-count')).toBeNull()
+  })
+
+  it('stays open through Settings opened and closed over it, still going back where it came from (C2)', async () => {
+    db = freshDb()
+    work(db, 'g1', 'garden', 'Weeding the beds')
+    await bootApp(db)
+    click(openOf('g1'))
+    await settle()
+    click(document.getElementById('gear'))
+    await settle()
+    expect(document.getElementById('setup')!.hidden).toBe(false)
+    click(document.getElementById('gear'))
+    await settle()
+    expect(document.getElementById('setup')!.hidden).toBe(true)
+    expect(page().hidden).toBe(false)
+    expect(page().closest('[hidden]')).toBeNull()
+    expect(document.querySelector<HTMLElement>('#agents .agents-page')!.hidden).toBe(true)
+    expect(page().querySelector('.sp-back-text')!.textContent).toBe('Home')
+  })
+
+  it('opened again while open, keeps the first origin and closes "…" (S2, S8)', async () => {
+    db = freshDb()
+    for (const [session, project, doing] of [['g1', 'garden', 'Weeding the beds'], ['k1', 'kitchen', 'Sorting the spice rack']]) {
+      upsertActivity(db, { session: session!, project: project!, stream: 'main', agent: 'claude-code', doing: doing!, machine: 'hub', pane: '%3' })
+      recordActivityCall(db, session!)
+      setActivityPlace(db, session!, { desk: 'api', remote_session: 'session_abc123' })
+      advanceClock()
+    }
+    hubDesk()
+    await bootApp(db)
+    openOf('g1').focus()
+    click(openOf('g1'))
+    await settle()
+    const more = page().querySelector<HTMLElement>('.sp-more')!
+    expect(more.hidden).toBe(false)
+    click(more)
+    expect(more.getAttribute('aria-expanded')).toBe('true')
+    stripItem('k1').focus()
+    click(stripItem('k1'))
+    await settle()
+    expect(page().dataset.session).toBe('k1')
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    expect(document.getElementById('dashFocusMore')!.hidden).toBe(true)
+    expect(page().querySelector('.sp-back-text')!.textContent).toBe('Home')
+    page().querySelector<HTMLElement>('.sp-back')!.focus()
+    esc()
+    await settle()
+    expect(document.getElementById('dashboard')!.hidden).toBe(false)
+    expect(document.activeElement).toBe(openOf('g1'))
+  })
+
+  it('shows Show on Agents for an ask whose session runs outside the lens, and opens its page with the lens kept (S4)', async () => {
+    db = freshDb()
+    work(db, 'k1', 'kitchen', 'Sorting the spice rack')
+    // filed in garden by a session that runs in kitchen
+    insertItem(db, { project: 'garden', stream: 'main', agent: 'claude-code', kind: 'question', title: 'Which soil for the raised beds?', session: 'k1' })
+    advanceClock()
+    await bootApp(db)
+    click(document.querySelector('#rail button.rail-tab[data-project="garden"]'))
+    await settle()
+    expect(document.querySelector('[data-session-card="session:k1"]')).toBeNull()
+    click(document.querySelector('.nrow-show-agents'))
+    await settle()
+    expect(page().hidden).toBe(false)
+    expect(page().dataset.session).toBe('k1')
+    expect(document.getElementById('projectChip')!.textContent).toContain('garden')
   })
 })

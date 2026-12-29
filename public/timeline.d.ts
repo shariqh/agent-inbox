@@ -372,6 +372,10 @@ export interface HomeTimelineDeps {
   width(): number
   calm(): boolean
   canBand(): boolean
+  /** The hover card's words for a guest (spec 4.3); default false. */
+  guest?(): boolean
+  /** The hover card's place for a lane whose row names none; default "This Mac". */
+  macLabel?(): string
 }
 /** Release 6 (H1): Home's timeline, built once and painted in place; a paint never loosens the stage, only refit() does (T24). */
 export declare function installHomeTimeline(deps: HomeTimelineDeps): { element(): HTMLElement; paint(model: TimelineModel): void; setFront(askId: string | null): void; refit(): void }

@@ -167,6 +167,30 @@ describe('the front ask (H1: setFront rebuilds nothing)', () => {
   })
 })
 
+describe('the hover card (spec 4.3)', () => {
+  const over = (el: Element, pointerType = 'mouse') => {
+    const event = new MouseEvent('pointerover', { bubbles: true })
+    Object.defineProperty(event, 'pointerType', { value: pointerType })
+    el.dispatchEvent(event)
+  }
+  const shown = () => [...document.querySelectorAll<HTMLElement>('.tl-hover')].filter((card) => !card.hidden)
+
+  it('opens over a pill or an open ask’s rail on Home, for the mouse only, and closes when the pointer leaves', async () => {
+    await homeWithWork()
+    const rail = section().querySelector<HTMLElement>('.tl-row[data-lane="session:g1"] .tl-rail')!
+    const pill = section().querySelector<HTMLElement>('.tl-row[data-lane="session:g1"] .tl-pill')!
+    over(pill, 'touch')
+    expect(shown()).toHaveLength(0)
+    over(pill)
+    expect(shown()).toHaveLength(1)
+    expect(shown()[0]!.querySelector('.tl-hover-title')?.textContent).toBe('Weeding the beds')
+    pill.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: null }))
+    expect(shown()).toHaveLength(0)
+    over(rail)
+    expect(shown()[0]!.querySelector('.tl-hover-kind')?.textContent).toBe('Waits on you')
+  })
+})
+
 describe('the name column (LP)', () => {
   it('is 150 px on Home and 194 in All', () => {
     const css = readRepo('public/style.css')

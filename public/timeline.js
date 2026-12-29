@@ -1533,7 +1533,7 @@ function paintBand(bandEl, parts, data, slotOf) {
 }
 
 /** Release 6 (H1): Home's timeline, built once and painted in place; the stage is the arithmetic above. */
-export function installHomeTimeline({ host, slotOf, toolShape, measure, band, laneOfAsk, onQuiet, room, width, calm, canBand }) {
+export function installHomeTimeline({ host, slotOf, toolShape, measure, band, laneOfAsk, onQuiet, room, width, calm, canBand, guest, macLabel }) {
   host.classList.add('home-timeline')
   host.setAttribute('aria-label', HOME_TITLE)
   const doc = host.ownerDocument
@@ -1580,7 +1580,7 @@ export function installHomeTimeline({ host, slotOf, toolShape, measure, band, la
       last = model
       // the band moves by the minute, as the lanes' key does, so a poll inside a minute writes nothing
       bandData = canBand() ? band(Math.floor(model.endMs / 60_000) * 60_000) : null
-      paintTimeline(full, model, { slotOf, toolShape, measure, title: HOME_TITLE, headExtra: fold, onQuiet })
+      paintTimeline(full, model, { slotOf, toolShape, measure, title: HOME_TITLE, headExtra: fold, onQuiet, guest: Boolean(guest?.()), macLabel: macLabel?.() })
       paintFold(fold, model, slotOf)
       // the budget comes from the window, never from .ht-line, which is display: none until fit() picks 'line'
       paintLine({ items, more, quietLine, empty, line }, model, { budget: homeLineBudget(width()), slotOf })

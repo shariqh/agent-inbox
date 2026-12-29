@@ -3732,7 +3732,11 @@ const homeTimeline = installHomeTimeline({
   calm: () => !document.body.classList.contains('home-waits'),
   // H5: the band on This Mac only, never in All, a guest's or the other Mac's view
   canBand: () => hubMode.local() && !guestHub() && !allView.on(),
+  guest: () => Boolean(guestHub()),
+  macLabel: () => timelineMacLabel(),
 })
+// spec 4.3: the hover card opens over a pill or the open-ask rail on Home too; the one-line form has none (it is hidden)
+installTimelineHover(homeTimeline.element().querySelector('.ht-full'), timelineHoverDeps(homeTimeline.element()))
 // the hover card's Mac for a lane whose row names none: this Mac's page says This Mac, another Mac's page that Mac
 const timelineMacLabel = () => (hubMode.local() ? 'This Mac' : hubMode.name())
 

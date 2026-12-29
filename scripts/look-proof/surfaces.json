@@ -33,8 +33,8 @@
   {
     "surface": "Agents and sessions",
     "releases": ["5"],
-    "selectors": [".sc-doing", ".dash-ribbon", ".dash-ribbon-bar", ".dash-focus-close", ".agents-result", ".dashboard-outcome-list", ".dashboard-activity-total", "#dashFocus", "data-session-card"],
-    "helpers": []
+    "selectors": [".sc-doing", ".dash-ribbon", ".dash-ribbon-bar", ".dash-focus-close", ".agents-result", ".dashboard-outcome-list", "#agentsStats .stat", "#dashFocus", "data-session-card", "#agents", "data-tab=\"agents\"", "#agentsRange", ".lanes-slot", ".sp-back", ".sp-facts", "#dashFocusMore", "data-strip-session", ".strip-more", ".strip-quiet", ".tl-pill", ".tl-rail", ".tl-mark", ".ap-block", ".at-legend", ".sp-lane"],
+    "helpers": ["showAgents"]
   },
   {
     "surface": "Agent cards",

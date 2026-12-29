@@ -609,6 +609,124 @@ describe('validateCase', () => {
     c.stpes = []
     expect(validateCase(c)).toEqual(['unknown key "stpes"'])
   })
+
+  // release 5: each bad status goes on a third seed, since a status with a problem registers no session and the flag
+  // on g1 would then fail too
+  it('checks status detail, children and done, and wants doing unless done (release 5, P1)', () => {
+    let c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', detail: 3 })
+    expect(validateCase(c)).toEqual(['seed 3: status detail must be text'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: [{ name: '', doing: 'x' }] })
+    expect(validateCase(c)).toEqual(['seed 3: status children must be 1 to 32 of { name, doing, state }'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: [] })
+    expect(validateCase(c)).toEqual(['seed 3: status children must be 1 to 32 of { name, doing, state }'])
+    const helper = { name: 'helper', doing: 'Raking' }
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: Array(33).fill(helper) })
+    expect(validateCase(c)).toEqual(['seed 3: status children must be 1 to 32 of { name, doing, state }'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', children: Array(32).fill(helper) })
+    expect(validateCase(c)).toEqual([])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', done: 'yes' })
+    expect(validateCase(c)).toEqual(['seed 3: status done must be true or false'])
+    c = base(); c.seed.push({ op: 'status', session: 'k1', project: 'kitchen' })
+    expect(validateCase(c)).toEqual(['seed 3: status needs doing unless done is true'])
+    c = base(); c.seed.push({ op: 'status', session: 'g1', project: 'garden', done: true })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('checks age silent (release 5, P1)', () => {
+    const c = base()
+    c.seed.push({ op: 'age', session: 'g1', minutes: 5, silent: 1 })
+    expect(validateCase(c)).toEqual(['seed 3: age silent must be true or false'])
+    c.seed[2].silent = true
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('checks a readback step (release 5, P2)', () => {
+    const c = base()
+    c.steps[1] = { do: 'readback', mode: 'tiles' }
+    expect(validateCase(c)).toEqual(['step 2: readback mode must be strip, pills, rails or figures'])
+    c.steps[1] = { do: 'readback', mode: 'pills' }
+    expect(validateCase(c)).toEqual([])
+    c.steps[1] = { do: 'readback', mode: 'strip', selector: '' }
+    expect(validateCase(c)).toEqual(['step 2: readback selector must be text'])
+    c.steps[1] = { do: 'readback', mode: 'strip' }
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('checks past and message (release 5, P1)', () => {
+    const c = base()
+    c.seed.push({ op: 'past', session: 'attic-old', project: 'attic', doing: 'Boxing the books', ago: 43_201, minutes: 90 })
+    expect(validateCase(c)).toEqual(['seed 3: past ago must be 1 to 43200'])
+    c.seed[2] = { op: 'past', session: 'attic-old', project: 'attic', doing: 'Boxing the books', ago: 2880, minutes: 601 }
+    expect(validateCase(c)).toEqual(['seed 3: past minutes must be 1 to 600'])
+    c.seed[2] = { op: 'past', session: 'g1', project: 'attic', doing: 'Boxing the books', ago: 2880, minutes: 90 }
+    expect(validateCase(c)).toEqual(['seed 3: past session "g1" is a seeded session'])
+    c.seed[2] = { op: 'past', session: 'attic-old', project: 'attic', doing: 'Boxing the books', ago: 2880, minutes: 90, agent: 'other' }
+    expect(validateCase(c)).toEqual(['seed 3: past agent must be claude-code or copilot or opencode'])
+    c.seed[2] = { op: 'past', session: 'attic-old', project: 'attic', doing: 'Boxing the books', ago: 2880, minutes: 90 }
+    expect(validateCase(c)).toEqual([])
+    c.seed.push({ op: 'message', session: 'zz', text: 'Check the hose' })
+    expect(validateCase(c)).toEqual(['seed 4: session "zz" has no status before it'])
+    c.seed[3] = { op: 'message', session: 'g1', text: '' }
+    expect(validateCase(c)).toEqual(['seed 4: message needs text'])
+  })
+
+  it('checks back: one thing moved, inside the window, after what made it (C106)', () => {
+    const c = base()
+    c.seed.push(
+      { op: 'flag', session: 'g1', ref: 'hose', title: 'Fix the hose?', options: ['Yes', 'No'] },
+      { op: 'reply', ref: 'hose', text: 'Yes' },
+      { op: 'message', session: 'g1', text: 'Check the hose' },
+      { op: 'row', session: 'g1', board: 'Spring plan', label: 'Pick the seeds', options: ['Tomatoes', 'Beans'] },
+      { op: 'back', ref: 'soil', minutes: 9 },
+      { op: 'back', ref: 'hose', minutes: 7, answered: 4 },
+      { op: 'back', session: 'g1', message: 'Check the hose', minutes: 6 },
+      { op: 'back', session: 'g1', board: 'Spring plan', label: 'Pick the seeds', minutes: 16 },
+    )
+    expect(validateCase(c)).toEqual([])
+    const at = (op: Record<string, unknown>) => {
+      const d = base()
+      d.seed.push({ op: 'flag', session: 'g1', ref: 'hose', title: 'Fix the hose?', options: ['Yes', 'No'] }, { op: 'back', ...op })
+      return validateCase(d)
+    }
+    expect(at({ ref: 'soil', minutes: 30 })).toEqual(['seed 4: back minutes must be 1 to 29'])
+    expect(at({ ref: 'soil', minutes: 0 })).toEqual(['seed 4: back minutes must be 1 to 29'])
+    expect(at({ minutes: 5 })).toEqual(['seed 4: back moves one thing: give ref, message or label'])
+    expect(at({ ref: 'soil', session: 'g1', message: 'Hi', minutes: 5 })).toEqual(['seed 4: back moves one thing: give ref, message or label'])
+    expect(at({ ref: 'loam', minutes: 5 })).toEqual(['seed 4: back needs a flag with ref "loam" before it'])
+    expect(at({ ref: 'hose', minutes: 5, answered: 2 })).toEqual(['seed 4: back answered needs a reply to "hose" before it'])
+    const answered = base()
+    answered.seed.push({ op: 'flag', session: 'g1', ref: 'hose', title: 'Fix the hose?', options: ['Yes', 'No'] }, { op: 'reply', ref: 'hose', text: 'Yes' }, { op: 'back', ref: 'hose', minutes: 5, answered: 5 })
+    expect(validateCase(answered)).toEqual(['seed 5: back answered must be 1 to 4, after the ask'])
+    expect(at({ session: 'g1', message: 'Check the hose', minutes: 5 })).toEqual(['seed 4: back needs a message "Check the hose" to g1 before it'])
+    expect(at({ session: 'g1', message: 'Check the hose', minutes: 5, answered: 2 })).toEqual([
+      'seed 4: back answered is only for an ask',
+      'seed 4: back needs a message "Check the hose" to g1 before it',
+    ])
+    expect(at({ session: 'zz', message: 'Check the hose', minutes: 5 })).toEqual([
+      'seed 4: session "zz" has no status before it',
+      'seed 4: back needs a message "Check the hose" to zz before it',
+    ])
+    expect(at({ session: 'g1', board: 'Spring plan', label: 'Pick the seeds', minutes: 5 })).toEqual(['seed 4: back needs a row "Pick the seeds" on Spring plan before it'])
+    expect(at({ session: 'g1', label: 'Pick the seeds', minutes: 5 })).toEqual(['seed 4: back needs board'])
+  })
+
+  it('checks a measure step\'s boxed marks: the case\'s own, under contrast, read at rest (C106)', () => {
+    const c = base()
+    c.marks = ['.tl-rail', '.tl-rail::before']
+    c.steps.push({ do: 'measure', scope: 'body', checks: ['contrast', 'colours'], boxed: ['.tl-rail'] })
+    expect(validateCase(c)).toEqual([])
+    c.steps[3] = { do: 'measure', scope: 'body', checks: ['contrast', 'colours'], boxed: ['.tl-pill'] }
+    expect(validateCase(c)).toEqual(['step 4: measure boxed must list the case\'s own marks, with no ::before or ::after'])
+    c.steps[3] = { do: 'measure', scope: 'body', checks: ['contrast', 'colours'], boxed: ['.tl-rail::before'] }
+    expect(validateCase(c)).toEqual(['step 4: measure boxed must list the case\'s own marks, with no ::before or ::after'])
+    c.steps[3] = { do: 'measure', scope: 'body', checks: ['contrast', 'colours'], boxed: [] }
+    expect(validateCase(c)).toEqual(['step 4: measure boxed must list the case\'s own marks, with no ::before or ::after'])
+    c.steps[3] = { do: 'measure', scope: 'body', checks: ['clip'], boxed: ['.tl-rail'] }
+    expect(validateCase(c)).toEqual(['step 4: measure boxed needs contrast, under which the marks are read'])
+    c.steps[3] = { do: 'hover', selector: '.tl-pill' }
+    c.steps.push({ do: 'measure', scope: 'body', checks: ['contrast', 'colours'], boxed: ['.tl-rail'] })
+    expect(validateCase(c)).toEqual(['step 5: boxed needs the pointer at rest; press something after the hover first'])
+  })
 })
 
 describe('the bridges member (release 4, P1)', () => {
@@ -693,6 +811,9 @@ describe('a page case', () => {
     const seeds = pageCase()
     seeds.steps.push({ do: 'seed', op: 'status', session: 'g1', project: 'garden', doing: 'Weeding' })
     expect(validateCase(seeds)).toEqual(["step 3: seed needs the app's polls, which a page case does not have"])
+    const reads = pageCase()
+    reads.steps.push({ do: 'readback', mode: 'strip' })
+    expect(validateCase(reads)).toEqual(["step 3: readback needs the app's polls, which a page case does not have"])
   })
 })
 
@@ -869,7 +990,7 @@ describe('home-today.json', () => {
     expect(counts('other-mac')).toEqual([])
   })
 
-  it('holds the frame still through the answer and the polls: Home\'s badge, the first mark, the slot and the bar', () => {
+  it('holds the frame still through the answer and the polls: Home\'s badge, the first mark, the slot, its first item and the bar', () => {
     const still = (loadCase(file).steps as Array<{ do: string; selectors?: string[] }>).find((s) => s.do === 'still')
     expect(still?.selectors).toEqual([
       '.tab[data-tab="dashboard"]',
@@ -878,6 +999,8 @@ describe('home-today.json', () => {
       '.tab[data-tab="dashboard"] .tab-count',
       '#rail .rail-row:first-child .rail-tab',
       '#agentSlot',
+      // the first shown item's dot, not its box: the hold renames k1's task, so an item's width changes on purpose
+      '#agentSlot .strip-items > .ag:not([hidden]) .ag-dot',
       '#topbar',
     ])
   })
@@ -1187,27 +1310,38 @@ describe('look-agents.json', () => {
     expect(c.steps[0]).toEqual({ do: 'wait', polls: 1 })
   })
 
-  it('look-agents proves each surface is shown, not only built', () => {
+  it('look-agents proves each surface is shown, not only built: Home, then Agents, then a session page', () => {
     const steps = loadCase(file).steps as Loose[]
     const home = steps.findIndex((s) => s.do === 'picture' && s.name === 'home')
     expect(steps.slice(0, home).filter((s) => s.do === 'see')).toEqual([
-      { do: 'see', selector: '.dashboard-activity-total:not([hidden])' },
-      { do: 'see', selector: '.dash-ribbon:not([hidden])' },
       { do: 'see', selector: '.dashboard-outcome-list', text: 'Beds dug' },
       { do: 'see', selector: '.landed-count:not([hidden])' },
       { do: 'see', selector: '.dashboard-outcome > .ok-tick' },
-      { do: 'see', selector: '.dash-ribbon-mark.outcome' },
       // seven projects on a fresh profile give six slots and one stone, whatever order they are first painted in
       { do: 'see', selector: '.project-disc[data-slot="stone"]', views: ['this-mac', 'other-mac'] },
     ])
     expect(steps[home + 1]).toEqual({ do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] })
     expect(steps.slice(home + 2)).toEqual([
+      { do: 'key', key: 'g' },
+      { do: 'key', key: 'l' },
+      { do: 'see', selector: '#agentsTitle:focus' },
+      { do: 'count', selector: '#agents [data-session-card]', equals: 7, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: '#agents [data-session-card]', equals: 1, views: ['guest'] },
+      // Today is on Agents now (A4); its total left for the agent time tile (release 5, A5)
+      { do: 'see', selector: '#agentsStats .stat[data-figure="time"]' },
+      { do: 'see', selector: '#agents .dash-ribbon:not([hidden])' },
+      { do: 'see', selector: '.dash-ribbon-mark.outcome' },
+      { do: 'picture', name: 'agents' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      // on Agents, where the ribbon's outcome mark is drawn beside the discs and the pink mark (A4), so every pair matches;
       // a guest sees one project, so one disc, and its pairs would match nothing; the colours are the same at both sizes
       { do: 'measure', scope: 'body', checks: ['cvd'], views: ['this-mac', 'other-mac'], sizes: ['1440x900'] },
-      { do: 'press', selector: CARD },
+      { do: 'press', selector: '#agents [data-session-card]' },
       { do: 'see', selector: '#dashFocus:not([hidden])' },
       { do: 'picture', name: 'session' },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      { do: 'key', key: 'Escape' },
+      { do: 'see', selector: '#agents .agents-page:not([hidden])' },
     ])
     expect(steps.filter((s) => s.selector === '.dash-focus' || s.selector === '.dashboard-outcomes')).toEqual([])
   })
@@ -1246,7 +1380,7 @@ describe('look-cards.json', () => {
     ])
     expect(stepsFor(c, 'other-mac')).toEqual(stepsFor(c, 'this-mac'))
     // the set-up pages open only through the desktop app's mesh bridge, so the case does not reach them
-    expect(c.steps.filter((s) => 'selector' in s && /ms-add-agent|agentSetup/.test(s.selector))).toEqual([])
+    expect(c.steps.filter((s) => 'selector' in s && /ms-add-agent|agentSetup/.test(s.selector ?? ''))).toEqual([])
     // a guest's viewer has no mesh: no cards tab, by the selector the owner's views prove matches it
     expect(stepsFor(c, 'guest')).toEqual([
       { do: 'see', selector: 'html[data-guest]', views: ['guest'] },
@@ -1448,6 +1582,12 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
   it('seeds three projects at work, seven pear asks, a plan with a step of every status, a done note, an answered ask and an archived attic', () => {
     const seed = loadCase(file).seed as Array<Record<string, any>>
     expect(seed.slice(0, 3).map((op) => [op.op, op.project])).toEqual([['status', 'garden'], ['status', 'kitchen'], ['status', 'orchard']])
+    // moved back right after their claims, so the agents tile's lanes have a stretch in them (release 5)
+    expect(seed.slice(3, 6)).toEqual([
+      { op: 'age', session: 'g1', minutes: 25 },
+      { op: 'age', session: 'k1', minutes: 20 },
+      { op: 'age', session: 'o1', minutes: 15 },
+    ])
     expect(seed.filter((op) => op.op === 'flag' && /pear/i.test(op.title)).map((op) => op.title)).toEqual([1, 2, 3, 4, 5, 6, 7].map((n) => `Pick pear ${n}`))
     expect(seed.filter((op) => op.op === 'row').map((op) => op.status ?? 'blocked').sort()).toEqual(['blocked', 'done', 'missing', 'na', 'partial', 'tracked'])
     expect(seed.filter((op) => op.op === 'flag' && op.kind === 'done')).toEqual([{ op: 'flag', session: 'g1', kind: 'done', title: 'Gate hung' }])
@@ -1761,6 +1901,24 @@ describe('look-empty.json', () => {
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
       { do: 'count', selector: '#dashboard [data-session-card]', equals: 0 },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      { do: 'see', selector: '#sessionsIndicator .si-k', text: '0', exact: true },
+      { do: 'see', selector: '#agentSlot .strip-quiet', text: '0 quiet', exact: true },
+      { do: 'count', selector: '#agentSlot .ag', equals: 0 },
+      { do: 'key', key: 'g' },
+      { do: 'key', key: 'l' },
+      { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet on This Mac', exact: true, views: ['this-mac'] },
+      { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet on studio', exact: true, views: ['other-mac'] },
+      { do: 'see', selector: '#agentsLead', text: '0 working, 0 quiet in shared projects', exact: true, views: ['guest'] },
+      // release 5: the live picture with no agent work (L8, F6), on the Agents page G L opened, before its picture
+      { do: 'see', selector: '#agentsTimeline .tl-empty', text: 'No agent work in the last 30 minutes' },
+      { do: 'see', selector: '#agentsStats .stat[data-figure="time"] .stat-figure', text: '0m' },
+      // PP-9: the Tokens tile's word on an empty Mac, read once usage has answered with no chat (agent-figures.js paintTokens):
+      // right after G L the tile says "calculating…" while the Agents page's own range is read, so a poll comes first
+      { do: 'wait', polls: 1 },
+      { do: 'see', selector: '#agentsStats .stat[data-figure="tokens"] .stat-word', text: 'no tokens counted', exact: true, views: ['this-mac'] },
+      { do: 'count', selector: '[data-span]', equals: 0 },
+      { do: 'picture', name: 'agents' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
   })
 })
@@ -1800,8 +1958,36 @@ describe('the rail and keys cases (release 2)', () => {
   const R15 = /^The archive cross \(R15\) sits at the selected mark's top right/
   const FIFTEEN = ['garden', 'kitchen', 'orchard', 'cellar', 'porch', 'workshop', 'cottage', 'barn', 'dairy', 'field', 'hall', 'larder', 'meadow', 'shed', 'terrace']
 
-  it.each(['look-rail-few', 'look-rail-many', 'look-keys'])('%s validates', (name) => {
+  it.each(['look-rail-few', 'look-rail-many', 'look-keys', 'look-strip'])('%s validates', (name) => {
     expect(validateCase(at(name))).toEqual([])
+  })
+
+  it('look-strip reads the strip back twice and holds the strip still through a start and an end', () => {
+    const c = at('look-strip')
+    type Read = { do: string; mode?: string; selectors?: string[]; op?: string; done?: boolean; during?: Read[] }
+    const steps = c.steps as Read[]
+    expect(steps.filter((s) => s.do === 'readback').map((s) => s.mode)).toEqual(['strip', 'strip'])
+    const still = steps.find((s) => s.do === 'still')!
+    expect(still.selectors).toEqual(['#agentSlot', '#sessionsIndicator', '#agentSlot .strip-items > .ag:not([hidden])', '#agentSlot .strip-rest'])
+    expect(still.during!.map((s) => [s.op, s.done ?? false])).toEqual([['status', false], ['status', true]])
+    expect(c.marks).toEqual(['.ag[data-working="true"] .ag-dot'])
+    expect(expandCase(c)).toHaveLength(12)
+  })
+
+  it('look-strip proves at 1000x700 that an item that gave way is not drawn, and a guest that a mark that is off is not drawn', () => {
+    const steps = at('look-strip').steps as Array<Loose & { exact?: boolean }>
+    const gaveWay = steps.findIndex((s) => s.selector === '#agentSlot .strip-more:not([hidden])')
+    // an item gave way in the owner's views at 1000x700 ("+N working" shows), so the strip's list holds one that is
+    // not drawn; were it drawn, the list (overflow hidden) would hold more than its width and the clip check would find it
+    expect(steps[gaveWay]).toEqual({ do: 'see', selector: '#agentSlot .strip-more:not([hidden])', text: 'working', views: ['this-mac', 'other-mac'], sizes: ['1000x700'] })
+    expect(steps[gaveWay + 1]).toEqual({ do: 'measure', scope: '#agentSlot', checks: ['overlap', 'clip'], sizes: ['1000x700'] })
+    // a guest's strip holds g1 alone, never asking, at both sizes: a drawn element's innerText leaves out what is not
+    // drawn, so the item reads without "asking you" only when its hidden mark is not drawn
+    expect(steps.filter((s) => s.exact && s.views?.join() === 'guest' && s.selector === '#agentSlot .ag[data-asking="false"]')).toEqual([
+      { do: 'see', selector: '#agentSlot .ag[data-asking="false"]', text: 'Weeding the beds garden \u00b7 1m', exact: true, views: ['guest'] },
+    ])
+    // g1 is moved back one minute, so its age reads 1m, not "now", and keeps its width through the hold (tabular figures)
+    expect(at('look-strip').seed.filter((op) => op.op === 'age' && op.session === 'g1')).toEqual([{ op: 'age', session: 'g1', minutes: 1 }])
   })
 
   it('look-rail-few and look-keys run in every view, look-rail-many in the owner\'s two', () => {
@@ -1895,6 +2081,196 @@ describe('the rail and keys cases (release 2)', () => {
   })
 })
 
+describe('the live picture cases (release 5, P1, P2, P7)', () => {
+  const dir = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases')
+  const at = (name: string) => loadCase(join(dir, `${name}.json`))
+  type Loose = { do: string; selector?: string; mode?: string; key?: string; views?: string[]; op?: string; session?: string; minutes?: number; silent?: boolean }
+  const DESIGN_9 = 'Design 9: under 3:1, a known exception to section 3: '
+
+  it('look-timeline validates, runs in every view, and starts on Agents with the pills and rails read back', () => {
+    const c = at('look-timeline')
+    expect(validateCase(c)).toEqual([])
+    expect(expandCase(c).map((x) => x.id)).toEqual(idsOf('look-timeline'))
+    expect((c.steps as Loose[]).slice(0, 10)).toEqual([
+      { do: 'wait', polls: 1 },
+      { do: 'press', selector: 'button.tab[data-tab="agents"]' },
+      { do: 'see', selector: '#agentsTimeline .tl:not([hidden])' },
+      // a readback passes when nothing is drawn, so the pills and the plan row's rail are counted before it (PP-1), and
+      // every rail: kitchen's open ask, orchard's plan row and orchard's ask
+      { do: 'count', selector: '#agentsTimeline .tl-pill', equals: 4, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: '#agentsTimeline .tl-pill', equals: 1, views: ['guest'] },
+      { do: 'count', selector: '#agentsTimeline .tl-rail[data-ask^="row:"]', equals: 1, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: '#agentsTimeline .tl-rail', equals: 3, views: ['this-mac', 'other-mac'] },
+      { do: 'readback', mode: 'pills' },
+      { do: 'readback', mode: 'rails' },
+      { do: 'count', selector: '#agentsTimeline .tl [tabindex], #agentsTimeline .tl button, #agentsTimeline .tl a, #agentsTimeline .tl input', equals: 0 },
+    ])
+    // PP-6: a run with no exception for the pills found no pill text under the floor. PQ-2: the tail's hatch holds no
+    // text, so an exception for it excepted nothing; the case has no exception of any kind
+    expect(c.exceptions).toBeUndefined()
+  })
+
+  it('look-timeline ages every claim it reads, after its last call, the one that ends before it ends (C103)', () => {
+    const seed = at('look-timeline').seed as Loose[]
+    const ages = seed.filter((op) => op.op === 'age')
+    expect(ages).toEqual([
+      { op: 'age', session: 'c1', minutes: 5 },
+      { op: 'age', session: 'g1', minutes: 14 },
+      { op: 'age', session: 'k1', minutes: 9 },
+      { op: 'age', session: 'o1', minutes: 20, silent: true },
+    ])
+    // each age comes after every MCP call of its session but c1's done, which would leave no open claim to move
+    const lastCall = (session: string) => seed.findLastIndex((op) => op.session === session && (op.op === 'status' || op.op === 'flag' || op.op === 'row'))
+    for (const age of ages.filter((op) => op.session !== 'c1')) expect(seed.indexOf(age), age.session).toBeGreaterThan(lastCall(age.session!))
+    const c1Done = seed.findIndex((op) => op.session === 'c1' && (op as { done?: boolean }).done === true)
+    expect(seed.indexOf(ages[0]!)).toBe(c1Done - 1)
+    // the working, the asking and the ending claims are moved back by different spans of at least three minutes
+    const minutes = ages.slice(0, 3).map((op) => op.minutes!).sort((a, b) => a - b)
+    expect(minutes[0]).toBeGreaterThanOrEqual(3)
+    expect(minutes[1]! - minutes[0]!).toBeGreaterThanOrEqual(3)
+    expect(minutes[2]! - minutes[1]!).toBeGreaterThanOrEqual(3)
+  })
+
+  it('look-timeline moves what the seed made at run time back, so each rail and line has length and no mark sits on now (C106)', () => {
+    const seed = at('look-timeline').seed as Array<Loose & { ref?: string; answered?: number; message?: string; board?: string; label?: string }>
+    const backs = seed.filter((op) => op.op === 'back')
+    expect(backs).toEqual([
+      { op: 'back', ref: 'q1', minutes: 9 },
+      { op: 'back', ref: 'q2', minutes: 7, answered: 4 },
+      { op: 'back', ref: 'd1', minutes: 3 },
+      { op: 'back', session: 'g1', message: 'Check the hose', minutes: 6 },
+      { op: 'back', session: 'o1', board: 'Orchard plan', label: 'Choose the ladder', minutes: 16 },
+      { op: 'back', ref: 'q3', minutes: 4 },
+      { op: 'back', ref: 'q4', minutes: 22, answered: 12 },
+    ])
+    // the open ask's rail runs about 9 minutes (the plan's sketch) and the plan row's is visibly longer
+    expect(backs[0]!.minutes).toBe(9)
+    expect(backs[4]!.minutes! - backs[0]!.minutes!).toBeGreaterThanOrEqual(5)
+    // the answered ask's line is at least two minutes wide
+    expect(backs[1]!.minutes! - backs[1]!.answered!).toBeGreaterThanOrEqual(2)
+    // the hand-over (the done note) and the message sit two minutes or more off the now line and three apart
+    expect(backs[2]!.minutes).toBeGreaterThanOrEqual(2)
+    expect(backs[3]!.minutes! - backs[2]!.minutes!).toBeGreaterThanOrEqual(3)
+    // each comes after everything that made what it moves, the claims' ages included
+    const lastAge = seed.findLastIndex((op) => op.op === 'age')
+    for (const op of backs) expect(seed.indexOf(op)).toBeGreaterThan(lastAge)
+    expect(seed.find((op) => op.op === 'flag' && op.ref === 'd1')).toMatchObject({ session: 'c1', kind: 'done' })
+  })
+
+  it('look-timeline measures every rail and answered line it draws, and pictures the session lane the small window hides (C106)', () => {
+    const steps = at('look-timeline').steps as Array<Loose & { boxed?: string[]; scope?: string; text?: string; name?: string; sizes?: string[] }>
+    expect(steps.filter((s) => s.do === 'measure').map((s) => [s.scope, s.boxed])).toEqual([
+      ['body', ['.tl-mark[data-mark="done"] svg', '.tl-mark[data-mark="answer"]', '.tl-rail']],
+      ['#dashFocus .sp-lane', ['.tl-rail', '.tl-mark[data-mark="answer"]']],
+      ['#dashFocus .sp-lane', ['.tl-mark[data-mark="answer"]']],
+    ])
+    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['agents', 'hover', 'session-asks', 'session', 'session-lane'])
+    // PP-7: the lane says how long it worked, not only that it worked
+    expect(steps.filter((s) => s.do === 'see' && s.selector === '#dashFocus .sp-lane-head').map((s) => s.text)).toEqual(['Working', 'of the last 30m'])
+    expect(steps.slice(-2)).toEqual([
+      { do: 'hover', selector: '#dashFocus .sp-lane .tl-log', views: ['this-mac', 'other-mac'], sizes: ['1000x700'] },
+      { do: 'picture', name: 'session-lane', views: ['this-mac', 'other-mac'], sizes: ['1000x700'] },
+    ])
+  })
+
+  it('look-timeline pictures kitchen\'s lane before the `1` key, where an open ask\'s rail and an answer under the pill overlap in time, and measures both (PQ-4, C107)', () => {
+    const c = at('look-timeline')
+    const seed = c.seed as Array<Loose & { ref?: string; minutes?: number; answered?: number }>
+    // q1 is open from 9 minutes back and q2 was asked 7 back and answered 4 back, both kitchen's: the two overlap in time
+    const q1 = seed.find((op) => op.op === 'back' && op.ref === 'q1')!
+    const q2 = seed.find((op) => op.op === 'back' && op.ref === 'q2')!
+    expect(q1.minutes).toBeGreaterThan(q2.minutes!)
+    expect(q2.answered).toBeGreaterThan(0)
+    const steps = c.steps as Array<Loose & { boxed?: string[]; scope?: string; checks?: string[]; name?: string; dy?: number; selector?: string; sizes?: string[]; views?: string[] }>
+    const owner = ['this-mac', 'other-mac']
+    const readback = steps.findIndex((s) => s.do === 'readback' && s.selector === '#dashFocus .sp-lane')
+    const key = steps.findIndex((s) => s.do === 'key' && s.key === '1')
+    // the rail and the line are measured at rest, then pictured the way session-lane is: a hover on the log brings the
+    // lane into view in the small window
+    expect(steps.slice(readback + 1, key)).toEqual([
+      { do: 'measure', scope: '#dashFocus .sp-lane', checks: ['clip', 'contrast', 'colours'], boxed: ['.tl-rail', '.tl-mark[data-mark="answer"]'], views: owner },
+      { do: 'hover', selector: '#dashFocus .sp-lane .tl-log', views: owner, sizes: ['1000x700'] },
+      { do: 'picture', name: 'session-asks', views: owner },
+    ])
+    // a press on the lane's head (it holds no control) puts the pointer at rest, as the later boxed measure needs, and
+    // only after the key: a press before it would take the focus off the ask the key answers. A wheel back up leaves
+    // the page as the later pictures found it
+    const session = steps.findIndex((s) => s.do === 'picture' && s.name === 'session')
+    expect(steps.slice(session - 2, session)).toEqual([
+      { do: 'press', selector: '#dashFocus .sp-lane-head', views: owner },
+      { do: 'scroll', selector: '#dashFocus .sp-lane', dy: -2000, views: owner, sizes: ['1000x700'] },
+    ])
+    expect(session).toBeGreaterThan(key)
+  })
+
+  it('look-timeline draws an answered ask in a gap, so the words beside its line are seen and measured (finding A)', () => {
+    const c = at('look-timeline')
+    const seed = c.seed as Array<Loose & { ref?: string; answered?: number; minutes?: number }>
+    // cellar asked and was answered before its claim, so no solid part of a pill covers the line
+    expect(seed.find((op) => op.op === 'flag' && op.ref === 'q4')).toMatchObject({ session: 'c1', kind: 'question' })
+    const reply = seed.findIndex((op) => op.op === 'reply' && op.ref === 'q4')
+    expect(reply).toBeGreaterThan(seed.findIndex((op) => op.op === 'flag' && op.ref === 'q4'))
+    const back = seed.find((op) => op.op === 'back' && op.ref === 'q4')!
+    const c1Age = seed.find((op) => op.op === 'age' && op.session === 'c1')!
+    expect(back.answered!).toBeGreaterThan(c1Age.minutes!)
+    // a line of eight minutes or more leaves the words room at 1000x700
+    expect(back.minutes! - back.answered!).toBeGreaterThanOrEqual(8)
+    const steps = c.steps as Array<Loose & { text?: string; name?: string }>
+    const words = steps.findIndex((s) => s.do === 'see' && s.selector === '#agentsTimeline .tl-mark-words:not([hidden])')
+    expect(steps[words]).toMatchObject({ text: 'asked you', views: ['this-mac', 'other-mac'] })
+    expect(words).toBeLessThan(steps.findIndex((s) => s.do === 'picture' && s.name === 'agents'))
+  })
+
+  it('look-timeline proves the `1` key answered kitchen\'s ask, by no rail left on the session page (PP-2)', () => {
+    const steps = at('look-timeline').steps as Loose[]
+    const key = steps.findIndex((s) => s.do === 'key' && s.key === '1')
+    expect(key).toBeGreaterThan(0)
+    expect(steps.slice(key, key + 4)).toEqual([
+      { do: 'key', key: '1', views: ['this-mac', 'other-mac'] },
+      { do: 'wait', polls: 1 },
+      { do: 'count', selector: '#dashFocus .tl-rail', equals: 0, views: ['this-mac', 'other-mac'] },
+      { do: 'readback', mode: 'rails', selector: '#dashFocus .sp-lane', views: ['this-mac', 'other-mac'] },
+    ])
+  })
+
+  it('look-timeline proves a guest\'s own view and the owner\'s session page by its rails', () => {
+    const c = at('look-timeline')
+    const guest = (stepsFor(c, 'guest') as Loose[]).filter((s) => s.views?.join() === 'guest')
+    expect(guest.map((s) => s.selector)).toEqual([
+      '#agentsTimeline .tl-pill', '#agentsTimeline .tl-mark[data-mark="message"]', '#agentsTimeline .tl-row', '#agentsTimeline .tl-rail',
+    ])
+    expect((stepsFor(c, 'this-mac') as Loose[]).filter((s) => s.do === 'readback').map((s) => [s.mode, s.selector])).toEqual([
+      ['pills', undefined], ['rails', undefined], ['rails', '#dashFocus .sp-lane'], ['rails', '#dashFocus .sp-lane'],
+    ])
+    expect((stepsFor(c, 'guest') as Loose[]).filter((s) => s.do === 'readback').map((s) => s.mode)).toEqual(['pills', 'rails'])
+  })
+
+  it('look-agent-time validates, runs in every view, and reads the figures back at each range', () => {
+    const c = at('look-agent-time')
+    expect(validateCase(c)).toEqual([])
+    expect(expandCase(c).map((x) => x.id)).toEqual(idsOf('look-agent-time'))
+    const steps = c.steps as Loose[]
+    expect(steps.slice(0, 5)).toEqual([
+      { do: 'wait', polls: 1 },
+      { do: 'press', selector: 'button.tab[data-tab="agents"]' },
+      { do: 'count', selector: '#agentsStats .stat', equals: 3, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: '#agentsStats .stat', equals: 2, views: ['guest'] },
+      { do: 'readback', mode: 'figures' },
+    ])
+    expect(steps.filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
+      'button.tab[data-tab="agents"]', '#agentsRange [data-range="30d"]', '#agentsRange [data-range="7d"]', '#agentsRange [data-range="24h"]',
+    ])
+    expect(steps.filter((s) => s.do === 'readback').map((s) => s.mode)).toEqual(['figures', 'figures', 'figures', 'figures'])
+    expect(c.exceptions).toEqual({ contrast: [{ selector: '.stat-chart', reason: `${DESIGN_9}the chart fills, which are decoration.` }] })
+    expect(c.seed).toEqual([
+      { op: 'status', session: 'g1', project: 'garden', agent: 'claude-code', doing: 'Weeding the beds' },
+      { op: 'age', session: 'g1', minutes: 6 },
+      { op: 'past', session: 'attic-old', project: 'attic', agent: 'copilot', doing: 'Boxing the books', ago: 2880, minutes: 90 },
+      { op: 'past', session: 'cellar-old', project: 'cellar', agent: 'opencode', doing: 'Stacking the jars', ago: 28800, minutes: 120 },
+    ])
+  })
+})
+
 describe('every case', () => {
   const dir = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases')
   type Loose = { do: string; checks?: string[]; during?: Loose[] }
@@ -1902,7 +2278,7 @@ describe('every case', () => {
 
   it('turns colours on in every case and cvd in look-agents only (P14)', () => {
     const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
-    expect(names).toHaveLength(14)
+    expect(names).toHaveLength(17)
     for (const name of names) {
       const c = loadCase(join(dir, `${name}.json`))
       const measures = all(c.steps as Loose[]).filter((s) => s.do === 'measure')

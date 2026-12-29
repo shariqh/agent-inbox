@@ -378,7 +378,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     await pollTick()
     // #454: a session's panel carries the build advice (A.3 V1: the card names no build)
     const liveHint = (session: string): string | null => {
-      const aside = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+      const aside = document.querySelector<HTMLElement>('#dashFocus')!
       if (aside.hidden || aside.dataset.session !== session) click(document.querySelector(`[data-session-card="session:${session}"] .sc-doing`))
       const el = aside.querySelector<HTMLElement>('.sp-hint')
       return el && !el.hidden ? el.textContent : null
@@ -458,7 +458,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     // and its panel marks the session still on the newer build
     await pollTick()
     click(document.querySelector('[data-session-card="session:ahead"] .sc-doing'))
-    const hint = document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-hint')
+    const hint = document.querySelector<HTMLElement>('#dashFocus .sp-hint')
     expect(hint?.hidden).toBe(false)
     expect(hint?.textContent).toBe('newer build (v2.1.0) — restart this session to load v2.0.0')
   })

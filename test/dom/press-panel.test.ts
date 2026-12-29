@@ -19,7 +19,7 @@ afterEach(() => { db?.close(); db = null })
 const AGENT = { project: 'alpha', stream: 'main', agent: 'copilot' } as const
 const PRESS_FAILED = 'Not sent. Try again.'
 
-const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+const panel = () => document.querySelector<HTMLElement>('#dashFocus')!
 const block = (id: string) => panel().querySelector<HTMLElement>(`[data-panel-ask="${id}"]`)!
 const askAction = (id: string, name: string) => block(id).querySelector<HTMLButtonElement>(`[data-ask-action="${name}"]`)
 const slotText = (id: string) => {
@@ -32,7 +32,7 @@ async function openPanel(d: Database.Database) {
   advanceClock()
   const link = slowLink()
   const bridge = await bootApp(d, { interceptFetch: link.intercept })
-  click(document.querySelector<HTMLElement>('#dashboard [data-session-card="session:here"] .sc-doing'))
+  click(document.querySelector<HTMLElement>('[data-session-card="session:here"] .sc-doing'))
   await settle()
   return { bridge, link }
 }

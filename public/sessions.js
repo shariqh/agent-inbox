@@ -292,6 +292,7 @@ export function sessionCards({ activity, launches = null, boards = [], attention
     card.label = card.state === 'parked' && card.launch?.status === 'ended' ? 'Stopped'
       : STATES[card.state === 'idle' && card.quiet ? 'quiet' : card.state].label
     card.line = doingLine(card, nowMs)
+    card.stripLine = doingLine(card, nowMs, false)
     if (isClosedFor(shut, card)) card.place = 'closed'
     else if (card.state === 'dormant') card.place = 'dormant'
     else if (card.base === 'ended' || card.base === 'terminal' || card.base === 'failed') card.place = kept(card.launch) ? 'ended' : 'earlier'
@@ -302,17 +303,18 @@ export function sessionCards({ activity, launches = null, boards = [], attention
 
 // The card's and the panel's "doing" line. A claim that is no longer live is
 // what the session last reported (#466), dated by its last Agent Inbox call:
-// the claim was live then, and nothing since says what it is doing now.
-function doingLine(card, nowMs) {
+// the claim was live then, and nothing since says what it is doing now. The strip leaves the
+// age out: its item says it beside the project.
+function doingLine(card, nowMs, withAge = true) {
   if (card.unreported) {
     if (card.text === NO_TASK) return 'Task not reported'
     const ms = ago(nowMs, time(card.row.last_call_at) ?? time(card.row.started_at))
-    return `Task not reported · last reported: ${card.text}${ms === null ? '' : ` · ${agoText(ms)}`}`
+    return `Task not reported · last reported: ${card.text}${ms === null || !withAge ? '' : ` · ${agoText(ms)}`}`
   }
   if (!(card.historical && card.base !== 'working' && card.row && card.text !== NO_TASK)) return card.text
   if (!card.claim) return `was: ${card.text}`
   const ms = ago(nowMs, time(card.row.last_call_at) ?? time(card.row.started_at))
-  if (ms === null) return `Last reported: ${card.text}`
+  if (ms === null || !withAge) return `Last reported: ${card.text}`
   return `Last reported: ${card.text} · ${agoText(ms)}`
 }
 
@@ -390,6 +392,60 @@ export function splitLanes(cards) {
 export function laneCounts(cards) {
   const { working, quiet } = splitLanes(cards)
   return { working: working.length, quiet: quiet.length }
+}
+
+/**
+ * Release 5 (T3): the strip's model. Its items are the Working cards and the
+ * Quiet cards with an open ask, in the cards' order; `working` counts the
+ * Working cards and `quiet` the Quiet cards without an ask.
+ * @param {any[]} cards
+ */
+export function stripModel(cards) {
+  const items = []
+  let working = 0
+  let quiet = 0
+  for (const card of cards) {
+    const lane = laneOf(card)
+    if (!lane) continue
+    const asking = card.asks.length > 0
+    if (lane === 'working') working += 1
+    else if (!asking) {
+      quiet += 1
+      continue
+    }
+    items.push({
+      key: card.launch ? card.id : card.session,
+      project: card.project,
+      doing: card.stripLine,
+      mac: card.row ? macOf(card.row) : 'this',
+      lastCallAt: card.lastCallAt,
+      asking,
+      working: lane === 'working',
+    })
+  }
+  return { items, working, quiet }
+}
+
+/**
+ * Release 5: agents-home's lookups, moved so the session page can read every card.
+ * The card a session page key names: a card id, a live session, or a session a launch remembers.
+ * @param {any[]} cards
+ * @param {string | null | undefined} key
+ */
+export function cardForKey(cards, key) {
+  if (!key) return null
+  return cards.find((card) => card.id === key) ?? cards.find((card) => card.session === key) ?? cards.find((card) => card.sessions.includes(key)) ?? null
+}
+
+/**
+ * Release 5: agents-home's lookups, moved so the session page can read every card.
+ * The card holding an ask, by its id: a row's `row.id`, else the item's `item.id`.
+ * @param {any[]} cards
+ * @param {string} id
+ */
+export function cardForAsk(cards, id) {
+  const askId = (entry) => (entry?.kind === 'row' ? entry.row?.id : entry?.item?.id) ?? null
+  return cards.find((card) => card.asks.some((entry) => askId(entry) === id)) ?? null
 }
 
 /**

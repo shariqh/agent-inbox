@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered,
+  aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, drawnOf, installRecorder, isHovered,
   offMeaning, paletteOf, pressResult,
 } from '../scripts/look-proof/measure.mjs'
 import type { ClipSample, ColourSample } from '../scripts/look-proof/measure.mjs'
@@ -1356,5 +1356,43 @@ describe('::before and ::after', () => {
     expect(after(samples).length).toBeGreaterThan(0)
     for (const s of after(samples)) expect(s.allowedBy).toEqual(['#k::after', 'main'])
     for (const s of samples.filter((x) => x.path.endsWith('button#k'))) expect(s.allowedBy).toEqual(['main'])
+  })
+})
+
+describe('drawnOf, the finder half of a measure step\'s boxed option', () => {
+  const drawn = send(drawnOf)
+  const proto = Element.prototype as unknown as { checkVisibility?: () => boolean }
+  const widthById: Record<string, number> = { a: 180.04, b: 0, c: 320.26, h: 75 }
+
+  beforeEach(() => {
+    document.body.innerHTML = '<main><i class="tl-rail" id="a"></i><i class="tl-rail" id="b"></i><i class="tl-rail" id="c"></i>'
+      + '<i class="tl-mark" id="h"></i></main>'
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const width = widthById[this.id] ?? 0
+      return { left: 0, top: 0, width, height: 7, x: 0, y: 0, right: width, bottom: 7, toJSON: () => ({}) } as DOMRect
+    })
+  })
+  afterEach(() => {
+    delete proto.checkVisibility
+  })
+
+  it('gives one width for each match of the selector, to a tenth of a px, in document order', () => {
+    expect(drawn(window, '.tl-rail')).toEqual([180, 0, 320.3])
+    expect(drawn(window, '.tl-mark')).toEqual([75])
+  })
+
+  it('leaves out a match whose checkVisibility() is false, and keeps the others', () => {
+    const hidden = document.getElementById('b')
+    proto.checkVisibility = function (this: Element) { return this !== hidden }
+    expect(drawn(window, '.tl-rail')).toEqual([180, 320.3])
+  })
+
+  it('counts every match where checkVisibility is missing, as in jsdom', () => {
+    expect(proto.checkVisibility).toBeUndefined()
+    expect(drawn(window, '.tl-rail')).toHaveLength(3)
+  })
+
+  it('gives none for a selector with no match', () => {
+    expect(drawn(window, '.tl-nothing')).toEqual([])
   })
 })

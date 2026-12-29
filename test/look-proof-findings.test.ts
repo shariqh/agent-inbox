@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Case, Step } from '../scripts/look-proof/cases.mjs'
 import type { StepResult } from '../scripts/look-proof/proof.mjs'
-import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
+import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readbacksOf, readmeCounts, statesOf } from './look-proof-findings.js'
 
 const step = (s: Record<string, unknown>) => s as unknown as Step
 const caseOf = (seed: Case['seed'], steps: Step[] = []): Case => ({ name: 'x', about: 'x', seed, steps })
@@ -29,9 +29,19 @@ describe('statesOf', () => {
 })
 
 describe('heldOf', () => {
-  it('gives the first still step\'s selectors as written, and none when there is no still step', () => {
-    expect(heldOf([step({ do: 'still', selectors: ['#a', '#b'], polls: 3, during: [] })])).toEqual(['#a', '#b'])
+  it('gives every still step\'s selectors as written, and none when there is no still step', () => {
+    expect(heldOf([step({ do: 'still', selectors: ['#a', '#b'], polls: 3, during: [] })])).toEqual([['#a', '#b']])
     expect(heldOf([step({ do: 'picture', name: 'home' })])).toEqual([])
+  })
+
+  it('heldOf lists every still step, and findingsOf names a move in each (P3)', () => {
+    const two = [step({ do: 'still', selectors: ['#a'], polls: 3, during: [] }), step({ do: 'picture', name: 'x' }), step({ do: 'still', selectors: ['#b', '#c'], polls: 3, during: [] })]
+    expect(heldOf(two)).toEqual([['#a'], ['#b', '#c']])
+    const results = [
+      { index: 1, do: 'still', ok: false, problems: ['#a moved (poll 1)'], selectors: ['#a'], moved: [{ selector: '#a', at: 'poll 1' }], during: [] },
+      { index: 3, do: 'still', ok: false, problems: ['#c moved (poll 2)'], selectors: ['#b', '#c'], moved: [{ selector: '#c', at: 'poll 2' }], during: [] },
+    ] as never[]
+    expect(findingsOf(results, [], [['#a'], ['#b', '#c']])).toEqual(['moved #a', 'moved #c'])
   })
 })
 
@@ -53,7 +63,7 @@ describe('findingsOf', () => {
       }),
       result({ index: 2, do: 'still', selectors: ['.x-1', '.x-2'], moved: [{ selector: '.x-2' }] }),
     ]
-    expect(findingsOf(results, ['home'], ['#a', '#b'])).toEqual([
+    expect(findingsOf(results, ['home'], [['#a', '#b']])).toEqual([
       'home: clip c', 'home: colour pink at r', 'home: contrast 4.26 at p', 'home: cvd .p1 and .pink 2.1 deutan',
       'home: mark 2.5 at m', 'home: overlap a and b', 'moved #b',
     ])
@@ -114,6 +124,29 @@ describe('pressesOf', () => {
     ]
     expect(pressesOf(results)).toEqual({ presses: 3, rebuilt: 2 })
     expect(pressesOf([])).toEqual({ presses: 0, rebuilt: 0 })
+  })
+})
+
+describe('readbacksOf', () => {
+  it('says each readback step in order: its mode, what it read under which selector, and each rail\'s length', () => {
+    const results = [
+      result({ index: 1, do: 'readback', mode: 'pills', selector: '#agentsTimeline', items: 4 }),
+      result({ index: 2, do: 'see' }),
+      result({
+        index: 3, do: 'readback', mode: 'rails', selector: '#agentsTimeline', items: 2,
+        rails: [{ ask: 'item:7', px: 331.6, minutes: 9.1 }, { ask: 'row:2', px: 587.3, minutes: 16.1 }],
+      }),
+      result({ index: 4, do: 'still', during: [result({ index: 1, do: 'readback', mode: 'strip', selector: '#agentSlot', items: 3 })] }),
+      result({ index: 5, do: 'readback', mode: 'rails', selector: '#dashFocus .sp-lane', items: 0, rails: [] }),
+    ]
+    expect(readbacksOf(results)).toBe(
+      'pills 4 in #agentsTimeline; rails 2 in #agentsTimeline (item:7 331.6 px 9.1 min, row:2 587.3 px 16.1 min); ' +
+      'strip 3 in #agentSlot; rails 0 in #dashFocus .sp-lane',
+    )
+  })
+
+  it('is empty when no step read anything back', () => {
+    expect(readbacksOf([result({ index: 1, do: 'press' })])).toBe('')
   })
 })
 

@@ -64,8 +64,8 @@ function clipboard() {
 
 const status = () => document.getElementById('linkOpenStatus')?.textContent ?? ''
 const sessionCard = (id: string) =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === `session:${id}`) ?? null
-const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+  [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === `session:${id}`) ?? null
+const panel = () => document.querySelector<HTMLElement>('#dashFocus')!
 
 function studioAsk(db: Database.Database, detail: string): string {
   return `${HUB}_${insertItem(db, { project: 'garden', stream: '', agent: 'planter', kind: 'question', title: 'Water the beds?', detail })}`
@@ -84,7 +84,12 @@ function deskSessionOn(db: Database.Database, id: string, project: string, desk:
   setActivityPlace(db, id, { desk })
 }
 
+// release 5: a session opens as a page; another card is reached by going back first
 async function openPanel(id: string): Promise<HTMLElement> {
+  if (!panel().hidden) {
+    press(panel().querySelector('.sp-back'))
+    await settle()
+  }
   press(sessionCard(id)!.querySelector('.sc-doing'))
   await settle()
   return panel()
@@ -347,19 +352,22 @@ describe('Open desk on studio\'s sessions', () => {
     expect(desk.open).toHaveBeenCalledTimes(1)
     expect(desk.open).toHaveBeenCalledWith({ session: `${HUB}_dig-1` })
 
-    const place = (await openPanel(`${HUB}_dig-1`)).querySelector<HTMLElement>('.dash-focus-place')!
-    const button = place.querySelector<HTMLElement>('.dash-focus-place-desk')!
-    expect([button.textContent, button.dataset.deskSession]).toEqual(['Open desk', `${HUB}_dig-1`])
+    const aside = await openPanel(`${HUB}_dig-1`)
+    const place = aside.querySelector<HTMLElement>('.dash-focus-place')!
+    // release 5 (S8): the command's text stays in the head; Open desk is behind "…"
     const text = place.querySelector<HTMLElement>('.dash-focus-place-text')!
     expect(text.textContent).toBe("tmux attach -t '=api' (on studio)")
-    expect(button.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(place.querySelector('.dash-focus-place-desk')).toBeNull()
+    press(aside.querySelector('.sp-more'))
+    const button = aside.querySelector<HTMLElement>('#dashFocusMore .dash-focus-place-desk')!
+    expect([button.textContent, button.dataset.deskSession]).toEqual(['Open desk', `${HUB}_dig-1`])
     press(button)
     await settle()
     expect(desk.open).toHaveBeenCalledTimes(2)
     expect(desk.open).toHaveBeenLastCalledWith({ session: `${HUB}_dig-1` })
 
     const mine = (await openPanel('label-1')).querySelector<HTMLElement>('.dash-focus-place')!
-    expect(mine.querySelector('.dash-focus-place-desk')).toBeNull()
+    expect(panel().querySelector('.dash-focus-place-desk')).toBeNull()
     expect([...mine.querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Copy attach command'])
   })
 

@@ -14,9 +14,10 @@
 // rail or the dock. It fetches nothing and runs no timer; a working card pulses
 // once on a new call, through the page's one-shot (#304). Agent text reaches
 // the DOM only through textContent. Painted from app.js's
-// renderDashboardAmbient, so from both render entries. (The mesh's agent cards
+// renderDashboardAmbient, so from both render entries. It is mounted in Home's
+// or Agents' `.lanes-slot` (release 5, A3). (The mesh's agent cards
 // moved to the Agent cards tab in Agent cards step 1: public/mesh-section.js.)
-import { groupCards, laneCounts, laneOf, messageHint, sessionCards, splitLanes } from './sessions.js'
+import { groupCards, laneCounts, messageHint, sessionCards, splitLanes } from './sessions.js'
 import { deliveryState } from './messages.js'
 import { forgettable } from './launches.js'
 import { pinLaneOrder, planBarLabel, planSegments, tracePath } from './lanes.js'
@@ -78,7 +79,6 @@ export function installAgentsHome(deps) {
   const groupEls = new Map()
   const calls = new Map() // card id → the last call a paint has seen, for the one-shot pulse
   const openSubs = new Set() // #709: the cards whose subagent sessions fold is open, window-local
-  const jumpedSubs = new Map() // #709: card id → the subagent session a jump opened its fold for
   const byId = new Map() // card id → the card its buttons act on
   let chips = new Map() // #787 All view: card → its Mac chip, or null (deps.macChips)
   let greys = new Map() // #787 All view: card → its greyed Mac's words, or null (deps.macGrey)
@@ -100,20 +100,10 @@ export function installAgentsHome(deps) {
   }
   const repaint = (overrides = {}) => {
     if (!last) return
-    paint(last.host, { ...last.input, ...overrides })
-    deps.afterRepaint?.()
+    paint({ ...last.input, ...overrides })
   }
   const laneEl = (kind) => mounted?.querySelector(`[data-ah-lane="${kind}"]`) ?? null
   const titleOf = (kind) => laneEl(kind)?.querySelector('h2') ?? null
-  // A narrow window's session panel sits in a lane's or fold's list, after its
-  // card or row (app.js placeFocusPanel): before that list is removed, hidden
-  // or folded away, the panel steps out after the lanes, into the split (§3.6),
-  // so it is never cut off with it.
-  const release = (el) => {
-    for (const child of el.querySelectorAll('.ah-cards > :not([data-session-card]), .qt-rows > :not([data-session-card]):not(.qt-head)')) {
-      if (mounted) moveKeepingFocus(child, () => mounted.after(child))
-    }
-  }
   const focusKeyIn = (el) => (el.contains(doc.activeElement) ? doc.activeElement?.closest?.('[data-dashboard-focus-key]')?.dataset.dashboardFocusKey ?? null : null)
   const refocus = (root, key) => {
     if (!key || !doc.hasFocus?.() || root.contains(doc.activeElement)) return
@@ -194,7 +184,7 @@ export function installAgentsHome(deps) {
   }
 
   function homeEl() {
-    // the two lanes, after Needs you (§3.3, §3.4); the session panel sits after this wrapper, in the split (§3.6)
+    // the two lanes, after Needs you (§3.3, §3.4)
     const home = make('div', 'agents-home')
     for (const [kind, name] of LANES) {
       const section = make('section', `dashboard-card ah-lane ${kind}-lane`)
@@ -217,7 +207,7 @@ export function installAgentsHome(deps) {
         outside.append(make('span', 'ah-outside-text'), doc.createTextNode(' · '), showAll)
         section.append(head, outside, make('div', 'ah-groups'), emptyEl(), none)
       } else {
-        // a list, not a table: below 1280px the session panel opens between its rows (§3.4)
+        // a list, not a table (§3.4)
         const rows = make('div', 'qt-rows')
         rows.setAttribute('role', 'list')
         rows.setAttribute('aria-label', 'Quiet sessions')
@@ -260,7 +250,7 @@ export function installAgentsHome(deps) {
     if (control) {
       if (control.disabled) return
       const action = control.dataset.ahAction
-      // Open, the lanes' main action (§3.3, §3.4), and the session panel's parts: the composer,
+      // Open, the lanes' main action (§3.3, §3.4), and the session page's parts: the composer,
       // the transcript and Resume and send. Never a launch's own action, launch cards included.
       if (action === 'open') deps.openSession(panelKey(card), 'head')
       else if (action === 'message' || action === 'transcript' || action === 'resume') deps.openSession(panelKey(card), action)
@@ -374,7 +364,7 @@ export function installAgentsHome(deps) {
     const app = deps.launches?.()?.terminalName?.() ?? 'Terminal'
     const named = (label) => (app === 'Terminal' ? '' : `${label} (${app})`)
     const session = card.session
-    if (open && (card.base === 'working' || card.base === 'idle')) out.push(['open', 'Open', 'Open this session’s panel'])
+    if (open && (card.base === 'working' || card.base === 'idle')) out.push(['open', 'Open', 'Open this session’s page'])
     const message = () => {
       if (!session || deliveryState(card.row).state === 'none') return
       const draft = deps.hasDraft?.(session) === true
@@ -423,13 +413,11 @@ export function installAgentsHome(deps) {
     }))
   }
 
-  // What a card and a row share: the state's tone, the panel's mark, the asks' chip.
+  // What a card and a row share: the state's tone and the asks' chip.
   function updateShared(el, card) {
     // classList, never className: a running one-shot (.pulse) survives the paint
     for (const name of [...el.classList]) if (name.startsWith('tone-') && name !== `tone-${card.state}`) el.classList.remove(name)
     if (!el.classList.contains(`tone-${card.state}`)) el.classList.add(`tone-${card.state}`)
-    const selected = Boolean(last?.input.selected) && cardFor(last.input.selected) === card
-    if (el.classList.contains('sel') !== selected) el.classList.toggle('sel', selected)
     if (el.classList.contains('quiet') !== Boolean(card.quiet)) el.classList.toggle('quiet', Boolean(card.quiet))
     setText(el.querySelector('.sc-state'), card.label)
     // #787 All view: a greyed Mac's session, at half strength, says when its Mac was last read
@@ -552,30 +540,10 @@ export function installAgentsHome(deps) {
       }
       return parts
     })
-    markSelectedSub(facts, card, subs)
     paintActions(buttons, card, actions)
     setHidden(foot, !facts.childElementCount && !buttons.childElementCount)
   }
 
-  // #709: a jump to a subagent session selects it; its parent card's fold opens once for that
-  // jump (closing it again is the human's) and the session's line is marked
-  function markSelectedSub(facts, card, subs) {
-    const selected = last?.input.selected
-    const chosen = subs.some((sub) => sub.session === selected) ? selected : null
-    const fold = facts.querySelector('details.sc-subs')
-    if (!chosen) jumpedSubs.delete(card.id)
-    else if (fold && jumpedSubs.get(card.id) !== chosen) {
-      jumpedSubs.set(card.id, chosen)
-      openSubs.add(card.id)
-      if (!fold.open) fold.open = true
-    }
-    for (const line of fold?.querySelectorAll('.sc-sub') ?? []) {
-      const on = line.dataset.subSession === chosen
-      if (line.classList.contains('sel') !== on) line.classList.toggle('sel', on)
-      if (on) setAttr(line, 'aria-current', 'true')
-      else if (line.hasAttribute('aria-current')) line.removeAttribute('aria-current')
-    }
-  }
 
   // ── a Quiet row (§3.4): state, session, branch, last caption, since, action ──
   function rowEl(id) {
@@ -658,8 +626,7 @@ export function installAgentsHome(deps) {
       if (pulse.has(card.id)) deps.pulse?.(el)
       return el
     })
-    // the cards are ordered among themselves: another child (the session panel
-    // placed under its card's row in a narrow window, the Quiet table's header) keeps its place
+    // the cards are ordered among themselves: another child (the Quiet table's header) keeps its place
     const keep = new Set(nodes)
     for (const child of [...container.children]) if (child.dataset.sessionCard && !keep.has(child)) child.remove()
     let previous = null
@@ -676,7 +643,6 @@ export function installAgentsHome(deps) {
     const summaryEl = fold.querySelector(':scope > summary')
     rebuild(summaryEl, JSON.stringify(summary), () => summary.map(([text, strong]) => (strong ? make('b', '', text) : doc.createTextNode(text))))
     const open = folds.has(key)
-    if (!open) release(fold)
     if (fold.open !== open) fold.open = open
     fold.classList.toggle('open', open)
     // a closed fold keeps no cards: nothing it hides is painted
@@ -694,12 +660,12 @@ export function installAgentsHome(deps) {
   }
 
   /**
-   * @param {Element} host `#dashboard .dashboard`, once its grid is mounted
+   * The lanes paint their own element, wherever `placeLanes` put it.
    * @param {import('./agents-home.js').AgentsHomeInput} input
    */
-  function paint(host, input) {
-    last = { host, input }
-    const home = host?.querySelector('.dashboard-grid .agents-home')
+  function paint(input) {
+    last = { input }
+    const home = mounted
     if (!home) return
     const workingLane = home.querySelector('.working-lane')
     const quietLane = home.querySelector('.quiet-lane')
@@ -707,7 +673,6 @@ export function installAgentsHome(deps) {
     const focusLane = home.contains(doc.activeElement) ? doc.activeElement.closest('[data-ah-lane]')?.dataset.ahLane ?? null : null
     const hadFocus = Boolean(focusLane) && doc.hasFocus?.() === true
     const reading = !Array.isArray(input.activity)
-    // the session panel reads these too (cardFor)
     const cards = reading ? [] : sessionCards(input)
     chips = deps.macChips?.(cards) ?? new Map()
     greys = new Map(cards.map((card) => [card, deps.macGrey?.(card) ?? null]))
@@ -759,7 +724,6 @@ export function installAgentsHome(deps) {
     const keep = new Set(groups.map((group) => group.key))
     for (const [key, el] of groupEls) {
       if (!keep.has(key)) {
-        release(el)
         el.remove()
         groupEls.delete(key)
       }
@@ -807,7 +771,6 @@ export function installAgentsHome(deps) {
     const rowRank = byRank(order.quiet)
     quiet.sort((a, b) => rowRank(a.id, b.id))
     const rows = quietLane.querySelector('.qt-rows')
-    if (!quiet.length) release(rows)
     paintCards(rows, quiet, granted, { rows: true })
     setHidden(rows, !quiet.length)
     setText(quietNone, QUIET_EMPTY)
@@ -844,7 +807,7 @@ export function installAgentsHome(deps) {
         if (el.tabIndex !== tab) el.tabIndex = tab
       }
     }
-    // only focus that was lost (a removed card's control): focus the panel kept as it stepped out stays put
+    // only focus that was lost (a removed card's control) goes to its lane's heading
     const lost = !doc.activeElement || doc.activeElement === doc.body
     if (hadFocus && lost) titleOf(focusLane)?.focus({ preventScroll: true })
     for (const els of [cardEls, rowEls]) for (const [id, el] of els) if (!byId.has(id) || !el.isConnected) els.delete(id)
@@ -873,19 +836,6 @@ export function installAgentsHome(deps) {
     setHidden(note, !newSession?.note)
   }
 
-  /** The card holding an ask, by its id (every attention entry is on exactly one card). */
-  function cardForAsk(id) {
-    for (const card of byId.values()) if (card.asks.some((entry) => askId(entry) === id)) return card
-    return null
-  }
-
-  /** The card a session panel key names: a card id, a live session, or a session a launch remembers. */
-  function cardFor(key) {
-    if (!key) return null
-    const cards = [...byId.values()]
-    return byId.get(key) ?? cards.find((card) => card.session === key) ?? cards.find((card) => card.sessions.includes(key)) ?? null
-  }
-
   let mounted = null
   let lanes = null // the last paint's Working and Quiet counts, or null while reading
 
@@ -910,29 +860,17 @@ export function installAgentsHome(deps) {
     /** The two lanes, made once: renderDashboard mounts them in the Dashboard grid. */
     element: () => (mounted ??= homeEl()),
     paint,
-    /** Repaints the cards from the last paint's input with `overrides`: a closed panel's draft shows on its card at once. */
+    /** Repaints the cards from the last paint's input with `overrides`: a closed session page's draft shows on its card at once. */
     repaint,
     /** Repaints New session… alone, as a start begins or settles. */
     paintNewSession: () => paintNewSession(deps.launches?.() ?? null),
     /** New session… and its note, which the page head mounts. */
     newSessionElements,
-    cardFor,
     /** The page head's Working and Quiet counts, or null before the first /api/activity read. */
     counts: () => lanes,
+    /** Release 5 (R5): the last paint's cards, the lens's, for the timeline's lanes and quiet line. */
+    cards: () => [...byId.values()],
     focusFirst,
-    /**
-     * The heading of the lane a panel key's card is in: Quiet for a row or a
-     * fold's card (the folds sit at Quiet's end), Working otherwise.
-     */
-    laneTitle: (key) => {
-      const card = cardFor(key ?? null)
-      return titleOf(card && laneOf(card) !== 'working' ? 'quiet' : 'working')
-    },
-    /** The panel key of the card holding an ask (at most one does), or null. */
-    askKey: (id) => {
-      const card = cardForAsk(id)
-      return card ? panelKey(card) : null
-    },
     /** The window-local view state, for frameInputs(). */
     state: () => [...folds].sort().join(','),
   }

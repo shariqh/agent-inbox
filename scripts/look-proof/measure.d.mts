@@ -150,6 +150,8 @@ export function isHovered(win: Win, selector: string): boolean
 export function pressResult(win: Win): { clicks: number; landed: boolean; trusted: boolean; target: string | null; rebuilt?: true }
 /** Text of each element and of each `::before` and `::after` that draws words; a pseudo-element's path ends in its suffix. */
 export function collectTexts(win: Win, scope: string, exceptions?: Exceptions): TextSample[]
+/** The width of each match of `selector` the page draws (checkVisibility() not false), to a tenth of a px, in document order. */
+export function drawnOf(win: Win, selector: string): number[]
 /** A selector ending in `::before` or `::after` reads that pseudo-element of each element the part before it matches. */
 export function collectMarks(win: Win, selectors: readonly string[]): MarkSample[]
 /**

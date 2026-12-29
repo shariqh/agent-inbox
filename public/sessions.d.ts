@@ -26,6 +26,8 @@ export interface SessionCard {
   /** the same as `base` */
   state: SessionState
   label: string
+  /** the card's one line: the task (release 5's strip item and session page heading read it) */
+  line: string
   text: string
   historical: boolean
   recency: string
@@ -61,6 +63,14 @@ export function laneOf(card: SessionCard): SessionLane | null
 export function splitLanes(cards: SessionCard[]): { working: SessionCard[]; quiet: SessionCard[] }
 /** the page head's Working and Quiet chips: the two lanes' sizes (dashboard lanes design §3.1) */
 export function laneCounts(cards: SessionCard[]): { working: number; quiet: number }
+/** one item of the strip (release 5, T3) */
+export interface StripItem { key: string; project: string; doing: string; mac: string; lastCallAt: string | null; asking: boolean; working: boolean }
+/** the strip's model: the Working cards and the asking Quiet cards, in card order, and the two counts (release 5, T3) */
+export function stripModel(cards: SessionCard[]): { items: StripItem[]; working: number; quiet: number }
+/** the card a session page key names: a card id, a live session, or a session a launch remembers (release 5) */
+export function cardForKey(cards: SessionCard[], key: string | null | undefined): SessionCard | null
+/** the card holding an ask, by the ask's id (release 5) */
+export function cardForAsk(cards: SessionCard[], id: string): SessionCard | null
 /** "Copilot", "Claude Code", or the agent name */
 export function hostLabel(agent: string): string
 /** the Working lane's project groups, each where its first card is */

@@ -33,6 +33,7 @@ it('a deep link that met a failed version read is dropped, not kept for a later 
   click(document.getElementById('sessionsIndicator'))
   await settle()
   await settle()
-  expect(activeTab()).toBe('dashboard')
+  // release 5 (K1): the count opens Agents
+  expect(activeTab()).toBe('agents')
   expect(document.getElementById('agentPage')!.hidden).toBe(true)
 })

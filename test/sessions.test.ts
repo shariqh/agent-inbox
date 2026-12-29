@@ -2,7 +2,7 @@
 // docs/superpowers/specs/2026-11-04-agents-home-design.md §2). Pure, so plain
 // objects in, cards out; the clock is NOW.
 import { describe, expect, it } from 'vitest'
-import { groupCards, hostLabel, laneCounts, laneOf, messageHint, sessionCards, splitLanes } from '../public/sessions.js'
+import { cardForAsk, cardForKey, groupCards, hostLabel, laneCounts, laneOf, messageHint, sessionCards, splitLanes, stripModel } from '../public/sessions.js'
 import { attentionEntries } from '../public/attention.js'
 import { buildDashboard } from '../public/dashboard.js'
 
@@ -466,5 +466,67 @@ describe('the lanes: Working, Quiet or a fold (dashboard lanes design §3.3, §3
     expect(messageHint(row({ session: 'x', receives_messages: true, push_wake: true }))).toBe('A message arrives now')
     expect(messageHint(row({ session: 'x' }))).toBe('It can’t receive messages until it restarts')
     expect(messageHint(null)).toBe('')
+  })
+})
+
+describe('stripModel (release 5, T3)', () => {
+  const ask = (id: string) => ({ kind: 'item', item: { id } })
+  const card = (id: string, o: Record<string, unknown> = {}) => ({
+    id: `session:${id}`, session: id, sessions: [id], launch: null, project: 'garden', line: `Task ${id}`, stripLine: `Task ${id}`,
+    row: { session: id, project: 'garden' }, lastCallAt: at(MIN), asks: [], place: 'main', base: 'working', ...o,
+  }) as never
+
+  it('lists the Working cards and the Quiet cards with an open ask, and counts the rest', () => {
+    const model = stripModel([
+      card('w1'),
+      card('q1', { base: 'idle', asks: [ask('a1')] }),
+      card('q2', { base: 'idle' }),
+      card('q3', { base: 'parked' }),
+      card('e1', { base: 'idle', place: 'ended', asks: [ask('a2')] }),
+      card('w2', { project: 'kitchen', lastCallAt: null, row: { session: 'w2', project: 'kitchen', mac: 'a1b2c3d4' } }),
+    ])
+    expect(model.items.map((item) => item.key)).toEqual(['w1', 'q1', 'w2'])
+    expect(model.items[1]).toEqual({ key: 'q1', project: 'garden', doing: 'Task q1', mac: 'this', lastCallAt: at(MIN), asking: true, working: false })
+    expect(model.items[2]).toMatchObject({ key: 'w2', mac: 'a1b2c3d4', lastCallAt: null, asking: false, working: true })
+    // an asking quiet card is an item, not a quiet one; an ended card is neither
+    expect(model.working).toBe(2)
+    expect(model.quiet).toBe(2)
+    expect(stripModel([])).toEqual({ items: [], working: 0, quiet: 0 })
+  })
+
+  it('keys a launch card by its card id, as the session page does', () => {
+    const launched = card('run', { id: `launch:${ID(1)}`, launch: { id: ID(1) } })
+    expect(stripModel([launched]).items.map((item) => item.key)).toEqual([`launch:${ID(1)}`])
+  })
+
+  it('counts an opencode subagent once, on its parent', () => {
+    const cards = sessionCards({
+      activity: [
+        row({ session: 'oc-parent', project: 'orchard', agent: 'opencode', doing: 'Pruning the trees', last_call_at: at(1000) }),
+        row({ session: 'oc-child', project: 'orchard', agent: 'opencode', doing: 'Reading the schema', last_call_at: at(1000), parent_session: 'oc-parent' }),
+      ],
+      nowMs: NOW,
+    })
+    expect(stripModel(cards).items.map((item) => item.key)).toEqual(['oc-parent'])
+    expect(stripModel(cards).working).toBe(1)
+  })
+})
+
+describe('cardForKey and cardForAsk (release 5, agents-home lookups moved)', () => {
+  const cards = [
+    { id: 'session:w', session: 'w', sessions: ['w'], asks: [{ kind: 'item', item: { id: 'a1' } }] },
+    { id: `launch:${ID(1)}`, session: 'run', sessions: ['run', 'run-old'], asks: [{ kind: 'row', row: { id: 'r1' } }] },
+  ] as never[]
+  it('finds a card by its id, its live session, or a session a launch remembers', () => {
+    expect((cardForKey(cards, 'session:w') as { id: string }).id).toBe('session:w')
+    expect((cardForKey(cards, 'w') as { id: string }).id).toBe('session:w')
+    expect((cardForKey(cards, 'run-old') as { id: string }).id).toBe(`launch:${ID(1)}`)
+    expect(cardForKey(cards, null)).toBeNull()
+    expect(cardForKey(cards, 'nobody')).toBeNull()
+  })
+  it('finds the card holding an ask, an item or a row', () => {
+    expect((cardForAsk(cards, 'a1') as { id: string }).id).toBe('session:w')
+    expect((cardForAsk(cards, 'r1') as { id: string }).id).toBe(`launch:${ID(1)}`)
+    expect(cardForAsk(cards, 'zz')).toBeNull()
   })
 })

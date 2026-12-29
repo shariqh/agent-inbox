@@ -131,24 +131,37 @@ describe('Chats tab: Jump to session (#586)', () => {
     expect(panel().innerHTML).not.toContain(COPILOT_SESSION)
   })
 
-  it('opens that session’s panel on the Dashboard', async () => {
+  it('opens that session’s page in Agents', async () => {
     await boot()
     await openChats()
     expect(focusPanel().hidden).toBe(true)
     click(jumpFor(1))
     await settle()
-    expect(tabSelected('dashboard')).toBe('true')
+    expect(tabSelected('agents')).toBe('true')
     expect(focusPanel().hidden).toBe(false)
     expect(focusPanel().dataset.session).toBe(CLAUDE_SESSION)
-    expect(focusPanel().querySelector('#dashFocusTitle')!.textContent).toContain('alpha')
-    expect(document.querySelector(`[data-session-card="session:${CLAUDE_SESSION}"]`)!.classList.contains('sel')).toBe(true)
+    expect(focusPanel().querySelector('.sp-where-text')!.textContent).toContain('alpha')
     // and the other tool's chat goes to its own card, in its own project
     await openChats()
     click(jumpFor(2, 'copilot'))
     await settle()
-    expect(tabSelected('dashboard')).toBe('true')
+    expect(tabSelected('agents')).toBe('true')
     expect(focusPanel().dataset.session).toBe(COPILOT_SESSION)
-    expect(focusPanel().querySelector('#dashFocusTitle')!.textContent).toContain('beta')
+    expect(focusPanel().querySelector('.sp-where-text')!.textContent).toContain('beta')
+  })
+
+  it('keeps the lens: a jump under another project’s filter leaves the filter as it was (S4)', async () => {
+    await boot()
+    click(document.querySelector('#rail button.rail-tab[data-project="beta"]'))
+    await settle()
+    expect(document.getElementById('projectChip')!.textContent).toContain('beta')
+    await openChats()
+    click(jumpFor(1))
+    await settle()
+    expect(focusPanel().hidden).toBe(false)
+    expect(focusPanel().dataset.session).toBe(CLAUDE_SESSION)
+    expect(document.getElementById('projectChip')!.textContent).toContain('beta')
+    expect(document.getElementById('projectChip')!.textContent).not.toContain('alpha')
   })
 
   it('finds a session that started after the page last read its sessions', async () => {
@@ -160,7 +173,7 @@ describe('Chats tab: Jump to session (#586)', () => {
     expect(document.querySelector(`[data-session-card="session:${CLAUDE_SESSION}"]`)).toBeNull()
     click(jumpFor(1))
     await settle()
-    expect(tabSelected('dashboard')).toBe('true')
+    expect(tabSelected('agents')).toBe('true')
     expect(focusPanel().dataset.session).toBe(CLAUDE_SESSION)
     expect(focusPanel().hidden).toBe(false)
   })

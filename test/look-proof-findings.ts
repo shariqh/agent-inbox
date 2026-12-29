@@ -1,7 +1,7 @@
 // test/look-proof-findings.ts: what the live test (test/look-proof-live.test.ts) makes of a run's step results, as pure
 // helpers: the findings in TODAY's terms, the problems that are not findings, the states and held selectors a case
-// names, the presses a run made, the folders a Mac's seeds make, and the counts the README states. Nothing here
-// starts Chrome, so the fast test (test/look-proof-findings.test.ts) covers it without the switch.
+// names, the presses a run made, what its readbacks read, the folders a Mac's seeds make, and the counts the README
+// states. Nothing here starts Chrome, so the fast test (test/look-proof-findings.test.ts) covers it without the switch.
 //
 // Deliberately NOT named *.test.ts: it is imported, never collected.
 import type { Case, Step } from '../scripts/look-proof/cases.mjs'
@@ -28,19 +28,26 @@ export function statesOf(steps: Step[]): string[] {
   return states
 }
 
-/** The first still step's selectors as the case writes them, so a moved box is named without its random card id. */
-export function heldOf(steps: Step[]): string[] {
-  for (const step of steps) if (step.do === 'still') return step.selectors
-  return []
+/**
+ * The selectors of every still step (P3) as the case writes them, one list per top-level still step in order, so a
+ * moved box is named without its random card id.
+ */
+export function heldOf(steps: Step[]): string[][] {
+  return steps.flatMap((step) => (step.do === 'still' ? [step.selectors] : []))
 }
 
-/** A combination's measure and still findings in TODAY's terms, sorted, without repeats. */
-export function findingsOf(results: StepResult[], states: string[], held: string[]): string[] {
+/**
+ * A combination's measure and still findings in TODAY's terms, sorted, without repeats. It reads every still step
+ * (P3): the k-th still result's moves are named through `held[k]`.
+ */
+export function findingsOf(results: StepResult[], states: string[], held: string[][]): string[] {
   const measures = results.filter((s) => s.do === 'measure')
   if (measures.length !== states.length) throw new Error(`the run has ${measures.length} measure steps, the case ${states.length}`)
-  const still = results.find((s) => s.do === 'still')
-  const selectors = (still?.selectors ?? []) as string[]
-  const moved = (still?.moved ?? []) as Array<{ selector: string }>
+  const moves = results.filter((s) => s.do === 'still').flatMap((still, k) => {
+    const selectors = (still.selectors ?? []) as string[]
+    const moved = (still.moved ?? []) as Array<{ selector: string }>
+    return moved.map((m) => `moved ${held[k]?.[selectors.indexOf(m.selector)] ?? m.selector}`)
+  })
   return [...new Set([
     ...measures.flatMap((measure, i) => {
       const failures = (measure.failures ?? {}) as Failures
@@ -54,7 +61,7 @@ export function findingsOf(results: StepResult[], states: string[], held: string
         ...(failures.cvd ?? []).map((f) => `${at}: cvd ${f.a} and ${f.b} ${f.distance} ${f.vision}`),
       ]
     }),
-    ...moved.map((m) => `moved ${held[selectors.indexOf(m.selector)] ?? m.selector}`),
+    ...moves,
   ])].sort()
 }
 
@@ -88,6 +95,27 @@ export function pressesOf(results: StepResult[]): { presses: number; rebuilt: nu
     rebuilt += inner.rebuilt
   }
   return { presses, rebuilt }
+}
+
+/**
+ * What a combination's readback steps read, in order, those during a still step included: each step's mode, the number
+ * it read under its selector and, for rails, each rail's ask, length in px and minutes. Said, not judged: a passing
+ * run keeps no report, so the live test prints this for the record.
+ */
+export function readbacksOf(results: StepResult[]): string {
+  const parts: string[] = []
+  const walk = (list: StepResult[]) => {
+    for (const s of list) {
+      if (s.do === 'readback') {
+        const rails = Array.isArray(s.rails) ? (s.rails as Array<{ ask: string; px: number; minutes: number }>) : []
+        const lengths = rails.length > 0 ? ` (${rails.map((r) => `${r.ask} ${r.px} px ${r.minutes} min`).join(', ')})` : ''
+        parts.push(`${String(s.mode)} ${String(s.items)} in ${String(s.selector)}${lengths}`)
+      }
+      walk(s.during ?? [])
+    }
+  }
+  walk(results)
+  return parts.join('; ')
 }
 
 /** The seed ops a case runs: its seed list, and any seed step, inside a still step's `during` too. */

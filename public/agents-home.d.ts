@@ -14,8 +14,6 @@ export interface AgentsHomeInput {
   nowMs: number
   /** a forced paint re-sorts each lane, unless the pointer or the keyboard is in it (dashboard lanes design §3.3) */
   forced?: boolean
-  /** the session panel's key, so its card is marked */
-  selected?: string | null
   /** launches the project and agent lens hides that are not ended (#454) */
   outside?: number
 }
@@ -64,8 +62,6 @@ export interface AgentsHomeDeps {
   paintUndelivered?: (slot: Element) => void
   /** clears the project and agent lens ("N sessions outside this filter · Show all") */
   showAll?: () => void
-  /** after the lanes' own repaints (the folds): the session panel finds its place again */
-  afterRepaint?: () => void
   /** the scroll behavior a chip's jump uses (motion.scrollBehavior) */
   scrollBehavior?: () => ScrollBehavior
 }
@@ -83,10 +79,10 @@ export const QUIET_EMPTY: string
 export const READING: string
 
 export function installAgentsHome(deps: AgentsHomeDeps): {
-  /** the Working and Quiet lanes in one wrapper, made once; renderDashboard mounts it in the Dashboard grid */
+  /** the Working and Quiet lanes in one wrapper, made once; placeLanes moves it into Home's or Agents' .lanes-slot */
   element(): HTMLElement
-  paint(host: Element, input: AgentsHomeInput): void
-  /** repaints the cards from the last paint's input (a closed panel's draft shows on its card at once) */
+  paint(input: AgentsHomeInput): void
+  /** repaints the cards from the last paint's input (a closed session page's draft shows on its card at once) */
   repaint(overrides?: Partial<AgentsHomeInput>): void
   /** repaints New session… alone, as a start begins or settles */
   paintNewSession(): void
@@ -94,14 +90,10 @@ export function installAgentsHome(deps: AgentsHomeDeps): {
   newSessionElements(): { button: HTMLButtonElement; note: HTMLElement }
   /** the page head's Working and Quiet counts, each its lane's size, or null before the first activity read */
   counts(): { working: number; quiet: number } | null
+  /** Release 5 (R5): the last paint's cards, the lens's, for the timeline's lanes and quiet line. */
+  cards(): SessionCard[]
   /** a lane chip's jump: scrolls its lane in and focuses the lane's first card or row, else its heading */
   focusFirst(kind: 'working' | 'quiet'): void
-  /** the heading of the lane a panel key's card is in: Quiet for a row or a fold's card, else Working */
-  laneTitle(key?: string | null): HTMLElement | null
   /** the window-local view state (the open folds), for frameInputs() */
   state(): string
-  /** the card a session panel key names: a card id, a live session, or a session a launch remembers */
-  cardFor(key: string | null | undefined): SessionCard | null
-  /** the panel key of the card holding an ask (at most one card does), or null */
-  askKey(id: string): string | null
 }

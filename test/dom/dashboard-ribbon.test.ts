@@ -10,7 +10,7 @@ import {
   upsertBoard, upsertSourceLink,
 } from '../../src/store.js'
 import {
-  T0, advanceClock, badgeCount, bootApp, click, freshDb, pollTick, settle, tabCount, useDomTest,
+  T0, advanceClock, badgeCount, bootApp, click, freshDb, pollTick, settle, showAgents, tabCount, useDomTest,
 } from './harness.js'
 
 // jsdom can only dispatch untrusted events, and the app ignores those for
@@ -51,7 +51,15 @@ function land(d: Database.Database, title: string, extra: Record<string, unknown
   return id
 }
 
-const range = () => document.querySelector<HTMLSelectElement>('.dashboard-range')!
+// release 5 (A6): the range is Agents' Period radios, by the range each one writes
+const RANGES: Record<number, string> = { [DAY]: '24h', [7 * DAY]: '7d', [30 * DAY]: '30d' }
+const radio = (ms: number) => document.querySelector<HTMLElement>(`#agentsRange [data-range="${RANGES[ms]}"]`)!
+// Agents shown, then the radio for that range pressed (Today and its range are on Agents, A4)
+const pickRange = async (ms: number) => {
+  if (document.getElementById('agents')!.hidden) await showAgents()
+  radio(ms).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await settle()
+}
 const ribbonLanes = () => [...document.querySelectorAll<HTMLElement>('.dash-ribbon-lane')].map((el) => el.dataset.ribbonProject)
 const landedTitles = () => [...document.querySelectorAll('.dashboard-outcome strong')].map((el) => el.textContent)
 const since = () => document.querySelector<HTMLElement>('.dash-since')!
@@ -98,8 +106,11 @@ describe('the Today ribbon (#305)', () => {
     expect([count.hidden, count.textContent]).toEqual([false, '1 landed'])
     expect(count.previousElementSibling?.tagName).toBe('H2')
     expect(document.querySelector('[data-ribbon-project="gamma"] .dash-ribbon-mark.ask.open')?.textContent).toBe('◆')
-    expect(document.querySelector('.dashboard-activity-total strong')?.textContent).toBe('50m')
-    expect(document.querySelector('.dashboard-activity-total strong .fig-unit')?.textContent).toBe('m')
+    // release 5 (A5): the figure is the Agent time tile's, which counts claim time (L3)
+    const time = document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure')!
+    expect(time.querySelector('.visually-hidden')?.textContent).toBe('50m')
+    expect([...time.querySelectorAll('.fig-unit')].map((el) => el.textContent)).toEqual(['m'])
+    expect(time.querySelectorAll('svg.dot-fig')).toHaveLength(1)
     // a mark's place is a custom property the stylesheet clamps to its track, not an inline left that can run past it
     const marks = [...document.querySelectorAll<HTMLElement>('.dash-ribbon-mark')]
     expect(marks.length).toBeGreaterThan(0)
@@ -119,13 +130,17 @@ describe('the Today ribbon (#305)', () => {
         ? new Response('unavailable', { status: 503 })
         : next(),
     })
-    const menu = range()
+    await showAgents()
+    const menu = radio(7 * DAY)
     expect(ribbonLanes()).toEqual([])
+    // release 5 (A5): the empty state hides Today's legend, the only key to its marks
+    const legend = document.querySelector<HTMLElement>('.dashboard-activity .dash-ribbon-legend')!
+    expect(legend.hidden).toBe(true)
     menu.focus()
-    menu.value = String(7 * DAY)
-    menu.dispatchEvent(new Event('change', { bubbles: true }))
+    menu.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await settle()
     expect(ribbonLanes()).toEqual(['alpha'])
+    expect(legend.hidden).toBe(false)
     const lane = document.querySelector('.dash-ribbon-lane')!
 
     span(d, 'two', T0 - HOUR, T0 + 1000, { project: 'beta' })
@@ -137,11 +152,16 @@ describe('the Today ribbon (#305)', () => {
     failHistory = true
     await pollTick()
     expect(document.querySelector('.dashboard-history-error')?.textContent).toBe('History unavailable')
+    // release 5 (A5, F6): the legend hides; the time tile and the timeline say so, and the panel hides
+    expect(legend.hidden).toBe(true)
+    expect(document.querySelector('#agentsStats .stat[data-figure="time"] .stat-word')?.textContent).toBe('History unavailable')
+    expect(document.getElementById('agentsUsage')!.hidden).toBe(true)
+    expect(document.querySelector('#agentsTimeline .tl-empty:not([hidden])')?.textContent).toBe('History unavailable')
     failHistory = false
     await pollTick()
     expect(ribbonLanes()).toEqual(['alpha', 'beta'])
-    for (const check of [range(), document.activeElement]) expect(check).toBe(menu)
-    expect(menu.value).toBe(String(7 * DAY))
+    for (const check of [radio(7 * DAY), document.activeElement]) expect(check).toBe(menu)
+    expect(menu.getAttribute('aria-checked')).toBe('true')
     expect(document.querySelector('.dash-ribbon-title')?.textContent).toBe('Last 7 days')
   })
 
@@ -151,7 +171,7 @@ describe('the Today ribbon (#305)', () => {
     await bootApp(d)
     const track = document.querySelector('.dash-ribbon-track')!
     const bar = track.firstElementChild
-    const figure = document.querySelector('.dashboard-activity-total strong')!
+    const figure = document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure')!
     const digits = figure.firstChild
     insertItem(d, { ...A, project: 'beta', kind: 'note', title: 'Unrelated' })
     await pollTick()
@@ -209,11 +229,7 @@ describe('older history for a longer ribbon range (#392)', () => {
   const ARCHIVED = '/api/boards/archived'
   const note = () => document.querySelector('.dash-ribbon-note')?.textContent ?? ''
   const markTitles = () => [...document.querySelectorAll('.dash-ribbon-mark')].map((mark) => mark.getAttribute('title') ?? '')
-  const pick = async (ms: number) => {
-    range().value = String(ms)
-    range().dispatchEvent(new Event('change', { bubbles: true }))
-    await settle()
-  }
+  const pick = pickRange
 
   // An ask closed three days ago, then sixty outcomes in the last hour push it
   // off the page: the page proves 24 hours, not 7 days.
@@ -370,7 +386,7 @@ describe('older history for a longer ribbon range (#392)', () => {
     await bootApp(d, { interceptFetch })
     await pick(7 * DAY)
     await pollTick()
-    const part = () => document.querySelector('#dashboard .dashboard-activity > :not(.dashboard-card-head)')
+    const part = () => document.querySelector('#agents .dashboard-activity > :not(.dashboard-card-head)')
     const node = part()
     expect(node).not.toBeNull()
     statuses.length = 0
@@ -641,9 +657,7 @@ describe('attention parity and the budget with the ribbon (#305)', () => {
     const now = Date.now()
     span(d, 'one', now + MIN, now + HOUR, { project: 'beta' })
     land(d, 'Landed beta', { project: 'beta' })
-    range().value = String(30 * DAY)
-    range().dispatchEvent(new Event('change', { bubbles: true }))
-    await settle()
+    await pickRange(30 * DAY)
     reads.clear()
     await pollTick()
     expect(ribbonLanes()).toEqual(['alpha', 'beta'])
@@ -676,14 +690,13 @@ describe('attention parity and the budget with the ribbon (#305)', () => {
       land(d, `Outcome ${index}`, { project: `project-${index}` })
     }
     await bootApp(d)
-    range().value = String(30 * DAY)
-    range().dispatchEvent(new Event('change', { bubbles: true }))
-    await settle()
+    await pickRange(30 * DAY)
     expect(ribbonLanes()).toHaveLength(12)
-    expect(document.querySelectorAll('#dashboard .agents-home [data-session-card]')).toHaveLength(14)
+    expect(document.querySelectorAll('.agents-home [data-session-card]')).toHaveLength(14)
     expect(document.querySelectorAll('.dash-ribbon-bar').length).toBeLessThanOrEqual(200)
     expect(document.querySelector('.dash-ribbon-more')?.textContent).toBe('+28 more projects')
-    const count = document.querySelectorAll('#dashboard *').length
+    // release 5: Today is on Agents with the lanes, so the budget counts both pages
+    const count = document.querySelectorAll('#dashboard *, #agents *').length
     expect(count).toBeLessThanOrEqual(1500)
     console.info(`#305 Dashboard elements, worst case: ${count}`)
   })

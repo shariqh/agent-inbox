@@ -93,6 +93,21 @@ describe('DESIGN.md rules of the new look', () => {
     const rc = section(design, 'Responsive Contract')
     expect(rc).toMatch(/900/); expect(rc).toMatch(/1180/); expect(rc).toMatch(/two rows/)
   })
+  it('describes Agents, the session page and the strip (release 5)', () => {
+    const ia = section(design, 'Information Architecture')
+    expect(ia).toMatch(/Home, Plans, Agents, Find/)
+    expect(ia).toMatch(/The bottom slot holds the strip on every page/)
+    expect(design).toMatch(/The session page: a session opens as a page in Agents/)
+    expect(design).not.toMatch(/session\s+panel/)
+    expect(design).not.toMatch(/\.dash-split|splits the lanes/)
+    expect(readRepo('PRODUCT.md')).toMatch(/^- \*\*Agents\.\*\* /m)
+  })
+  it('describes the live picture on Agents and the session page (release 5, PR 2)', () => {
+    expect(design).toMatch(/then the last 30 minutes as a timeline \(one lane per session/)
+    expect(design).toMatch(/three tiles \(Agent time, Tokens and Sessions now\) with charts over the Period, and agent time by project and by tool/)
+    expect(design).toMatch(/Under the facts, the session's last 30 minutes: its lane, a waiting line while it asks you, and a log/)
+    expect(readRepo('PRODUCT.md')).toMatch(/Agents shows each session's claimed work over the last 30 minutes\./)
+  })
 })
 
 describe('the Guide pages', () => {

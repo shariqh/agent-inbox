@@ -6,9 +6,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { closeProject, upsertActivity } from '../../src/store.js'
-import { HUB, ask, freshDb } from '../all-fixtures.js'
+import { HUB, ask, freshDb, session } from '../all-fixtures.js'
 import { DRAFTS_KEY } from '../../public/drafts.js'
-import { advanceClock, badgeCount, pollTick, rowTitles, settle, tabCount, useDomTest } from './harness.js'
+import { advanceClock, badgeCount, pollTick, rowTitles, settle, showAgents, tabCount, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
 useDomTest()
@@ -28,7 +28,9 @@ const foldBadge = (project: string) => {
   return /· (\d+) waiting/.exec(words)?.[1] ?? ''
 }
 const foldMuted = () => archivedTrigger()?.getAttribute('aria-label') ?? ''
-const hours = () => document.querySelector('.dashboard-activity-total strong')?.textContent
+// release 5: Today is on Agents
+// release 5 (A5): the Agent time tile's figure, which counts claim time (L3)
+const hours = () => document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure .visually-hidden')?.textContent
 
 // three asks on the laptop, two on studio
 function seed(): { laptop: Database.Database; studio: Database.Database; studioGarden: string } {
@@ -158,6 +160,7 @@ describe('Home reads each record by its own Mac\'s closed set', () => {
     const { laptop, studio } = working()
     closeProject(laptop, 'garden')
     await bootAll(laptop, studio)
+    await showAgents()
     expect(hours()).toBe('2m')
   })
 
@@ -165,6 +168,7 @@ describe('Home reads each record by its own Mac\'s closed set', () => {
     const { laptop, studio } = working()
     closeProject(studio, 'garden')
     await bootAll(laptop, studio)
+    await showAgents()
     expect(hours()).toBe('1m')
   })
 
@@ -174,12 +178,24 @@ describe('Home reads each record by its own Mac\'s closed set', () => {
     closeProject(laptop, 'garden')
     closeProject(studio, 'garden')
     await bootAll(laptop, studio)
-    const lane = () => [...document.querySelectorAll<HTMLElement>('#dashboard .working-lane .ah-cards [data-session-card]')].map((el) => el.dataset.sessionCard)
+    const lane = () => [...document.querySelectorAll<HTMLElement>('.working-lane .ah-cards [data-session-card]')].map((el) => el.dataset.sessionCard)
     expect(lane()).not.toContain(`session:${HUB}_dig-1`)
     press(archivedTrigger())
     press(document.querySelector('#launcher [role="option"][data-entry="archived:garden"]'))
     await settle()
     expect(lane()).toEqual([`session:${HUB}_dig-1`])
     expect(queueCount()).toBe(1)
+  })
+})
+
+describe('the Agents lead in All (release 5)', () => {
+  it('says "on both Macs" in the Agents lead in All (release 5, A7)', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    session(laptop, { session: 'dig-1', project: 'garden', started: '2026-07-20T09:00:00.000Z' })
+    await bootAll(laptop, studio)
+    press(document.querySelector('.tab[data-tab="agents"]'))
+    await settle()
+    expect(document.getElementById('agentsLead')!.textContent).toMatch(/^\d+ working, \d+ quiet on both Macs$/)
   })
 })

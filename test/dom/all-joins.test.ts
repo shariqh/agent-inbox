@@ -5,14 +5,14 @@
 import { describe, expect, it } from 'vitest'
 import { recordActivityCall, upsertActivity } from '../../src/store.js'
 import { HUB, freshDb, plan, session } from '../all-fixtures.js'
-import { settle, useDomTest } from './harness.js'
+import { pollTick, settle, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
 useDomTest()
 useAllBridges()
 
 const sessionCard = (session: string) =>
-  [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`) ?? null
+  [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`) ?? null
 const planCard = (id: string) => document.querySelector<HTMLElement>(`#boards [data-card-id="${id}"]`)
 
 async function showPlans(): Promise<void> {
@@ -61,17 +61,40 @@ describe('joins stay on one Mac in All', () => {
       recordActivityCall(db, name)
     }
     await bootAll(laptop, studio)
-    // the sessions line counts the laptop's older build only
-    expect(document.querySelector('#sessionsIndicator .si-older')?.textContent).toBe('1 on an older build')
+    // the sessions line counts the laptop's older build only (release 5, T1: in the strip's .strip-rest)
+    expect(document.querySelector('#agentSlot .si-older')?.textContent).toBe('1 on an older build')
     const hintFor = async (name: string) => {
       press(sessionCard(name)?.querySelector('.sc-doing'))
       await settle()
-      const el = document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-hint')
+      const el = document.querySelector<HTMLElement>('#dashFocus .sp-hint')
       return el && !el.hidden ? el.textContent : null
     }
     expect(await hintFor('old-here')).toMatch(/^older build \(v0\.0\.1\)/)
     expect(await hintFor(`${HUB}_old-there`)).toBeNull()
-    expect(document.querySelector('#dashboard .dash-focus .dash-focus-meta')?.textContent).not.toContain('v0.0.1')
+    expect([...document.querySelectorAll('#dashFocus .sp-fact dd')].map((el) => el.textContent).join(' · ')).not.toContain('v0.0.1')
+  })
+
+  it('names studio on its strip items, and leaves them out of the count while studio is offline (release 5, T4, V2)', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    session(laptop, { session: 'label-1', project: 'kitchen', started: '2026-07-20T09:00:00.000Z' })
+    session(studio, { session: 'frost-1', project: 'orchard', started: '2026-07-20T09:01:00.000Z' })
+    const { channel } = await bootAll(laptop, studio)
+    const keys = () => [...document.querySelectorAll<HTMLElement>('#agentSlot .ag')].map((el) => el.dataset.stripSession)
+    const item = (key: string) => [...document.querySelectorAll<HTMLElement>('#agentSlot .ag')].find((el) => el.dataset.stripSession === key) ?? null
+    const offline = () => document.querySelector<HTMLElement>('#agentSlot .strip-offline')!
+    expect(keys()).toEqual(expect.arrayContaining(['label-1', `${HUB}_frost-1`]))
+    expect(item(`${HUB}_frost-1`)!.querySelector('.ag-meta')!.textContent).toMatch(/^orchard · studio · (now|\d+m)$/)
+    expect(item('label-1')!.querySelector('.ag-meta')!.textContent).toMatch(/^kitchen · (now|\d+m)$/)
+    expect(document.querySelector('#sessionsIndicator .si-k')!.textContent).toBe('2')
+    expect(offline().hidden).toBe(true)
+    channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    // greyed: studio's lanes stay for ten minutes, but the strip counts online Macs only
+    expect(offline().hidden).toBe(false)
+    expect(offline().textContent).toBe('studio offline')
+    expect(document.querySelector('#sessionsIndicator .si-k')!.textContent).toBe('1')
+    expect(keys()).toEqual(['label-1'])
   })
 
   it('studio sessions show as ordinary cards with no park, stop or interrupt', async () => {
@@ -84,7 +107,7 @@ describe('joins stay on one Mac in All', () => {
     expect(card).not.toBeNull()
     press(card!.querySelector('.sc-doing'))
     await settle()
-    const panel = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+    const panel = document.querySelector<HTMLElement>('#dashFocus')!
     expect(panel.hidden).toBe(false)
     // the panel's only launch control is Resume and send, hidden: a studio session is no launch of this Mac's
     const shown = [...panel.querySelectorAll<HTMLElement>('[data-launch-action]')].filter((el) => !el.closest('[hidden]'))

@@ -1,7 +1,8 @@
 // Release 4 (T2): the launcher's agents picture draws one lane per working session from laneStretches. Pure: the
 // spans, the sessions, the activity row and now go in; solid and quiet stretches in epoch ms come out.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { laneStretches } from '../public/timeline.js'
+import { WINDOW_MS, buildLane, buildTimeline, childIsRunning, claimEnds, clockTime, describeTimeline, graceMs, hoverCard, laneStretches, liveWords, sessionLog, solidMs, solidSegments } from '../public/timeline.js'
 
 const DAY = '2026-03-04'
 const at = (hm: string): number => Date.parse(`${DAY}T${hm.length === 5 ? `${hm}:00` : hm}Z`)
@@ -135,5 +136,513 @@ describe('laneStretches', () => {
     const before = structuredClone({ spans, sessions, row })
     expect(() => laneStretches({ spans, sessions, row, nowMs })).not.toThrow()
     expect({ spans, sessions, row }).toEqual(before)
+  })
+})
+
+describe('claimEnds: one solid rule for pills, the session header and charts (release 5, L2)', () => {
+  const s1 = (active: string, more: Partial<SpanIn> = {}) => span({ session: 's1', agent: 'claude-code', started: '14:12', active, ...more })
+
+  it('ends a closed claim solid at its last sign of life, with a tail to its end', () => {
+    expect(claimEnds(s1('14:44', { ended: '14:48' }), { nowMs })).toEqual({ startMs: at('14:12'), solidEndMs: at('14:44'), tailEndMs: at('14:48'), live: false, held: false })
+  })
+  it('keeps a silence under the grace solid: 2 minutes for Claude Code', () => {
+    expect(claimEnds(s1('14:46', { ended: '14:48' }), { nowMs })!.solidEndMs).toBe(at('14:48'))
+  })
+  it("ends an open claim at now, live, and its own row's tool use raises the last sign", () => {
+    const open = span({ session: 's1', agent: 'claude-code', started: '14:52', active: '14:56' })
+    expect(claimEnds(open, { nowMs })).toEqual({ startMs: at('14:52'), solidEndMs: at('14:56'), tailEndMs: nowMs, live: true, held: false })
+    expect(claimEnds(open, { nowMs, row: { session: 's1', host_tool_at: iso('14:58') } })!.solidEndMs).toBe(nowMs)
+    expect(claimEnds(open, { nowMs, row: { session: 'x9', host_tool_at: iso('14:59') } })!.solidEndMs).toBe(at('14:56'))
+  })
+  it("holds a claim solid to now while its row's claim_until is after now (L12)", () => {
+    const open = span({ session: 's1', agent: 'claude-code', started: '14:20', active: '14:40' })
+    expect(claimEnds(open, { nowMs, row: { session: 's1', claim_until: iso('15:30') } })).toEqual({ startMs: at('14:20'), solidEndMs: nowMs, tailEndMs: nowMs, live: true, held: true })
+  })
+  it('gives OpenCode 10 minutes of grace', () => {
+    expect(claimEnds(span({ session: 'o1', agent: 'opencode', started: '14:20', active: '14:51' }), { nowMs })!.solidEndMs).toBe(nowMs)
+    expect(claimEnds(span({ session: 'o1', agent: 'opencode', started: '14:20', active: '14:49' }), { nowMs })!.solidEndMs).toBe(at('14:49'))
+  })
+  it("ends an unlisted session's open claim 30 minutes after its last sign, never live", () => {
+    expect(claimEnds(span({ session: 'g', agent: 'claude-code', started: '14:00', active: '14:10' }), { nowMs, listed: false }))
+      .toEqual({ startMs: at('14:00'), solidEndMs: at('14:10'), tailEndMs: at('14:40'), live: false, held: false })
+    expect(claimEnds(span({ session: 'g', agent: 'claude-code', started: '14:00', active: '14:45' }), { nowMs, listed: false })!.tailEndMs).toBe(nowMs)
+  })
+  it('reads effective_ended_at as the end', () => {
+    expect(claimEnds(span({ session: 's2', agent: 'copilot', started: '13:50', active: '14:20', effective: '14:50' }), { nowMs })!.tailEndMs).toBe(at('14:50'))
+  })
+  it('ends a silence of exactly the grace solid at the last sign, and does not hold on a claim_until of now', () => {
+    expect(claimEnds(s1('14:45', { ended: '14:48' }), { nowMs })!.solidEndMs).toBe(at('14:45'))
+    const open = span({ session: 's1', agent: 'claude-code', started: '14:20', active: '14:40' })
+    expect(claimEnds(open, { nowMs, row: { session: 's1', claim_until: iso('15:00') } })).toMatchObject({ solidEndMs: at('14:40'), held: false })
+  })
+  it('never puts the last sign before the start', () => {
+    expect(claimEnds(span({ session: 's1', agent: 'claude-code', started: '14:40', active: '14:00', ended: '14:50' }), { nowMs }))
+      .toEqual({ startMs: at('14:40'), solidEndMs: at('14:40'), tailEndMs: at('14:50'), live: false, held: false })
+  })
+  it('gives each tool its grace', () => {
+    expect([graceMs('claude-code'), graceMs('copilot'), graceMs('opencode'), graceMs('something')]).toEqual([180_000, 180_000, 600_000, 600_000])
+    expect(WINDOW_MS).toBe(1_800_000)
+  })
+})
+
+describe('solidSegments', () => {
+  it('is the solid piece, unclipped, or nothing', () => {
+    expect(solidSegments(span({ session: 's1', agent: 'claude-code', started: '13:00', active: '14:44', ended: '14:48' }), { nowMs })).toEqual([{ from: at('13:00'), to: at('14:44') }])
+    expect(solidSegments(span({ session: 's1', agent: 'claude-code', started: '14:50', active: '14:50', ended: '14:58' }), { nowMs })).toEqual([])
+  })
+  it('gives nothing for a claim that ends before it starts', () => {
+    const inverted = span({ session: 's1', agent: 'claude-code', started: '14:50', active: '14:50', ended: '14:40' })
+    expect(claimEnds(inverted, { nowMs })).toMatchObject({ solidEndMs: at('14:40'), tailEndMs: at('14:40') })
+    expect(solidSegments(inverted, { nowMs })).toEqual([])
+    expect(buildLane([inverted], { nowMs })).toEqual([])
+  })
+})
+
+describe('childIsRunning (release 5, parity with src/store.ts)', () => {
+  it("uses the server's words, character for character", () => {
+    const words = (path: string) => /const CHILD_OVER = (\/.+\/i)/.exec(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))![1]
+    expect(words('public/timeline.js')).toBe(words('src/store.ts'))
+  })
+  it('reads a helper as running unless its state starts with an ending word', () => {
+    const c = (state?: string) => childIsRunning({ name: 'reader', doing: 'Reading', ...(state === undefined ? {} : { state }) })
+    expect([c(), c(''), c('working'), c('doneish'), c('  Done: all four'), c('FAILED')]).toEqual([true, true, true, true, false, false])
+  })
+})
+
+describe('buildLane: the sweep (release 5)', () => {
+  const cc = (session: string, started: string, active: string, ended: string | null = null) => span({ session, agent: 'claude-code', started, active, ended })
+  const shape = (pills: ReturnType<typeof buildLane>) => pills.map((p) => [p.key, p.from, p.solidTo, p.to])
+
+  it('lets the later claim win a solid overlap: A, B, A', () => {
+    const a = cc('s1', '14:30', '14:55', '14:55')
+    const b = cc('s1', '14:40', '14:45', '14:45')
+    expect(shape(buildLane([a, b], { nowMs }))).toEqual([
+      [`s1@${iso('14:30')}:0`, at('14:30'), at('14:40'), at('14:40')],
+      [`s1@${iso('14:40')}:0`, at('14:40'), at('14:45'), at('14:45')],
+      [`s1@${iso('14:30')}:1`, at('14:45'), at('14:55'), at('14:55')],
+    ])
+    const pills = buildLane([a, b], { nowMs })
+    expect([pills[0]!.claimSolidEnd, pills[0]!.claimEnd]).toEqual([at('14:55'), at('14:55')])
+    expect(pills.map((p) => p.cut)).toEqual([false, false, false])
+  })
+  it('lets solid beat a tail', () => {
+    const a = cc('s1', '14:20', '14:30', '14:50')
+    const b = cc('s1', '14:35', '14:45', '14:45')
+    expect(shape(buildLane([a, b], { nowMs }))).toEqual([
+      [`s1@${iso('14:20')}:0`, at('14:30'), at('14:30'), at('14:35')],
+      [`s1@${iso('14:35')}:0`, at('14:35'), at('14:45'), at('14:45')],
+      [`s1@${iso('14:20')}:1`, at('14:45'), at('14:45'), at('14:50')],
+    ])
+  })
+  it('clips to the window and marks a pill cut', () => {
+    const [p] = buildLane([cc('s1', '14:00', '14:40', '14:40')], { nowMs })
+    expect([p!.from, p!.solidTo, p!.to, p!.cut, p!.claimStart, p!.claimEnd]).toEqual([at('14:30'), at('14:40'), at('14:40'), true, at('14:00'), at('14:40')])
+  })
+  it('keeps the claim times unclipped on each pill (R4)', () => {
+    const [p] = buildLane([cc('s1', '12:00', '12:00', '14:50')], { nowMs })
+    expect([p!.from, p!.solidTo, p!.to, p!.claimSolidEnd, p!.claimEnd]).toEqual([at('14:30'), at('14:30'), at('14:50'), at('12:00'), at('14:50')])
+  })
+  it('does not mark cut a claim that starts at the window start', () => {
+    const [p] = buildLane([cc('s1', '14:30', '14:40', '14:40')], { nowMs })
+    expect([p!.from, p!.cut]).toEqual([at('14:30'), false])
+  })
+  it('clips to a window of the given length', () => {
+    const [p] = buildLane([cc('s1', '14:00', '14:55', '14:55')], { nowMs, windowMs: 600_000 })
+    expect([p!.from, p!.solidTo, p!.to, p!.cut]).toEqual([at('14:50'), at('14:55'), at('14:55'), true])
+  })
+  it('drops a tail under 60 seconds left in the window (L2)', () => {
+    expect(buildLane([cc('s1', '13:50', '14:00', '14:30:30')], { nowMs })).toEqual([])
+  })
+  it('trims a short tail off a pill with a solid part, and keeps a tail of 60 seconds (L2)', () => {
+    expect(shape(buildLane([cc('s1', '14:40', '14:50', '14:58'), cc('s1', '14:50:30', '14:59', '14:59')], { nowMs }))).toEqual([
+      [`s1@${iso('14:40')}:0`, at('14:40'), at('14:50'), at('14:50')],
+      [`s1@${iso('14:50:30')}:0`, at('14:50:30'), at('14:59'), at('14:59')],
+    ])
+    const [p] = buildLane([cc('s1', '13:50', '14:00', '14:31')], { nowMs })
+    expect([p!.from, p!.solidTo, p!.to]).toEqual([at('14:30'), at('14:30'), at('14:31')])
+  })
+  it('starts the tail at the start when the last sign is earlier', () => {
+    expect(shape(buildLane([cc('s1', '14:40', '14:00', '14:50')], { nowMs }))).toEqual([[`s1@${iso('14:40')}:0`, at('14:40'), at('14:40'), at('14:50')]])
+  })
+  it('marks live only the pill that reaches now', () => {
+    const pills = buildLane([cc('s1', '14:40', '14:59'), cc('s1', '14:50', '14:55', '14:55')], { nowMs })
+    expect(pills.map((p) => [p.key, p.from, p.to, p.live])).toEqual([
+      [`s1@${iso('14:40')}:0`, at('14:40'), at('14:50'), false],
+      [`s1@${iso('14:50')}:0`, at('14:50'), at('14:55'), false],
+      [`s1@${iso('14:40')}:1`, at('14:55'), nowMs, true],
+    ])
+  })
+  it("ends an unlisted session's open claim as a cold one, never live (R4)", () => {
+    const pills = buildLane([cc('s1', '14:00', '14:10')], { nowMs, listed: () => false })
+    expect(pills.map((p) => [p.from, p.solidTo, p.to, p.live, p.cut])).toEqual([[at('14:30'), at('14:30'), at('14:40'), false, true]])
+  })
+  it('marks the open claim live and held as claimEnds says', () => {
+    const pills = buildLane([cc('s1', '14:52', '14:56')], { nowMs, rows: [{ session: 's1', claim_until: iso('15:30') }] })
+    expect(pills.map((p) => [p.solidTo, p.to, p.live, p.held, p.doing])).toEqual([[nowMs, nowMs, true, true, 'Pick pears']])
+  })
+})
+
+describe('buildTimeline: lanes, rails, marks and words (release 5)', () => {
+  const t = (hm: string) => clockTime(at(hm))
+  const rowOf = (session: string, more: Record<string, unknown> = {}) => ({ session, project: 'garden', agent: 'claude-code', doing: 'Weeding the beds', detail: '', last_call_at: iso('14:58'), ...more })
+  const cardOf = (session: string, more: Record<string, unknown> = {}) => ({
+    id: `session:${session}`, session, sessions: [session], project: 'garden', branch: 'main', agent: 'claude-code',
+    base: 'working', place: 'main', asks: [], answered: [], unreported: false, children: [], line: 'Weeding the beds', row: rowOf(session), ...more,
+  })
+  const input = (more: Record<string, unknown> = {}) => ({ view: 'agents', nowMs, spans: [], cards: [], rows: [], items: [], messages: { open: [], closed: [] }, ...more }) as never
+  const cc = (session: string, started: string, active: string, ended: string | null = null) => span({ session, agent: 'claude-code', started, active, ended })
+
+  it("keeps clock times in the Mac's own form (L6)", () => {
+    expect(clockTime(at('14:11'))).toBe(new Date(at('14:11')).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))
+  })
+
+  it('draws a lane for a session with a claim in the window and counts the others quiet', () => {
+    const g1 = cardOf('g1')
+    const k1 = cardOf('k1', { project: 'kitchen', base: 'idle', row: rowOf('k1', { project: 'kitchen' }) })
+    const d1 = cardOf('d1', { base: 'idle', place: 'dormant' })
+    const w9 = cardOf('w9')
+    const m = buildTimeline(input({ cards: [g1, k1, d1, w9], rows: [g1.row, k1.row, d1.row, w9.row], spans: [cc('g1', '14:12', '14:58')] }))
+    expect([m.startMs, m.endMs, m.error, m.empty]).toEqual([at('14:30'), nowMs, false, false])
+    expect(m.lanes.map((l) => [l.key, l.state, l.who, l.front, l.grey])).toEqual([['session:g1', 'working', 'garden · main', false, false]])
+    expect(m.quiet).toEqual([{ session: 'k1', project: 'kitchen' }])
+    expect(m.quietWord).toBe('1 quiet session')
+  })
+
+  it('with no lane says only that there was no agent work (L8)', () => {
+    const k1 = cardOf('k1', { base: 'idle' })
+    const m = buildTimeline(input({ cards: [k1], rows: [k1.row] }))
+    expect([m.empty, m.lanes, m.quietWord]).toEqual([true, [], ''])
+    expect(describeTimeline(m)).toBe('No agent work in the last 30 minutes')
+  })
+
+  it('says "more quiet" when a quiet session has a lane, and counts only countable sessions (V2)', () => {
+    const cards = [cardOf('g1'), cardOf('a1', { base: 'idle' }), cardOf('k1', { base: 'idle' }), cardOf('p1', { base: 'idle' })]
+    const spans = [cc('g1', '14:40', '14:59'), cc('a1', '14:35', '14:40', '14:40')]
+    expect(buildTimeline(input({ cards, rows: cards.map((c) => c.row), spans })).quietWord).toBe('2 more quiet')
+    expect(buildTimeline(input({ cards, rows: cards.map((c) => c.row), spans, countable: (c: { session: string }) => c.session !== 'p1' })).quietWord).toBe('1 more quiet')
+  })
+
+  it('runs a rail from an open ask to now and says the waiting line (L7)', () => {
+    const ask = { id: 'q1', kind: 'question', title: 'Keep the old boxes?', session: 'a1', agent: 'copilot', created_at: iso('14:11'), status: 'open' }
+    const a1 = cardOf('a1', { base: 'idle', agent: 'copilot', asks: [{ kind: 'item', item: ask }] })
+    const stopped = buildTimeline(input({ cards: [a1], rows: [a1.row], items: [ask], spans: [span({ session: 'a1', agent: 'copilot', started: '14:00', active: '14:11', ended: '14:11' })] }))
+    const lane = stopped.lanes[0]!
+    expect(lane.state).toBe('waiting')
+    expect(lane.rails).toEqual([{ ask: 'q1', title: 'Keep the old boxes?', askedAt: at('14:11'), from: at('14:30'), to: nowMs }])
+    expect(lane.wait).toEqual({ text: `Stopped ${t('14:11')} to ask you`, since: '49m' })
+    expect(hoverCard({ kind: 'rail', key: 'q1' }, lane, { nowMs })).toMatchObject({ dot: 'waits', kind: 'Waits on you', lines: [`Asked ${t('14:11')}, 49m ago.`], time: `open since ${t('14:11')} · 49m` })
+    const working = buildTimeline(input({ cards: [a1], rows: [a1.row], items: [ask], spans: [span({ session: 'a1', agent: 'copilot', started: '14:00', active: '14:59' })] }))
+    expect(working.lanes[0]!.wait).toEqual({ text: `Waiting on you since ${t('14:11')}`, since: '49m' })
+    const earlier = buildTimeline(input({ cards: [a1], rows: [a1.row], items: [ask], spans: [span({ session: 'a1', agent: 'copilot', started: '13:40', active: '14:00', ended: '14:00' })] }))
+    expect(earlier.lanes[0]!.wait).toEqual({ text: `Waiting on you since ${t('14:11')}`, since: '49m' })
+  })
+
+  it('gives a hook ask no rail and no lane', () => {
+    const ask = { id: 'h1', kind: 'question', title: 'Allow the edit?', session: 'a1', agent: 'hook', created_at: iso('14:40'), status: 'open' }
+    const a1 = cardOf('a1', { base: 'idle', asks: [{ kind: 'item', item: ask }] })
+    const m = buildTimeline(input({ cards: [a1], rows: [a1.row], items: [ask] }))
+    expect([m.lanes.length, m.quiet]).toEqual([0, [{ session: 'a1', project: 'garden' }]])
+  })
+
+  it('marks a done note and tells how a past claim ended', () => {
+    const done = { id: 'd1', kind: 'done', title: 'Beds dug', session: 'g1', agent: 'claude-code', created_at: iso('14:48'), handoff: null, status: 'open' }
+    const g1 = cardOf('g1', { base: 'idle' })
+    const lane = buildTimeline(input({ cards: [g1], rows: [g1.row], items: [done], spans: [cc('g1', '14:34', '14:47:30', '14:48')] })).lanes[0]!
+    expect(lane.marks).toEqual([{ mark: 'done', id: 'd1', at: at('14:48'), title: 'Beds dug' }])
+    const pill = lane.pills[0]!
+    expect(pill.ending).toEqual({ kind: 'done', title: 'Beds dug', at: at('14:48') })
+    expect(hoverCard({ kind: 'pill', key: pill.key }, lane, { nowMs, macLabel: 'This Mac' })).toEqual({
+      dot: 'working', title: 'Pick pears', kind: 'Working', lines: [`Handed over “Beds dug” at ${t('14:48')}.`],
+      time: `${t('14:34')} to ${t('14:48')} · 14m`, place: 'garden · main · This Mac',
+    })
+    expect(hoverCard({ kind: 'mark', key: `done@${at('14:48')}` }, lane, { nowMs })).toMatchObject({ dot: 'done', title: 'Beds dug', kind: 'Handed over', lines: [], time: t('14:48') })
+  })
+
+  it('marks an answered ask under a pill that kept working, worded for a guest (L13)', () => {
+    const q = { id: 'q2', kind: 'question', title: 'Which shelf for the jars?', session: 'c1', agent: 'claude-code', created_at: iso('14:40'), reply: 'Top', replied_at: iso('14:43'), status: 'open' }
+    const c1 = cardOf('c1')
+    const base = { cards: [c1], rows: [c1.row], items: [q], spans: [cc('c1', '14:30', '14:59')] }
+    const lane = buildTimeline(input(base)).lanes[0]!
+    expect(lane.marks).toEqual([{ mark: 'answer', id: 'q2', from: at('14:40'), at: at('14:43'), title: 'Which shelf for the jars?', reply: 'Top', place: 'under' }])
+    expect(sessionLog(lane, { nowMs }).find((r) => r.kind === 'answer')).toEqual({ kind: 'answer', label: 'You answered “Top”', time: t('14:43'), length: '', at: at('14:43') })
+    const guest = buildTimeline(input({ ...base, guest: true })).lanes[0]!
+    expect(sessionLog(guest, { nowMs, guest: true }).find((r) => r.kind === 'answer')!.label).toBe('Answered “Top”')
+    const key = `answer@${at('14:43')}`
+    expect(hoverCard({ kind: 'mark', key }, lane, { nowMs })).toMatchObject({
+      dot: 'answer', title: 'Which shelf for the jars?', kind: 'Answered', lines: [`Asked you at ${t('14:40')}. You answered at ${t('14:43')}.`], time: `${t('14:40')} to ${t('14:43')} · 3m`,
+    })
+    expect(hoverCard({ kind: 'mark', key }, guest, { nowMs, guest: true })!.lines).toEqual(['Answered “Top”.'])
+  })
+
+  it('marks a message not picked up, which a guest never sees (L13)', () => {
+    const msg = { id: 'm1', session: 'g1', text: 'Check the hose', status: 'open', created_at: iso('14:54'), delivered_at: null }
+    const g1 = cardOf('g1', { row: rowOf('g1', { host_tool_at: iso('14:50') }) })
+    const base = { cards: [g1], rows: [g1.row], messages: { open: [msg], closed: [] }, spans: [cc('g1', '14:30', '14:50')] }
+    const lane = buildTimeline(input(base)).lanes[0]!
+    expect(lane.marks).toEqual([{ mark: 'message', id: 'm1', at: at('14:54'), text: 'Check the hose' }])
+    expect(hoverCard({ kind: 'mark', key: `message@${at('14:54')}` }, lane, { nowMs })).toMatchObject({ dot: 'message', title: 'Your message', kind: 'Not picked up', lines: ['Check the hose'], time: t('14:54') })
+    expect(hoverCard({ kind: 'tail', key: lane.pills[0]!.key }, lane, { nowMs })!.lines).toEqual([
+      `No Agent Inbox call or tool use since ${t('14:50')}.`, `Your message from ${t('14:54')} is not picked up yet.`,
+    ])
+    expect(sessionLog(lane, { nowMs }).find((r) => r.kind === 'message')).toEqual({ kind: 'message', label: 'Your message, not picked up yet', time: t('14:54'), length: '', at: at('14:54') })
+    const guest = buildTimeline(input({ ...base, guest: true })).lanes[0]!
+    expect(guest.marks).toEqual([])
+    expect(sessionLog(guest, { nowMs, guest: true }).some((r) => r.kind === 'message')).toBe(false)
+  })
+
+  it('says "or tool use" only for the newest claim of a row with hook stamps (L4), and how long a claim went on (L5)', () => {
+    const g1 = cardOf('g1', { row: rowOf('g1', { host_tool_at: iso('14:59') }) })
+    const lane = buildTimeline(input({ cards: [g1], rows: [g1.row], spans: [cc('g1', '13:00', '14:32', '14:38'), cc('g1', '14:45', '14:59')] })).lanes[0]!
+    expect(hoverCard({ kind: 'tail', key: lane.pills[0]!.key }, lane, { nowMs })!.lines).toEqual([`No Agent Inbox call since ${t('14:32')}.`, 'The claim ended 6 minutes after that.'])
+    const o1 = cardOf('o1', { agent: 'opencode', base: 'idle', row: rowOf('o1', { agent: 'opencode' }) })
+    const held = buildTimeline(input({ cards: [o1], rows: [o1.row], spans: [span({ session: 'o1', agent: 'opencode', started: '11:00', active: '11:30', ended: '14:40' })] })).lanes[0]!
+    expect(hoverCard({ kind: 'tail', key: held.pills[0]!.key }, held, { nowMs })).toMatchObject({
+      lines: [`No Agent Inbox call since ${t('11:30')}.`, 'The claim ended 3h 10m after that.'], time: `${t('11:30')} to ${t('14:40')} · 3h 10m`,
+    })
+  })
+
+  it("draws \"Task not reported\" from the turn's start to now", () => {
+    const g1 = cardOf('g1', { unreported: true, row: rowOf('g1', { host_turn_at: iso('14:50'), host_idle_at: iso('14:40') }) })
+    const pill = buildTimeline(input({ cards: [g1], rows: [g1.row] })).lanes[0]!.pills[0]!
+    expect([pill.key, pill.label, pill.from, pill.solidTo, pill.to, pill.unreported]).toEqual(['unreported:g1', 'Task not reported', at('14:50'), nowMs, nowMs, true])
+  })
+
+  it('lets "Task not reported" cut an earlier claim where the turn starts (R23)', () => {
+    const g1 = cardOf('g1', { unreported: true, row: rowOf('g1', { host_turn_at: iso('14:50') }) })
+    const lane = buildTimeline(input({ cards: [g1], rows: [g1.row], spans: [cc('g1', '14:40', '14:44', '14:56')] })).lanes[0]!
+    expect(lane.pills.map((p) => [p.key, p.from, p.solidTo, p.to])).toEqual([
+      [`g1@${iso('14:40')}:0`, at('14:40'), at('14:44'), at('14:50')], ['unreported:g1', at('14:50'), nowMs, nowMs],
+    ])
+  })
+
+  it('keeps a held claim solid (L12) and counts running helpers', () => {
+    const children = [{ name: 'a', doing: 'x', state: 'working' }, { name: 'b', doing: 'y', state: 'done' }, { name: 'c', doing: 'z' }]
+    const g1 = cardOf('g1', { children, row: rowOf('g1', { claim_until: iso('15:30') }) })
+    const lane = buildTimeline(input({ cards: [g1], rows: [g1.row], spans: [cc('g1', '14:20', '14:40')] })).lanes[0]!
+    expect([lane.pills[0]!.solidTo, lane.pills[0]!.held, lane.helpers]).toEqual([nowMs, true, 2])
+  })
+
+  it('puts the live line under the first working lane only', () => {
+    const g1 = cardOf('g1', { row: rowOf('g1', { detail: 'Two beds left.', host_turn_at: iso('14:45'), host_idle_at: iso('14:30'), host_tool_at: iso('14:59:40') }) })
+    const w1 = cardOf('w1', { project: 'workshop' })
+    const m = buildTimeline(input({ cards: [w1, g1], rows: [g1.row, w1.row], spans: [cc('w1', '14:40', '14:59'), cc('g1', '14:50', '14:59')] }))
+    expect(m.lanes.map((l) => [l.session, l.live])).toEqual([['g1', { sentence: 'Two beds left.', words: 'turn running 15m · last tool use just now' }], ['w1', null]])
+    expect(m.lanes[0]!.turn).toBe('turn running 15m')
+  })
+
+  it("orders working, waiting, quiet, keeping the last paint's order inside a group", () => {
+    const ask = { id: 'q1', kind: 'question', title: 'Keep?', session: 'a1', agent: 'copilot', created_at: iso('14:40'), status: 'open' }
+    const cards = [cardOf('q1s', { session: 'q1s', base: 'idle' }), cardOf('a1', { base: 'idle', asks: [{ kind: 'item', item: ask }] }), cardOf('w1'), cardOf('w2')]
+    const spans = [cc('q1s', '14:31', '14:35', '14:35'), cc('w1', '14:50', '14:59'), cc('w2', '14:40', '14:59')]
+    const rows = cards.map((c) => c.row)
+    expect(buildTimeline(input({ cards, rows, spans, items: [ask] })).lanes.map((l) => l.session)).toEqual(['w1', 'w2', 'a1', 'q1s'])
+    expect(buildTimeline(input({ cards, rows, spans, items: [ask], order: ['session:w2', 'session:w1'] })).lanes.map((l) => l.session)).toEqual(['w2', 'w1', 'a1', 'q1s'])
+  })
+
+  it('never makes a launch lane the front lane, and keys it by its card (L14)', () => {
+    const launch = cardOf('c7', { id: 'launch:7', session: null, sessions: ['c7'] })
+    const m = buildTimeline(input({ cards: [launch], rows: [launch.row], spans: [cc('c7', '14:40', '14:59')] }))
+    expect(m.lanes.map((l) => [l.key, l.front])).toEqual([['launch:7', false]])
+  })
+
+  it('marks the front lane only when one is given (L14)', () => {
+    const g1 = cardOf('g1')
+    const base = { cards: [g1], rows: [g1.row], spans: [cc('g1', '14:40', '14:59')] }
+    expect(buildTimeline(input(base)).lanes[0]!.front).toBe(false)
+    expect(buildTimeline(input({ ...base, frontSession: 'g1' })).lanes[0]!.front).toBe(true)
+  })
+
+  it('names the other Mac in All, on the lane and its card, and greys an offline one (V2)', () => {
+    const g1 = cardOf('g1')
+    const base = { cards: [g1], rows: [g1.row], spans: [cc('g1', '14:40', '14:59')], all: true, macName: () => 'studio' }
+    const m = buildTimeline(input(base))
+    const lane = m.lanes[0]!
+    expect([lane.who, m.all, lane.grey]).toEqual(['garden · main · studio', true, false])
+    expect(hoverCard({ kind: 'pill', key: lane.pills[0]!.key }, lane, { nowMs })!.place).toBe('garden · main · studio')
+    const offline = buildTimeline(input({ ...base, grey: (r: { session: string }) => r.session === 'g1' }))
+    expect([offline.lanes[0]!.grey, offline.key === m.key]).toEqual([true, false])
+    expect(buildTimeline(input({ cards: [g1], rows: [g1.row], spans: [] })).all).toBe(false)
+  })
+
+  it("names a lane's Mac on its card as the lane does in All, and by its row's machine otherwise", () => {
+    const g1 = cardOf('g1', { row: rowOf('g1', { machine: 'laptop' }) })
+    const base = { cards: [g1], rows: [g1.row], spans: [cc('g1', '14:40', '14:59')] }
+    const place = (m: ReturnType<typeof buildTimeline>) => hoverCard({ kind: 'pill', key: m.lanes[0]!.pills[0]!.key }, m.lanes[0]!, { nowMs, macLabel: 'This Mac' })!.place
+    expect(place(buildTimeline(input({ ...base, all: true, macName: () => 'studio' })))).toBe('garden · main · studio')
+    expect(place(buildTimeline(input(base)))).toBe('garden · main · laptop')
+    const bare = cardOf('g1', { row: rowOf('g1') })
+    expect(place(buildTimeline(input({ ...base, cards: [bare], rows: [bare.row] })))).toBe('garden · main · This Mac')
+  })
+
+  it('keys the model by its records and the minute only (L11)', () => {
+    const g1 = cardOf('g1')
+    const base = { cards: [g1], rows: [g1.row], spans: [cc('g1', '14:12', '14:58')] }
+    const k = buildTimeline(input(base)).key
+    expect(buildTimeline(input({ ...base, nowMs: nowMs + 50_000 })).key).toBe(k)
+    expect(buildTimeline(input({ ...base, nowMs: nowMs + 60_000 })).key).not.toBe(k)
+    expect(buildTimeline(input({ ...base, rows: [rowOf('g1', { host_tool_at: iso('14:59') })] })).key).not.toBe(k)
+    expect(buildTimeline(input({ cards: [g1], spans: null, historyError: true })).key).not.toBe(buildTimeline(input({ cards: [g1], spans: [] })).key)
+  })
+
+  it("keys Agents by its own lanes' records only, and reads no claim that ended before it could be drawn (L11)", () => {
+    const g1 = cardOf('g1')
+    const base = { cards: [g1], rows: [g1.row], spans: [cc('g1', '14:12', '14:58')] }
+    const m = buildTimeline(input(base))
+    // another project's session, which the lens leaves out of the cards and spans
+    const other = { rows: [g1.row, rowOf('k9', { project: 'kitchen', last_call_at: iso('14:59') })], items: [{ id: 'n9', kind: 'note', title: 'Shelves', session: 'k9', created_at: iso('14:59'), status: 'open' }], messages: { open: [{ id: 'm9', session: 'k9', text: 'Hi', status: 'open', created_at: iso('14:59'), delivered_at: null }], closed: [] } }
+    expect(buildTimeline(input({ ...base, ...other })).key).toBe(m.key)
+    // claims of the lane's own session that ended days ago draw nothing and leave the key as it was
+    const old = [cc('g1', '09:00', '09:30', '09:30'), cc('g1', '10:00', '10:30', '10:30')].map((s) => ({ ...s, started_at: s.started_at.replace('03-04', '02-20'), last_active_at: s.last_active_at!.replace('03-04', '02-20'), ended_at: s.ended_at!.replace('03-04', '02-20') }))
+    const withOld = buildTimeline(input({ ...base, spans: [...old, ...base.spans] }))
+    expect([withOld.key, withOld.lanes]).toEqual([m.key, m.lanes])
+  })
+
+  it('keys the model by every record that can redraw within the minute (L11)', () => {
+    const ask = { id: 'q1', kind: 'question', title: 'Keep?', session: 'g1', agent: 'claude-code', created_at: iso('14:40'), status: 'open' }
+    const msg = { id: 'm1', session: 'g1', text: 'Check the hose', status: 'open', created_at: iso('14:54'), delivered_at: null }
+    const child = { name: 'a', doing: 'x', state: 'working' }
+    const g1 = cardOf('g1', { asks: [{ kind: 'item', item: ask }], children: [child] })
+    const base = { cards: [g1], rows: [g1.row], items: [ask], messages: { open: [msg], closed: [] }, spans: [cc('g1', '14:12', '14:58')] }
+    const k = buildTimeline(input(base)).key
+    const changed = [
+      { items: [{ ...ask, reply: 'Yes', replied_at: iso('14:59') }] },
+      { messages: { open: [{ ...msg, delivered_at: iso('14:59') }], closed: [] } },
+      { cards: [{ ...g1, asks: [] }] },
+      { cards: [{ ...g1, answered: [{ kind: 'item', item: ask }] }] },
+      { cards: [{ ...g1, children: [{ ...child, state: 'done' }] }] },
+      { rows: [rowOf('g1', { claim_until: iso('15:30') })] },
+    ]
+    for (const more of changed) expect(buildTimeline(input({ ...base, ...more })).key, JSON.stringify(Object.keys(more))).not.toBe(k)
+  })
+
+  it('counts solid time for the session header and describes the picture once (L15, K6)', () => {
+    const g1 = cardOf('g1')
+    const spans = [cc('g1', '14:34', '14:48', '14:48'), cc('g1', '14:52', '14:59')]
+    const page = buildTimeline(input({ view: 'session', cards: [g1], rows: [g1.row], spans }))
+    expect(solidMs(page.lanes[0]!)).toBe(22 * 60_000)
+    expect(describeTimeline(page)).toBe('Last 30 minutes. Working 22m of the last 30m.')
+    expect(describeTimeline(buildTimeline(input({ cards: [g1], rows: [g1.row], spans })))).toBe('Last 30 minutes: 1 working, 0 waiting on you, 0 quiet.')
+  })
+
+  it('says History unavailable when history failed', () => {
+    const m = buildTimeline(input({ spans: null, historyError: true, cards: [cardOf('g1')] }))
+    expect([m.error, m.lanes, describeTimeline(m)]).toEqual([true, [], 'History unavailable'])
+  })
+
+  it('logs newest first, and names the last task when nothing is in the window', () => {
+    const done = { id: 'd1', kind: 'done', title: 'Beds dug', session: 'g1', agent: 'claude-code', created_at: iso('14:48'), handoff: null, status: 'open' }
+    const ask = { id: 'q1', kind: 'question', title: 'Water the roses?', session: 'g1', agent: 'claude-code', created_at: iso('14:52'), status: 'open' }
+    const g1 = cardOf('g1', { base: 'idle', asks: [{ kind: 'item', item: ask }] })
+    const lane = buildTimeline(input({ view: 'session', cards: [g1], rows: [g1.row], items: [done, ask], spans: [cc('g1', '14:34', '14:48', '14:48')] })).lanes[0]!
+    expect(sessionLog(lane, { nowMs }).map((r) => [r.kind, r.label, r.time, r.length])).toEqual([
+      ['ask', 'Water the roses?', t('14:52'), 'still open'], ['done', 'Handed over “Beds dug”', t('14:48'), ''], ['solid', 'Pick pears', t('14:34'), '14m'],
+    ])
+    const tail = buildTimeline(input({ view: 'session', cards: [g1], rows: [g1.row], spans: [cc('g1', '14:00', '14:20', '14:45')] })).lanes[0]!
+    expect(sessionLog(tail, { nowMs }).find((r) => r.kind === 'tail')).toEqual({ kind: 'tail', label: 'No sign of life', time: t('14:20'), length: '25m', at: at('14:20') })
+    expect(sessionLog(tail, { nowMs }).find((r) => r.kind === 'solid')).toEqual({ kind: 'solid', label: 'Pick pears', time: t('14:00'), length: '20m', at: at('14:00') })
+    const empty = buildTimeline(input({ view: 'session', cards: [cardOf('k1', { base: 'idle' })], rows: [rowOf('k1')] })).lanes[0]!
+    expect(sessionLog(empty, { nowMs })).toEqual([{ kind: 'empty', label: 'Nothing in the last 30 minutes. Its last task: “Weeding the beds”', time: '', length: '', at: nowMs }])
+  })
+
+  it('waits from the oldest rail, and counts the waiting lanes in the description (L7, K6)', () => {
+    const ask = (id: string, hm: string) => ({ id, kind: 'question', title: 'Keep?', session: 'a1', agent: 'copilot', created_at: iso(hm), status: 'open' })
+    const asks = [ask('q2', '14:40'), ask('q1', '14:11')]
+    const a1 = cardOf('a1', { base: 'idle', agent: 'copilot', asks: asks.map((item) => ({ kind: 'item', item })) })
+    const k1 = cardOf('k1', { base: 'idle' })
+    const m = buildTimeline(input({ cards: [a1, k1], rows: [a1.row, k1.row], items: asks, spans: [cc('a1', '14:50', '14:59'), cc('k1', '14:31', '14:35', '14:35')] }))
+    expect(m.lanes[0]!.wait).toEqual({ text: `Waiting on you since ${t('14:11')}`, since: '49m' })
+    expect(describeTimeline(m)).toBe('Last 30 minutes: 0 working, 1 waiting on you, 1 quiet.')
+  })
+
+  it('leaves "Task not reported" out of the solid time, and starts it at the last tool use after an idle turn (L15, R23)', () => {
+    const g1 = cardOf('g1', { unreported: true, row: rowOf('g1', { host_turn_at: iso('14:40'), host_idle_at: iso('14:45'), host_tool_at: iso('14:50') }) })
+    const lane = buildTimeline(input({ view: 'session', cards: [g1], rows: [g1.row], spans: [cc('g1', '14:31', '14:35', '14:35')] })).lanes[0]!
+    expect(lane.pills.map((p) => [p.from, p.unreported ?? false])).toEqual([[at('14:31'), false], [at('14:50'), true]])
+    expect(solidMs(lane)).toBe(4 * 60_000)
+  })
+
+  it('marks an answer in the gap when no solid claim covered the wait, and takes answers from the card', () => {
+    const q = { id: 'q2', kind: 'question', title: 'Which shelf?', session: 'c1', agent: 'claude-code', created_at: iso('14:36'), reply: 'Top', replied_at: iso('14:45'), status: 'resolved' }
+    const c1 = cardOf('c1', { base: 'idle', answered: [{ kind: 'item', item: q }] })
+    const lane = buildTimeline(input({ cards: [c1], rows: [c1.row], items: [], spans: [cc('c1', '14:30', '14:35', '14:35')] })).lanes[0]!
+    expect(lane.marks.map((mk) => [mk.mark, mk.id, 'place' in mk ? mk.place : null])).toEqual([['answer', 'q2', 'gap']])
+  })
+
+  it('says how a claim ended with a question asked within a minute of its end, and nothing later', () => {
+    const q = (hm: string) => ({ id: 'q3', kind: 'question', title: 'Water the roses?', session: 'g1', agent: 'claude-code', created_at: iso(hm), status: 'open' })
+    const g1 = cardOf('g1', { base: 'idle' })
+    const laneAt = (hm: string) => buildTimeline(input({ cards: [g1], rows: [g1.row], items: [q(hm)], spans: [cc('g1', '14:34', '14:47:30', '14:48')] })).lanes[0]!
+    const lane = laneAt('14:48:30')
+    expect(hoverCard({ kind: 'pill', key: lane.pills[0]!.key }, lane, { nowMs })!.lines).toEqual([`Asked “Water the roses?” at ${clockTime(at('14:48:30'))}.`])
+    expect(laneAt('14:51').pills[0]!.ending).toBeNull()
+  })
+
+  it('marks no done note handed off, or before the window, and no message already picked up', () => {
+    const done = (id: string, hm: string, handoff: number | null) => ({ id, kind: 'done', title: 'Beds dug', session: 'g1', agent: 'claude-code', created_at: iso(hm), handoff, status: 'open' })
+    const msg = { id: 'm1', session: 'g1', text: 'Check the hose', status: 'open', created_at: iso('14:54'), delivered_at: iso('14:55') }
+    const g1 = cardOf('g1')
+    const lane = buildTimeline(input({ cards: [g1], rows: [g1.row], items: [done('d1', '14:45', 1), done('d2', '14:20', null), done('d3', '14:50', null)], messages: { open: [msg], closed: [] }, spans: [cc('g1', '14:40', '14:59')] })).lanes[0]!
+    expect(lane.marks.map((mk) => [mk.mark, mk.id])).toEqual([['done', 'd3']])
+  })
+
+  it('draws a lane for a session no card lists, none for a closed card, and greys a lane only by its row (V2)', () => {
+    const gone = cardOf('c9', { place: 'closed', base: 'idle' })
+    const bare = cardOf('b1', { row: null })
+    const spans = [cc('x9', '14:40', '14:50', '14:50'), cc('c9', '14:40', '14:50', '14:50'), cc('b1', '14:40', '14:59')]
+    const m = buildTimeline(input({ cards: [gone, bare], rows: [], spans, all: true, grey: () => true }))
+    expect(m.lanes.map((l) => [l.key, l.grey])).toEqual([['session:b1', false], ['span:x9', true]])
+  })
+
+  it('never says a time below zero when the clock is set back 5 minutes, and keeps a rail inside the window', () => {
+    const back = at('14:55')
+    const ask = { id: 'q1', kind: 'question', title: 'Keep the old boxes?', session: 'a1', agent: 'claude-code', created_at: iso('14:58'), status: 'open' }
+    const a1 = cardOf('a1', { base: 'idle', asks: [{ kind: 'item', item: ask }] })
+    const lane = buildTimeline(input({ nowMs: back, cards: [a1], rows: [a1.row], items: [ask], spans: [cc('a1', '14:40', '14:50', '14:50')] })).lanes[0]!
+    expect(lane.rails.map((r) => [r.from, r.to])).toEqual([[back, back]])
+    expect(lane.wait).toEqual({ text: `Waiting on you since ${t('14:58')}`, since: '0m' })
+    expect(hoverCard({ kind: 'rail', key: 'q1' }, lane, { nowMs: back })).toMatchObject({ lines: [`Asked ${t('14:58')}, 0m ago.`], time: `open since ${t('14:58')} · 0m` })
+    expect(liveWords({ session: 'g1', agent: 'claude-code', host_turn_at: iso('14:58'), host_tool_at: iso('14:58') } as never, back)).toEqual({ turn: 'turn running 0m', last: 'last tool use just now' })
+  })
+
+  it('logs a withdrawn message only when it was picked up, and the tail card names only an open one (L13)', () => {
+    const msg = (id: string, more: Record<string, unknown>) => ({ id, session: 'g1', text: 'Check the hose', status: 'open', created_at: iso('14:54'), delivered_at: null, ...more })
+    const withdrawn = msg('m1', { status: 'withdrawn', closed_at: iso('14:55') })
+    const late = msg('m2', { status: 'withdrawn', created_at: iso('14:52'), delivered_at: iso('14:53'), closed_at: iso('14:56') })
+    const g1 = cardOf('g1', { row: rowOf('g1', { host_tool_at: iso('14:50') }) })
+    const lane = buildTimeline(input({ cards: [g1], rows: [g1.row], messages: { open: [], closed: [withdrawn, late] }, spans: [cc('g1', '14:30', '14:50')] })).lanes[0]!
+    expect(lane.marks).toEqual([])
+    expect(sessionLog(lane, { nowMs }).filter((r) => r.kind === 'message').map((r) => r.label)).toEqual([`Your message, picked up ${t('14:53')}`])
+    expect(hoverCard({ kind: 'tail', key: lane.pills[0]!.key }, lane, { nowMs })!.lines).toEqual([`No Agent Inbox call or tool use since ${t('14:50')}.`])
+  })
+})
+
+describe('liveWords (design 5)', () => {
+  it('says the turn and the last tool use for Claude Code and Copilot', () => {
+    expect(liveWords({ session: 'g1', agent: 'claude-code', host_turn_at: iso('14:45'), host_idle_at: iso('14:30'), host_tool_at: iso('14:59:40') } as never, nowMs)).toEqual({ turn: 'turn running 15m', last: 'last tool use just now' })
+    expect(liveWords({ session: 'k1', agent: 'copilot', host_turn_at: iso('14:20'), host_idle_at: iso('14:30'), host_tool_at: iso('14:57') } as never, nowMs)).toEqual({ turn: 'no turn running', last: 'last tool use 3m ago' })
+  })
+  it('says the last Agent Inbox call for OpenCode and for a row with no hook stamps', () => {
+    expect(liveWords({ session: 'o1', agent: 'opencode', last_call_at: iso('14:59') } as never, nowMs)).toEqual({ turn: null, last: 'last Agent Inbox call 1m ago' })
+    expect(liveWords({ session: 'g1', agent: 'claude-code', last_call_at: iso('14:59:30') } as never, nowMs)).toEqual({ turn: null, last: 'last Agent Inbox call just now' })
+  })
+})
+
+describe('buildTimeline: the edges the plan leaves open (release 5)', () => {
+  const card = (more: Record<string, unknown> = {}) => ({
+    id: 'session:g1', session: 'g1', sessions: ['g1'], project: 'garden', branch: '', agent: 'claude-code', base: 'working', place: 'main',
+    asks: [], answered: [], unreported: true, children: [], row: { session: 'g1', agent: 'claude-code', host_turn_at: iso('13:10') }, ...more,
+  })
+  const input = (g1: ReturnType<typeof card>) => ({ view: 'agents', nowMs, spans: [], cards: [g1], rows: [g1.row], items: [], messages: null }) as never
+
+  it('cuts "Task not reported" at the window when its turn began before it, and times it from the turn', () => {
+    const lane = buildTimeline(input(card())).lanes[0]!
+    const pill = lane.pills[0]!
+    expect([pill.from, pill.cut, pill.claimStart, lane.who]).toEqual([at('14:30'), true, at('13:10'), 'garden'])
+    expect(hoverCard({ kind: 'pill', key: pill.key }, lane, { nowMs })!.time).toBe(`since ${clockTime(at('13:10'))} · 1h 50m so far`)
+  })
+
+  it('gives no card for a key the lane no longer holds', () => {
+    const lane = buildTimeline(input(card())).lanes[0]!
+    expect([hoverCard({ kind: 'pill', key: 'gone' }, lane, { nowMs }), hoverCard({ kind: 'mark', key: 'done@1' }, lane, { nowMs })]).toEqual([null, null])
   })
 })

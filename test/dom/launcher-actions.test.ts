@@ -149,8 +149,8 @@ const subOf = (id: string) => option(id)?.querySelector('.search-result-context'
 const keysOf = (id: string) => option(id)?.querySelector('.search-result-keys')?.textContent ?? ''
 const titled = (title: string) => [...document.querySelectorAll<HTMLElement>('#searchResults [role="option"]')]
   .find((o) => o.querySelector('.search-result-main')?.textContent === title) ?? null
-const panel = () => document.querySelector<HTMLElement>('#dashboard .dash-focus')!
-const card = (key: string) => [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
+const panel = () => document.querySelector<HTMLElement>('#dashFocus')!
+const card = (key: string) => [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === key) ?? null
 const posts = (bridge: ViewerBridge) => bridge.posts.map((p) => p.url)
 
 function key(target: EventTarget | null, init: KeyboardEventInit) {
@@ -1175,6 +1175,8 @@ describe('the views (decisions part 4, V1)', () => {
     await openSession('session:k2')
     expect(panel().hidden).toBe(false)
     expect(await listedOf(DESKTOP_ONLY)).toEqual([])
+    // release 5 (S1): the page is in Agents; the ask's row is on Home
+    await showInbox()
     await openAsk(soil)
     await searchFor('Dismiss')
     expect(option('action:act-02')).not.toBeNull()

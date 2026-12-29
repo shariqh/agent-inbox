@@ -65,7 +65,7 @@ const ROWS = [
   ['act-55', 'Find: Chats', 'navigation', '', true, null, fold('Go to', 'go:findChats')],
   ['act-56', 'Go to Agent cards', 'navigation', '', true, null, fold('Go to', 'go:cards')],
   ['act-57', 'Go to Settings', 'navigation', '', true, null, fold('Go to', 'go:setup')],
-  ['act-58', 'Go to Sessions', 'navigation', '', true, null, fold('Go to', 'go:sessions')],
+  ['act-58', 'Go to Agents', 'navigation', '', true, null, fold('Go to', 'go:sessions')],
   ['act-59', 'Switch project', 'project', '', true, null, fold('Project')],
   ['act-60', 'Filter by agent', 'project', '', true, 'agent', { type: 'agent' }, null],
   ['act-61', 'Archive project', 'project', '', false, 'project', { type: 'archive-project' }],

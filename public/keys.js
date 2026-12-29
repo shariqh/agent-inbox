@@ -30,7 +30,7 @@ export const KEYBOARD_COMMANDS = [
   { id: 'setup', key: 's', prefix: 'g', display: 'G S', label: 'Settings', group: 'Go to', selector: '#gear' },
   { id: 'agents', key: 'a', prefix: 'g', display: 'G A', label: 'Agent filter', group: 'Go to', selector: '.agent-pick' },
   { id: 'projects', key: 'o', prefix: 'g', display: 'G O', label: 'Projects, then the arrows between them', group: 'Go to', selector: '#railSep' },
-  { id: 'sessions', key: 'l', prefix: 'g', display: 'G L', label: 'Sessions', group: 'Go to', selector: '#sessionsIndicator .si-k' },
+  { id: 'sessions', key: 'l', prefix: 'g', display: 'G L', label: 'Agents', group: 'Go to', selector: '#tabs [data-tab="agents"], #sessionsIndicator .si-k' },
   { id: 'next', key: 'j', display: 'J / K', label: 'Move between items (arrow keys also work)', group: 'Work through items', legacy: true },
   { id: 'open', key: 'Enter', display: 'Enter', label: 'Open the selected item or focused control', group: 'Work through items', legacy: true },
   { id: 'reply', key: 'r', display: 'R', label: 'Focus the open reply box', group: 'Work through items' },
@@ -40,24 +40,24 @@ export const KEYBOARD_COMMANDS = [
   { id: 'dismiss', key: 'x', display: 'X', label: 'Dismiss the current item with its undo window', group: 'Work through items', legacy: true },
   { id: 'review', key: 't', display: 'T', label: 'Open the review queue', group: 'Work through items', legacy: true },
   // #307, #454 A.2: the keys of Home's lanes, listed here only (legacy: the
-  // lanes (Plans in progress too) and the session panel handle them where
+  // lanes (Plans in progress too) and the session page handle them where
   // focus is, so they never collide with the list of asks').
-  { id: 'cardMove', key: 'j', display: 'J / K', label: 'Move between the cards in a lane on Home (the arrows too)', group: 'Home', legacy: true },
-  { id: 'cardOpen', key: 'Enter', display: 'Enter', label: 'Open a card: a session in its panel, a plan in Plans', group: 'Home', legacy: true },
-  { id: 'askOption', key: '1-4', display: '1-4', label: "Choose an option of the panel's ask", group: 'Home', legacy: true },
-  { id: 'askSnooze', key: 's', display: 'S', label: "Snooze the panel's ask for 4 hours", group: 'Home', legacy: true },
-  { id: 'askPin', key: 'p', display: 'P', label: "Pin the panel's ask for later", group: 'Home', legacy: true },
-  { id: 'askReply', key: 'r', display: 'R', label: "Write an answer to the panel's ask", group: 'Home', legacy: true },
-  { id: 'focusClose', key: 'Escape', display: 'Esc', label: 'Close the session panel and return to its card', group: 'Home', legacy: true },
+  { id: 'cardMove', key: 'j', display: 'J / K', label: 'Move between the cards in a lane on Home and Agents (the arrows too)', group: 'Sessions', legacy: true },
+  { id: 'cardOpen', key: 'Enter', display: 'Enter', label: 'Open a card: a session as its page, a plan in Plans', group: 'Sessions', legacy: true },
+  { id: 'askOption', key: '1-4', display: '1-4', label: "Choose an option of the session page's ask", group: 'Sessions', legacy: true },
+  { id: 'askSnooze', key: 's', display: 'S', label: "Snooze the session page's ask for 4 hours", group: 'Sessions', legacy: true },
+  { id: 'askPin', key: 'p', display: 'P', label: "Pin the session page's ask for later", group: 'Sessions', legacy: true },
+  { id: 'askReply', key: 'r', display: 'R', label: "Write an answer to the session page's ask", group: 'Sessions', legacy: true },
+  { id: 'focusClose', key: 'Escape', display: 'Esc', label: 'Close the session page and go back to where you opened it', group: 'Sessions', legacy: true },
   // #411: the message composer's keys, handled by the composer itself
   { id: 'messageSend', key: 'mod+Enter', display: 'Mod Enter', label: 'Send a message from its composer', group: 'Messages', legacy: true },
-  { id: 'messageClose', key: 'Escape', display: 'Esc', label: 'Close the session panel from its composer: the text is kept', group: 'Messages', legacy: true },
+  { id: 'messageClose', key: 'Escape', display: 'Esc', label: 'Close the session page from its composer: the text is kept', group: 'Messages', legacy: true },
   // release 2: Delete or Backspace on a focused project in the rail archives it (handled by the rail itself)
   { id: 'archiveProject', key: 'Delete', display: 'Delete / ⌫', label: 'Archive the focused project', group: 'Every control', legacy: true },
   // release 3: the Settings index moves between groups (handled by the index itself)
   { id: 'settingsGroups', key: 'j', display: 'Arrows or J K', label: 'Move between Settings groups', group: 'Every control', legacy: true },
   { id: 'focus', key: 'Tab', display: 'Tab / Shift Tab', label: 'Move through controls; use arrows for pickers and the divider', group: 'Every control', legacy: true },
-  { id: 'escape', key: 'Escape', display: 'Esc', label: 'Leave hints, cancel a shortcut, or close the current surface', group: 'Every control', legacy: true, selector: '.keyboard-close, .lb-close, .relay-close, .mission-close, .mission-detail-close, .dash-focus-close' },
+  { id: 'escape', key: 'Escape', display: 'Esc', label: 'Leave hints, cancel a shortcut, or close the current surface', group: 'Every control', legacy: true, selector: '.keyboard-close, .lb-close, .relay-close, .mission-close, .mission-detail-close, .sp-back' },
 ]
 
 // ctx: { typing, deckOpen, expanded, peeking, optionCount }

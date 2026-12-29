@@ -551,6 +551,12 @@ export async function showInbox(): Promise<void> {
   await settle()
 }
 
+/** Select Agents (release 5), where the lanes, the range and Today live. */
+export async function showAgents(): Promise<void> {
+  click(document.querySelector('.tab[data-tab="agents"]'))
+  await settle()
+}
+
 /** Close an open Needs-you inspector through its explicit Escape action. */
 export async function collapseRow(id: string): Promise<void> {
   const el = row(id)

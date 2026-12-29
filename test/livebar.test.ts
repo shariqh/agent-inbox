@@ -317,7 +317,12 @@ describe('sessionsSummary (#466)', () => {
       { session: 'a', project: 'p', doing: 'open', idle: true, started_at: ago(3_600_000), last_call_at: ago(2_400_000), host_turn_at: ago(60_000) },
       { session: 'b', project: 'p', doing: 'open', idle: true, started_at: ago(3_600_000), last_call_at: ago(2_400_000) },
     ]
-    expect(sessionsSummary(rows, now)).toMatchObject({ label: '1 working', sub: '2 connected', working: 1 })
+    // release 5 (T7): the words come from the strip's model; a running turn still sets a working tone, never 'connected'
+    expect(sessionsSummary(rows, now)).toEqual({ tone: 'quiet', older: 0 })
+  })
+
+  it('keeps only the tone and the older count, idle before the first read (T7)', () => {
+    expect(sessionsSummary(null, Date.parse('2026-11-05T12:00:00.000Z'))).toEqual({ tone: 'idle', older: 0 })
   })
 })
 

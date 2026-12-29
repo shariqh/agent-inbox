@@ -223,8 +223,9 @@ The live test lists each finding exactly, by combination (`TODAY` and `KEPT_DIMS
 finding, and on any line in neither list. When a release fixes one, take it off its list. No check is
 loosened for them. A case may list an exception only for a pair of colours the owner approved, or a
 kept dim (see "Dims kept on purpose"); each has its reason in the case file. No pull request may add
-a line to `TODAY`: every `TODAY` list is empty since the step that named the kept dims, and a test
-holds it.
+a line to `TODAY` for a surface it builds: every `TODAY` list is empty since the step that named the
+kept dims, but look-strip's, which hold Home's Quiet rows as the app draws them today (see its part),
+and a test holds it.
 
 Each case has its part below, ending with the number of lines it has in `TODAY`: over every
 combination of the case, in every view, the number of different findings in each list. The live
@@ -259,6 +260,10 @@ the masthead, where no press can reach it. A measure of the card
 alone would pass with both closed, since the card's own text and controls are always shown, so the
 case sees each one `[open]` before its picture and counts Details closed again before it opens More,
 and More closed again before the hover.
+
+Since release 5 the hold also keeps the strip's first shown item's dot where it was. It holds the
+dot, not the item: the hold renames kitchen's task, so the item's width changes on purpose, while
+its dot, at the item's left edge after a count that stays `2 working`, does not move.
 
 - **Contrast, clipping and holding still**: nothing, in every state, including the four the controls
   step added (`decline-hover`, `send-hover`, `rec-hover`, `keys-shown`).
@@ -371,24 +376,27 @@ Lines in `TODAY`: 0.
 
 ### look-agents
 
-The agents home with seven projects at work, one session each, across Claude Code, Copilot and
+Home and Agents with seven projects at work, one session each, across Claude Code, Copilot and
 OpenCode, in the order the case seeds them. Three done notes landed with an outcome (the agent
 resolved each one), and two asks were answered. The three sessions that wrote the notes are moved
 back 25, 20 and 15 minutes after their notes (a later call would set the last call back to now), so
 their cards read `last call 25m ago`, `20m ago` and `15m ago`.
 The case waits one poll, for the history that Just landed and the ribbon read. It counts seven
-session cards for the owner and one for a guest, given garden only. Then it sees the activity total,
-the ribbon and `Beds dug` in Just landed shown, not only built, before the `home` picture. Then it
-presses the first session card and sees its panel (`#dashFocus`) shown before the `session` picture.
-Both states are measured over the whole page.
+session cards on Home for the owner and one for a guest, given garden only, and sees `Beds dug` in
+Just landed shown, not only built, before the `home` picture. Then `G L` goes to Agents, with its
+heading focused: the case counts the cards there again, sees the agent time tile (release 5 took
+the activity total's place with it) and the ribbon of Today, which is on Agents now, before the `agents` picture, presses the first session card and sees
+its page (`#dashFocus`) shown before the `session` picture, and goes back to Agents with Esc. Each of
+the three states (`home`, `agents`, `session`) is measured over the whole page.
 
 In the owner's views it also sees a stone disc before the `home` picture: on a fresh profile the
 seven projects take the six colour slots and stone, whatever order they are first painted in. The
 project discs are marks, measured at 3 to 1 on their ground (`.project-disc:not(.nrow.answered *)`).
-After the `home` measure, in the owner's views at 1440x900, a `cvd` step measures 35 pairs: every
+After the `agents` measure, in the owner's views at 1440x900, a `cvd` step measures 35 pairs: every
 two of the seven slots' discs (10 apart in normal vision, 6 under each simulation), and each disc
-with the pink brand mark and with the ribbon's green outcome mark (12 and 6). A guest sees one
-project, so one disc, and the colours are the same at both sizes.
+with the pink brand mark and with the ribbon's green outcome mark (12 and 6). It runs on Agents,
+since the ribbon is drawn there and no longer on Home, so both marks of every pair are on the page.
+A guest sees one project, so one disc, and the colours are the same at both sizes.
 
 Its exceptions, each with its reason in the case file:
 
@@ -404,11 +412,11 @@ Its exceptions, each with its reason in the case file:
 - **Contrast and colours, a kept dim (answered row)**: an answered row's disc
   (`.nrow.answered .project-disc`), drawn at the row's .7 opacity.
 
-- **Contrast, the answered asks** (in cellar and attic, so not a guest's), in both states: kept dims
-  (answered row), listed in `KEPT_DIMS`. Each ask's muted chip, 3.21 and 3.85 to 1 dark, 2.78 and
+- **Contrast, the answered asks** (in cellar and attic, so not a guest's), in `home` only, since Needs
+  you is not on Agents or on a session page: kept dims (answered row), listed in `KEPT_DIMS`. Each ask's muted chip, 3.21 and 3.85 to 1 dark, 2.78 and
   3.01 to 1 light, and its time, at the same ratios. In `home`, its dismiss button, 4.19 to 1 dark
   and 3.65 to 1 light.
-- **Contrast, the session panel**, in `session`, light theme: the message box's send button,
+- **Contrast, the session page**, in `session`, light theme: the message box's send button,
   disabled while the box is empty, 3.54 to 1. A kept dim (disabled control), listed in `KEPT_DIMS`.
 
 With an outcome listed, Just landed is not clipped.
@@ -439,6 +447,46 @@ quiet fill, reads 3.54 to 1 light (from 3.74): the same button, still failing as
 (disabled control).
 
 Lines in `TODAY`: 0.
+
+### look-strip
+
+The strip in the bottom slot, in all three views. Four sessions are at work: garden's, the newest;
+workshop's, with a long task; kitchen's, asking; and orchard's, with a helper and no activity for
+15 minutes. Attic's is quiet and asking, and porch's is quiet and not asking. Garden's is moved back
+one minute, so its age reads `1m` and not `now`, and keeps its width through the hold (the ages use
+tabular figures). States: `strip` and `session`.
+
+Five items for the owner (four at work and one quiet session asking) and one for a guest. Two
+readbacks check each item against the page's own sessions. One `measure` of the strip at 1000x700
+checks that no item is clipped, since an item cuts its task at a word and never clips (T4). The
+`still` holds the slot, the count, the first shown item and the rest through a session that starts
+and one that ends, over three polls. The first shown item opens its page, and Esc goes back.
+
+Two steps prove in a real browser what a DOM test cannot see, since the page hides an item and its
+mark with a `hidden` attribute and a stylesheet rule. In the owner's views at 1000x700 the case sees
+`+N working` shown, so at least one item gave way, before the strip's `measure`: an item that gave
+way and were still drawn would push the strip's list, which cuts what overflows it, past its width,
+and the clip check would report it. In a guest's view, at both sizes, the one item (garden's, never
+asking) must read exactly `Weeding the beds garden · 1m`: a drawn element's text leaves out what is
+not drawn, so it would end in `asking you` if its hidden mark were drawn.
+
+The dots of working items are marks, measured at 3 to 1 on their ground
+(`.ag[data-working="true"] .ag-dot`). A quiet item's dot is a ring drawn by a box shadow, which
+has no fill the tool can measure, so a person checks it in the pictures.
+
+- **Clipping, Home's Quiet rows**, in `strip`, in the owner's views, both themes and both sizes:
+  in each quiet row, the last caption (`span.sc-doing.was`), the place beside it (`span.sc-place`)
+  and the time since (`span.sc-when`). These are Home's Quiet rows as the app draws them today,
+  older than this release (issue 856, item 6, tracks the cut place). look-strip is the first case
+  with quiet sessions, so it is the first to measure them; `strip` is measured over the whole page.
+  When the rows are fixed these lines go. A guest is given garden's session alone and has no Quiet
+  row.
+- **Contrast, the session page**, in `session`, light theme, in the owner's views: the message box's
+  send button, disabled while the box is empty, 3.54 to 1. A kept dim (disabled control), listed in
+  `KEPT_DIMS`, as in `look-agents`. A guest's page has no message box.
+- **Contrast, clipping and overlaps**: nothing else, in every view.
+
+Lines in `TODAY`: 24.
 
 ### look-cards
 
@@ -610,7 +658,15 @@ Lines in `TODAY`: 0.
 
 Home on an empty store: no session, no ask and no plan, so the Mac's folder holds the store alone.
 The case takes the `home` picture, counts no ask in Needs you and no session card on the dashboard
-(`#dashboard [data-session-card]`), then measures the whole page. The three views find the same.
+(`#dashboard [data-session-card]`), then measures the whole page. Then it sees the strip's counts at
+0 (`0` working and `0 quiet`) with no item, goes to Agents with `G L` and sees its lead in each
+view's words: `0 working, 0 quiet on This Mac`, `on studio` in the other Mac's view, and `in shared
+projects` for a guest. Since release 5 it also sees the live picture there say `No agent work in the
+last 30 minutes`, the agent time tile read `0m` and no pill on the page (`[data-span]`), before the
+`agents` picture, measured over the whole page. On this Mac it also sees the Tokens tile's word,
+`no tokens counted`, after one poll: right after `G L` the tile says `calculating…` while the Agents
+page's own range is read, and it settles once usage answers with no chat. The three views find the
+same.
 
 - **Clipping**: nothing.
 - **Contrast**: nothing. With no project the rail holds no name, and with no outcome the ribbon has
@@ -682,8 +738,8 @@ start, so only its focus proves the key), `I` an ask in Needs you,
 focused, `P` Plans, `F` Find's field, focused (Escape leaves it), `N`, `H` and `C` Find with its
 Notes, All or Chats chip pressed (a guest has no chats, so `C` leaves a guest on All, with no Chats
 chip), and after `C` Find's field focused in every view, `M` Agent cards and `S` Settings in this-mac only, `A` the agent
-menu, focused (the case then blurs it), `O` a project mark, focused, and `L` the working lane's
-title, focused; at 1000x700 it takes the `landed` picture there. Then `F` shows the keys (`keys`,
+menu, focused (the case then blurs it), `O` a project mark, focused, and `L` Agents' heading,
+focused; at 1000x700 it takes the `landed` picture there. Then `F` shows the keys (`keys`,
 the rail measured alone with every key tile drawn), Escape leaves them, since while they show any key
 other than a letter goes to their codes, and `?` opens the keyboard sheet (`sheet`).
 
@@ -708,8 +764,10 @@ the guest's title (T11); fifteen marks for a guest (P4); and the All view and th
 
 The launcher (release 4), in all three views, with garden, kitchen and orchard at work, seven asks
 named `Pick pear 1` to `Pick pear 7` (five in garden, two in kitchen), a plan with a step of every
-status, a done note, an answered ask and attic, archived after its session. On this Mac the case asks
-for the stand-in launch bridge (`bridges`), so New session opens its dialog there.
+status, a done note, an answered ask and attic, archived after its session. Since release 5 the three
+sessions are moved back 25, 20 and 15 minutes right after their claims, so the agents tile's lanes
+have a stretch in them. On this Mac the case asks for the stand-in launch bridge (`bridges`), so New
+session opens its dialog there.
 
 1. Command-K opens the launcher in the top layer (`#launcher:modal`) with its field focused, four
    tiles, three with pictures, and the first chosen (`launcher-empty`): the queue draws a disc per
@@ -768,6 +826,93 @@ Stay; a landing that moves focus straight to its place, with no ring drawn first
 before; and Escape after the menu's Settings item (Command-comma) opens Settings under the open
 launcher, landing on the top bar's "Go to or do anything" button (`#search`).
 
+### look-timeline
+
+The live picture on Agents (release 5), in all three views. Garden's session works with a sentence
+(`Two beds left.`) and a helper, and a message to it waits, not yet picked up. Kitchen's asks, with
+one open ask and one answered. Orchard's has a blocked plan row and an open ask, and is quiet: its
+last activity is 20 minutes back. Cellar's asked, was answered, wrote a done note and ended. The timeline's now is the
+minute, so a claim that started this minute draws no bar: each claim is moved back after its
+session's last call, garden's 14 minutes, kitchen's 9 and orchard's 20 with its last activity, and
+cellar's 5 before it ends, since a moved claim must be open. What the seed made at run time is moved
+back too, with `back`: kitchen's open ask 9 minutes (its rail runs about 9 minutes, as the design's
+sketch draws it), the answered ask 7 with its answer 4 (a line three minutes wide), cellar's done
+note (the hand-over) 3, the message 6, orchard's plan row's ask 16, orchard's ask 4, and cellar's ask
+22 with its answer 12, before cellar's claim. So each rail has a length of its own, kitchen's
+answered ask's line has width under its pill, cellar's lies in a gap with no claim over it, where
+the words `asked you` show beside the line (seen, then measured with the rest), and the hand-over and
+message marks sit clear of the now line and of each other. States: `agents`, `hover`, `session-asks`, `session` and, at
+1000x700 in the owner's views, `session-lane` (`session-asks` is in the owner's views at both sizes).
+
+Two readbacks check each pill against `/api/activity/history` (its claim, its ends, the window, its
+place on the track, no two in a row over each other) and each rail against the open asks of
+`/api/items` and, while a plan row's rail is drawn, the blocked rows of `/api/boards`. A readback
+passes when nothing is drawn, so the pills are counted before it (four in the owner's views, one for
+a guest) and so are the rails (three, owner only) and the plan row's rail among them (one): the
+reader would otherwise never ask `/api/boards` once that rail was gone. With the asks moved back,
+each rail's start, its box's start and its end at now can each be wrong, and each is a line of the
+readback; the step gives each rail's length in px and in minutes. The picture holds no tab stop, counted. The owner sees the live sentence, the wait line, the done mark, the
+answered ask's mark, the gap answer's words and the message mark; a guest, given garden only, sees one row, no message mark
+and no rail. The `still` holds the rows, the names and the axis through an answer to orchard's ask,
+over three polls. A hover over the working pill shows its card (`hover`). Then, in the owner's views,
+kitchen's strip item opens its page: its lane says `Working` and how long of the last 30 minutes
+(`of the last 30m`), its wait line shows, the rails
+are read back, and the lane is measured alone at rest (clip, contrast, colours), with the rail and the line under
+the pill named as `boxed`, so both are measured while they overlap in time (the stylesheet test keeps the dots
+inside the track), and pictured as it is (`session-asks`): the
+open ask's rail and the answered ask's line under the pill overlap in time, so the picture shows the line's dots
+meeting the rail by 1 px (the session lane is the Agents lane moved up 2 px). At 1000x700 the lane is below the
+fold, so a hover on its log brings it into view for the picture. The `1` key answers the
+first open ask, and the lane is counted to hold no rail then
+(an answer that never landed would leave the ask's rail, which the reader would match to the open
+ask), before the rails are read back again. Then a press on the lane's head (it holds no control, and the key
+has done its work) puts the pointer at rest, and at 1000x700 a wheel back up leaves the page as it was. The lane,
+which holds no control, is measured alone for clipping, contrast and colours (`session`): the page's
+message box holds the kept dim of `look-agents`, which no other case lists again. At 1000x700 the lane
+sits below the fold, so a hover on its log brings it into view (the tool's hover scrolls its element
+into view) for one more picture, `session-lane`.
+
+The done mark's tick, the answered ask's line and the open asks' rails are marks, measured at 3 to 1
+on their ground, and each measure that reads them names them as `boxed`: every one drawn must be measured, so a rail
+or a line with no box is a problem of the step, not a mark the tool skips. The tool measures a dot
+drawn by a pseudo-element on its own host, so the rail and the answer line stand for their dots. The
+rail's dot is the rail's own colour. The answer line is the page's soft text colour and its dots the
+muted one, which is the stronger of the two, so the line bounds them; they do not share a colour.
+The case has no contrast exception: a run with no exception for the pills found no pill text under
+the floor, and the quiet tail's hatch holds no text, so an exception for it excepted nothing.
+
+- **Clipping, Home's Quiet rows**, in `agents`, in the owner's views: the case needs an ended session
+  (cellar's), so Agents shows a Quiet row, cut as `look-strip` finds it on Home (issue 856, item 6):
+  the last caption (`span.sc-doing.was`), the place beside it (`span.sc-place`, not on another Mac at
+  1440x900, where it fits) and the time since (`span.sc-when`). When the rows are fixed these lines
+  go. A guest is given garden alone and has no Quiet row.
+- **Contrast, clipping and overlaps**: nothing else, in every view. All three views ran and passed
+  after the page's fixes with the asks moved back: no finding but the Quiet rows' lines above. On
+  this Mac and on the other Mac, Agents read back four pills and three rails, about 3.5, 8.5 and 15.5
+  minutes long at 1440x900 and 4, 9 and 16 at 1000x700 (the minute floors now, so each reads up to a
+  minute short of its seeded age), and kitchen's page one rail, then none after the `1` key; a guest
+  read one pill and no rail.
+
+Lines in `TODAY`: 22.
+
+### look-agent-time
+
+The Agents tiles and panel (release 5), in all three views. Garden's session works now, moved back
+6 minutes; attic's claim ended two days ago after 90 minutes and cellar's twenty days ago after two
+hours, both written by `past`. It counts three tiles for the owner and two for a guest, then reads
+the figures back at 24 hours, then 30 days, 7 days and 24 hours again, each pressed with real input:
+the time tile's range is the checked one, its words match its time, its time matches history over
+its range, the project blocks and shares and the tool segments add up to it, and its chart never sums
+more. Cellar shows at 30 days only and attic at 7 days, not at 24 hours. States: `seven-days` and
+`agents`. Its one contrast exception, with its reason in the case file, is the charts' fills,
+decoration.
+
+- **Contrast, clipping and overlaps**: nothing, in every view. All three views ran and passed; on
+  this Mac it ran again after the page's fixes and passed, its four readbacks each reading three
+  tiles.
+
+Lines in `TODAY`: 0.
+
 ## Dims kept on purpose
 
 A kept dim is text the design draws faint on purpose, so it measures under the contrast floor and
@@ -778,8 +923,8 @@ kept line that is gone as it does on a new line, and on any line in neither list
 stops being faint leaves the list in the same change. The six kinds, with how many lines each keeps
 over every combination of every case today:
 
-- **answered row**, 72 lines: An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design's choice, not an inactive control.
-- **disabled control**, 18 lines: A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.
+- **answered row**, 40 lines: An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design's choice, not an inactive control.
+- **disabled control**, 22 lines: A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.
 - **folded section**, no line: The Later, pinned and snoozed folds (.78) and the stale fold (.6) recede on purpose, so open work leads.
 - **staged row**, no line: An answer just sent with one tap is faded while its Undo stands, so it reads as not yet landed.
 - **stale plan group head**, no line: A plan group whose source is out of date is faded, so current plans lead.
@@ -1075,15 +1220,39 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `partial`, `missing`, `tracked`, `na` or `blocked`, which is the default; `waits_on` lists labels
   of earlier rows of the same plan; a blocked row takes 2 to 4 `options` and an `action_owner` of
   `decision` or `approval`, and no other row takes either), `archive` (archives a plan an earlier
-  row made, so nothing may add a row to it after), `reply`, `age`, `close` (closes a `project` an
+  row made, so nothing may add a row to it after), `reply`, `age`, `past` (release 5: one closed span
+  written by SQL, as `age` writes, since real calls cannot make old history: it ended `ago` minutes
+  before now, 1 to 43200, and ran `minutes`, 1 to 600; its `session` is not a seeded one and needs no
+  status), `back` (ruling C106: the second op that writes what no real call can, by SQL on the run's
+  own store, as `past` does: it moves one thing the seed made back `minutes`, 1 to 29, inside the
+  timeline's 30 minutes. With `ref`, the flag seeded under it, an ask or a done note, and with
+  `answered`, 1 to `minutes` less one, the ask's answer too, which comes after it; with `session` and
+  `message`, the message with that text to the session; with `session`, `board` and `label`, that
+  blocked row's ask, from its action's start. It is refused, by name, for a flag, a message or a row
+  the seed did not make, a row that is not blocked, an answer to an ask with none, and a time out of
+  range), `message` (release 5: a message to a seeded session through the viewer's own route, as
+  the owner's page sends one; it stays waiting, since no session picks it up), `close` (closes a `project` an
   earlier session worked in, through the viewer's own route with the viewer's origin, as the
   owner's page does; no `flag` or `row` may follow in that project, as one would reopen it) and
   `mesh` (turns the mesh on, once per case: it writes `mesh.json` naming one agent with no
   address, which the viewer marks invalid and never contacts, and waits up to 10 seconds for the
-  viewer to read it).
+  viewer to read it). `status` takes `detail`, `children` and `done` as the MCP tool does; `age`
+  takes `silent`, which also moves the open span's last activity.
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
+  `readback` (mode `strip`): reads the strip's items, count and "+N working" against the page's own
+  `/api/activity` and `/api/launches` and reports any item that is not a listed session, shows
+  twice, lies outside the strip or wears the wrong mark. Mode `pills` (release 5) reads the
+  timeline's pills against `/api/activity/history` (`#agentsTimeline` by default), mode `rails` its
+  rails against the open asks of `/api/items` and the blocked rows of `/api/boards` (a rail that is
+  no open ask, one that starts at the wrong time, one drawn away from its time, one short of now, and
+  an open ask of a drawn lane with no rail), with each rail's length in px and in minutes (the live
+  test prints each combination's readbacks on a line of its own, since a passing run keeps no
+  report), and mode
+  `figures` the Agents tiles and panel against history over the time tile's range (`#agentsStats`); a
+  time tile with no time, or whose history could not be read, is a problem unless it says "History
+  unavailable".
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
   outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes,
   and the `accent-color` of a checkbox, radio, range or progress bar whose accent is not `auto`,
@@ -1101,7 +1270,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   for the capture only, and the step puts the normal view back even when the capture fails.
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
   check that could measure no text (or no declared mark), a colours check that could read no colour
-  (none found, or every one it found unmeasured), or an overlap check with no control.
+  (none found, or every one it found unmeasured), or an overlap check with no control. A `measure`
+  with `contrast` may name some of the case's `marks` as `boxed` (none ending `::before` or `::after`,
+  read with the pointer at rest): each match of one that the page draws must be measured, so one with
+  no box fails the step as `mark <selector>: <n> of <m> measured; a mark with no box is not measured`,
+  and the step gives each one's count and widths.
   A `see` of a selector ending `:focus` matches the focused element: the tool turns on Chrome's focus emulation.
   A `gone` step needs an earlier `see`, `press`, `hover` or `scroll` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.

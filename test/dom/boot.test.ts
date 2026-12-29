@@ -105,7 +105,7 @@ describe('viewer boots against a real DB', () => {
     expect(document.getElementById('pageKicker')?.hidden, 'an empty kicker draws nothing').toBe(true)
     // the Agent cards tab (Agent cards step 1) stays hidden while the mesh is off
     expect([...document.querySelectorAll('#tabs .tab:not([hidden]) .tab-name')].map((tab) => tab.textContent))
-      .toEqual(['Home', 'Plans', 'Find'])
+      .toEqual(['Home', 'Plans', 'Agents', 'Find'])
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
     expect(document.getElementById('pageTitle')?.textContent).toBe('Home')

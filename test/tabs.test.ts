@@ -21,7 +21,8 @@ describe('tab model', () => {
     // Home (`dashboard`) holds the asks: there is no separate Inbox tab.
     // UX pass, slice 4: Find in place of Notes and History, after Plans, and (step B) of Chats
     // `cards` (Agent cards step 1): last, shown only while the mesh is on
-    expect(TAB_IDS).toEqual(['dashboard', 'boards', 'find', 'cards'])
+    // Agents (release 5, A1): after Plans, a place with no count
+    expect(TAB_IDS).toEqual(['dashboard', 'boards', 'agents', 'find', 'cards'])
     expect(TAB_IDS[0]).toBe(DEFAULT_TAB)
   })
 

@@ -118,7 +118,7 @@ describe('app.js wiring — keyboard options target keyTargetItem(), not the lis
     }
   })
 
-  it('T brings the first queue ask forward on Home and never opens the deck (K4)', () => {
+  it('T brings the first queue ask forward on Home (K4)', () => {
     const body = js.slice(js.indexOf('function runIntent'), js.indexOf('function initKeys'))
     const first = body.slice(body.indexOf("case 'first'"), body.indexOf('case', body.indexOf("case 'first'") + 5))
     expect(first).toContain('queueIds()[0]')

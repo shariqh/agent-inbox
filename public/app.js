@@ -6201,7 +6201,7 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
     wrap.appendChild(pin)
   }
   const snooze = (label, ms) => {
-    const button = pressBtn(label, press, `snooze:${label}`, () => onSnooze(new Date(Date.now() + ms).toISOString()))
+    const button = pressBtn(label, press, `snooze:${label}`, () => onSnooze(new Date(Date.now() + ms).toISOString(), label))
     button.className = 'disposition-btn'
     wrap.appendChild(button)
   }
@@ -6230,7 +6230,32 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
 // open card, and the fold that holds the open card always renders open
 // (renderNeedsYou), so the draft that pauses the list stays in view. Without a
 // draft the card closes (§2.1) and the ask waits in its closed fold.
-async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {}) {
+// U3: a snooze, a pin and "I'll take a while" with Later on wait under the Undo line; `how` names
+// which (its words), and a call with no `how` is sent at once
+function deferAsk(entry, url, body, { refusal = '', onSaved = null, how = null } = {}) {
+  const ask = entryEntity(entry)
+  if (how && holdable(ask, entry.kind, url, entry.kind === 'row' ? entry.board : ask)) {
+    // UA-1: a row's write is sent through rowHold, with the row and plan as they are then; a held
+    // row snooze, which has no words of its own and no press, says ROW_CHANGED_REFUSAL when refused
+    // (C71 item 3)
+    const send = entry.kind === 'row'
+      ? () => rowHold(entry.board, entry.row, (pins) => deferAskNow({ ...entry, ...pins }, url, withPins(body, pins), { refusal: refusal || ROW_CHANGED_REFUSAL, onSaved }))
+      : () => deferAskNow(entry, url, body, { refusal, onSaved })
+    holdAsk(ask.id, how, { title: ask.title ?? ask.label ?? '' }, send)
+    return Promise.resolve()
+  }
+  return deferAskNow(entry, url, body, { refusal, onSaved })
+}
+
+// UA-1: a row write's body with the revisions rowHold hands it; a body with no pins stays as it is
+function withPins(body, { board, row }) {
+  if (!('expected_revision' in body)) return body
+  return { ...body, expected_revision: row.revision, expected_board_version: board.revision }
+}
+
+const SNOOZE_HOLDS = { 'Not now · 4h': 'snoozed', Tomorrow: 'tomorrow', 'Next week': 'week' }
+
+async function deferAskNow(entry, url, body, { refusal = '', onSaved = null } = {}) {
   const ask = entryEntity(entry)
   const forPress = pressing // the press this write is made for, if any (#669, review P3)
   const res = await postJSON(url, body)
@@ -6253,6 +6278,7 @@ async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {})
   }
   await reloadAndPaint()
   if (leftPage) focusMovedDraft(ask.id)
+  return res.ok === true
 }
 
 // The press that set the ask aside was on a session page, now hidden: focus goes to the
@@ -6270,7 +6296,7 @@ function focusMovedDraft(id) {
 // in the same write: "Stop waiting" pins it and "Back in …" snoozes it to the
 // same time. Through deferAsk, so a drafted ask stays in view.
 function deferWaitStop(entry, url, until, pins, options) {
-  return deferAsk(entry, url, { until, defer: true, ...pins }, options)
+  return deferAsk(entry, url, { until, defer: true, ...pins }, { ...options, how: 'later' })
 }
 
 const ROW_CHANGED_REFUSAL = 'This step changed before your click, so nothing was applied. Check it and try again.'
@@ -6278,21 +6304,22 @@ const ITEM_CHANGED_REFUSAL = 'This question changed before your click, so nothin
 
 // The snooze and pin writes for one ask, shared by every card that offers them:
 // the Inbox and Review queue cards, the plan panel and the session panel (#454).
-function snoozeAsk(entry, until, { onSaved = null } = {}) {
-  if (entry.kind === 'item') return deferAsk(entry, `/api/items/${entry.item.id}/snooze`, { until })
+function snoozeAsk(entry, until, { onSaved = null, label = 'Not now · 4h' } = {}) {
+  const how = SNOOZE_HOLDS[label] ?? 'snoozed'
+  if (entry.kind === 'item') return deferAsk(entry, `/api/items/${entry.item.id}/snooze`, { until }, { how })
   const { row: r, board: b } = entry
   return deferAsk(entry, `/api/boards/${b.id}/rows/${r.id}/snooze`,
-    { until, expected_revision: r.revision, expected_board_version: b.revision }, { onSaved })
+    { until, expected_revision: r.revision, expected_board_version: b.revision }, { onSaved, how })
 }
 
 function pinAsk(entry, { onSaved = null } = {}) {
   if (entry.kind === 'item') {
-    return deferAsk(entry, `/api/items/${entry.item.id}/later`, { pinned: true }, { refusal: ITEM_CHANGED_REFUSAL })
+    return deferAsk(entry, `/api/items/${entry.item.id}/later`, { pinned: true }, { refusal: ITEM_CHANGED_REFUSAL, how: 'pinned' })
   }
   const { row: r, board: b } = entry
   return deferAsk(entry, `/api/boards/${b.id}/rows/${r.id}/later`,
     { pinned: true, expected_revision: r.revision, expected_board_version: b.revision },
-    { onSaved, refusal: ROW_CHANGED_REFUSAL })
+    { onSaved, refusal: ROW_CHANGED_REFUSAL, how: 'pinned' })
 }
 
 // Pin for later is offered on an unanswered ask that is not pinned yet, and only
@@ -6426,11 +6453,11 @@ function rowHandledEl(b, r) {
   // Decision-shaped blockers are answered by choosing an option. "I've done my
   // part" is the task-shaped control and would be ambiguous beside Merge/Hold.
   if (r.options?.length) return null
-  const set = async (handled) => {
+  const set = async (handled, pins = { board: b, row: r }) => {
     const res = await postJSON(`/api/boards/${b.id}/rows/${r.id}/handled`, {
       handled,
-      expected_revision: r.revision,
-      expected_board_version: b.revision,
+      expected_revision: pins.row.revision,
+      expected_board_version: pins.board.revision,
     })
     if (res === null) return // network failure — postJSON already signaled it
     if (!res.ok) {
@@ -6454,9 +6481,17 @@ function rowHandledEl(b, r) {
     // CERTAIN to refuse: the mark would land in the DB and the screen would keep
     // showing the pre-click state until something unrelated collapsed.
     await reloadAndPaint()
+    return res.ok === true
   }
   if (!r.handled_at) {
-    const mark = pressBtn(HANDLED_LABEL, r.id, 'handled', () => set(true))
+    const url = `/api/boards/${b.id}/rows/${r.id}/handled`
+    // U3: "I've done my part" waits under the Undo line; "Not done after all" (set(false)) does not
+    const markDone = () => {
+      if (!holdable(r, 'row', url, b)) return set(true)
+      holdAsk(r.id, 'done', { title: r.label ?? '' }, () => rowHold(b, r, (pins) => set(true, pins)))
+      return undefined
+    }
+    const mark = pressBtn(HANDLED_LABEL, r.id, 'handled', markDone)
     mark.className = 'handled-btn'
     mark.title = 'takes this row out of your attention — the agent still has to acknowledge it'
     return mark
@@ -6520,7 +6555,7 @@ function rowSetAsideEls(b, r, { surface = null, onSaved, onResponse } = {}) {
     const mine = countsHere(r, b.project)
     const menu = dispositionEl(
       onResponse,
-      (until) => snoozeAsk(entry, until, { onSaved }),
+      (until, label) => snoozeAsk(entry, until, { onSaved, label }),
       `${keyPrefix}row:${r.id}`,
       surface || !pinOffered(r, 'row') ? null : () => pinAsk(entry, { onSaved }),
       { ...(surface ? { label: 'More…' } : {}), press: r.id, setAside: mine },
@@ -6624,10 +6659,19 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
   })
   // `choice`: an option or a disposition ({ text, kind }), sent as it is; the
   // editor and its draft are left as they were until the server takes it.
-  const save = (choice = null) => withPendingResponse(async () => {
+  // U3: a waiting row's answer waits under the Undo line with what was typed or chosen at the press;
+  // a note or a correction to a row that no longer waits is sent at once
+  const save = (choice = null) => {
+    const typed = choice ? choice.text : input.value
+    const url = `/api/boards/${b.id}/rows/${r.id}/annotate`
+    if (!typed.trim() || !holdable(r, 'row', url, b)) return saveNow(choice, typed)
+    const how = choice?.kind === 'clarify' ? 'clarify' : choice?.kind === 'decline' ? 'declined' : choice ? 'answered' : 'sent'
+    holdAsk(r.id, how, { label: choice?.text ?? '', text: typed, title: r.label ?? '' }, () => rowHold(b, r, (pins) => saveNow(choice, typed, pins)))
+    return undefined
+  }
+  const saveNow = (choice = null, typed = choice ? choice.text : input.value, pins = { board: b, row: r }) => withPendingResponse(async () => {
     // the press this save is part of (#669), so its resend after the re-read below is too
     const forPress = pressing
-    const typed = choice ? choice.text : input.value
     if (!typed.trim()) return
     // #787: nothing is sent to a Mac that can't be reached (Cmd+Enter and an option key too); the draft stays
     const grey = macGrey(b)
@@ -6642,7 +6686,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
       && rowSubmissionTokens[r.id] === submissionToken
     // #636: the ask as this editor shows it, so a refusal can say what became of it
     const typedFor = rowDraftMetaFor(b, r)
-    let target = { board: b, row: r }
+    let target = pins
     let res = null
     let fate = 'same'
     // the re-read after a refusal got nothing (so the refusal cannot be read), or
@@ -6790,6 +6834,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
     // is global — one unrelated draft anywhere and this write showed the human
     // nothing at all, box still full, ready to send the same string twice.
     await reloadAndPaint()
+    return true
   })
   const options = r.status === 'blocked' ? optionOrder(r.options) : []
   // the parts of the answer area, appended in one place below
@@ -10621,7 +10666,7 @@ function askMoreEl(card, entry, m) {
   const project = entry.kind === 'row' ? entry.board.project : entry.item.project
   let menu = [...(compose?.querySelectorAll('.disposition-menu:not(.wait-menu)') ?? [])][0] ?? null
   if (!menu) {
-    menu = dispositionEl(null, (until) => snoozeAsk(entry, until), `${kind}:${ask.id}`,
+    menu = dispositionEl(null, (until, label) => snoozeAsk(entry, until, { label }), `${kind}:${ask.id}`,
       pinOffered(ask, kind) ? () => pinAsk(entry) : null, { label: 'More', press: ask.id, setAside: countsHere(ask, project) })
   }
   menu.classList.add('ask-more')
@@ -13616,8 +13661,28 @@ function sendReply(...args) {
     showWriteError(it.id, refusal)
     return Promise.resolve()
   }
+  // U3, U4: an answer waits under the Undo line; a Retry or a kept draft's replay (an intent or a
+  // recovery key) goes at once
+  const replay = args[5] != null || args[8] != null
+  if (!replay && String(args[1] ?? '').trim() && holdable(it, 'item', `/api/items/${it.id}/reply`)) {
+    const [how, label] = replyHow(it, args[1], args[3])
+    holdAsk(it.id, how, { label, text: String(args[1]), title: it.title ?? '' }, () => sendReplyNow(it, args))
+    return undefined
+  }
+  return sendReplyNow(it, args)
+}
+
+function sendReplyNow(it, args) {
   if (isLaunchAskItem(it) && launchUi?.granted()) return withPendingResponse(() => approveLaunchAsk(it, args[1], args[3]))
   return withPendingResponse(() => submitItemReply(...args))
+}
+
+// the Undo line's words for an answer: an option's label, a typed text, or More's two replies
+function replyHow(it, text, kind) {
+  if (kind === 'clarify') return ['clarify', '']
+  if (kind === 'decline') return ['declined', '']
+  const label = (it.options ?? []).find((o) => o.label === text)?.label
+  return label ? ['answered', label] : ['sent', '']
 }
 
 async function approveLaunchAsk(it, label, kind = 'answer') {
@@ -14052,7 +14117,7 @@ function itemSetAsideEls(it, { surface = null, onResponse } = {}) {
   const mine = countsHere(it, it.project)
   const menu = dispositionEl(
     onResponse,
-    (until) => snoozeAsk(entry, until),
+    (until, label) => snoozeAsk(entry, until, { label }),
     `${keyPrefix}item:${it.id}`,
     surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
     { ...(surface ? { label: 'More…' } : {}), press: it.id, setAside: mine },
@@ -14136,7 +14201,7 @@ function answerEl(it, { surface = null, home = false } = {}) {
     const keyPrefix = surface ? `${surface}:` : ''
     wrap.appendChild(dispositionEl(
       null,
-      (until) => snoozeAsk(entry, until),
+      (until, label) => snoozeAsk(entry, until, { label }),
       `${keyPrefix}item:${it.id}`,
       surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
       // the same scope as its pills: none when the app's own bridge answers it (review N3)
@@ -14386,7 +14451,7 @@ function itemCardEl(it, {
     // #701: another person's hand-off is not set aside from here
     if (countsHere(it, it.project)) actions.appendChild(dispositionEl(
       null,
-      (until) => snoozeAsk(entry, until),
+      (until, label) => snoozeAsk(entry, until, { label }),
       `item:${it.id}`,
       pinOffered(it, 'item') ? () => pinAsk(entry) : null,
       { label: 'Snooze or pin', press: it.id },

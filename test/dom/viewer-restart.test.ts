@@ -4,7 +4,7 @@ import type Database from 'better-sqlite3'
 import { advanceBoardRow, getBoard, getItem, insertItem, resolveItem, upsertBoard } from '../../src/store.js'
 import {
   advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb,
-  pollTick, repaint, row, sendButton, settle, showInbox, type, useDomTest,
+  holdPast, pollTick, repaint, row, sendButton, settle, showInbox, type, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -120,6 +120,7 @@ describe('viewer restart with human-owned work', () => {
     expect(contextInput(id).value).toBe('Do not deploy before 09:00.')
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(getItem(db, id)?.reply).toBe('Approve only after the backup.')
     expect(getItem(db, id)?.reply_context).toBe('Do not deploy before 09:00.')
     await pollTick()
@@ -168,6 +169,7 @@ describe('viewer restart with human-owned work', () => {
     expectConsoleError(/reply failed: HTTP 503/)
     click(row(id)!.querySelector('.opt-pill'))
     await settle()
+    await holdPast()
     expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('Ship now')
     const first = JSON.parse(String(bridge.posts[0]!.init?.body)) as Record<string, unknown>
 
@@ -391,6 +393,7 @@ describe('viewer restart with human-owned work', () => {
     restart()
     release()
     await settle()
+    await holdPast()
     expect(answerInput(rowId)?.value).toBe('Typed first')
     expect(row(rowId)?.querySelector('.write-error')?.textContent)
       .toBe('Your choice was not applied. Nothing was lost; choose again.')

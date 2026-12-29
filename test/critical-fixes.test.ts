@@ -124,10 +124,12 @@ describe('C2 · changeAnswer only stages the draft once the server accepted', ()
 // next successful poll ≤3s later and the next render rebuilds an empty input.
 describe('C3 · a failed write restores the draft and leaves a persistent inline error', () => {
   const send = fn('async function submitItemReply(', '\n// the answer surface')
-  const save = fn('  const save = (choice = null) => withPendingResponse(async () => {', '\n  input.addEventListener')
+  // release 6: the write a held row answer runs at its 5 s (save holds it, saveNow sends it)
+  const save = fn('  const saveNow = (choice = null, typed = choice ? choice.text : input.value, pins = { board: b, row: r }) => withPendingResponse(async () => {', '\n  input.addEventListener')
 
   it('sendReply keeps response settlement protected while delegating the write', () => {
-    expect(fn('function sendReply(', '\n}'))
+    // release 6: sendReply holds an answer under the Undo line; sendReplyNow is the write it runs
+    expect(fn('function sendReplyNow(', '\n}'))
       .toMatch(/return withPendingResponse\(\(\) => submitItemReply\(\.\.\.args\)\)/)
   })
 

@@ -349,6 +349,7 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     expectConsoleError(/reply failed: HTTP 503/)
     click(row(id)!.querySelector('.opt-pill'))
     await settle()
+    await holdPast()
     expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('Ship now')
     await pollTick()
     await pollTick()

@@ -1487,7 +1487,7 @@ function paintLine(parts, model, { budget, slotOf }) {
       setStyle(el, 'width', pct(Math.max(part.key === 'rail' ? 0 : 0.5, ((part.to - part.from) / WINDOW_MS) * 100)))
     })
   })
-  // a waiting lane gives way last; when one has, the count is "more", not "working" (T7)
+  // a waiting lane gives way last; when one has, the count is "more", not "working"
   const giveWay = model.lanes.filter((lane) => lane.state === 'waiting' && !shown.includes(lane)).length > 0
   setText(more, moreWorking > 0 ? `+${moreWorking} ${giveWay ? 'more' : 'working'}` : '')
   setHidden(more, moreWorking <= 0)

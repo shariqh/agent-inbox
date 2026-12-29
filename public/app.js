@@ -3795,7 +3795,7 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
     outside: launchesOn() ? launchesOutsideLens() : 0,
     nowMs: Date.now(), forced,
   })
-  // Release 6 (H1): Home's timeline, under the ask; frontSession stays null so a new front changes nothing (T3)
+  // Release 6 (H1): Home's timeline, under the ask; frontSession stays null so a new front changes nothing
   paintHomeTimeline()
   renderDashFocus(focusPanelEl, model, { forced })
   renderDashRibbon(document.querySelector('#agents .dashboard-activity'), model)

@@ -345,7 +345,7 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     const others = Object.values(OWN_SEES).flat().filter((s) => !OWN_SEES[view].includes(s)).map((s) => s.selector)
     expect(sees.filter((s) => others.includes(s.selector as string)), combo.id).toEqual([])
     // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open; the board
-    // row's own line is pressed at 1440x900 and brought forward by T at 1000x700, after focus leaves the answered ask's card
+    // row's own line is pressed at 1440x900 and brought forward by T at 1000x700, pressed with focus still in the answered ask's card
     expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(big ? 5 : 4).fill([true, true]))
     // the keys of the case itself: Tab into More, F and Escape, and T at 1000x700 (a key's record names no key)
     expect(combo.steps.filter((s) => s.do === 'key').map((s) => s.ok), combo.id).toEqual(Array(big ? 3 : 4).fill(true))

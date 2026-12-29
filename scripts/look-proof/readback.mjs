@@ -304,7 +304,8 @@ function durationOf(ms) {
 /**
  * The figures' problems, one line each: the time tile against the checked range, its own words and history, then the
  * panel's shares, blocks and tool segments against it, its chart (solid time is never more than claim time, L3), and
- * a tokens tile that holds a count but shows no figure. The time tile's sums are checked only while it holds a time.
+ * a tokens tile that holds a count but shows no figure. The time tile's sums are checked only while it holds a time;
+ * a tile with no time, or no history read, is a problem unless it says "History unavailable".
  */
 export function figureProblems(read) {
   const out = []
@@ -312,6 +313,12 @@ export function figureProblems(read) {
   if (!time) return ['the time tile is not drawn']
   if (time.range !== read.checked) out.push(`the time tile reads ${time.range} while the page shows ${read.checked}`)
   const ms = time.ms
+  // the one state with no time is the history error, which the tile says in words; any other tile with no time, or
+  // a history that could not be read for it, would leave every sum below unchecked
+  if (time.word !== 'History unavailable') {
+    if (ms == null) out.push('the time tile has no time and does not say "History unavailable"')
+    if (read.history == null) out.push('history could not be read for the time tile')
+  }
   if (ms != null) {
     if (time.said !== durationOf(ms)) out.push(`the time tile says "${time.said}" for ${ms} ms`)
     if (read.history != null && Math.abs(ms - read.history) > T) out.push(`the time tile counts ${ms} ms, history gives ${read.history} ms`)

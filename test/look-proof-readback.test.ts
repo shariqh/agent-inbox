@@ -147,6 +147,17 @@ describe('pillProblems, railProblems and figureProblems (release 5, P2)', () => 
       'the time chart sums 9500000 ms, more than the tile\'s 9000000',
     ])
   })
+  it('names a time tile with no time outside an error, and a time tile whose history could not be read (PP-4)', () => {
+    const tile = { figure: 'time', range: '24h', endMs: now, ms: null as number | null, said: '2h 30m', word: '', sum: null as number | null }
+    const base = { checked: '24h', tiles: [tile], history: null as number | null, blocks: [], tools: [] }
+    expect(figureProblems(base)).toEqual(['the time tile has no time and does not say "History unavailable"', 'history could not be read for the time tile'])
+    // the error state: no time, the page says so, and history is not asked for the sums
+    expect(figureProblems({ ...base, tiles: [{ ...tile, said: '', word: 'History unavailable' }] })).toEqual([])
+    // a time tile with a time but no end or range to read history over
+    expect(figureProblems({ ...base, tiles: [{ ...tile, ms: 9_000_000, endMs: null as unknown as number }], blocks: [{ share: 100, ms: 9_000_000 }], tools: [{ ms: 9_000_000 }] })).toEqual([
+      'history could not be read for the time tile',
+    ])
+  })
   it('names a time tile far from history, tool segments that do not add up, and a tokens tile with no figure', () => {
     const tiles = [
       { figure: 'time', range: '7d', endMs: now, ms: 300_000, said: '5m', word: '', sum: null },

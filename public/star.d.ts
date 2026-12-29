@@ -30,7 +30,8 @@ export function canUndo(item: StarItem): boolean
 export type HoldHow = 'answered' | 'sent' | 'done' | 'resolved' | 'dismissed' | 'snoozed' | 'tomorrow' | 'week' | 'pinned' | 'clarify' | 'declined' | 'later'
 export interface Hold { id: string; how: HoldHow; words: string }
 export interface Holds {
-  hold(id: string, hold: { how: HoldHow; words: string; run: () => unknown }): void
+  /** False, changing nothing, when `same` names the decision of the ask's hold not yet let go. */
+  hold(id: string, hold: { how: HoldHow; words: string; run: () => unknown; same?: string | null }): boolean
   undo(id: string): boolean
   undoNewest(): boolean
   flush(): void

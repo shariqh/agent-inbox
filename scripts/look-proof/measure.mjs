@@ -795,6 +795,16 @@ export function collectTexts(win, scope, exceptions) {
 }
 
 /**
+ * Ruling C106, a boxed mark: the width of each match of `selector` the page draws (not under display: none, as the
+ * browser's own checkVisibility says; every match where it is missing), to a tenth of a px, in document order.
+ * It is sent into the page on its own, so it reaches for no outer name.
+ */
+export function drawnOf(win, selector) {
+  return [...win.document.querySelectorAll(selector)].filter((el) => typeof el.checkVisibility !== 'function' || el.checkVisibility())
+    .map((el) => Math.round(el.getBoundingClientRect().width * 10) / 10)
+}
+
+/**
  * The fill of each element a selector in `selectors` matches, with the backgrounds behind it: an SVG
  * shape's fill (or stroke), else an HTML element's background, else its border, else its text colour;
  * `fill: null` when it has none. The opacity of the element and its ancestors is folded into the alpha.

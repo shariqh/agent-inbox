@@ -9,11 +9,6 @@
     "project": [".ag[data-working=\"false\"] .ag-dot", ".ap-name::before", ".ap-seg", ".dash-ribbon-bar", ".dash-ribbon-bar:hover", ".project-disc", ".tile-disc", ".tile-lane > i", ".tl-hover-dot", ".tl-log-row > i", ".tl-pill", ".tl-swatches i", "[data-slot=\"1\"]", "[data-slot=\"2\"]", "[data-slot=\"3\"]", "[data-slot=\"4\"]", "[data-slot=\"5\"]", "[data-slot=\"6\"]", "[data-slot=\"stone\"]"]
   },
   "marks": [".tl-mark[data-mark=\"done\"] svg", ".tl-mark[data-mark=\"answer\"]", ".tl-rail", ".ag[data-working=\"true\"] .ag-dot"],
-  "exceptions": {
-    "contrast": [
-      { "selector": ".tl-tail", "reason": "Design 9: under 3:1, a known exception to section 3: the quiet tail's hatch, which is decoration." }
-    ]
-  },
   "seed": [
     { "op": "status", "session": "g1", "project": "garden", "agent": "claude-code", "doing": "Weeding the beds", "detail": "Two beds left.", "children": [{ "name": "edger", "doing": "Edging the paths", "state": "working" }] },
     { "op": "status", "session": "k1", "project": "kitchen", "agent": "copilot", "doing": "Sorting the jars" },
@@ -73,10 +68,15 @@
     { "do": "see", "selector": "#dashFocus .sp-lane-head", "text": "of the last 30m", "views": ["this-mac", "other-mac"] },
     { "do": "see", "selector": "#dashFocus .tl-wait", "views": ["this-mac", "other-mac"] },
     { "do": "readback", "mode": "rails", "selector": "#dashFocus .sp-lane", "views": ["this-mac", "other-mac"] },
+    { "do": "measure", "scope": "#dashFocus .sp-lane", "checks": ["clip", "contrast", "colours"], "boxed": [".tl-rail", ".tl-mark[data-mark=\"answer\"]"], "views": ["this-mac", "other-mac"] },
+    { "do": "hover", "selector": "#dashFocus .sp-lane .tl-log", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
+    { "do": "picture", "name": "session-asks", "views": ["this-mac", "other-mac"] },
     { "do": "key", "key": "1", "views": ["this-mac", "other-mac"] },
     { "do": "wait", "polls": 1 },
     { "do": "count", "selector": "#dashFocus .tl-rail", "equals": 0, "views": ["this-mac", "other-mac"] },
     { "do": "readback", "mode": "rails", "selector": "#dashFocus .sp-lane", "views": ["this-mac", "other-mac"] },
+    { "do": "press", "selector": "#dashFocus .sp-lane-head", "views": ["this-mac", "other-mac"] },
+    { "do": "scroll", "selector": "#dashFocus .sp-lane", "dy": -2000, "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
     { "do": "picture", "name": "session", "views": ["this-mac", "other-mac"] },
     { "do": "measure", "scope": "#dashFocus .sp-lane", "checks": ["clip", "contrast", "colours"], "boxed": [".tl-mark[data-mark=\"answer\"]"], "views": ["this-mac", "other-mac"] },
     { "do": "hover", "selector": "#dashFocus .sp-lane .tl-log", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },

@@ -66,9 +66,50 @@ describe("the answered ask's line and words (proof findings A and B)", () => {
     const sessionTrack = pxOf('.tl[data-view="session"] .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track', 'height')
     expect(session.below).toBeLessThanOrEqual(sessionTrack)
     expect(session.above).toBeGreaterThanOrEqual(pxOf('.tl[data-view="session"] .tl-pill', 'top') + pxOf('.tl-pill', 'height'))
-    // design: a lane with an answer under its pill is 6 px taller, as one with a rail is
+    // design: a lane with an answer under its pill is 6 px taller than a plain one, as one with a rail is, on Agents
     expect(agentsTrack - pxOf('.tl-track', 'height')).toBe(6)
-    expect(sessionTrack - pxOf('.tl[data-view="session"] .tl-track', 'height')).toBe(6)
+  })
+
+  it('draws the session lane as the Agents lane moved up 2 px, so an answer under the pill meets an open ask\'s rail by 1 px (PQ-4)', () => {
+    const SESSION = '.tl[data-view="session"]'
+    const agents = {
+      pill: pxOf('.tl-pill', 'top'),
+      rail: pxOf('.tl-rail', 'top'),
+      line: pxOf('.tl-mark[data-mark="answer"][data-place="under"]', 'top'),
+      railTrack: pxOf('.tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track', 'height'),
+    }
+    const session = {
+      pill: pxOf(`${SESSION} .tl-pill`, 'top'),
+      rail: pxOf(`${SESSION} .tl-rail`, 'top'),
+      line: pxOf(`${SESSION} .tl-mark[data-mark="answer"][data-place="under"]`, 'top'),
+      railTrack: pxOf(`${SESSION} .tl-track:has(.tl-rail)`, 'height'),
+      answerTrack: pxOf(`${SESSION} .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track`, 'height'),
+    }
+    expect(session.pill).toBe(3)
+    expect(session.rail).toBe(29)
+    expect(session.line).toBe(33)
+    expect(session.railTrack).toBe(36)
+    expect(session.answerTrack).toBe(38)
+    // each position is the Agents one less 2 px, and a track that holds an answer under its pill is 2 px shorter too
+    expect(agents.pill - session.pill).toBe(2)
+    expect(agents.rail - session.rail).toBe(2)
+    expect(agents.line - session.line).toBe(2)
+    expect(agents.railTrack - session.answerTrack).toBe(2)
+    // the dots of the line (3 px above it) meet the rail (2 px high) by 1 px, as on Agents, and do not lie across it
+    const meets = (rail: number, line: number) => rail + 2 - (line - 3)
+    expect(meets(agents.rail, agents.line)).toBe(1)
+    expect(meets(session.rail, session.line)).toBe(1)
+  })
+
+  it('gives a session track with a rail and an answer under its pill the taller height, as the later and more specific rule', () => {
+    const SESSION = '.tl[data-view="session"]'
+    const railRule = `${SESSION} .tl-track:has(.tl-rail)`
+    const answerRule = `${SESSION} .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track`
+    // an :has argument counts in its selector's weight, so the parts that name a class or an attribute are counted
+    const weight = (selector: string) => (selector.match(/\.[\w-]+|\[[^\]]+\]/g) ?? []).length
+    expect(weight(answerRule)).toBeGreaterThan(weight(railRule))
+    expect(flat.lastIndexOf(answerRule)).toBeGreaterThan(flat.lastIndexOf(railRule))
+    expect(pxOf(answerRule, 'height')).toBeGreaterThan(pxOf(railRule, 'height'))
   })
 })
 

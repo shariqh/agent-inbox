@@ -312,9 +312,17 @@ async function bootCard(opts: Parameters<typeof bootAll>[2] = {}) {
   return page
 }
 
-const sum = () => document.querySelector<HTMLElement>('.dash-ribbon-sum')!
-const tools = () => [...document.querySelectorAll<HTMLElement>('.dash-ribbon-tool')]
-const toolText = (name: string) => tools().find((el) => el.querySelector('.dash-ribbon-tool-name')?.textContent === name)?.textContent
+// release 5 (A5, F7): the Tokens tile carries the sum, and the by-tool legend the tools line
+const sum = () => document.querySelector<HTMLElement>('#agentsStats .stat[data-figure="tokens"]')!
+// the tile's figure or its words, and "(This Mac only)" when its sub-line says so
+const said = () => {
+  const tile = sum()
+  const figure = tile.querySelector('.stat-figure .visually-hidden')?.textContent ?? tile.querySelector('.stat-word')?.textContent
+  return `${figure}${tile.querySelector('.stat-sub')!.textContent === 'This Mac only' ? ' (This Mac only)' : ''}`
+}
+const tools = () => [...document.querySelectorAll<HTMLElement>('#agentsUsage .at-legend li')]
+// a studio line's name ends with its joiner, "studio: "
+const toolText = (name: string) => tools().find((el) => el.querySelector('.at-name')?.textContent?.replace(/:? $/, '') === name)?.textContent
 const tail = (project: string) => document.querySelector(`.dash-ribbon-lane[data-ribbon-project="${project}"] .dash-ribbon-tail`)!.textContent!
 const cardReads = (page: AllPage) => page.fetched.filter((read) => /^\/api\/(all\/)?usage\?range=/.test(read.url))
 
@@ -322,7 +330,7 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
   it("adds both Macs on Home's card", async () => {
     const page = await bootCard({ studioVersion: ADDS_STUDIO })
     expect(cardReads(page).map((read) => read.url)).toEqual(['/api/all/usage?range=24h'])
-    expect(sum().textContent).toBe(' of agent time · 3.9M tokens')
+    expect(said()).toBe('3.9M')
     expect(sum().getAttribute('title')).toBe('This Mac 1.92M · studio 1.98M')
     expect(toolText('Claude Code')).toMatch(/2\.9M tokens$/)
     expect(tail('orchard')).toMatch(/ · 577k$/)
@@ -342,7 +350,7 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
     await settle()
     await pollTick()
     // the sum still reads the agent's tokens, and a split of every tool's tokens cannot match it
-    expect(sum().textContent).toMatch(/ of agent time · [\d.]+[kM] tokens$/)
+    expect(said()).toMatch(/^[\d.]+[kM]$/)
     expect(sum().hasAttribute('title')).toBe(false)
     agents.value = ''
     agents.dispatchEvent(new Event('change', { bubbles: true }))
@@ -360,23 +368,23 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
     await settle()
     await pollTick()
     // garden: This Mac 1.0M Claude Code; studio 822.5k Claude Code + 583.4k Copilot
-    expect(sum().textContent).toBe(' of agent time · 2.4M tokens')
+    expect(said()).toBe('2.4M')
     expect(sum().getAttribute('title')).toBe('This Mac 1M · studio 1.4M')
   })
 
   it('gives no split while the sum is still calculating', async () => {
     // studio's count has not finished: its tokens are in the reply, the merged sum says calculating
     await bootCard({ studioVersion: ADDS_STUDIO, studioUsage: { ...STUDIO_CARD, counting: true } })
-    expect(sum().textContent).toBe(' of agent time · calculating…')
+    expect(said()).toBe('calculating…')
     expect(sum().hasAttribute('title')).toBe(false)
   })
 
   it("keeps This Mac's tokens and says studio: update to add its figures", async () => {
     // studio below the floor of end_ms: picture E
     await bootCard({ studioVersion: '3.11.1' })
-    expect(sum().textContent).toBe(' of agent time · This Mac: 1.9M tokens')
+    expect(said()).toBe('1.9M (This Mac only)')
     expect(sum().hasAttribute('title')).toBe(false)
-    const studio = tools().filter((el) => el.querySelector('.dash-ribbon-tool-name')?.textContent === 'studio')
+    const studio = tools().filter((el) => el.dataset.tool === 'mac')
     expect(studio).toHaveLength(1)
     expect(studio[0]!.textContent).toBe('studio: update to add its figures')
     expect(tail('orchard')).toMatch(/ · —$/)
@@ -386,21 +394,21 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
   it('says studio: not counted when its figures could not be used', async () => {
     // a studio whose count gave up has nothing to add
     await bootCard({ studioVersion: ADDS_STUDIO, studioUsage: { chats: 0, uncounted: 1, projects: {} } })
-    expect(sum().textContent).toBe(' of agent time · This Mac: 1.9M tokens')
+    expect(said()).toBe('1.9M (This Mac only)')
     expect(sum().hasAttribute('title')).toBe(false)
     expect(toolText('studio')).toBe('studio: not counted')
   })
 
   it("shows This Mac's tokens with no studio line while studio is offline", async () => {
     await bootCard({ studioVersion: ADDS_STUDIO, mac: { state: 'offline', since: iso(T0 - 2 * MIN) } })
-    expect(sum().textContent).toBe(' of agent time · This Mac: 1.9M tokens')
+    expect(said()).toBe('1.9M (This Mac only)')
     expect(sum().hasAttribute('title')).toBe(false)
     expect(toolText('studio')).toBeUndefined()
   })
 
   it("shows This Mac's tokens with no studio line while studio is checked again", async () => {
     await bootCard({ studioVersion: ADDS_STUDIO, mac: { state: 'checking' } })
-    expect(sum().textContent).toBe(' of agent time · This Mac: 1.9M tokens')
+    expect(said()).toBe('1.9M (This Mac only)')
     expect(toolText('studio')).toBeUndefined()
   })
 
@@ -410,7 +418,7 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
       studioVersion: ADDS_STUDIO,
       boot: { interceptFetch: async (input, _init, next) => (/usage\?range=/.test(String(input)) && hold ? hold.then(next) : next()) },
     })
-    expect(sum().textContent).toBe(' of agent time · 3.9M tokens')
+    expect(said()).toBe('3.9M')
     let reads = cardReads(page).length
     const dropped = async (change: () => void | Promise<void>, then: string) => {
       let release = () => {}
@@ -419,24 +427,24 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
       await pollTick()
       // read again at the next paint, and calculating until it lands
       expect(cardReads(page)).toHaveLength(reads + 1)
-      expect(sum().textContent).toMatch(/ · (This Mac: )?calculating…$/)
+      expect(said()).toMatch(/^calculating…( \(This Mac only\))?$/)
       hold = null
       release()
       await settle()
       await pollTick()
-      expect(sum().textContent).toBe(then)
+      expect(said()).toBe(then)
       reads += 1
     }
     // studio's version falls below end_ms's floor
-    await dropped(() => page.channel.set({ version: '3.11.1' }), ' of agent time · This Mac: 1.9M tokens')
+    await dropped(() => page.channel.set({ version: '3.11.1' }), '1.9M (This Mac only)')
     expect(toolText('studio')).toBe('studio: update to add its figures')
-    await dropped(() => page.channel.set({ version: ADDS_STUDIO }), ' of agent time · 3.9M tokens')
-    await dropped(() => page.channel.set({ state: 'checking' }), ' of agent time · This Mac: 1.9M tokens')
+    await dropped(() => page.channel.set({ version: ADDS_STUDIO }), '3.9M')
+    await dropped(() => page.channel.set({ state: 'checking' }), '1.9M (This Mac only)')
     expect(toolText('studio')).toBeUndefined()
-    await dropped(() => page.channel.set({ state: 'online' }), ' of agent time · 3.9M tokens')
-    await dropped(() => page.connect.set('this'), ' of agent time · 1.9M tokens')
+    await dropped(() => page.channel.set({ state: 'online' }), '3.9M')
+    await dropped(() => page.connect.set('this'), '1.9M')
     expect(cardReads(page).at(-1)!.url).toBe('/api/usage?range=24h')
-    await dropped(() => page.connect.set('all'), ' of agent time · 3.9M tokens')
+    await dropped(() => page.connect.set('all'), '3.9M')
     expect(cardReads(page).at(-1)!.url).toBe('/api/all/usage?range=24h')
   })
 
@@ -446,7 +454,7 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
     await pollTick()
     await pollTick()
     expect(cardReads(page)).toHaveLength(reads)
-    expect(sum().textContent).toBe(' of agent time · 3.9M tokens')
+    expect(said()).toBe('3.9M')
   })
 
   it('asks nothing while counting is off', async () => {
@@ -454,7 +462,7 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
     const page = await bootCard({ studioVersion: ADDS_STUDIO })
     await pollTick()
     expect(page.fetched.filter((read) => /\/api\/(all\/)?usage/.test(read.url))).toEqual([])
-    expect(sum().textContent).toBe(' of agent time')
+    expect(said()).toBe('Off')
     expect(page.channel.paths.filter((path) => path.startsWith('/api/usage'))).toEqual([])
   })
 })

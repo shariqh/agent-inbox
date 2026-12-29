@@ -868,6 +868,8 @@ export function installAgentsHome(deps) {
     newSessionElements,
     /** The page head's Working and Quiet counts, or null before the first /api/activity read. */
     counts: () => lanes,
+    /** Release 5 (R5): the last paint's cards, the lens's, for the timeline's lanes and quiet line. */
+    cards: () => [...byId.values()],
     focusFirst,
     /** The window-local view state, for frameInputs(). */
     state: () => [...folds].sort().join(','),

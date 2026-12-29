@@ -16,7 +16,7 @@ General controls how Agent Inbox looks and a few app-wide settings.
 ## Set copying and token counting
 
 1. In General, turn on **Copy text when I select it** to copy selected text to the clipboard as soon as you let go. It is off until you turn it on, and it never copies from a text box you are typing in.
-2. Turn **Count tokens in chats** on or off. It is on by default. When it is off, nothing is counted and the usage panel says so.
+2. Turn **Count tokens in chats** on or off. It is on by default. When it is off, nothing is counted and the Tokens figure on Agents says Off.
 
 ## Find the keyboard shortcuts
 

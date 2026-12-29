@@ -472,7 +472,7 @@ describe('the lanes: Working, Quiet or a fold (dashboard lanes design §3.3, §3
 describe('stripModel (release 5, T3)', () => {
   const ask = (id: string) => ({ kind: 'item', item: { id } })
   const card = (id: string, o: Record<string, unknown> = {}) => ({
-    id: `session:${id}`, session: id, sessions: [id], launch: null, project: 'garden', line: `Task ${id}`,
+    id: `session:${id}`, session: id, sessions: [id], launch: null, project: 'garden', line: `Task ${id}`, stripLine: `Task ${id}`,
     row: { session: id, project: 'garden' }, lastCallAt: at(MIN), asks: [], place: 'main', base: 'working', ...o,
   }) as never
 

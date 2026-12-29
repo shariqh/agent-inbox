@@ -24,7 +24,8 @@ function noCounts(): ChatUsageCounter {
     summary: () => ({ today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 0, readAt: null }),
     work: () => ({ passes: 0, filesRead: 0, bytesRead: 0 }),
     counts: () => { throw new Error('not used') },
-    timeline: () => { throw new Error('not used') },
+    // the Agents page reads its Tokens tile whatever Today holds (release 5), so the timeline is read: an empty one
+    timeline: async (startMs, _endMs, bucketMs) => ({ startMs, bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 0 }),
   }
 }
 

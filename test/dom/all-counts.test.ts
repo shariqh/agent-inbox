@@ -29,7 +29,8 @@ const foldBadge = (project: string) => {
 }
 const foldMuted = () => archivedTrigger()?.getAttribute('aria-label') ?? ''
 // release 5: Today is on Agents
-const hours = () => document.querySelector('#agents .dashboard-activity-total strong')?.textContent
+// release 5 (A5): the Agent time tile's figure, which counts claim time (L3)
+const hours = () => document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure .visually-hidden')?.textContent
 
 // three asks on the laptop, two on studio
 function seed(): { laptop: Database.Database; studio: Database.Database; studioGarden: string } {

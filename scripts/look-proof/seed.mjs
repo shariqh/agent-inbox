@@ -4,17 +4,24 @@
 // git checkout. The ops: `status` (a claim), `flag` (an ask, a done note, one that landed with an
 // outcome, a note or a handoff), `row` and `archive` (plan rows and an archived plan), `reply` and
 // `close` (through the viewer's own routes, as the owner's page sends them), `mesh` (writes the Mac's
-// mesh.json, the one file the mesh switch reads, and waits for the viewer to read it) and `age`. The
-// one direct SQL write is `age`, because the server clock cannot be set: it moves a claim's start
-// back so the page shows it as running for a while. `status` takes a detail, helpers and done;
-// `age` with `silent` also moves the span's last activity, so the claim reads as quiet since then.
+// mesh.json, the one file the mesh switch reads, and waits for the viewer to read it), `age`, `past`,
+// `back` and `message`. The direct SQL writes are `age`, because the server clock cannot be set: it
+// moves a claim's start back so the page shows it as running for a while; `past`, which writes a
+// closed span up to 30 days old by SQL (release 5, P1), since real calls cannot make old history; and
+// `back` (ruling C106), the second op that writes what no real call can: it moves a seeded ask, an
+// answered ask and its answer, a done note, a message or a blocked plan row's ask back up to 29
+// minutes, so the timeline draws a rail with length and marks off the now line. `message` sends a
+// session message through the viewer, as the owner's page sends one.
+// `status` takes a detail, helpers and done; `age` with `silent` also moves the span's last activity,
+// so the claim reads as quiet since then.
 //
-// The caller's guard runs before each server starts, before `age` opens the database and before
+// The caller's guard runs before each server starts, before `age`, `past` or `back` opens the database and before
 // `mesh` makes its folder, so nothing starts or writes where the guard refuses; `mesh` also writes
 // only inside the run folder, whatever the guard looks at. Every server's pid is recorded in the
 // run folder, and close() ends a server only after `ps` shows the pid is still the server this run
 // started.
 // Nothing here imports from src/.
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -28,6 +35,12 @@ const TAIL_BYTES = 8 * 1024
 const MAX_AGE_MINUTES = 29
 const CLOSE_GRACE_MS = 1_000
 const REPLY_TIMEOUT_MS = 10_000
+// `past` (release 5, P1): how long ago a closed span may end, 30 days, and how long it may run, in minutes
+const MAX_PAST_AGO_MINUTES = 43_200
+const MAX_PAST_MINUTES = 600
+// `back` (ruling C106): how far back it moves a seeded ask, answer, done note, message or row ask, inside the
+// timeline's 30 minutes, the one picture that reads these times
+const MAX_BACK_MINUTES = 29
 const CLOSE_TIMEOUT_MS = 10_000
 // the viewer reads mesh.json through a short cache, so `mesh` waits for /api/version to count its agent
 const MESH_READY_MS = 10_000
@@ -191,11 +204,7 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
     const session = known(name)
     const db = new Database(env.AGENT_INBOX_DB, { fileMustExist: true, timeout: 5_000 })
     try {
-      const open = db.prepare(`SELECT session FROM activity WHERE ended_at IS NULL AND project = ? AND doing = ?`)
-        .pluck().all(session.project, session.doing)
-      if (open.length !== 1) {
-        throw new Error(`age ${name}: expected one open claim "${session.doing}" in ${session.project}, found ${open.length}`)
-      }
+      const open = [openClaim(db, name, session, 'age')]
       const then = new Date(Date.now() - minutes * 60_000).toISOString()
       db.transaction(() => {
         db.prepare(`UPDATE activity SET started_at = ?, last_call_at = ? WHERE session = ? AND ended_at IS NULL`).run(then, then, open[0])
@@ -205,6 +214,123 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
     } finally {
       db.close()
     }
+  }
+
+  // The one open claim of a seeded session, by its project and task, as `age` and `message` find it.
+  function openClaim(db, name, session, what) {
+    const open = db.prepare(`SELECT session FROM activity WHERE ended_at IS NULL AND project = ? AND doing = ?`)
+      .pluck().all(session.project, session.doing)
+    if (open.length !== 1) {
+      throw new Error(`${what} ${name}: expected one open claim "${session.doing}" in ${session.project}, found ${open.length}`)
+    }
+    return open[0]
+  }
+
+  // Release 5, P1: one closed span, `ago` minutes before now and `minutes` long, written by SQL like `age`.
+  function past(op) {
+    assertSafe(guard())
+    if (!Number.isInteger(op.ago) || op.ago < 1 || op.ago > MAX_PAST_AGO_MINUTES) {
+      throw new Error(`past ago must be 1 to ${MAX_PAST_AGO_MINUTES}, not ${String(op.ago)}`)
+    }
+    if (!Number.isInteger(op.minutes) || op.minutes < 1 || op.minutes > MAX_PAST_MINUTES) {
+      throw new Error(`past minutes must be 1 to ${MAX_PAST_MINUTES}, not ${String(op.minutes)}`)
+    }
+    const endedMs = Date.now() - op.ago * 60_000
+    const ended = new Date(endedMs).toISOString()
+    const started = new Date(endedMs - op.minutes * 60_000).toISOString()
+    const db = new Database(env.AGENT_INBOX_DB, { fileMustExist: true, timeout: 5_000 })
+    try {
+      db.prepare(`INSERT INTO activity_spans (session, project, stream, agent, doing, started_at, last_active_at, ended_at)
+                  VALUES (?, ?, '', ?, ?, ?, ?, ?)`)
+        .run(op.session, op.project, op.agent ?? 'claude-code', op.doing, started, ended, ended)
+    } finally {
+      db.close()
+    }
+  }
+
+  // Ruling C106: moves one seeded thing back `minutes` by SQL, on the run's own store. With `ref`, the flag seeded
+  // under it (an ask or a done note), and with `answered` its answer too, which must come after the ask; with
+  // `message`, the message with that text to the session; with `board` and `label`, the session's blocked row's ask
+  // (its action's start, and its creation when that is later). A target that does not exist is refused, by name.
+  function back(op) {
+    assertSafe(guard())
+    const { minutes, answered } = op
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_BACK_MINUTES) {
+      throw new Error(`back minutes must be 1 to ${MAX_BACK_MINUTES}, not ${String(minutes)}`)
+    }
+    if (['ref', 'message', 'label'].filter((key) => op[key] !== undefined).length !== 1) {
+      throw new Error('back moves one thing: give ref, message or label')
+    }
+    if (answered !== undefined) {
+      if (op.ref === undefined) throw new Error('back answered is only for an ask')
+      if (!Number.isInteger(answered) || answered < 1 || answered >= minutes) {
+        throw new Error(`back answered must be 1 to ${minutes - 1} (after the ask), not ${String(answered)}`)
+      }
+    }
+    const at = (m) => new Date(Date.now() - m * 60_000).toISOString()
+    const session = op.ref === undefined ? known(op.session) : null
+    const db = new Database(env.AGENT_INBOX_DB, { fileMustExist: true, timeout: 5_000 })
+    try {
+      if (op.ref !== undefined) {
+        const id = refs[op.ref]
+        if (id === undefined) throw new Error(`back ${op.ref}: no flag was seeded as ${op.ref}`)
+        const item = db.prepare(`SELECT replied_at FROM items WHERE id = ?`).get(id)
+        if (!item) throw new Error(`back ${op.ref}: the store holds no item ${id}`)
+        if (answered !== undefined && item.replied_at == null) throw new Error(`back ${op.ref}: the ask has no answer to move`)
+        db.transaction(() => {
+          db.prepare(`UPDATE items SET created_at = ? WHERE id = ?`).run(at(minutes), id)
+          if (answered !== undefined) db.prepare(`UPDATE items SET replied_at = ? WHERE id = ?`).run(at(answered), id)
+        }).immediate()
+      } else if (op.message !== undefined) {
+        const server = openClaim(db, op.session, session, 'back')
+        const ids = db.prepare(`SELECT id FROM session_messages WHERE session = ? AND text = ?`).pluck().all(server, op.message)
+        if (ids.length !== 1) throw new Error(`back ${op.session}: no message "${op.message}" to session ${op.session}${ids.length > 1 ? ` (found ${ids.length})` : ''}`)
+        db.prepare(`UPDATE session_messages SET created_at = ? WHERE id = ?`).run(at(minutes), ids[0])
+      } else {
+        const rows = db.prepare(`SELECT r.id, r.status FROM board_rows r JOIN boards b ON b.id = r.board_id
+                                 WHERE b.project = ? AND b.title = ? AND r.label = ?`).all(session.project, op.board, op.label)
+        if (rows.length !== 1) throw new Error(`back ${op.session}: no row "${op.label}" on ${op.board} in ${session.project}`)
+        if (rows[0].status !== 'blocked') throw new Error(`back ${op.session}: the row "${op.label}" is ${rows[0].status}, not blocked, so it asks nothing`)
+        const then = at(minutes)
+        db.prepare(`UPDATE board_rows SET action_started_at = ?,
+                      created_at = CASE WHEN created_at IS NULL OR created_at > ? THEN ? ELSE created_at END WHERE id = ?`)
+          .run(then, then, then, rows[0].id)
+      }
+    } finally {
+      db.close()
+    }
+  }
+
+  // Release 5, P1: a message to a seeded session's server id, through the viewer's route with its own origin.
+  async function sendMessage(name, text) {
+    const session = known(name)
+    const problem = checkPort(viewerPort)
+    if (problem) throw new UnsafeRunError(`message needs the viewer: ${problem}`)
+    assertSafe(guard())
+    const db = new Database(env.AGENT_INBOX_DB, { fileMustExist: true, readonly: true, timeout: 5_000 })
+    let id
+    try {
+      id = openClaim(db, name, session, 'message to')
+    } finally {
+      db.close()
+    }
+    const origin = `http://127.0.0.1:${viewerPort}`
+    const response = await fetch(`${origin}/api/sessions/${encodeURIComponent(id)}/messages`, {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: randomUUID(), text }),
+      signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
+    })
+    const body = await response.text()
+    if (!response.ok) throw new Error(`message to ${name} answered ${response.status}: ${body}`)
+    let answer = null
+    try {
+      answer = JSON.parse(body)
+    } catch {
+      // not JSON: refused below with no reason
+    }
+    // the route answers a refusal (session_gone, session_cannot_receive and the others) with 200 and ok: false
+    if (answer?.ok !== true) throw new Error(`message to ${name} was refused: ${answer?.reason ?? 'no reason given'}`)
   }
 
   return {
@@ -286,6 +412,12 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
           return mesh()
         case 'age':
           return age(op.session, op.minutes, op.silent === true)
+        case 'past':
+          return past(op)
+        case 'back':
+          return back(op)
+        case 'message':
+          return sendMessage(op.session, op.text)
         default:
           throw new Error(`unknown seed op ${String(op?.op)}`)
       }

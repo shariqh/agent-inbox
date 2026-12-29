@@ -1,0 +1,229 @@
+// Release 5, the live picture's drawing rules that only a browser shows wrong: room for a mark on the now line, the
+// answered ask's line under a pill on a session page, the session log's columns and the two greys of a pill. jsdom
+// lays nothing out, so these tests read the stylesheet's rules as text (ruling C106).
+import { describe, expect, it } from 'vitest'
+import { readRepo, rule, stripComments, topLevel } from './look-css.js'
+
+const css = stripComments(readRepo('public/style.css'))
+const flat = topLevel(css)
+
+/** Each declaration in `list` is in the body of the last top-level rule for `selector`. */
+function expectRule(selector: string, list: string[]): void {
+  const body = rule(flat, selector)
+  expect(body, `${selector} has no rule`).not.toBe('')
+  for (const d of list) expect(body, selector).toContain(d)
+}
+
+/** The px number of `property` in the last top-level rule for `selector`. */
+function pxOf(selector: string, property: string): number {
+  const body = rule(flat, selector)
+  const found = new RegExp(`(?:^|[;\\s])${property}:\\s*([\\d.]+)px;`).exec(body)
+  expect(found, `${selector} sets no ${property} in px`).not.toBeNull()
+  return Number(found![1])
+}
+
+const SP: Record<string, number> = Object.fromEntries([...rule(css, ':root').matchAll(/--sp-(\w+):\s*(\d+)px;/g)].map((m) => [m[1]!, Number(m[2])]))
+
+describe('a mark on the now line (C106 item 3)', () => {
+  it('gives the picture a room past the now line, reaching into the card padding, and keeps the plot where it was', () => {
+    expectRule('.tl', ['--tl-room: var(--sp-2);', 'margin-right: calc(-1 * var(--tl-room));'])
+    // the widest mark is 15 px and keeps its centre on its time, so half of it lies past the now line
+    expect(SP['2']).toBeGreaterThanOrEqual(15 / 2)
+    expect(pxOf('.tl-mark', 'width')).toBe(15)
+    // both cards have 22 px of side padding, more than the room
+    expect(rule(flat, '.tl-card')).toContain('padding: var(--sp-4) var(--sp-22px) var(--sp-14px);')
+    expect(rule(flat, '.sp-lane')).toContain('padding: var(--sp-4) var(--sp-22px) var(--sp-14px);')
+    expectRule('.tl-row', ['grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room);'])
+    expectRule('.tl-axis', ['grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room);'])
+    expectRule('.tl-grid', ['right: var(--tl-room);'])
+    expectRule('.tl-now', ['right: var(--tl-room);'])
+  })
+
+  it('places a mark in the plot column of its row, so the track holds only what the readbacks measure', () => {
+    // both lines named: an absolute box's auto end line is its grid's padding edge, past the room
+    expectRule('.tl-mark', ['position: absolute;', 'grid-column: 2 / 3;', 'grid-row: 1 / 2;'])
+    expectRule('.tl-mark-words', ['position: absolute;', 'grid-column: 2 / 3;', 'grid-row: 1 / 2;'])
+    expect(css).not.toMatch(/\.tl-track:has\(\.tl-mark/)
+  })
+})
+
+describe("the answered ask's line and words (proof findings A and B)", () => {
+  it('draws the words beside the line, above it in the gap, never on its 1 px box', () => {
+    expectRule('.tl-mark-words', ['top: 4px;', 'margin-left: var(--sp-2);'])
+    expect(pxOf('.tl-mark[data-mark="answer"]', 'top') - 13).toBe(4)
+    expect(rule(flat, '.tl-mark:hover .tl-mark-words')).toBe('')
+    expectRule('.tl-mark:hover + .tl-mark-words, .tl-mark-words:hover', ['color: var(--app-muted);'])
+  })
+
+  it('keeps a line under a pill inside its taller track and clear of the pill, on Agents and on a session page', () => {
+    // a dot is 7 px, centred on the 1 px line: 3 px above it, 4 px down from its top
+    const reach = (top: number) => ({ above: top - 3, below: top + 4 })
+    const agents = reach(pxOf('.tl-mark[data-mark="answer"][data-place="under"]', 'top'))
+    const agentsTrack = pxOf('.tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track', 'height')
+    expect(agents.below).toBeLessThanOrEqual(agentsTrack)
+    expect(agents.above).toBeGreaterThanOrEqual(pxOf('.tl-pill', 'top') + pxOf('.tl-pill', 'height'))
+    const session = reach(pxOf('.tl[data-view="session"] .tl-mark[data-mark="answer"][data-place="under"]', 'top'))
+    const sessionTrack = pxOf('.tl[data-view="session"] .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track', 'height')
+    expect(session.below).toBeLessThanOrEqual(sessionTrack)
+    expect(session.above).toBeGreaterThanOrEqual(pxOf('.tl[data-view="session"] .tl-pill', 'top') + pxOf('.tl-pill', 'height'))
+    // design: a lane with an answer under its pill is 6 px taller than a plain one, as one with a rail is, on Agents
+    expect(agentsTrack - pxOf('.tl-track', 'height')).toBe(6)
+  })
+
+  it('draws the session lane as the Agents lane moved up 2 px, so an answer under the pill meets an open ask\'s rail by 1 px (PQ-4)', () => {
+    const SESSION = '.tl[data-view="session"]'
+    const agents = {
+      pill: pxOf('.tl-pill', 'top'),
+      rail: pxOf('.tl-rail', 'top'),
+      line: pxOf('.tl-mark[data-mark="answer"][data-place="under"]', 'top'),
+      railTrack: pxOf('.tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track', 'height'),
+    }
+    const session = {
+      pill: pxOf(`${SESSION} .tl-pill`, 'top'),
+      rail: pxOf(`${SESSION} .tl-rail`, 'top'),
+      line: pxOf(`${SESSION} .tl-mark[data-mark="answer"][data-place="under"]`, 'top'),
+      railTrack: pxOf(`${SESSION} .tl-track:has(.tl-rail)`, 'height'),
+      answerTrack: pxOf(`${SESSION} .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track`, 'height'),
+    }
+    expect(session.pill).toBe(3)
+    expect(session.rail).toBe(29)
+    expect(session.line).toBe(33)
+    expect(session.railTrack).toBe(36)
+    expect(session.answerTrack).toBe(38)
+    // each position is the Agents one less 2 px, and a track that holds an answer under its pill is 2 px shorter too
+    expect(agents.pill - session.pill).toBe(2)
+    expect(agents.rail - session.rail).toBe(2)
+    expect(agents.line - session.line).toBe(2)
+    expect(agents.railTrack - session.answerTrack).toBe(2)
+    // the dots of the line (3 px above it) meet the rail (2 px high) by 1 px, as on Agents, and do not lie across it
+    const meets = (rail: number, line: number) => rail + 2 - (line - 3)
+    expect(meets(agents.rail, agents.line)).toBe(1)
+    expect(meets(session.rail, session.line)).toBe(1)
+  })
+
+  it('gives a session track with a rail and an answer under its pill the taller height, as the later and more specific rule', () => {
+    const SESSION = '.tl[data-view="session"]'
+    const railRule = `${SESSION} .tl-track:has(.tl-rail)`
+    const answerRule = `${SESSION} .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track`
+    // an :has argument counts in its selector's weight, so the parts that name a class or an attribute are counted
+    const weight = (selector: string) => (selector.match(/\.[\w-]+|\[[^\]]+\]/g) ?? []).length
+    expect(weight(answerRule)).toBeGreaterThan(weight(railRule))
+    expect(flat.lastIndexOf(answerRule)).toBeGreaterThan(flat.lastIndexOf(railRule))
+    expect(pxOf(answerRule, 'height')).toBeGreaterThan(pxOf(railRule, 'height'))
+  })
+})
+
+describe("the session lane's log (proof finding C)", () => {
+  it('sizes the time and length columns to their longest value across the rows, and lets the label give way', () => {
+    expectRule('.tl-log', ['display: grid;', 'grid-template-columns: 18px minmax(0, 1fr) auto auto;', 'column-gap: var(--sp-2);'])
+    expectRule('.tl-log-row', ['grid-column: 1 / -1;', 'grid-template-columns: subgrid;'])
+    expect(rule(flat, '.tl-log-row')).not.toMatch(/44px/)
+    expectRule('.tl-log-label', ['min-width: 0;', 'overflow: hidden;', 'text-overflow: ellipsis;', 'white-space: nowrap;'])
+    expectRule('.tl-log-time, .tl-log-length', ['font-variant-numeric: tabular-nums;', 'white-space: nowrap;'])
+  })
+})
+
+describe("a pill's two greys come from the family (proof finding D)", () => {
+  it("draws the quiet tail's edge and the helpers divider in the edge token, mixed with nothing", () => {
+    expectRule('.tl-tail', ['box-shadow: inset 0 0 0 1px var(--app-edge);'])
+    expectRule('.tl-legend [data-key="quiet"]::before', ['box-shadow: inset 0 0 0 1px var(--app-edge);'])
+    expectRule('.tl-helpers', ['border-left: 1px solid var(--app-edge);'])
+    expect(css).not.toMatch(/--tl-tail-edge/)
+  })
+})
+
+describe('a bar never draws past the now line', () => {
+  it('drops the padding of a bar narrower than it, so the bar is as wide as its time, and hides its helpers', () => {
+    // timeline.js marks a pill narrower than 20 px: the pill's 12 px left and 8 px right padding
+    expectRule('.tl-pill', ['padding: 0 var(--sp-2) 0 var(--sp-3);'])
+    expect(SP['3']! + SP['2']!).toBe(20)
+    expect(readRepo('public/timeline.js')).toContain('const PILL_PAD = 20')
+    expectRule('.tl-pill[data-narrow]', ['padding: 0;'])
+    expectRule('.tl-pill[data-narrow] > .tl-helpers', ['display: none;'])
+  })
+})
+
+describe('words drawn in the plot', () => {
+  const WORDS = '.tl-live, .tl-wait, .tl-mark-words'
+  it('gives the live line, the waiting line and the answers\' words one rule: the surface behind the letters, above the lines', () => {
+    // both hosts stand the picture on the same surface, so one colour serves Agents and a session page
+    expect(rule(flat, '.tl-card')).toContain('background: var(--app-surface);')
+    expect(rule(flat, '.sp-lane')).toContain('background: var(--app-surface);')
+    expectRule(WORDS, ['background: var(--app-surface);', 'box-shadow: -4px 0 0 var(--app-surface), 4px 0 0 var(--app-surface);', 'z-index: 2;'])
+    // the picture is its own stack: the words rise over the grid, hatching and marks, never over the sticky header,
+    // and the hover card lives on the body above it
+    expectRule('.tl', ['isolation: isolate;'])
+    expect(Number(/z-index:\s*(\d+);/.exec(rule(flat, '.tl-hover'))?.[1])).toBeGreaterThan(2)
+  })
+
+  it('hugs the letters of the live and waiting lines, and lets them rise over the grid that is drawn before them', () => {
+    expectRule('.tl-live, .tl-wait', ['position: relative;', 'justify-self: start;', 'max-width: 100%;'])
+    // an answer's words keep their place: 13 px above the line, 8 px after its start
+    expectRule('.tl-mark-words', ['position: absolute;', 'top: 4px;', 'margin-left: var(--sp-2);'])
+  })
+})
+
+describe("a lane's caption sits with its own lane", () => {
+  /** A length the stylesheet writes as px, a spacing step, or a step times -1, in px; 0 when it is not set. */
+  const lengthOf = (selector: string, property: string): number => {
+    const found = new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`).exec(rule(flat, selector))
+    if (!found) return 0
+    const value = found[1]!.trim()
+    const step = /^(calc\(-1 \* )?var\(--sp-(\w+)\)\)?$/.exec(value)
+    if (step) return (step[1] ? -1 : 1) * SP[step[2]!]!
+    const px = /^(-?[\d.]+)px$/.exec(value)
+    expect(px, `${selector} ${property}: ${value}`).not.toBeNull()
+    return Number(px![1])
+  }
+  const CAPTION = '.tl-live, .tl-wait'
+  const UNDER = '.tl-row:has(> .tl-mark[data-place="under"]) > :is(.tl-live, .tl-wait)'
+  const SESSION = '.tl[data-view="session"]'
+  const TALL = '.tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track'
+  // the caption's line box: its top under the track, the room its lane keeps under it
+  const box = (track: number, answerUnder: boolean, own?: string) => {
+    const top = track + (own && rule(flat, own) ? lengthOf(own, 'margin-top') : answerUnder && rule(flat, UNDER) ? lengthOf(UNDER, 'margin-top') : lengthOf(CAPTION, 'margin-top'))
+    const bottom = top + pxOf(CAPTION, 'height')
+    return { top, bottom, end: bottom + lengthOf(CAPTION, 'margin-bottom') }
+  }
+  const pillBottom = pxOf('.tl-pill', 'top') + pxOf('.tl-pill', 'height')
+  // a pink line's lowest point is its start dot: centred on the 2 px line, so it reaches half its size under the line's middle
+  const railBottom = (selector: string) => pxOf(selector, 'top') + pxOf('.tl-rail', 'height') / 2 + pxOf('.tl-rail::before', 'height') / 2
+  const dotsBottom = (selector: string) => pxOf(selector, 'top') + 4
+
+  it('puts each caption at most 4 px under the lowest thing of its lane and at least 10 px over the next lane\'s bar', () => {
+    const cases = [
+      { name: 'live line under a bar', track: pxOf('.tl-track', 'height'), lowest: pillBottom, under: false },
+      { name: 'waiting line under a pink line', track: pxOf(TALL, 'height'), lowest: railBottom('.tl-rail'), under: false },
+      { name: 'caption under an answer under the bar', track: pxOf(TALL, 'height'), lowest: dotsBottom('.tl-mark[data-mark="answer"][data-place="under"]'), under: true },
+    ]
+    for (const c of cases) {
+      const b = box(c.track, c.under)
+      expect(b.top - c.lowest, c.name).toBeGreaterThanOrEqual(0)
+      expect(b.top - c.lowest, c.name).toBeLessThanOrEqual(4)
+      expect(b.end + pxOf('.tl-pill', 'top') - b.bottom, c.name).toBeGreaterThanOrEqual(10)
+    }
+  })
+
+  it("puts a session lane's waiting line at most 4 px under its pink line or answer, and at least 6 px over the axis words", () => {
+    const cases = [
+      { name: 'under the pink line', track: pxOf(`${SESSION} .tl-track:has(.tl-rail)`, 'height'), lowest: railBottom(`${SESSION} .tl-rail`), under: false, own: `${SESSION} .tl-row:not(:has(> .tl-mark[data-place="under"])) > .tl-wait` },
+      { name: 'under an answer under the bar', track: pxOf(`${SESSION} .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track`, 'height'), lowest: dotsBottom(`${SESSION} .tl-mark[data-mark="answer"][data-place="under"]`), under: true },
+    ]
+    for (const c of cases) {
+      const b = box(c.track, c.under, c.own)
+      expect(b.top - c.lowest, c.name).toBeGreaterThanOrEqual(0)
+      expect(b.top - c.lowest, c.name).toBeLessThanOrEqual(4)
+      // the axis follows the last row with no gap; its words' box starts at its top
+      expect(b.end - b.bottom, c.name).toBeGreaterThanOrEqual(6)
+    }
+  })
+})
+
+describe('a mark on the now line is drawn over it', () => {
+  it('lifts the marks over the now line, which comes later in the picture, and keeps the words over the marks', () => {
+    const z = (selector: string) => Number(/(?:^|[;\s])z-index:\s*(-?\d+);/.exec(rule(flat, selector))?.[1] ?? 0)
+    expectRule('.tl-mark', ['z-index: 1;'])
+    expect(z('.tl-mark')).toBeGreaterThan(z('.tl-now'))
+    expect(z('.tl-live, .tl-wait, .tl-mark-words')).toBeGreaterThan(z('.tl-mark'))
+  })
+})

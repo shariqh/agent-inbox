@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FIXED_ENV, UnsafeRunError, checkRun, childEnv, forbiddenRoots, macPaths, pickPort, portIsFree, startedOf } from '../scripts/look-proof/env.mjs'
 import { createSeeder, type Seeder } from '../scripts/look-proof/seed.mjs'
-import { getBoard, getBoardByTitle, listItems, openDb } from '../src/store.js'
+import { getBoard, getBoardByTitle, listItems, openDb, replyItem, sendSessionMessage } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -424,5 +424,161 @@ describe('createSeeder', () => {
       expect(Math.round((Date.now() - Date.parse(call)) / 60_000)).toBe(20)
       expect(active).toBe(call)
     } finally { db.close() }
+  }, SLOW)
+  it('writes a closed span in the past by SQL, with no status before it (release 5, P1)', async () => {
+    const s = setup()
+    // the store a viewer would have made first: past opens it and never makes one
+    openDb(s.env.AGENT_INBOX_DB!).close()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'past', session: 'attic-old', project: 'attic', agent: 'copilot', doing: 'Boxing the books', ago: 2880, minutes: 90 })
+    await seeder.apply({ op: 'past', session: 'cellar-old', project: 'cellar', doing: 'Stacking the jars', ago: 30, minutes: 5 })
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const rows = db.prepare(`SELECT session, project, stream, agent, doing, started_at, last_active_at, ended_at FROM activity_spans ORDER BY id`).all() as Array<Record<string, string>>
+      expect(rows.map(({ session, project, stream, agent, doing }) => ({ session, project, stream, agent, doing }))).toEqual([
+        { session: 'attic-old', project: 'attic', stream: '', agent: 'copilot', doing: 'Boxing the books' },
+        { session: 'cellar-old', project: 'cellar', stream: '', agent: 'claude-code', doing: 'Stacking the jars' },
+      ])
+      const now = Date.now()
+      const [attic, cellar] = rows as [Record<string, string>, Record<string, string>]
+      expect(Math.abs(Date.parse(attic.ended_at!) - (now - 2880 * 60_000))).toBeLessThan(5_000)
+      expect(Date.parse(attic.ended_at!) - Date.parse(attic.started_at!)).toBe(90 * 60_000)
+      expect(attic.last_active_at).toBe(attic.ended_at)
+      expect(Math.abs(Date.parse(cellar.ended_at!) - (now - 30 * 60_000))).toBeLessThan(5_000)
+      expect(Date.parse(cellar.ended_at!) - Date.parse(cellar.started_at!)).toBe(5 * 60_000)
+      // ISO strings, as the store writes them
+      expect(attic.started_at).toBe(new Date(Date.parse(attic.started_at!)).toISOString())
+    } finally {
+      db.close()
+    }
+    expect(seeder.pids).toEqual([])
+  }, SLOW)
+
+  it('refuses past when the database is outside the run folder', async () => {
+    const root = realpathSync(scratchDir('look-proof-seed-outside-'))
+    const s = setup({ AGENT_INBOX_DB: join(root, 'inbox.db') })
+    const seeder = seederFor(s)
+    await expect(seeder.apply({ op: 'past', session: 'attic-old', project: 'attic', doing: 'Boxing the books', ago: 60, minutes: 10 })).rejects.toThrow(UnsafeRunError)
+    expect(existsSync(join(root, 'inbox.db'))).toBe(false)
+  }, SLOW)
+
+  it('sends a message to the seeded session through the viewer\'s route, with the viewer\'s origin (release 5, P1)', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ ok: true }))
+    const seeder = seederFor(s, s.guard, viewer.port)
+    await seeder.apply({ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' })
+    await seeder.apply({ op: 'message', session: 'g1', text: 'Check the hose' })
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    let server: string
+    try {
+      server = db.prepare(`SELECT session FROM activity WHERE project = 'garden' AND ended_at IS NULL`).pluck().get() as string
+    } finally {
+      db.close()
+    }
+    expect(viewer.seen).toHaveLength(1)
+    expect(viewer.seen[0]).toMatchObject({ method: 'POST', url: `/api/sessions/${encodeURIComponent(server)}/messages`, origin: `http://127.0.0.1:${viewer.port}`, type: 'application/json' })
+    const body = JSON.parse(viewer.seen[0]!.body) as { id: string; text: string }
+    expect(Object.keys(body).sort()).toEqual(['id', 'text'])
+    expect(body.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(body.text).toBe('Check the hose')
+  }, SLOW)
+
+  it('a message the viewer refuses throws its reason', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ ok: false, reason: 'session_cannot_receive' }))
+    const seeder = seederFor(s, s.guard, viewer.port)
+    await seeder.apply({ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' })
+    await expect(seeder.apply({ op: 'message', session: 'g1', text: 'Check the hose' })).rejects.toThrow('message to g1 was refused: session_cannot_receive')
+  }, SLOW)
+
+  it('message refuses without a viewer port, and before a status', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await expect(seeder.apply({ op: 'message', session: 'g1', text: 'Check the hose' })).rejects.toThrow('session g1 has no status yet')
+    await seeder.apply({ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' })
+    await expect(seeder.apply({ op: 'message', session: 'g1', text: 'Check the hose' })).rejects.toThrow(UnsafeRunError)
+  }, SLOW)
+  // C106 (PP-3): the second op that writes what no real call can. It moves what the case made at run time back, so a
+  // rail, an answered ask's line and a mark sit where an older ask, answer, hand-over or message would
+  it('moves an open ask, an answered ask and its answer, a done note, a message and a plan row\'s ask back by SQL (C106)', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
+    await seeder.apply({ op: 'flag', session: 'a', ref: 'soil', title: 'Which soil?', options: ['Loam', 'Clay'] })
+    await seeder.apply({ op: 'flag', session: 'a', ref: 'water', title: 'Water at dawn?', options: ['Yes', 'No'] })
+    await seeder.apply({ op: 'flag', session: 'a', kind: 'done', ref: 'beds', title: 'Beds planted' })
+    await seeder.apply({ op: 'row', session: 'a', board: 'Spring plan', label: 'Pick the seeds', options: ['Tomatoes', 'Beans'] })
+    let db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      // what the viewer's own routes would write: the answer and the message (no viewer runs here)
+      replyItem(db, seeder.refs.water!, 'Yes')
+      const server = db.prepare(`SELECT session FROM activity WHERE project = 'garden' AND ended_at IS NULL`).pluck().get() as string
+      expect(sendSessionMessage(db, { id: '0b6c3c1e-8f0a-4d2b-9a51-3f1c2d4e5a6b', session: server, text: 'Check the hose' })).toMatchObject({ ok: true })
+    } finally { db.close() }
+
+    await seeder.apply({ op: 'back', ref: 'soil', minutes: 9 })
+    await seeder.apply({ op: 'back', ref: 'water', minutes: 7, answered: 4 })
+    await seeder.apply({ op: 'back', ref: 'beds', minutes: 3 })
+    await seeder.apply({ op: 'back', session: 'a', message: 'Check the hose', minutes: 6 })
+    await seeder.apply({ op: 'back', session: 'a', board: 'Spring plan', label: 'Pick the seeds', minutes: 16 })
+
+    db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const ago = (iso: string | null | undefined) => Math.round((Date.now() - Date.parse(String(iso))) / 60_000)
+      const item = (ref: string) => db.prepare(`SELECT created_at, replied_at, reply FROM items WHERE id = ?`).get(seeder.refs[ref]) as Record<string, string | null>
+      expect(ago(item('soil').created_at)).toBe(9)
+      expect(item('soil').replied_at).toBeNull()
+      expect(ago(item('water').created_at)).toBe(7)
+      expect(ago(item('water').replied_at)).toBe(4)
+      expect(item('water').reply).toBe('Yes')
+      expect(ago(item('beds').created_at)).toBe(3)
+      const message = db.prepare(`SELECT created_at, status, delivered_at FROM session_messages WHERE text = 'Check the hose'`).get() as Record<string, string | null>
+      expect(ago(message.created_at)).toBe(6)
+      expect(message).toMatchObject({ status: 'open', delivered_at: null })
+      const row = getBoard(db, 'garden', 'Spring plan')!.rows.find((r) => r.label === 'Pick the seeds')!
+      expect(ago(row.action_started_at)).toBe(16)
+      // the row is not made after its own ask
+      expect(Date.parse(String(row.created_at))).toBeLessThanOrEqual(Date.parse(String(row.action_started_at)))
+      // ISO strings, as the store writes them
+      expect(item('soil').created_at).toBe(new Date(Date.parse(String(item('soil').created_at))).toISOString())
+    } finally {
+      db.close()
+    }
+  }, SLOW)
+
+  it('back refuses a target that does not exist and a time out of range, with a clear error (C106)', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
+    await seeder.apply({ op: 'flag', session: 'a', ref: 'soil', title: 'Which soil?', options: ['Loam', 'Clay'] })
+    await seeder.apply({ op: 'row', session: 'a', board: 'Spring plan', label: 'Water the rows', status: 'done' })
+    const refused = (op: Record<string, unknown>) => seeder.apply({ op: 'back', ...op } as never)
+    await expect(refused({ ref: 'soil', minutes: 0 })).rejects.toThrow('back minutes must be 1 to 29, not 0')
+    await expect(refused({ ref: 'soil', minutes: 30 })).rejects.toThrow('back minutes must be 1 to 29, not 30')
+    await expect(refused({ ref: 'soil', minutes: 2.5 })).rejects.toThrow('back minutes must be 1 to 29, not 2.5')
+    await expect(refused({ ref: 'soil', minutes: 5, answered: 5 })).rejects.toThrow('back answered must be 1 to 4 (after the ask), not 5')
+    await expect(refused({ ref: 'soil', minutes: 5, answered: 2 })).rejects.toThrow('back soil: the ask has no answer to move')
+    await expect(refused({ ref: 'loam', minutes: 5 })).rejects.toThrow('back loam: no flag was seeded as loam')
+    await expect(refused({ minutes: 5 })).rejects.toThrow('back moves one thing: give ref, message or label')
+    await expect(refused({ ref: 'soil', session: 'a', message: 'Hi', minutes: 5 })).rejects.toThrow('back moves one thing: give ref, message or label')
+    await expect(refused({ session: 'a', message: 'Check the hose', minutes: 5 })).rejects.toThrow('back a: no message "Check the hose" to session a')
+    await expect(refused({ session: 'a', message: 'Check the hose', minutes: 5, answered: 2 })).rejects.toThrow('back answered is only for an ask')
+    await expect(refused({ session: 'b', message: 'Check the hose', minutes: 5 })).rejects.toThrow('session b has no status yet')
+    await expect(refused({ session: 'a', board: 'Spring plan', label: 'Pick the seeds', minutes: 5 })).rejects.toThrow('back a: no row "Pick the seeds" on Spring plan in garden')
+    await expect(refused({ session: 'a', board: 'Spring plan', label: 'Water the rows', minutes: 5 })).rejects.toThrow('back a: the row "Water the rows" is done, not blocked, so it asks nothing')
+    // nothing moved
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const created = db.prepare(`SELECT created_at FROM items WHERE id = ?`).pluck().get(seeder.refs.soil) as string
+      expect(Date.now() - Date.parse(created)).toBeLessThan(30_000)
+    } finally { db.close() }
+  }, SLOW)
+
+  it('refuses back when the database is outside the run folder', async () => {
+    const root = realpathSync(scratchDir('look-proof-seed-outside-'))
+    const s = setup({ AGENT_INBOX_DB: join(root, 'inbox.db') })
+    const seeder = seederFor(s)
+    await expect(seeder.apply({ op: 'back', ref: 'soil', minutes: 5 } as never)).rejects.toThrow(UnsafeRunError)
+    expect(existsSync(join(root, 'inbox.db'))).toBe(false)
   }, SLOW)
 })

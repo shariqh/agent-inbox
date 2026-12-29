@@ -790,6 +790,33 @@ describe('STEPS', () => {
     expect(r.problems).toEqual(['contrast 3.86 to 1 for "Plan" at main > p'])
   })
 
+  it('STEPS.measure names a boxed mark that has no box, first, and gives each boxed mark\'s count and widths (C106)', async () => {
+    const { page } = fakePage({
+      countOf: () => 1,
+      collectControls: () => [],
+      collectClips: () => [],
+      collectTexts: () => [planText],
+      collectMarks: (selectors: unknown) => {
+        const list = selectors as string[]
+        if (list.length === 1 && list[0] === '.tl-rail') return [...markAt('#EB84BB'), ...markAt('#EB84BB')]
+        if (list.length === 1 && list[0] === '.tl-mark') return markAt('#EEEEEE')
+        return [...markAt('#EB84BB'), ...markAt('#EB84BB'), ...markAt('#EEEEEE')]
+      },
+      // the drawn matches' widths: three rails, one with no width, and one answer line
+      drawnOf: (selector: unknown) => (selector === '.tl-rail' ? [180, 0, 320] : [60]),
+    })
+    const ctx = { page, refs: {}, hovering: null, combo: { theme: 'dark', case: { marks: ['.tl-rail', '.tl-mark'] } } }
+    const r = await STEPS.measure!({ do: 'measure', scope: 'main', checks: ['contrast'], boxed: ['.tl-rail', '.tl-mark'] } as never, ctx as never)
+    expect(r.problems).toEqual(['mark .tl-rail: 2 of 3 measured; a mark with no box is not measured', 'contrast 3.86 to 1 for "Plan" at main > p'])
+    expect(r.boxed).toEqual([
+      { selector: '.tl-rail', found: 3, measured: 2, widths: [180, 0, 320] },
+      { selector: '.tl-mark', found: 1, measured: 1, widths: [60] },
+    ])
+    // a boxed mark read with the pointer on the page is a problem, not a silent skip
+    const moved = await STEPS.measure!({ do: 'measure', scope: 'main', checks: ['contrast'], boxed: ['.tl-rail'] } as never, { ...ctx, hovering: '#h' } as never)
+    expect(moved.problems[0]).toBe('boxed marks were not read: the pointer is on #h')
+  })
+
   it('STEPS.picture resets the vision even when the capture fails', async () => {
     const visions: string[] = []
     const page = {

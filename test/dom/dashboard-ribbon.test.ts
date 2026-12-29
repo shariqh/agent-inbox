@@ -106,8 +106,11 @@ describe('the Today ribbon (#305)', () => {
     expect([count.hidden, count.textContent]).toEqual([false, '1 landed'])
     expect(count.previousElementSibling?.tagName).toBe('H2')
     expect(document.querySelector('[data-ribbon-project="gamma"] .dash-ribbon-mark.ask.open')?.textContent).toBe('◆')
-    expect(document.querySelector('.dashboard-activity-total strong')?.textContent).toBe('50m')
-    expect(document.querySelector('.dashboard-activity-total strong .fig-unit')?.textContent).toBe('m')
+    // release 5 (A5): the figure is the Agent time tile's, which counts claim time (L3)
+    const time = document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure')!
+    expect(time.querySelector('.visually-hidden')?.textContent).toBe('50m')
+    expect([...time.querySelectorAll('.fig-unit')].map((el) => el.textContent)).toEqual(['m'])
+    expect(time.querySelectorAll('svg.dot-fig')).toHaveLength(1)
     // a mark's place is a custom property the stylesheet clamps to its track, not an inline left that can run past it
     const marks = [...document.querySelectorAll<HTMLElement>('.dash-ribbon-mark')]
     expect(marks.length).toBeGreaterThan(0)
@@ -130,10 +133,14 @@ describe('the Today ribbon (#305)', () => {
     await showAgents()
     const menu = radio(7 * DAY)
     expect(ribbonLanes()).toEqual([])
+    // release 5 (A5): the empty state hides Today's legend, the only key to its marks
+    const legend = document.querySelector<HTMLElement>('.dashboard-activity .dash-ribbon-legend')!
+    expect(legend.hidden).toBe(true)
     menu.focus()
     menu.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await settle()
     expect(ribbonLanes()).toEqual(['alpha'])
+    expect(legend.hidden).toBe(false)
     const lane = document.querySelector('.dash-ribbon-lane')!
 
     span(d, 'two', T0 - HOUR, T0 + 1000, { project: 'beta' })
@@ -145,6 +152,11 @@ describe('the Today ribbon (#305)', () => {
     failHistory = true
     await pollTick()
     expect(document.querySelector('.dashboard-history-error')?.textContent).toBe('History unavailable')
+    // release 5 (A5, F6): the legend hides; the time tile and the timeline say so, and the panel hides
+    expect(legend.hidden).toBe(true)
+    expect(document.querySelector('#agentsStats .stat[data-figure="time"] .stat-word')?.textContent).toBe('History unavailable')
+    expect(document.getElementById('agentsUsage')!.hidden).toBe(true)
+    expect(document.querySelector('#agentsTimeline .tl-empty:not([hidden])')?.textContent).toBe('History unavailable')
     failHistory = false
     await pollTick()
     expect(ribbonLanes()).toEqual(['alpha', 'beta'])
@@ -159,7 +171,7 @@ describe('the Today ribbon (#305)', () => {
     await bootApp(d)
     const track = document.querySelector('.dash-ribbon-track')!
     const bar = track.firstElementChild
-    const figure = document.querySelector('.dashboard-activity-total strong')!
+    const figure = document.querySelector('#agentsStats .stat[data-figure="time"] .stat-figure')!
     const digits = figure.firstChild
     insertItem(d, { ...A, project: 'beta', kind: 'note', title: 'Unrelated' })
     await pollTick()

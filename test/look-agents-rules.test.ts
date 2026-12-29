@@ -16,18 +16,14 @@ describe('a heading that takes focus by a key draws no ring', () => {
   })
 })
 
-describe("a tile's chart and its axis share their left and right edges", () => {
-  // the axis sits in the tile's content box (its padding), the chart in its padding box: the chart takes the same insets
-  const pad = /padding:\s*\S+\s+(var\(--[\w-]+\))/.exec(rule(flat, '.stat'))![1]!
-  it('insets the chart by the tile padding the axis sits inside', () => {
-    expect(rule(flat, '.stat-chart')).toMatch(new RegExp(`right: ${pad.replace(/[()]/g, '\\$&')};`))
-    expect(rule(flat, '.stat-chart')).toMatch(new RegExp(`left: ${pad.replace(/[()]/g, '\\$&')};`))
-    expect(rule(flat, '.stat-chart')).not.toMatch(/width: 100%/)
-  })
-  it("gives the Sessions chart the axis' right half: its left edge is 12px past the middle, its right edge the padding", () => {
-    expect(rule(flat, '.stat[data-figure="sessions"] .stat-axis')).toMatch(/width: calc\(50% - 12px\);/)
-    const chart = rule(flat, '.stat[data-figure="sessions"] .stat-chart')
-    expect(chart).toMatch(/left: calc\(50% \+ 12px\);/)
-    expect(chart).not.toMatch(/right: 12px/)
+describe("a tile's chart ends past its axis", () => {
+  // The axis words sit inside the tile's side padding. The chart runs to the tile's own edge (the Sessions chart a
+  // little short of it), so the current hour's bar stands beside the word "now" and never on it.
+  it('keeps each chart outside the padding the axis sits in', () => {
+    const pad = Number(/padding:\s*\S+\s+var\(--sp-(\d+)px\)/.exec(rule(flat, '.stat'))![1])
+    expect(rule(flat, '.stat-chart')).toMatch(/right: 0;/)
+    const right = Number(/right: (\d+)px;/.exec(rule(flat, '.stat[data-figure="sessions"] .stat-chart'))![1])
+    expect(right).toBeGreaterThan(0)
+    expect(right).toBeLessThan(pad)
   })
 })

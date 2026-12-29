@@ -1060,7 +1060,7 @@ describe('home-today.json', () => {
     const steps = loadCase(file).steps as Array<{ do: string; selector?: string; name?: string; scope?: string }>
     const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
     expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
-      'press', 'blur', 'key', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
+      'press', 'key', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
       'hover', 'picture decline-hover', 'measure', 'press', 'count', 'hover', 'picture hover', 'measure', 'hover', 'picture send-hover', 'measure',
       'hover', 'picture rec-hover', 'measure', 'see', 'key', 'see', 'picture keys-shown', 'measure', 'key', 'count',
     ])
@@ -1075,16 +1075,16 @@ describe('home-today.json', () => {
     ])
   })
 
-  it('brings the board row forward by its line at 1440x900 and by T at 1000x700, with focus off the answered ask\'s card first', () => {
+  it('brings the board row forward by its line at 1440x900 and by T at 1000x700, pressed with focus still in the answered ask\'s card', () => {
     // the queue's list is drawn 0 high and hidden at 1000x700 (L12). The answered ask stays in front inside its footer line,
-    // whose role is button, so a key typed on its card goes to that button (nativeKeyOwner): focus goes to the body first
+    // which holds the open card and so is no button (W38): T typed with focus left on the card is the page's
     const all = loadCase(file).steps as Array<{ do: string; selector?: string; key?: string; name?: string; sizes?: string[] }>
     const at = all.findIndex((s) => s.do === 'picture' && s.name === 'answered')
-    expect(all.slice(at + 1, at + 4)).toEqual([
+    expect(all.slice(at + 1, at + 3)).toEqual([
       { do: 'press', selector: '#needsYouList .queue-list > .nrow.nrow-row .nrow-title', sizes: ['1440x900'] },
-      { do: 'blur', sizes: ['1000x700'] },
       { do: 'key', key: 't', sizes: ['1000x700'] },
     ])
+    expect(all.some((s) => s.do === 'blur')).toBe(false)
   })
 
   it('proves each disclosure is open before its picture and measure, and Details closed again before More', () => {
@@ -2063,16 +2063,18 @@ describe('look-home-ask.json', () => {
     expect(steps(BIG).filter((s) => s.do === 'see' && String(s.selector).endsWith(':focus'))).toHaveLength(9)
   })
 
-  it('lets focus leave the card before the T that follows a footer line, in both sizes', () => {
-    // the ask a footer line brings forward is drawn inside that line, whose role is button; a key typed on its title or its
-    // controls goes to that button (nativeKeyOwner), so T does nothing until focus is on the body
+  it('presses the T that follows a footer line with focus still on the card\'s title, no blur step before it, in both sizes', () => {
+    // the ask a footer line brings forward is drawn inside that line, which holds the open card and so is no button (W38):
+    // T typed on its title is the page's and brings the queue's first ask forward
     for (const size of [BIG, SMALL] as const) {
       const list = steps(size)
       const at = list.findLastIndex((s) => s.do === 'key' && s.key === 't')
       expect(list.slice(at - 1, at + 2), size).toEqual([
-        { do: 'blur' }, { do: 'key', key: 't' },
+        size === BIG ? { do: 'fit', sizes: [BIG] } : { do: 'measure', scope: '#needsYouList', checks: ['overlap', 'clip'] },
+        { do: 'key', key: 't' },
         { do: 'see', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{soil}"]' },
       ])
+      expect(list.some((s) => s.do === 'blur'), size).toBe(false)
     }
   })
 

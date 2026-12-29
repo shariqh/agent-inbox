@@ -53,9 +53,9 @@ describe('Needs-you deep-link selection ownership', () => {
     await settle()
     await pollTick()
     expect(row(stale)?.closest<HTMLDetailsElement>('.stale-fold')?.open).toBe(true)
-    // release 6 (L8): the stale fold is a footer line that comes forward
+    // release 6 (L8): the stale fold is a footer line that comes forward; holding the open card, it is no button (W38)
     expect(row(stale)!.closest('.queue-footer')).not.toBeNull()
-    expect(row(stale)!.getAttribute('role')).toBe('button')
+    expect(row(stale)!.hasAttribute('role')).toBe(false)
     expect(frontId()).toBe(stale)
     expect(row(stale)!.querySelector('.nrow-card .ask-pos')!.textContent).toBe('stale — decide later')
     expect(row(stale)?.classList.contains('selected')).toBe(true)

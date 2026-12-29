@@ -201,8 +201,8 @@ The top bar has three cells: the title group (the page's name, the project chip 
 is chosen, and the agent menu), the "Go to or do anything" button that opens the launcher (⌘K,
 Ctrl K or /), and the notices on the right. In another Mac's view, the title names that Mac's
 Inbox in place of the page's name. The bottom slot holds the strip on every page: "N working",
-one item for each working session and each quiet one that is asking you, "+N working" for those
-that do not fit, then "N quiet", sessions on an older build and any Mac that is offline. Its
+one item for each working session and each quiet one that is asking you, "+N working" for the
+working ones that do not fit, then "N quiet", sessions on an older build and any Mac that is offline. Its
 count and "+N working" open Agents; an item opens its session's page.
 
 Home is the cold-launch view and the one place for asks: the focused action queue

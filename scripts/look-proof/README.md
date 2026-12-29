@@ -290,9 +290,8 @@ pressed: there J, three times, brings soil forward (the board row is in front, t
 soil). The answered ask leaves the queue for the With the agent fold, which opens to hold it while it
 stays in front, so the case counts no soil line in the queue and sees the fold's summary, not the
 ask's line. It then brings the board row forward and opens its Details with the foot's own button, so
-each disclosure below is the board row's: at 1440x900 by pressing its line, at 1000x700 by T, after a
-`blur`, since the answered ask is drawn inside its footer line, whose role is button, so a key typed
-on its card goes to that button until focus leaves the card. Since release 6 the kitchen session's card is proved in `look-calm`: Home hides the lanes
+each disclosure below is the board row's: at 1440x900 by pressing its line, at 1000x700 by T. T is
+pressed with focus still on the answered ask's card, where the answer left it. Since release 6 the kitchen session's card is proved in `look-calm`: Home hides the lanes
 while an ask waits.
 
 The findings below hold in all three views.
@@ -326,7 +325,16 @@ edge after a count that stays `2 working`, does not move. The Home tab, the rail
 top bar are not held: Home has no tab strip of its own now, and the frame is held by the frame's cases.
 
 - **Contrast, clipping and holding still**: nothing, in every state, including the four the controls
-  step added (`decline-hover`, `send-hover`, `rec-hover`, `keys-shown`).
+  step added (`decline-hover`, `send-hover`, `rec-hover`, `keys-shown`), but Home's queue as the design draws it
+  (below), in `home` at 1440x900 in every view: three lines in each of those six combinations.
+
+Home's queue as designed, the lines `QUEUE_AS_DESIGNED` in the live test, found wherever Home with an ask is measured
+at 1440x900 (at 1000x700 the queue is its one compact line). The queue's figure: the count is 34 px on a 30 px line in
+a 30 px box, as `design/one-at-a-time/spec.md` 4.9 gives it ("figure box 30 px, 8 px up"; "34 px / 500 / -.035em /
+line 30"), so the count's glyph box, its font's ascent and descent, passes the figure's box by 5 px, though the box
+cuts nothing and the numerals are drawn inside it: `clip` on `h2#needsYouTitle.queue-figure` and on its
+`b.queue-count`. A queue line's title: one line ending in an ellipsis, as the design's queue row draws it, the whole
+title in the line's tooltip: `clip` on `span.nrow-title`.
 
 Gone with the depth step: the sidebar's tab strip at 1000x700 (a tab's count, 3.54 to 1 dark and
 4.41 to 1 light, and a tab's name in the dark theme, 4.25 to 1), now that the sidebar stands on the
@@ -356,7 +364,7 @@ fence and tomatoes asks, which moved up by 3.9 px when the soil ask opened and s
 the three polls, in every combination, now that the board row's `Plan` glyph keeps a line height of
 1 and no longer makes the row taller while it shows.
 
-Lines in `TODAY`: 0.
+Lines in `TODAY`: 18.
 
 ### look-home-ask
 
@@ -379,9 +387,8 @@ for) leaves the panel open on the same choice, the panel is measured alone and E
 focus on its button; Priority is hidden at 1180 px and below, so none of this runs at 1000x700.
 
 The footer's With the agent line opens, the answered ask's line is pressed and the ask comes forward
-with no write; the footer is measured for overlap and clipping over the card. Last, focus leaves the
-card (`blur`: the ask a footer line brings forward is drawn inside that line, whose role is button, so
-a key typed on its card goes to that button), T returns to soil, M opens More as a menu over the card
+with no write; the footer is measured for overlap and clipping over the card. Last, T returns to soil,
+pressed with focus still on the card's title, where the footer line put it; M opens More as a menu over the card
 and measures `#needsYouList` for clipping (the picture `more` shows where it rises), and, at 1440x900
 only, the queue's own list is scrolled with the wheel, the pointer is left on it and the box of one
 line held still through a seeded poll and two more. The list is drawn 0 high and hidden at 1000x700
@@ -391,7 +398,10 @@ The pinned numbers: 20 queue lines; `fit` five times at 1440x900 and four at 100
 times; presses four at 1440x900 and two at 1000x700; `:focus` sees nine at 1440x900 and six at
 1000x700.
 
-Lines in `TODAY`: 0.
+At 1440x900, in every view, the three states measured over the queue (`queue`, `fold`, `more`) find Home's queue as
+designed (see home-today): three lines each, nine in each of those six combinations.
+
+Lines in `TODAY`: 54.
 
 ### look-plans
 
@@ -676,7 +686,8 @@ Reopen. The guest is given garden only, so cellar never reaches its page: this s
 no archived project by name, and that a guest's archived rows carry no Reopen is the page's own
 tests' (`test/dom/launcher.test.ts`).
 
-- **Contrast, clipping and colours**: nothing, in every state.
+- **Contrast, clipping and colours**: nothing, in every state, but the guest's `home` at 1440x900, Home with
+  garden's asks waiting, which finds Home's queue as designed (see home-today): three lines in each theme.
 
 Gone with release 2's frame: in `archived` at 1440x900, light theme, the queue tools' filter buttons
 (3.21 to 1, a kept dim, disabled control), now that the archived projects are measured alone at
@@ -708,7 +719,7 @@ Gone with the controls step: at 1440x900, the reply box of the ask in front (in 
 guest's `home`), whose card is open by itself at that size: the field is 44 px now and the app counts
 its border when it sizes it.
 
-Lines in `TODAY`: 0.
+Lines in `TODAY`: 6.
 
 ### look-calm
 

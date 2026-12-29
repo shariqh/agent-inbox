@@ -1469,7 +1469,11 @@ body.ask-front #needsYou { padding-top: calc(var(--sp-6) + var(--sp-1)); padding
 body.ask-front.home-one-line #needsYou { padding-top: var(--sp-18px); padding-bottom: var(--sp-5); }
 #needsYouList { --home-side: max(0px, (100% - var(--ask-w) - var(--home-gap) - var(--queue-w)) / 2); position: relative; }
 body.ask-front #needsYouList { height: var(--home-ask-h); }
-body.ask-front.home-one-line #needsYouList { height: auto; min-height: calc(var(--home-ask-h) + var(--q-compact-h) + var(--q-foot-h)); }
+body.ask-front.home-one-line #needsYouList { gap: 0; height: auto; min-height: calc(var(--home-ask-h) + var(--q-compact-h) + var(--q-foot-h)); }
+/* L3, Home never scrolls: body holds the window's height with its bottom padding (the strip and --body-end, which
+   fit in the strip and --undo-room homeAskRoom keeps), so the shell's own 100vh floor and main's page end go */
+body.ask-front :is(.app-shell, .workspace-shell) { min-height: 0; }
+body.ask-front main { padding-bottom: 0; }
 body.home-waits #dashboard { display: none; }
 #askMeasure { position: absolute; top: 0; left: 0; width: min(var(--ask-w), 100% - var(--home-gap) - var(--queue-w)); visibility: hidden; pointer-events: none; }
 body.home-one-line #askMeasure { width: min(760px, 100%); }
@@ -1579,6 +1583,8 @@ body.home-one-line .queue > .mac-gone { padding: 0 var(--sp-1); }
 body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) { margin-top: var(--home-ask-h); }
 body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) + .queue-footer { margin-top: var(--sp-2); }
 body.home-one-line .queue-footer > details[open] { flex-basis: 100%; }
+/* the footer row is as tall as its lines (L2): with an ask in front, a fold keeps no margin of its own here; calm Home keeps it */
+body.ask-front.home-one-line .queue-footer > details { margin-top: 0; }
 body.home-one-line .ask-title { margin-top: var(--sp-2); font-size: var(--fs-field); }
 body.home-one-line .ask-title.long { font-size: var(--fs-unit); }
 .tab-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--app-border); }
@@ -2174,7 +2180,7 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl-legend [data-key="quiet"]::before { background-color: var(--app-surface); background-image: var(--app-hatch); box-shadow: inset 0 0 0 1px var(--app-edge); }
 .tl-legend [data-key="waits"]::before { height: 2px; background: var(--app-accent-mark); }
 /* C106 item 3: --tl-room is the room past the now line, in the card's padding, where a mark on now draws its right half */
-.tl { --tl-name-w: 172px; --tl-room: var(--sp-2); position: relative; display: grid; margin-top: var(--sp-2); margin-right: calc(-1 * var(--tl-room)); }
+.tl { --tl-name-w: 172px; --tl-room: var(--sp-2); position: relative; isolation: isolate; display: grid; margin-top: var(--sp-2); margin-right: calc(-1 * var(--tl-room)); }
 .tl[data-all="true"] { --tl-name-w: 212px; }
 .tl[data-view="session"] { --tl-name-w: 0px; }
 .tl-grid { position: absolute; top: 0; right: var(--tl-room); bottom: 16px; left: var(--tl-name-w); pointer-events: none; }
@@ -2187,6 +2193,8 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl-track { position: relative; grid-column: 2; height: 34px; }
 .tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track { height: 40px; }
 .tl-pill { position: absolute; top: 5px; display: flex; align-items: center; height: 24px; padding: 0 var(--sp-2) 0 var(--sp-3); overflow: hidden; border-radius: var(--radius-lane); background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 4px 0 0 var(--slot, var(--app-p-stone)), inset 0 0 0 1.5px var(--slot, var(--app-p-stone)); color: var(--app-text); font-size: var(--fs-meta); white-space: nowrap; }
+.tl-pill[data-narrow] { padding: 0; }
+.tl-pill[data-narrow] > .tl-helpers { display: none; }
 .tl-pill[data-hover="true"] { outline: 1.5px solid var(--app-text); outline-offset: 0; }
 .tl-label { position: relative; overflow: hidden; font-weight: 500; }
 .tl-helpers { position: relative; margin-left: auto; padding-left: var(--sp-6px); border-left: 1px solid var(--app-edge); font-size: var(--fs-count); font-weight: 600; }
@@ -2194,8 +2202,8 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl-rail { position: absolute; top: 31px; height: 2px; border-radius: var(--radius-pill); background: var(--app-accent-mark); }
 .tl-rail::before { position: absolute; top: 50%; left: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--app-accent-mark); box-shadow: 0 0 0 2px var(--app-surface); content: ""; transform: translate(-50%, -50%); }
 /* a mark sits in its row's plot column (the track's column), not in the track; an absolute box's auto end line is
-   the row's edge, so both ends are named */
-.tl-mark { position: absolute; grid-column: 2 / 3; grid-row: 1 / 2; top: 9.5px; width: 15px; height: 15px; transform: translateX(-50%); }
+   the row's edge, so both ends are named. It is drawn over the now line, which comes later in the picture */
+.tl-mark { position: absolute; z-index: 1; grid-column: 2 / 3; grid-row: 1 / 2; top: 9.5px; width: 15px; height: 15px; transform: translateX(-50%); }
 .tl-mark svg { width: 15px; height: 15px; fill: none; stroke: currentColor; }
 .tl-mark[data-mark="done"] { border-radius: 50%; background: var(--app-surface); box-shadow: inset 0 0 0 1.5px var(--app-success), 0 0 0 2px var(--app-surface); color: var(--app-success); }
 .tl-mark[data-mark="done"] svg { stroke-width: 1.5px; }
@@ -2209,8 +2217,15 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 /* an answer's words follow its line in the row: 13 px above the line's 17 px, from its start */
 .tl-mark-words { position: absolute; grid-column: 2 / 3; grid-row: 1 / 2; top: 4px; margin-left: var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-count); line-height: 13px; white-space: nowrap; }
 .tl-mark:hover + .tl-mark-words, .tl-mark-words:hover { color: var(--app-muted); }
-.tl-live, .tl-wait { grid-column: 2; height: 16px; margin-top: var(--sp-1); overflow: hidden; color: var(--app-muted); font-size: var(--fs-meta); line-height: 16px; white-space: nowrap; }
+.tl-live, .tl-wait { position: relative; grid-column: 2; justify-self: start; max-width: 100%; height: 16px; margin-top: calc(-1 * var(--sp-1)); margin-bottom: var(--sp-6px); overflow: hidden; color: var(--app-muted); font-size: var(--fs-meta); line-height: 16px; white-space: nowrap; }
+/* a caption sits with its own lane: up to 4 px under its bar or pink line, 11 px over the next lane's bar (6 px over
+   the axis); under an answer drawn under the bar it starts at the answer's dots */
+.tl-row:has(> .tl-mark[data-place="under"]) > :is(.tl-live, .tl-wait) { margin-top: -1px; }
+.tl[data-view="session"] .tl-row:not(:has(> .tl-mark[data-place="under"])) > .tl-wait { margin-top: -1px; }
 .tl-live-words, .tl-wait-since { color: var(--app-text-soft); }
+/* the words drawn in the plot stand on the card's surface, 4 px wider than the letters, above grid lines, hatching and
+   marks; the picture is its own stack, so they stay under the sticky header and the hover card */
+.tl-live, .tl-wait, .tl-mark-words { z-index: 2; background: var(--app-surface); box-shadow: -4px 0 0 var(--app-surface), 4px 0 0 var(--app-surface); }
 .tl-axis { display: grid; grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room); align-items: center; min-height: 16px; }
 .tl-quiet { overflow: hidden; color: var(--app-text-soft); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
 .tl-ticks { position: relative; grid-column: 2; height: 16px; color: var(--app-text-soft); font-size: var(--fs-count); }
@@ -2255,7 +2270,7 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 /* the three tiles (spec 4.4, 4.6): figures in dots, charts behind the text */
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 var(--sp-14px); overflow: hidden; border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .stats[data-tiles="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.stats[hidden], .usage-panel[hidden], .stat-chart[hidden], .ap-empty[hidden] { display: none; }
+.stats[hidden], .usage-panel[hidden], .stat-chart[hidden], .stat-axis[hidden], .ap-empty[hidden] { display: none; }
 .stat { position: relative; min-height: 134px; padding: var(--sp-18px) var(--sp-22px); }
 .stat + .stat { border-left: 1px solid var(--app-border); }
 .stat-label { position: relative; color: var(--app-muted); font-size: var(--fs-meta); }
@@ -2401,7 +2416,7 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .sp-children { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); }
 .sp-children span { color: var(--app-muted); }
 .sp-child-state { margin-left: var(--sp-1); padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-text-soft); font-size: var(--fs-meta); }
-.sp-main > .dash-focus-message, .sp-resume { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-4) var(--sp-3); border-top: 1px solid var(--app-border); background: var(--app-inset); }
+.sp-main > .dash-focus-message, .sp-resume { display: grid; gap: var(--sp-1); padding: var(--sp-2) 0 var(--sp-3); border-top: 1px solid var(--app-border); }
 .sp-resume h3 { margin: 0; color: var(--app-muted); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .sp-resume-input { width: 100%; min-height: 52px; box-sizing: border-box; resize: vertical; padding: var(--sp-2) var(--sp-2); border: 1px solid var(--app-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-meta); }
 .sp-resume-actions { display: flex; justify-content: flex-end; }
@@ -2410,7 +2425,7 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .sp-resume-budget-note { flex-basis: 100%; margin: 0; color: var(--app-muted); font-size: var(--fs-meta); }
 .sp-resume-budget-field { display: grid; gap: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
 .sp-resume-budget-field input { width: 96px; min-height: 40px; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-meta); }
-#dashFocusTitle:focus { outline: none; } /* a landing heading, not a control */
+#dashFocusTitle:focus, #agentsTitle:focus { outline: none; } /* landing headings, not controls */
 .dash-focus-close { display: inline-flex; flex: none; height: 32px; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); background: var(--app-quiet); color: var(--app-muted); font: inherit; font-size: var(--fs-body); font-weight: 500; cursor: pointer; }
 .dash-focus p { margin: 0; }
 .dash-focus-meta, .dash-focus-none, .dash-focus-gone, .dash-focus-sub { color: var(--app-muted); font-size: var(--fs-meta); }

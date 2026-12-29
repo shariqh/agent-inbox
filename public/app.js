@@ -850,6 +850,7 @@ function bringAskToFront({ steady = false, place = null, frontHadFocus = false }
   setOpenRow(id, { resume: false })
   first.dataset.open = '1'
   first.appendChild(readingListClock(() => rowCardBodyEl(build.entry, build.m, build.nowMs, { place: build.place, fold: build.fold })))
+  syncLineRole(first)
   markSelectedRow(id)
   if (frontHadFocus) document.getElementById('askTitle')?.focus({ preventScroll: true })
   syncAskFront()
@@ -4566,7 +4567,8 @@ function paintFocusComposer(aside, session) {
   const part = aside.querySelector('.dash-focus-message')
   const slot = part?.querySelector('.dash-focus-composer')
   if (!slot) return
-  const listed = Boolean(session && activityRow(session))
+  // a guest's composer is styled away (guest-view.js), so its part is hidden: an empty one draws a band
+  const listed = Boolean(session && activityRow(session)) && !guestHub()
   setHidden(part, !listed)
   if (!listed) return
   const el = composerEl('focus', session)
@@ -8805,7 +8807,8 @@ function paintStripItem(el, item) {
   const doing = el.querySelector('.ag-doing')
   // T4: cut once per task, so an unchanged frame measures and writes nothing
   if (doing.getAttribute('title') !== item.doing) {
-    setText(doing, fitLabel(item.doing, 220, stripMeasure))
+    // a cut never ends on a separator: "Task not reported ·…" reads as unfinished
+    setText(doing, fitLabel(item.doing, 220, stripMeasure).replace(/[\s·,:–-]+…$/, '…'))
     setAttr(doing, 'title', item.doing)
   }
   setText(el.querySelector('.ag-meta'), [item.project, mac, age].filter(Boolean).join(' · '))
@@ -8885,7 +8888,7 @@ function renderAgentStrip() {
 }
 
 // T6: items that do not fit give way, those without an ask last first, then the asking ones, last first,
-// counted by "+N working". Run on an item change, a change in the room the rest of the slot takes, the
+// the working ones counted by "+N working". Run on an item change, a change in the room the rest of the slot takes, the
 // slot's ResizeObserver and the web font's load, never from a timer.
 function fitStrip() {
   const slot = document.getElementById('agentSlot')
@@ -8902,12 +8905,15 @@ function fitStrip() {
     return shown.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0) + gap * Math.max(0, shown.length - 1)
   }
   let hidden = 0
+  let working = 0
   while (hidden < order.length && used() > list.getBoundingClientRect().width) {
     setHidden(order[hidden], true)
     hidden += 1
+    // only a working session is a "working" the line can name; a quiet one that asks is not one
+    if (order[hidden - 1].dataset.working === 'true') working += 1
     // "+N working" takes room from the list, so the next pass measures the list again
-    setText(more, `+${hidden} working`)
-    setHidden(more, false)
+    setText(more, `+${working} working`)
+    setHidden(more, working === 0)
   }
 }
 
@@ -9372,7 +9378,9 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const scrollOwnerId = openRowId
   const openQueueRow = openRowId ? needsYouRowEl(openRowId) : null
   const openCard = openQueueRow?.querySelector('.nrow-card') ?? null
-  const openRowViewportTop = openQueueRow ? openQueueRow.getBoundingClientRect().top : null
+  // Release 6: the card is placed in row 1 wherever its line is (an answer moves the line to With the agent), so the
+  // open ask keeps its place by its card, and by its line only when it has none
+  const openRowViewportTop = openQueueRow ? (openCard ?? openQueueRow).getBoundingClientRect().top : null
   const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
   // A hidden panel gives its card no layout: it reads 0 and ignores writes, and when Home shows
   // again the card still reads 0. Keep the saved offsets and restore them on the first visible paint.
@@ -9487,8 +9495,9 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
       if (compose) compose.scrollTop = openRowComposeScrollTop
       restoredCard.scrollTop = openRowCardScrollTop
     }
-    if (restoredRow && openRowViewportTop !== null) {
-      const viewportDelta = restoredRow.getBoundingClientRect().top - openRowViewportTop
+    const anchor = openCard ? restoredCard : restoredRow
+    if (anchor && openRowViewportTop !== null) {
+      const viewportDelta = anchor.getBoundingClientRect().top - openRowViewportTop
       if (Number.isFinite(viewportDelta) && Math.abs(viewportDelta) > 0.5) {
         window.scrollBy(0, viewportDelta)
       }
@@ -9716,6 +9725,7 @@ function closeCardIn(fold) {
   if (!row || !fold.contains(row)) return
   row.removeAttribute('data-open')
   row.querySelector('.nrow-card')?.remove()
+  syncLineRole(row)
   const first = queueLineEls()[0] ?? null
   const build = first ? rowBuilds.get(first) : null
   if (!build) {
@@ -9727,6 +9737,7 @@ function closeCardIn(fold) {
   setOpenRow(id, { resume: false })
   first.dataset.open = '1'
   first.appendChild(readingListClock(() => rowCardBodyEl(build.entry, build.m, build.nowMs, { place: build.place, fold: build.fold })))
+  syncLineRole(first)
   markSelectedRow(id)
 }
 
@@ -9831,8 +9842,6 @@ function needsRowEl(m, entry, nowMs, { place = null, fold = null } = {}) {
   el.dataset.cardId = m.id
   rowBuilds.set(el, { m, entry, nowMs, place, fold })
   setHintOwner(el, entry.kind === 'row' ? entry.row : entry.item, entry.kind === 'row' ? entry.board : null)
-  // W38: a fold's line is a button (a <details> takes no list role); the queue's lines are its list
-  el.setAttribute('role', fold === null ? 'listitem' : 'button')
   const front = m.id === (selectedId ?? openRowId)
   el.setAttribute('aria-current', String(front))
   el.tabIndex = fold === null && front ? 0 : -1
@@ -9877,8 +9886,19 @@ function needsRowEl(m, entry, nowMs, { place = null, fold = null } = {}) {
     el.dataset.open = '1'
     el.appendChild(rowCardBodyEl(entry, m, nowMs, { place, fold }))
   }
+  syncLineRole(el)
   if (m.stale) greyControls(el, m.stale.reason)
   return el
+}
+
+// W38: a fold's closed line is a button (a <details> takes no list role); the queue's lines are its list. A fold's
+// open line holds the ask's card, a whole set of controls, so it is no button then and takes no role: a key on the
+// card is the page's, not the line's (nativeKeyOwner). Called wherever a card goes into a line or comes out of it.
+function syncLineRole(el) {
+  const fold = rowBuilds.get(el)?.fold ?? null
+  if (fold === null) el.setAttribute('role', 'listitem')
+  else if (el.dataset.open === '1') el.removeAttribute('role')
+  else el.setAttribute('role', 'button')
 }
 
 // The way back for a set-aside ask (#247): the Later section calls both "Back to inbox"; the separate snoozed fold

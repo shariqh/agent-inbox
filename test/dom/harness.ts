@@ -32,6 +32,7 @@ import { openDb, upsertActivity } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import type { ViewerOpts } from '../../src/viewer.js'
 import { scratchDir } from '../scratch.js'
+import { HOLD_MS } from '../../public/star.js'
 
 // NOT `new URL('../../public/x', import.meta.url)`. The rest of test/ uses that form
 // happily, but those files run in the NODE environment (ssr transform mode). A jsdom
@@ -391,6 +392,16 @@ export async function settle(): Promise<void> {
  */
 export async function pollTick(): Promise<void> {
   await vi.advanceTimersByTimeAsync(3000)
+}
+
+/**
+ * Let every hold started so far send (release 6, U2): the clock moves exactly HOLD_MS, then the
+ * page settles. A test that presses a way of handling an ask and then reads its write calls this
+ * between the two.
+ */
+export async function holdPast(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(HOLD_MS)
+  await settle()
 }
 
 /**

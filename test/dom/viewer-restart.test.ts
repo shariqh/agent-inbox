@@ -288,6 +288,51 @@ describe('viewer restart with human-owned work', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('does not send a held Resolve when the viewer restarts, and Undo still takes it', async () => {
+    db = freshDb()
+    const id = insertItem(db, { ...AGENT, kind: 'question', title: 'Held work', options: [{ label: 'Ship now', recommended: true }, { label: 'Hold' }] })
+    const { bridge, restart } = await bootWithRestart(db)
+    await showInbox()
+    const card = document.querySelector<HTMLElement>('#needsYouList .queue-list > .nrow[data-open="1"] .nrow-card')!
+    click(card.querySelector('.ask-more > summary'))
+    click(buttonLabelled('Resolve', card))
+    restart()
+    await pollTick()
+    expect(reload).not.toHaveBeenCalled()
+    expect(bridge.posts).toHaveLength(0)
+    click(document.querySelector('#undoLine .undo-line-btn'))
+    await settle()
+    await pollTick()
+    expect(bridge.posts).toHaveLength(0)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(id).toBeTruthy()
+  })
+
+  it('waits for a held Resolve to send and answer before the coherent reload', async () => {
+    db = freshDb()
+    const id = insertItem(db, { ...AGENT, kind: 'question', title: 'Held completion', options: [{ label: 'Ship now', recommended: true }, { label: 'Hold' }] })
+    const { bridge, restart } = await bootWithRestart(db)
+    await showInbox()
+    const release = holdPost(`/items/${id}/resolve`)
+    const card = document.querySelector<HTMLElement>('#needsYouList .queue-list > .nrow[data-open="1"] .nrow-card')!
+    click(card.querySelector('.ask-more > summary'))
+    click(buttonLabelled('Resolve', card))
+    restart()
+    try {
+      await vi.advanceTimersByTimeAsync(6_200)
+      expect(reload).not.toHaveBeenCalled()
+      // the hold fired at 5 s, but holdPost's gate keeps the POST from the bridge, which records it only once the gate opens
+      expect(bridge.posts).toHaveLength(0)
+    } finally {
+      release()
+      await settle()
+    }
+    expect(bridge.posts).toHaveLength(1)
+    expect(getItem(db, id)?.status).toBe('resolved')
+    await pollTick()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
   it('protects an in-flight row option through failure recovery without a typed editor draft', async () => {
     db = freshDb()
     upsertBoard(db, {

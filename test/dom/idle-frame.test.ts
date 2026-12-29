@@ -13,8 +13,8 @@ import {
 } from '../../src/store.js'
 import { STALE_MS } from '../../public/attention.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, pollTick,
-  repaint, row, rowTitles, sendButton, setSystemDark, settle, showAgents, showInbox, T0, type, useDomTest,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, holdPast, pollTick,
+  queueLines, repaint, row, rowTitles, sendButton, setSystemDark, settle, showAgents, showInbox, T0, type, useDomTest,
 } from './harness.js'
 import type { BootOptions } from './harness.js'
 
@@ -233,6 +233,25 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     await pollTick()
     expect(sig(), 'the theme change never reached the idle page').not.toBe(before)
     expect(dot(), 'a theme switch never moves a project to another slot').toBe(light)
+  })
+
+  it('brings a held Dismiss whose send failed back to the queue, with today\'s words', async () => {
+    const d = open()
+    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'Noise' })
+    const bridge = await bootApp(d)
+    await showInbox()
+    await pollTick()
+    const card = document.querySelector<HTMLElement>('#needsYouList .queue-list > .nrow[data-open="1"] .nrow-card')!
+    click(card.querySelector('.ask-more > summary'))
+    click(buttonLabelled('Dismiss', card))
+    await settle()
+    expect(queueLines()).toEqual([])
+    bridge.failPostsWith(500)
+    expectConsoleError(/dismiss failed: HTTP 500|POST \/api\/items\/[^ ]+\/dismiss failed: HTTP 500/)
+    await holdPast()
+    expect(document.getElementById('status')?.textContent).toBe('write failed (500)')
+    expect(queueLines().map((line) => line.dataset.cardId)).toEqual([id])
+    expect(document.getElementById('undoLine')!.hidden).toBe(true)
   })
 
   it('shows build advice /api/version gives after the first frame', async () => {

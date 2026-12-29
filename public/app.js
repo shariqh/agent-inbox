@@ -12,7 +12,7 @@ import {
 import { installRailTip } from '/rail-tip.js'
 import {
   attentionCount, attentionEntries, awaitingAgentRows, classifyLiveness, countsByProject,
-  countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
+  countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, isWaitingAsk, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
 } from '/attention.js'
 import { DEFAULT_TAB, TAB_IDS, tabCounts } from '/tabs.js'
 import { knownProjectColor, projectColor } from '/colors.js'
@@ -117,6 +117,7 @@ import { installAllView } from '/all-view.js'
 import { closedKey, isClosedFor, isThis, macChips, macClock, macOf, shortId, unprefixed } from '/mac.js'
 import { stallLimited } from '/stall.js'
 import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
+import { HOLD_MS, createHolds, holdWords, markOnHold } from '/star.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
 import { DRAFTS_KEY, draftEntry, draftExpired, draftKey, mergeDrafts, readDrafts } from '/drafts.js'
 
@@ -451,7 +452,7 @@ function composerInUse() {
 
 function shouldDeferBootReload() {
   const now = Date.now()
-  return hasUnsentResponses() || pendingWrites > 0
+  return hasUnsentResponses() || pendingWrites > 0 || askHolds.size() > 0
     || launchUi?.held() === true
     || pressHeld(pressedAt, now) || scrollActive(lastInteractionScrollAt, now)
 }
@@ -1504,6 +1505,7 @@ async function load() {
       ],
     }
     applyProjectMutationIntents()
+    applyHeldAsks({ afterLoad: true })
     // a restored ask is newer than any deep-link hash the window still carries
     if (placeReloadView()) bootFocusDone = true
     // #279: drafts restored at boot learn where they belong from the first data.
@@ -1615,6 +1617,10 @@ async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {
     onOutcome?.('refused')
     return null
   }
+  // U5: any write for an ask sends that ask's held write first: its fetch starts before this one's
+  // (order over separate connections is best effort, Ruling H5)
+  const heldFirst = heldIdOfWrite(url)
+  if (heldFirst !== null) askHolds.flushId(heldFirst)
   pendingWrites += 1
   const limit = forPress === null ? null : new AbortController()
   const timer = limit ? setTimeout(() => limit.abort(), PRESS_LIMIT_MS) : null
@@ -5410,7 +5416,7 @@ function frameInputs() {
 // from besides the sessions it names and the clock (#747).
 function listInputs() {
   return [
-    ...lastData.reads, JSON.stringify(lastData.closed), navigationKey(), openRowId,
+    ...lastData.reads, JSON.stringify(lastData.closed), askHolds.ids().join(' '), navigationKey(), openRowId,
     focusSession, outsideChanges, liveVersion, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(),
     triageHeld,
     // a theme switch repaints the page: the sidebar's signature holds the theme too
@@ -9472,9 +9478,180 @@ function initSessionsIndicator() {
 
 // a staged send must never be lost to a closing tab
 function initStagedFlush() {
-  const flushStaged = () => {} // pull request 4 flushes askHolds here
+  const flushStaged = () => askHolds.flush() // U7: hidden or closing sends every held write now
   window.addEventListener('beforeunload', flushStaged)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushStaged() })
+}
+
+// ── release 6: the hold under the Undo line (U1 to U7) ──────────────────────
+// Every way of handling an ask waits HOLD_MS here before its write is sent; Undo, Z or ⌘Z cancels
+// it with no request. While held, the ask is marked onHold in lastData after every load, so every
+// list, count and rail leaves it out (attention.js); its draft stays where it was.
+const askHolds = createHolds({
+  delayMs: HOLD_MS,
+  onChange: () => {
+    applyHeldAsks()
+    paintUndoLine()
+    forceRender()
+  },
+})
+
+// U1: marks the held records. After a load it also sends, at once, a hold whose ask no longer waits
+// (answered or handled from elsewhere), so the server's own rules decide; an ask the load does not
+// hold at all (its Mac greyed, a closed project) keeps its hold to its 5 s.
+function applyHeldAsks({ afterLoad = false } = {}) {
+  if (!lastData) return
+  if (afterLoad) {
+    // C71 item 1: forget what rowHold saw on a row that left, or whose plan moved it to a new action
+    for (const [id, seen] of rowHoldSeen) {
+      const now = currentRow(id)
+      if (!now || (now.row.action_version ?? null) !== seen.actionVersion) rowHoldSeen.delete(id)
+    }
+    const stopped = askHolds.ids().filter((id) => {
+      const found = heldRecord(id)
+      return found !== null && !isWaitingAsk(found.entity, found.kind)
+    })
+    if (stopped.length > 0) setTimeout(() => { for (const id of stopped) askHolds.flushId(id) }, 0)
+  }
+  const ids = new Set(askHolds.ids())
+  thawHeld(ids)
+  markOnHold({ g: lastData.g, boards: lastData.boards }, ids)
+}
+
+// The reads are frozen snapshots (snapshots.js), so a held record is marked on its own copy: the
+// lists that hold it are copied around it, and every other record keeps its frozen object. The
+// next load reads the snapshots again, so a copy lasts only until then.
+function thawHeld(ids) {
+  const thawed = (r) => r && ids.has(r.id) && !Object.isExtensible(r)
+  const list = (records) => (Array.isArray(records) && records.some(thawed) ? records.map((r) => (thawed(r) ? { ...r } : r)) : records)
+  const groups = (gs) => {
+    if (!Array.isArray(gs)) return gs
+    const next = gs.map((group) => {
+      const items = list(group?.items)
+      return items === group?.items ? group : { ...group, items }
+    })
+    return next.some((group, i) => group !== gs[i]) ? next : gs
+  }
+  const g = lastData.g
+  if (g) {
+    const needsYou = groups(g.needsYou)
+    const notes = groups(g.notes)
+    const done = list(g.done)
+    if (needsYou !== g.needsYou || notes !== g.notes || done !== g.done) lastData.g = { ...g, needsYou, notes, done }
+  }
+  if (Array.isArray(lastData.boards)) {
+    const boards = lastData.boards.map((b) => {
+      const rows = list(b?.rows)
+      return rows === b?.rows ? b : { ...b, rows }
+    })
+    if (boards.some((b, i) => b !== lastData.boards[i])) lastData.boards = boards
+  }
+}
+
+function heldRecord(id) {
+  const item = allItems(lastData.g).find((it) => it.id === id)
+  if (item) return { entity: item, kind: 'item' }
+  for (const b of lastData.boards ?? []) {
+    const r = (b.rows ?? []).find((row) => row.id === id)
+    if (r) return { entity: r, kind: 'row' }
+  }
+  return null
+}
+
+// U5: the ask a write is for, when that ask has a hold not yet let go
+function heldIdOfWrite(url) {
+  const m = /^\/api\/(?:items\/([^/]+)|boards\/[^/]+\/rows\/([^/]+))\//.exec(String(url))
+  const id = m ? (m[1] ?? m[2]) : null
+  return id !== null && askHolds.ids().includes(id) ? id : null
+}
+
+// U3 and Ruling H1: whether this way of handling `entity` waits under the Undo line. A greyed Mac's
+// ask is refused before this (macGrey), and a write a guest may not make is never held.
+function holdable(entity, kind, url, macRecord = entity) {
+  if (!entity || !isWaitingAsk(entity, kind)) return false
+  if (macGrey(macRecord)) return false
+  return !guestHub() || guestWriteAllowed(url)
+}
+
+// U2, U5: starts the hold. `run` is today's write, run at 5 s (or at a flush) with no press: the
+// press ended when the hold started, and a flush may run inside another press.
+function holdAsk(id, how, { label = '', text = '', title = '' }, run) {
+  askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => unpressed(run) })
+}
+
+function unpressed(run) {
+  const outer = pressing
+  pressing = null
+  try {
+    return run()
+  } finally {
+    pressing = outer
+  }
+}
+
+// UA-1: held row writes on one plan are sent one after another, each with its row's and plan's
+// revisions as the page knows them when it is sent. Every row write moves its plan's revision, so
+// pins read at the press go stale under the hold (two steps of one plan held together, a flush, an
+// agent's update meanwhile). The fresh pins are used only while the row still asks what the person
+// handled (same action_version and the same ask, rowAskSignature) and still holds the response
+// (rowResponseSignature: annotation, annotation_kind, handled_at) this page's own last write left on
+// it after the press, or, when it has written none since, the one at the press: a held row has no
+// response then (H1). Otherwise (C71 item 1: an answer given elsewhere) the press's pins stay and
+// the server refuses the write, as before the hold: an answer, a pin, a handled mark or a snooze
+// says so beside the step, and the step comes back with what changed.
+// A write that waits here behind an earlier one is dropped, never sent, when its own hold ends
+// first (U2: PRESS_LIMIT_MS after firing); its step is then waiting again (C71 item 2).
+const rowHoldChains = new Map() // plan id → the last held row write started for it, settled either way
+// C71 item 1: row id → { actionVersion, revision, response } as currentRow showed it after this
+// page's own last held write on that row landed; applyHeldAsks forgets it when the row leaves or
+// its action_version moves
+const rowHoldSeen = new Map()
+function rowHold(b, r, send) {
+  const before = rowHoldChains.get(b.id) ?? null
+  // C71 item 2: the hold that fired this write is let go PRESS_LIMIT_MS after firing (createHolds);
+  // this timer starts in the same turn, so it ends at the same tick
+  let ended = false
+  const end = before ? setTimeout(() => { ended = true }, PRESS_LIMIT_MS) : null
+  const sent = (async () => {
+    if (before) await before
+    clearTimeout(end)
+    if (ended) return false
+    const now = currentRow(r.id)
+    const seen = rowHoldSeen.get(r.id)
+    const left = seen && seen.revision > r.revision ? seen.response : rowResponseSignature(r)
+    const same = now !== null && (now.row.action_version ?? null) === (r.action_version ?? null)
+      && rowAskSignature(now.row) === rowAskSignature(r)
+      && rowResponseSignature(now.row) === left
+    const landed = await unpressed(() => send(same ? now : { board: b, row: r }))
+    const after = landed === true ? currentRow(r.id) : null
+    if (after) {
+      rowHoldSeen.set(r.id, { actionVersion: after.row.action_version ?? null, revision: after.row.revision, response: rowResponseSignature(after.row) })
+    }
+    return landed
+  })()
+  const settled = sent.then(() => {}, () => {})
+  rowHoldChains.set(b.id, settled)
+  settled.then(() => { if (rowHoldChains.get(b.id) === settled) rowHoldChains.delete(b.id) })
+  return sent
+}
+
+function paintUndoLine() {
+  const line = document.getElementById('undoLine')
+  if (!line) return
+  const last = askHolds.newest()
+  const words = line.querySelector('.undo-words')
+  if (words) words.textContent = last?.words ?? ''
+  line.hidden = !last
+}
+
+// U6: cancels the newest hold; true when one was cancelled (the button and K9's Z and ⌘Z)
+function undoHold() {
+  const last = askHolds.newest()
+  return last !== null && askHolds.undo(last.id)
+}
+
+function initUndoLine() {
+  document.querySelector('#undoLine .undo-line-btn')?.addEventListener('click', () => { undoHold() })
 }
 
 // Release 6 (L11, L12): Home's queue head, the figure ("8 waiting on you") and one Priority menu holding the
@@ -14782,9 +14959,20 @@ function moreButton(section, remaining) {
 // render() is what reconciles that (reconcileOpenRow), and the render never ran —
 // so the poll stayed suspended, the row stayed on screen and the badge kept
 // counting a resolved item. A badge that outlives its subject is a badge nobody
-// trusts (tenet 2). Also reached by the 5s staged dismiss.
-async function act(id, action) {
-  const forPress = pressing // the press this write is made for; none for the staged dismiss (#669, review P3)
+// trusts (tenet 2). A held one runs actNow at its 5 s (U3).
+// U3: E, X, Resolve, Dismiss and "I've done my part" on a hand-off wait under the Undo line
+const ACT_HOLDS = { resolve: 'resolved', dismiss: 'dismissed', acknowledge: 'done' }
+function act(id, action) {
+  const it = freshItem(id)
+  if (ACT_HOLDS[action] && holdable(it, 'item', `/api/items/${id}/${action}`)) {
+    holdAsk(id, ACT_HOLDS[action], { title: it.title ?? '' }, () => actNow(id, action))
+    return Promise.resolve()
+  }
+  return actNow(id, action)
+}
+
+async function actNow(id, action) {
+  const forPress = pressing // the press this write is made for; none for a held write (#669, review P3)
   const res = await postJSON(`/api/items/${id}/${action}`)
   if (res === null) return // network failure — postJSON already signaled it
   if (res.ok === false && res.reason === 'launch_ask') {
@@ -16166,6 +16354,7 @@ initLauncher()
 initKeys()
 initFocusHash()
 initStagedFlush()
+initUndoLine()
 initDraftPersistence()
 initPressGuard()
 initScrollGuard()

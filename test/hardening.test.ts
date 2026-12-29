@@ -89,7 +89,9 @@ describe('every write-path fetch has a catch with a visible signal (fix 3)', () 
     expect(functionBody('submitItemReply')).toMatch(/await postItemReply\(/)
     expect(functionBody('changeAnswer')).toMatch(/await postItemReply\(/)
     expect(functionBody('postItemReply')).toMatch(/return postJSON\(/)
-    expect(functionBody('act')).toMatch(/await postJSON\(/)
+    // release 6: act holds E, X and "I've done my part" under the Undo line; actNow makes the write
+    expect(functionBody('act')).toMatch(/return actNow\(id, action\)/)
+    expect(functionBody('actNow')).toMatch(/await postJSON\(/)
     // board row note (shared by the matrix and the triage card since Task 13),
     // the archived-board Un-archive handler, and the Archive-confirm button —
     // a per-function existence check rather than a whole-file occurrence count:

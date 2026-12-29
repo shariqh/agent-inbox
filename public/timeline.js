@@ -879,7 +879,9 @@ function paintRow(doc, parts, lane, model, state) {
   const pills = patchGroup(parts.pills, lane.pills, (p) => p.key, (el, pill) => paintPill(doc, el, pill, model, slot, lane))
   const rails = patchGroup(parts.rails, lane.rails, (r) => r.ask, (el, rail) => paintRail(doc, el, rail, model))
   const marks = patchGroup(parts.marks, lane.marks, (m) => `${m.mark}@${m.at}`, (el, mark) => paintMark(doc, el, mark, model))
-  order(track, [...pills, ...rails, ...marks])
+  // C106 item 3: the track holds what the readbacks measure against its box; the marks sit in the row's plot column
+  // beside it, so a mark on the now line reaches into the row's room past now and never widens the track.
+  order(track, [...pills, ...rails])
 
   // Design 5: the live line under the first working lane (Agents only).
   const wantLive = model.view === 'agents' && lane.live != null
@@ -907,7 +909,7 @@ function paintRow(doc, parts, lane, model, state) {
     setText(parts.waitText, lane.wait.text)
     setText(parts.waitSince, ` · ${lane.wait.since}`)
   }
-  order(row, [parts.who, track, parts.live, parts.wait].filter(Boolean))
+  order(row, [parts.who, track, ...marks, parts.live, parts.wait].filter(Boolean))
 }
 
 function paintLog(doc, log, lane, model, state) {

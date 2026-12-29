@@ -1,0 +1,46 @@
+// Release 5, the live picture's drawing rules that only a browser shows wrong: room for a mark on the now line, the
+// answered ask's line under a pill on a session page, the session log's columns and the two greys of a pill. jsdom
+// lays nothing out, so these tests read the stylesheet's rules as text (ruling C106).
+import { describe, expect, it } from 'vitest'
+import { readRepo, rule, stripComments, topLevel } from './look-css.js'
+
+const css = stripComments(readRepo('public/style.css'))
+const flat = topLevel(css)
+
+/** Each declaration in `list` is in the body of the last top-level rule for `selector`. */
+function expectRule(selector: string, list: string[]): void {
+  const body = rule(flat, selector)
+  expect(body, `${selector} has no rule`).not.toBe('')
+  for (const d of list) expect(body, selector).toContain(d)
+}
+
+/** The px number of `property` in the last top-level rule for `selector`. */
+function pxOf(selector: string, property: string): number {
+  const body = rule(flat, selector)
+  const found = new RegExp(`(?:^|[;\\s])${property}:\\s*([\\d.]+)px;`).exec(body)
+  expect(found, `${selector} sets no ${property} in px`).not.toBeNull()
+  return Number(found![1])
+}
+
+const SP: Record<string, number> = Object.fromEntries([...rule(css, ':root').matchAll(/--sp-(\w+):\s*(\d+)px;/g)].map((m) => [m[1]!, Number(m[2])]))
+
+describe('a mark on the now line (C106 item 3)', () => {
+  it('gives the picture a room past the now line, reaching into the card padding, and keeps the plot where it was', () => {
+    expectRule('.tl', ['--tl-room: var(--sp-2);', 'margin-right: calc(-1 * var(--tl-room));'])
+    // the widest mark is 15 px and keeps its centre on its time, so half of it lies past the now line
+    expect(SP['2']).toBeGreaterThanOrEqual(15 / 2)
+    expect(pxOf('.tl-mark', 'width')).toBe(15)
+    // both cards have 22 px of side padding, more than the room
+    expect(rule(flat, '.tl-card')).toContain('padding: var(--sp-4) var(--sp-22px) var(--sp-14px);')
+    expect(rule(flat, '.sp-lane')).toContain('padding: var(--sp-4) var(--sp-22px) var(--sp-14px);')
+    expectRule('.tl-row', ['grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room);'])
+    expectRule('.tl-axis', ['grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room);'])
+    expectRule('.tl-grid', ['right: var(--tl-room);'])
+    expectRule('.tl-now', ['right: var(--tl-room);'])
+  })
+
+  it('places a mark in the plot column of its row, so the track holds only what the readbacks measure', () => {
+    expectRule('.tl-mark', ['position: absolute;', 'grid-column: 2;', 'grid-row: 1;'])
+    expect(css).not.toMatch(/\.tl-track:has\(\.tl-mark/)
+  })
+})

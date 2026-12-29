@@ -2278,21 +2278,22 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl-swatches i { width: 10px; height: 8px; border-radius: var(--radius-seg); background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 3px 0 0 var(--slot, var(--app-p-stone)), inset 0 0 0 1px var(--slot, var(--app-p-stone)); }
 .tl-legend [data-key="quiet"]::before { background-color: var(--app-surface); background-image: var(--app-hatch); box-shadow: inset 0 0 0 1px var(--tl-tail-edge); }
 .tl-legend [data-key="waits"]::before { height: 2px; background: var(--app-accent-mark); }
-.tl { --tl-name-w: 172px; --tl-tail-edge: color-mix(in srgb, var(--app-text-soft) 82%, transparent); position: relative; display: grid; margin-top: var(--sp-2); }
+/* C106 item 3: --tl-room is the room past the now line, in the card's padding, where a mark on now draws its right half */
+.tl { --tl-name-w: 172px; --tl-tail-edge: color-mix(in srgb, var(--app-text-soft) 82%, transparent); --tl-room: var(--sp-2); position: relative; display: grid; margin-top: var(--sp-2); margin-right: calc(-1 * var(--tl-room)); }
 :root[data-theme="dark"] .tl { --tl-tail-edge: color-mix(in srgb, var(--app-text-soft) 64%, transparent); }
 .tl-legend { --tl-tail-edge: color-mix(in srgb, var(--app-text-soft) 82%, transparent); }
 :root[data-theme="dark"] .tl-legend { --tl-tail-edge: color-mix(in srgb, var(--app-text-soft) 64%, transparent); }
 .tl[data-all="true"] { --tl-name-w: 212px; }
 .tl[data-view="session"] { --tl-name-w: 0px; }
-.tl-grid { position: absolute; top: 0; right: 0; bottom: 16px; left: var(--tl-name-w); pointer-events: none; }
+.tl-grid { position: absolute; top: 0; right: var(--tl-room); bottom: 16px; left: var(--tl-name-w); pointer-events: none; }
 .tl-grid i { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--app-line2); }
 .tl-grid i[data-solid] { border-left-style: solid; }
-.tl-row { position: relative; display: grid; grid-template-columns: var(--tl-name-w) minmax(0, 1fr); align-items: start; }
+.tl-row { position: relative; display: grid; grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room); align-items: start; }
 .tl-who { display: flex; align-items: center; gap: var(--sp-6px); min-width: 0; padding-right: var(--sp-3); overflow: hidden; color: var(--app-muted); font-size: var(--fs-meta); line-height: 34px; text-overflow: ellipsis; white-space: nowrap; }
 .tl-who svg { flex: none; width: 10px; height: 10px; fill: var(--app-muted); }
 .tl-who svg[data-tool="other"], .at-legend svg[data-tool="other"] { fill: var(--app-edge); }
 .tl-track { position: relative; grid-column: 2; height: 34px; }
-.tl-track:has(.tl-rail), .tl-track:has(.tl-mark[data-place="under"]) { height: 40px; }
+.tl-track:has(.tl-rail), .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track { height: 40px; }
 .tl-pill { position: absolute; top: 5px; display: flex; align-items: center; height: 24px; padding: 0 var(--sp-2) 0 var(--sp-3); overflow: hidden; border-radius: var(--radius-lane); background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 4px 0 0 var(--slot, var(--app-p-stone)), inset 0 0 0 1.5px var(--slot, var(--app-p-stone)); color: var(--app-text); font-size: var(--fs-meta); white-space: nowrap; }
 .tl-pill[data-hover="true"] { outline: 1.5px solid var(--app-text); outline-offset: 0; }
 .tl-label { position: relative; overflow: hidden; font-weight: 500; }
@@ -2300,7 +2301,8 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl-tail { position: absolute; top: 0; right: 0; bottom: 0; background-color: var(--app-surface); background-image: var(--app-hatch); box-shadow: inset 0 0 0 1px var(--tl-tail-edge); }
 .tl-rail { position: absolute; top: 31px; height: 2px; border-radius: var(--radius-pill); background: var(--app-accent-mark); }
 .tl-rail::before { position: absolute; top: 50%; left: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--app-accent-mark); box-shadow: 0 0 0 2px var(--app-surface); content: ""; transform: translate(-50%, -50%); }
-.tl-mark { position: absolute; top: 9.5px; width: 15px; height: 15px; transform: translateX(-50%); }
+/* a mark sits in its row's plot column (the track's column), not in the track */
+.tl-mark { position: absolute; grid-column: 2; grid-row: 1; top: 9.5px; width: 15px; height: 15px; transform: translateX(-50%); }
 .tl-mark svg { width: 15px; height: 15px; fill: none; stroke: currentColor; }
 .tl-mark[data-mark="done"] { border-radius: 50%; background: var(--app-surface); box-shadow: inset 0 0 0 1.5px var(--app-success), 0 0 0 2px var(--app-surface); color: var(--app-success); }
 .tl-mark[data-mark="done"] svg { stroke-width: 1.5px; }
@@ -2315,11 +2317,11 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl-mark:hover .tl-mark-words { color: var(--app-muted); }
 .tl-live, .tl-wait { grid-column: 2; height: 16px; margin-top: var(--sp-1); overflow: hidden; color: var(--app-muted); font-size: var(--fs-meta); line-height: 16px; white-space: nowrap; }
 .tl-live-words, .tl-wait-since { color: var(--app-text-soft); }
-.tl-axis { display: grid; grid-template-columns: var(--tl-name-w) minmax(0, 1fr); align-items: center; min-height: 16px; }
+.tl-axis { display: grid; grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room); align-items: center; min-height: 16px; }
 .tl-quiet { overflow: hidden; color: var(--app-text-soft); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
 .tl-ticks { position: relative; grid-column: 2; height: 16px; color: var(--app-text-soft); font-size: var(--fs-count); }
 .tl-ticks span { position: absolute; top: 0; white-space: nowrap; }
-.tl-now { position: absolute; top: 0; right: 0; bottom: 16px; border-left: 1.5px solid var(--app-text); pointer-events: none; }
+.tl-now { position: absolute; top: 0; right: var(--tl-room); bottom: 16px; border-left: 1.5px solid var(--app-text); pointer-events: none; }
 .tl-now::before { position: absolute; top: -4px; left: -4.75px; width: 8px; height: 8px; border-radius: 50%; background: var(--app-text); content: ""; }
 .tl-empty { margin: 0; color: var(--app-text-soft); font-size: var(--fs-meta); line-height: 26px; }
 .tl-measure { position: absolute; visibility: hidden; font-size: var(--fs-meta); font-weight: 500; white-space: nowrap; pointer-events: none; }

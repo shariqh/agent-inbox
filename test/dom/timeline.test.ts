@@ -155,7 +155,15 @@ describe('paintTimeline on Agents (release 5)', () => {
     expect([seen, writes]).toEqual([[], []])
     paintTimeline(host, model({ nowMs: nowMs + 60_000, cards: [a], rows: [a.row], items: [ask, done], spans }), deps)
     expect([host.querySelector('.tl-rail'), host.querySelector('.tl-mark[data-mark="done"]'), host.querySelector('.tl-pill')]).toEqual([rail, mark, pill])
-    expect([...host.querySelector('.tl-track')!.children]).toEqual([pill, rail, mark])
+    expect([...host.querySelector('.tl-track')!.children]).toEqual([pill, rail])
+    expect([...host.querySelector('.tl-row')!.children].slice(1)).toEqual([host.querySelector('.tl-track'), mark, host.querySelector('.tl-wait')])
+  })
+
+  it('draws a mark in its row beside the track, so a mark on the now line never widens the track (C106 item 3)', () => {
+    const done = { id: 'd1', kind: 'done', title: 'Beds dug', session: 'g1', agent: 'claude-code', created_at: iso('15:00'), handoff: null, status: 'open' }
+    paintTimeline(host, model({ cards: [g1], rows: [g1.row], items: [done], spans: [sp('g1', '14:40', '14:59')] }), deps)
+    const mark = host.querySelector<HTMLElement>('.tl-mark[data-mark="done"]')!
+    expect([mark.parentElement, mark.style.left, host.querySelector('.tl-track .tl-mark')]).toEqual([host.querySelector('.tl-row'), '100%', null])
   })
 
   it('removes a lane that left and keeps the one that stayed', () => {

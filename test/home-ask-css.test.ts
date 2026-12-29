@@ -52,6 +52,8 @@ describe('row 1 and the ask in front (L1, L2, L3)', () => {
       expect(allRules(css).filter((r) => r.selector === selector), selector).toHaveLength(1)
     }
     expect(body('.queue-head')).toMatch(/position: relative/)
+    // the head's display: flex beats the browser's own [hidden] rule, so calm Home (W39) needs its own
+    expect(body('.queue-head[hidden]')).toMatch(/display: none/)
     expect(body('.nrow-card-compose')).toMatch(/margin-top: var\(--sp-4\)/)
     expect(body('.nrow-card-compose')).toMatch(/border: 0/)
   })
@@ -105,8 +107,10 @@ describe('the 1180 fold (L4, L5, W4)', () => {
   it('folds the queue to one line above the ask', () => {
     expect(body('body.home-one-line .queue-head')).toMatch(/display: none/)
     expect(body('.queue-compact')).toMatch(/display: none/)
-    expect(body('body.home-one-line .queue-compact')).toMatch(/display: flex/)
-    expect(body('body.home-one-line .queue-compact')).toMatch(/height: var\(--q-compact-h\)/)
+    // only while something waits: calm Home has no queue head and no compact line (W39)
+    expect(body('body.home-one-line .queue-compact')).toBe('')
+    expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/display: flex/)
+    expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/height: var\(--q-compact-h\)/)
     expect(body('body.home-one-line .queue-list')).toMatch(/height: 0/)
     expect(body('body.home-one-line .queue-list')).toMatch(/visibility: hidden/)
     const card = body('body.ask-front.home-one-line #needsYouList .nrow[data-open="1"] > .nrow-card')

@@ -1546,6 +1546,8 @@ body.home-one-line #askMeasure { width: min(760px, 100%); }
 .queue { display: flex; flex-direction: column; min-width: 0; }
 body.ask-front .queue { width: var(--queue-w); height: 100%; margin-left: auto; margin-right: var(--home-side); }
 .queue-head { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: 0 var(--sp-2) var(--sp-10px) var(--sp-3); }
+/* calm Home has no queue head (W39): display: flex above beats the browser's own [hidden] rule */
+.queue-head[hidden] { display: none; }
 .queue-figure { display: flex; flex: 1; align-items: center; gap: var(--sp-2); min-width: 0; height: 30px; margin: calc(-1 * var(--sp-2)) 0 0; outline-offset: 2px; }
 .queue-count { min-width: 2ch; color: var(--app-text); font-size: var(--fs-queue); font-weight: 500; line-height: 30px; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 .queue-words { display: inline-flex; align-items: center; gap: var(--sp-6px); color: var(--app-muted); font-size: var(--fs-body); font-weight: 500; white-space: nowrap; }
@@ -1614,7 +1616,7 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 body.ask-front.home-one-line .queue { width: auto; height: auto; margin: 0; }
 body.home-one-line .queue-head { display: none; }
 body.home-one-line .queue-head:has(> .priority-panel:not([hidden])) { display: flex; }
-body.home-one-line .queue-compact { display: flex; align-items: center; gap: var(--sp-4); height: var(--q-compact-h); margin: 0; padding: 0 var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
+body.home-waits.home-one-line .queue-compact { display: flex; align-items: center; gap: var(--sp-4); height: var(--q-compact-h); margin: 0; padding: 0 var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
 .queue-compact > :first-child { display: inline-flex; align-items: center; gap: var(--sp-6px); margin-right: auto; color: var(--app-text); }
 .queue-compact b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .queue-compact > :first-child::after { width: 6px; height: 6px; flex: none; border-radius: var(--radius-pill); background: var(--app-accent-mark); content: ""; }

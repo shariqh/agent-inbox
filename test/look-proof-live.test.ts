@@ -38,7 +38,7 @@ import {
   offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
 import { hoverStep, pressStep, scrollStep, STEPS, type Report } from '../scripts/look-proof/proof.mjs'
-import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readmeCounts, statesOf } from './look-proof-findings.js'
+import { findingsOf, heldOf, macFolderOf, otherProblems, pressesOf, readbacksOf, readmeCounts, statesOf } from './look-proof-findings.js'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -514,6 +514,9 @@ async function proveCase(name: string, view: View): Promise<void> {
     if (!ran) continue
     const { presses, rebuilt } = pressesOf(ran.steps)
     console.info(`${name} ${view} ${combo.theme} ${combo.width}x${combo.height}: ${presses} presses, ${rebuilt} rebuilt`)
+    // what the readbacks read, rails' lengths included: a passing run keeps no report, so this line is the record
+    const read = readbacksOf(ran.steps)
+    if (read) console.info(`${name} ${view} ${combo.theme} ${combo.width}x${combo.height} readbacks: ${read}`)
   }
 
   // everything the tool started is stopped, whether or not the page passed (a page case starts Chrome alone)

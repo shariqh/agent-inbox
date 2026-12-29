@@ -261,6 +261,16 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
     await showAgents()
     expect(document.getElementById('agentsLead')!.textContent).toMatch(/^\d+ working, \d+ quiet in shared projects$/)
   })
+
+  it('draws only the shared projects’ sessions in a guest’s strip (release 5, T1)', async () => {
+    db = freshDb()
+    seed(db)
+    upsertActivity(db, { session: 'k1', project: 'kitchen', stream: '', agent: 'claude-code', doing: 'Sorting the spice rack', host: 'claude-code' } as never)
+    await boot(db, ['garden'])
+    const keys = [...document.querySelectorAll<HTMLElement>('#agentSlot .ag')].map((el) => el.dataset.stripSession)
+    expect(keys).toEqual(['s1'])
+    expect(document.querySelector('#sessionsIndicator .si-k')!.textContent).toBe('1')
+  })
 })
 
 // Shared project (#701), task 4.1: on the friend's page "You" is the friend, and the owner goes

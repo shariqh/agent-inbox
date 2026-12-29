@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { recordActivityCall, upsertActivity } from '../../src/store.js'
 import { HUB, freshDb, plan, session } from '../all-fixtures.js'
-import { settle, useDomTest } from './harness.js'
+import { pollTick, settle, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
 useDomTest()
@@ -72,6 +72,29 @@ describe('joins stay on one Mac in All', () => {
     expect(await hintFor('old-here')).toMatch(/^older build \(v0\.0\.1\)/)
     expect(await hintFor(`${HUB}_old-there`)).toBeNull()
     expect([...document.querySelectorAll('#dashFocus .sp-fact dd')].map((el) => el.textContent).join(' · ')).not.toContain('v0.0.1')
+  })
+
+  it('names studio on its strip items, and leaves them out of the count while studio is offline (release 5, T4, V2)', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    session(laptop, { session: 'label-1', project: 'kitchen', started: '2026-07-20T09:00:00.000Z' })
+    session(studio, { session: 'frost-1', project: 'orchard', started: '2026-07-20T09:01:00.000Z' })
+    const { channel } = await bootAll(laptop, studio)
+    const keys = () => [...document.querySelectorAll<HTMLElement>('#agentSlot .ag')].map((el) => el.dataset.stripSession)
+    const item = (key: string) => [...document.querySelectorAll<HTMLElement>('#agentSlot .ag')].find((el) => el.dataset.stripSession === key) ?? null
+    const offline = () => document.querySelector<HTMLElement>('#agentSlot .strip-offline')!
+    expect(keys()).toEqual(expect.arrayContaining(['label-1', `${HUB}_frost-1`]))
+    expect(item(`${HUB}_frost-1`)!.querySelector('.ag-meta')!.textContent).toMatch(/^orchard · studio · (now|\d+m)$/)
+    expect(item('label-1')!.querySelector('.ag-meta')!.textContent).toMatch(/^kitchen · (now|\d+m)$/)
+    expect(document.querySelector('#sessionsIndicator .si-k')!.textContent).toBe('2')
+    expect(offline().hidden).toBe(true)
+    channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    // greyed: studio's lanes stay for ten minutes, but the strip counts online Macs only
+    expect(offline().hidden).toBe(false)
+    expect(offline().textContent).toBe('studio offline')
+    expect(document.querySelector('#sessionsIndicator .si-k')!.textContent).toBe('1')
+    expect(keys()).toEqual(['label-1'])
   })
 
   it('studio sessions show as ordinary cards with no park, stop or interrupt', async () => {

@@ -54,3 +54,23 @@ export function laneStretches({ spans, sessions, row = null, nowMs, windowMs = 1
   }
   return out.sort((a, b) => a.from - b.from || (a.kind === b.kind ? 0 : a.kind === 'solid' ? -1 : 1))
 }
+
+/**
+ * T4: a task cut at a whole word to fit `widthPx` as `measure` reads it; no CSS ellipsis (design 9 build notes).
+ * A text of `minWords` words or fewer is never cut; below that floor the first `minWords` words and "…" are kept
+ * even when they are wider.
+ * @param {string} text
+ * @param {number} widthPx
+ * @param {(text: string) => number} measure
+ * @param {{ minWords?: number }} [options]
+ */
+export function fitLabel(text, widthPx, measure, { minWords = 2 } = {}) {
+  if (measure(text) <= widthPx) return text
+  const words = text.split(/\s+/).filter(Boolean)
+  if (words.length <= minWords) return text
+  for (let count = words.length - 1; count > minWords; count -= 1) {
+    const cut = `${words.slice(0, count).join(' ')}…`
+    if (measure(cut) <= widthPx) return cut
+  }
+  return `${words.slice(0, minWords).join(' ')}…`
+}

@@ -40,8 +40,10 @@ describe('a session card after a claim goes cold (#45)', () => {
     expect(card('s1')?.classList.contains('tone-idle')).toBe(true)
     expect(card('s1')?.querySelector('.sc-asking')?.textContent).toBe('Asking you · 1')
     expect(card('s1')?.querySelector('.sc-doing')?.textContent).toBe('Last reported: Executing Track B — 18-task viewer redesign · 31m ago')
-    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('1 connected')
-    // release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s)
+    // release 5 (T7): quiet and asking: an item in the strip, counted in neither figure
+    expect(document.querySelector('#sessionsIndicator .si-k')?.textContent).toBe('0')
+    expect(document.querySelector('#agentSlot .strip-quiet')?.textContent).toBe('0 quiet')
+    expect(document.querySelector('#agentSlot [data-strip-session="s1"]')?.getAttribute('data-asking')).toBe('true')
 
     // the row did NOT expire, so the item is still an agent blocked on you
     click(document.querySelector('.tab[data-tab="dashboard"]'))

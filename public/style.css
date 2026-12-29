@@ -2330,6 +2330,7 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .ag-meta { color: var(--app-text-soft); font-variant-numeric: tabular-nums; }
 .ag .ask-mark { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-soft); color: var(--app-text); font-weight: 500; }
 .ag .ask-mark::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--app-accent-mark); }
+.ag[hidden], .ag .ask-mark[hidden] { display: none; }
 .strip-more { flex: none; height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; cursor: pointer; }
 .strip-more:hover { background: var(--app-hover); color: var(--app-text); }
 .strip-rest { display: flex; flex: none; align-items: center; gap: var(--sp-3); margin-left: auto; color: var(--app-text-soft); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }

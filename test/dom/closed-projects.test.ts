@@ -145,17 +145,20 @@ describe('closing a project from the rail (issue #32)', () => {
     expect(document.querySelector('.lb-clear')?.textContent).toContain('All clear')
   })
 
-  it('leaves the sidebar Sessions line alone — presence is not attention (§16, #454)', async () => {
+  it('folds a closed project\'s session out of the strip, as out of Working (release 5, T3)', async () => {
     const d = open()
     q(d, 'beta', 'b-question')
     upsertActivity(d, { session: 's1', project: 'beta', stream: 'main', agent: 'claude', doing: 'still working' })
     await bootApp(d)
-    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('1 working')
+    expect(document.querySelector('#sessionsIndicator .si-k')?.textContent).toBe('1')
+    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('working')
 
     click(rowAction('beta', 'rail-close'))
     await settle()
 
-    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent, 'the line is global, never closure-scoped').toBe('1 working')
+    // release 5 (T3): the strip counts the main place's cards, as Working does; the folded card is not one
+    expect(document.querySelector('#sessionsIndicator .si-k')?.textContent).toBe('0')
+    expect(document.querySelector('#agentSlot [data-strip-session="s1"]')).toBeNull()
     // the Agents home keeps its card, folded under the closed projects
     expect(document.querySelector('.agents-home [data-ah-fold="closed"]')?.hasAttribute('hidden')).toBe(false)
     expect(document.querySelector('.agents-home [data-ah-fold="closed"] > summary')?.textContent).toBe('In closed projects (1)')

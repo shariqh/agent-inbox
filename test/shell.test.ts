@@ -185,18 +185,18 @@ describe('shell script', () => {
   })
 })
 
-// The sidebar's Sessions line (#454, once the Live footer strip) is a
-// single-glance ambient summary — the same kind of object as a dock badge —
-// not a triage surface, so rail/agent filtering and search must never scope it
-// (§7's filter-blindness invariant, generalized), or "No sessions" becomes a lie
-// the moment the human filters to a project nothing is running in. The Agents
-// home, a list you deliberately read, follows the lens like every other tab.
-// This pins the SOURCE TEXT — which ARGUMENT the call site passes — because
-// that is the actual invariant; the behavioural half runs in test/dom.
-describe('the Sessions line is global, never rail-scoped (spec §16 / §7 generalized)', () => {
-  it('calls renderSessionsIndicator with lastData.activity, never the lens', () => {
-    const calls = js.match(/renderSessionsIndicator\([^)]*\)/g) ?? []
-    expect(calls.filter((call) => !call.startsWith('renderSessionsIndicator(activity')), 'one call site').toEqual(['renderSessionsIndicator(lastData.activity)'])
+// The strip in the bottom slot (#454, release 5) is a single-glance ambient
+// summary, not a triage surface, so rail/agent filtering and search must never
+// scope it (§7's filter-blindness invariant, generalized), or "0 working" becomes
+// a lie the moment the human filters to a project nothing is running in. Agents,
+// a page you deliberately read, follows the lens like every other tab.
+// This pins the SOURCE TEXT, what the strip reads, because that is the actual
+// invariant; the behavioural half runs in test/dom.
+describe('the strip is global, never rail-scoped (A8, T2)', () => {
+  it('paints the strip from globalCards, never the lens', () => {
+    const body = sourceFn('function renderAgentStrip()', '\nfunction ')
+    expect(body).toMatch(/globalCards/)
+    expect(body).not.toMatch(/visibleData|liveInLens|projectFilter|agentFilter/)
   })
 
   it('reads the Agents home under the rail lens', () => {
@@ -279,9 +279,10 @@ describe('closed projects (issue #32)', () => {
     expect(body.indexOf('renderRail()')).toBeLessThan(body.indexOf('withoutClosed(lastData)'))
   })
 
-  it('the Sessions line stays global — presence is not attention (§16, #454)', () => {
+  it('the strip stays global; pink there is asking only (T11)', () => {
     const body = fn('function paintAmbient()', '\nfunction paintEditableSurfaces(')
-    expect(body).toMatch(/renderSessionsIndicator\(\s*lastData\.activity\b/)
+    expect(body).toMatch(/renderAgentStrip\(\)/)
+    expect(sourceFn('function renderAgentStrip()', '\nfunction ')).not.toMatch(/accent|pink/)
     // the sessions the lens shows are filtered by project/agent only, never by closure
     const lens = fn('function liveInLens()', '\n}')
     expect(lens, 'the Agents home must not be closure-scoped').not.toMatch(/closed/i)
@@ -510,7 +511,7 @@ describe('#38 · the poll keeps its gate, the human bypasses it', () => {
     const ambient = sourceFn('function paintAmbient()', '\nfunction paintEditableSurfaces(')
     // #411, #454: the Dashboard (its session panel holds the composer) is ambient
     // too, so a composer's status moves under an unrelated draft
-    for (const call of ['applyBadge()', 'renderRail()', 'renderSessionsIndicator(', 'renderDashboardAmbient(', 'setCount(']) {
+    for (const call of ['applyBadge()', 'renderRail()', 'renderAgentStrip(', 'renderDashboardAmbient(', 'setCount(']) {
       expect(ambient, `${call} must stay outside the draft gate`).toContain(call)
     }
 

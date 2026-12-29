@@ -4,7 +4,8 @@ import {
   RESULT_LIMIT, emptyState, goToEntries, launcherGroups, readRecent, rememberRecent, tilePictures,
 } from '/launcher.js'
 import { createLauncherPanel } from '/launcher-panel.js'
-import { cardForAsk, cardForKey, laneOf, sessionCards } from '/sessions.js'
+import { cardForAsk, cardForKey, laneOf, sessionCards, stripModel } from '/sessions.js'
+import { fitLabel } from '/timeline.js'
 import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
 } from '/rail.js'
@@ -23,7 +24,7 @@ import { createStagedSend } from '/star.js'
 import {
   agentCounts, handledUndoRefusal, laterBreakdown, needsYouEntries, relMs, repliedEntries, rowModel,
   rowPickup, rowStarOption, runsAnswerWatcher, stagedLabel, staleFoldLabel, streamCounts, undoRefusal, urgencyChip,
-  ASK_SORT_OPTIONS, askTimeModel, sortLaterEntries, sortNeedsYouByAsk,
+  ASK_SORT_OPTIONS, askTimeModel, shortAge, sortLaterEntries, sortNeedsYouByAsk,
 } from '/rowview.js'
 import { cardSections, optionOrder, actionPresentation } from '/card.js'
 import { KEYBOARD_COMMANDS, keyAction, rovingIndex, ariaAnswerLabel, livenessGlyph, deckEntryAt } from '/keys.js'
@@ -105,7 +106,7 @@ import { buildRelay, stamp } from '/relay.js'
 import { buildMission } from '/mission.js'
 import { buildDashboard } from '/dashboard.js'
 import { buildRibbon, ribbonWait, sinceKeepsOn, sinceLastLooked, trustedInput } from '/ribbon.js'
-import { isWorking, linkedPlan, planBarLabel, planSegments, planStepStates, sessionFocus } from '/lanes.js'
+import { isWorking, linkedPlan, pinLaneOrder, planBarLabel, planSegments, planStepStates, sessionFocus } from '/lanes.js'
 import { PANE_DEFAULTS, paneKeyValue, paneValueFromPointer, resolvePaneLayout } from '/panes.js'
 import { createThemeController } from '/theme.js'
 import { createMotionController } from '/motion.js'
@@ -5167,7 +5168,7 @@ function paintAmbient() {
   const { g, boards, archived } = filtered
   const live = liveInLens()
   const dashboard = dashboardModel(filtered, lastData.older, live)
-  renderSessionsIndicator(lastData.activity) // the sidebar's Sessions line — GLOBAL, never scoped (§7 filter-blindness, generalized)
+  renderAgentStrip() // the strip: GLOBAL, never scoped (A8, T2); pink there is asking only (T11)
   // #411: a message the snapshot now holds was sent; one whose session left
   // goes to the unsent responses. Then the Dashboard, whose panel holds a composer.
   reconcileMessageDrafts()
@@ -9224,24 +9225,136 @@ function undeliveredFold(focusAttr) {
   return fold
 }
 
-// ── the Sessions indicator (#454, design §3.5) ──────────────────────────────
-// The sidebar's one session signal on every tab, where the Live strip was: a
-// dot with the freshest working session's tone, "2 working · 5 connected" and
-// "1 on an older build". Global (never lens- or closed-filtered), presence only:
-// no attention tone, badge or "needs you" number. A click opens the Dashboard
-// with its Working lane's heading focused. Ambient: it never steals focus.
-function renderSessionsIndicator(activity) {
+// ── the strip (#454, release 5) ─────────────────────────────────────────────
+// T1 to T10: the strip. It reads globalCards, so no lens narrows it (A8, T2); an offline Mac's sessions are not
+// counted (V2); pink is the asking mark alone (T11). Its count and "+N working" open Agents, an item its page.
+// Ambient: it never steals focus, and it is measured on an item change or a resize, never on a timer (T6).
+let stripOrder = []
+const stripShown = new Map()
+
+function stripItemEl(key) {
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = 'ag'
+  el.dataset.stripSession = key
+  el.innerHTML = '<span class="project-disc ag-dot" aria-hidden="true"></span><span class="ag-doing"></span><span class="ag-meta"></span><span class="ask-mark" hidden>asking you</span>'
+  return el
+}
+
+// the width a task takes in the strip's own font, read from the hidden .strip-measure span
+function stripMeasure(text) {
+  const probe = document.querySelector('#agentSlot .strip-measure')
+  if (!probe) return 0
+  probe.textContent = text
+  return probe.getBoundingClientRect().width
+}
+
+function paintStripItem(el, item) {
+  const mac = allView.on() && item.mac !== 'this' ? allView.label(item.mac) ?? '' : ''
+  const age = item.lastCallAt ? shortAge(Date.now() - Date.parse(item.lastCallAt)) : ''
+  setAttr(el, 'data-asking', String(item.asking))
+  setAttr(el, 'data-working', String(item.working))
+  setAttr(el, 'data-key-hint-owner', `strip:${item.key}`)
+  setAttr(el, 'data-key-hint-version', item.doing)
+  setAttr(el.querySelector('.ag-dot'), 'data-slot', String(projectColor(item.project).slot))
+  const doing = el.querySelector('.ag-doing')
+  // T4: cut once per task, so an unchanged frame measures and writes nothing
+  if (doing.getAttribute('title') !== item.doing) {
+    setText(doing, fitLabel(item.doing, 220, stripMeasure))
+    setAttr(doing, 'title', item.doing)
+  }
+  setText(el.querySelector('.ag-meta'), [item.project, mac, age].filter(Boolean).join(' · '))
+  setHidden(el.querySelector('.ask-mark'), !item.asking)
+  setAttr(el, 'aria-label', `${[item.doing, item.project, mac, age].filter(Boolean).join(', ')}${item.asking ? ', asking you' : ''}`)
+}
+
+function renderAgentStrip() {
+  const slot = document.getElementById('agentSlot')
   const el = document.getElementById('sessionsIndicator')
-  if (!el) return
-  const s = sessionsSummary(Array.isArray(activity) ? allView.countable(activity) : activity, Date.now(), (row) => sessionBuild(row, liveVersion))
+  const list = slot?.querySelector('.strip-items')
+  if (!slot || !el || !list) return
+  const read = Array.isArray(lastData.activity)
+  const s = sessionsSummary(read ? allView.countable(lastData.activity) : lastData.activity, Date.now(), (row) => sessionBuild(row, liveVersion))
   setAttr(el, 'data-tone', s.tone)
-  setText(el.querySelector('.si-v'), s.label)
-  const older = document.querySelector('#agentSlot .si-older')
+  const quiet = slot.querySelector('.strip-quiet')
+  const older = slot.querySelector('.si-older')
+  const offline = slot.querySelector('.strip-offline')
   setText(older, s.older ? `${s.older} on an older build` : '')
-  setHidden(older, !s.older)
-  const title = ['Sessions', s.label, s.sub, older.textContent].filter(Boolean).join(' · ')
-  setAttr(el, 'title', title)
-  setAttr(el, 'aria-label', `${title}. Show the sessions on Home`)
+  setHidden(older, !read || !s.older)
+  let items = []
+  if (!read) {
+    // T7: "Checking sessions…" before the first read
+    setText(el.querySelector('.si-k'), '')
+    setText(el.querySelector('.si-v'), 'Checking sessions…')
+    setAttr(el, 'aria-label', 'Checking sessions…, show Agents')
+    setHidden(quiet, true)
+    setHidden(offline, true)
+  } else {
+    const countable = new Set(allView.countable(lastData.activity))
+    const model = stripModel(globalCards.filter((card) => !card.row || countable.has(card.row)))
+    setText(el.querySelector('.si-k'), String(model.working))
+    setText(el.querySelector('.si-v'), 'working')
+    setAttr(el, 'aria-label', `${model.working} working, show Agents`)
+    setText(quiet, `${model.quiet} quiet`)
+    setHidden(quiet, false)
+    const away = allView.on() ? (allView.status()?.macs ?? [])
+      .filter((mac) => mac.id !== 'this' && !allView.live(mac.id))
+      .map((mac) => `${allView.label(mac.id) ?? 'the other Mac'} offline`).join(' · ') : ''
+    setText(offline, away)
+    setHidden(offline, !away)
+    // T5: the held order; a stopped item stays while the pointer or focus is on the strip
+    const held = slot.matches(':hover') || slot.contains(document.activeElement)
+    const byKey = new Map(model.items.map((item) => [item.key, item]))
+    const gone = held ? [...stripShown.keys()].filter((key) => !byKey.has(key)) : []
+    stripOrder = pinLaneOrder(stripOrder, [...model.items, ...gone.map((key) => ({ key }))].map((item) => ({ session: item.key })))
+    items = stripOrder.map((key) => byKey.get(key) ?? stripShown.get(key))
+  }
+  stripShown.clear()
+  for (const item of items) stripShown.set(item.key, item)
+  // reconcile the items in place: an unchanged frame keeps every element and writes nothing
+  const before = [...list.children]
+  const kept = new Map(before.map((child) => [child.dataset.stripSession, child]))
+  // what the fit reads: an item's words and whether it asks
+  const look = (node) => `${node.dataset.asking}\n${node.textContent}`
+  const was = before.map(look)
+  const els = items.map((item) => {
+    const node = kept.get(item.key) ?? stripItemEl(item.key)
+    paintStripItem(node, item)
+    return node
+  })
+  const changed = els.length !== before.length || els.some((node, i) => node !== before[i] || look(node) !== was[i])
+  if (!changed) return
+  moveKeepingFocus(list, () => {
+    for (const child of before) if (!els.includes(child)) child.remove()
+    els.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null) })
+  })
+  fitStrip()
+}
+
+// T6: items that do not fit give way, those without an ask last first, then the asking ones, last first,
+// counted by "+N working". Run on an item change and from the slot's ResizeObserver, never from a timer.
+function fitStrip() {
+  const slot = document.getElementById('agentSlot')
+  const list = slot?.querySelector('.strip-items')
+  const more = slot?.querySelector('.strip-more')
+  if (!list || !more) return
+  const items = [...list.children]
+  for (const node of items) setHidden(node, false)
+  setHidden(more, true)
+  const gap = parseFloat(getComputedStyle(list).columnGap) || 0
+  const order = [...items.filter((node) => node.dataset.asking !== 'true').reverse(), ...items.filter((node) => node.dataset.asking === 'true').reverse()]
+  const used = () => {
+    const shown = items.filter((node) => !node.hidden)
+    return shown.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0) + gap * Math.max(0, shown.length - 1)
+  }
+  let hidden = 0
+  while (hidden < order.length && used() > list.getBoundingClientRect().width) {
+    setHidden(order[hidden], true)
+    hidden += 1
+    // "+N working" takes room from the list, so the next pass measures the list again
+    setText(more, `+${hidden} working`)
+    setHidden(more, false)
+  }
 }
 
 
@@ -9279,6 +9392,19 @@ function initAgentsRange() {
 
 function initSessionsIndicator() {
   document.getElementById('sessionsIndicator')?.addEventListener('click', showAgents)
+  const slot = document.getElementById('agentSlot')
+  slot?.querySelector('.strip-more')?.addEventListener('click', showAgents)
+  slot?.querySelector('.strip-items')?.addEventListener('click', (event) => {
+    const item = event.target.closest?.('.ag')
+    if (!item?.dataset.stripSession) return
+    // the pressed item is the opener back returns to (S2), as Chrome focuses a pressed button
+    if (document.activeElement !== item) item.focus({ preventScroll: true })
+    openSessionFocus(item.dataset.stripSession)
+  })
+  // T5: a held item goes once the pointer and focus have left the strip
+  slot?.addEventListener('pointerleave', () => renderAgentStrip())
+  slot?.addEventListener('focusout', (event) => { if (!slot.contains(event.relatedTarget)) renderAgentStrip() })
+  if (slot && typeof ResizeObserver === 'function') new ResizeObserver(() => fitStrip()).observe(slot)
   initAgentsRange()
   // #197: read outside the poll; the next paint shows the build hints. A failed
   // or older viewer leaves the build state unknown, which hides every hint.

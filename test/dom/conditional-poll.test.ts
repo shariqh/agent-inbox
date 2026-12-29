@@ -173,8 +173,9 @@ describe('conditional snapshot polling', () => {
     expect(reads.slice(-3).every((entry) => entry.status === 304)).toBe(true)
     expect(badgeCount()).toBe(1)
     expect(row(id)?.closest('details')).toBeNull()
-    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('1 connected')
-    // release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s)
+    // release 5 (T7): the claim went cold, and the quiet session asks, so it is an item and no quiet count
+    expect(document.querySelector('#sessionsIndicator .si-k')?.textContent).toBe('0')
+    expect(document.querySelector('#agentSlot .strip-quiet')?.textContent).toBe('0 quiet')
     expect(freshHeaders.every((header) => header === null)).toBe(true)
   })
 

@@ -42,8 +42,10 @@ describe('session presence and project identity', () => {
     // a Working card takes its project group's colour, a Quiet row its own (dashboard lanes design §3.3, §3.4)
     expect(card('active')?.closest<HTMLElement>('.ah-group')?.querySelector<HTMLElement>('.ah-group-head i')?.dataset.slot).toBe(projectColor('alpha', localStorage).slot)
     expect(card('idle')?.dataset.slot).toBe(projectColor('beta', localStorage).slot)
-    expect(indicator('si-v')).toBe('1 working')
-    // release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s)
+    expect(indicator('si-k')).toBe('1')
+    expect(indicator('si-v')).toBe('working')
+    // release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s); the idle one is quiet
+    expect(document.querySelector('#agentSlot .strip-quiet')?.textContent).toBe('1 quiet')
     expect(document.getElementById('sessionsIndicator')?.dataset.tone).not.toBe('idle')
   })
 
@@ -60,8 +62,9 @@ describe('session presence and project identity', () => {
       expect(card(session)?.querySelector('.sc-state')?.textContent, session).toBe('Quiet')
       expect(card(session)?.querySelector('.sc-doing')?.textContent, session).toBe('No task reported yet')
     }
-    expect(indicator('si-v')).toBe('2 connected')
-    // release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s)
+    // release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s): both are quiet
+    expect(indicator('si-k')).toBe('0')
+    expect(document.querySelector('#agentSlot .strip-quiet')?.textContent).toBe('2 quiet')
     // neither is drawn as work: both are Quiet rows, and Working says it has none
     expect(document.querySelector('.agents-home .ah-groups')?.textContent).toBe('')
     expect(document.querySelector('.agents-home .qt-rows')?.textContent).not.toMatch(/\bWorking\b|no agents running/)
@@ -70,7 +73,8 @@ describe('session presence and project identity', () => {
   it('says there are no sessions only when none are present', async () => {
     await bootApp(open())
     expect(document.querySelector<HTMLElement>('.agents-home .ah-empty')?.hidden).toBe(false)
-    expect(indicator('si-v')).toBe('No sessions')
+    expect(indicator('si-k')).toBe('0')
+    expect(document.querySelector('#agentSlot .strip-quiet')?.textContent).toBe('0 quiet')
     expect(document.getElementById('sessionsIndicator')?.dataset.tone).toBe('idle')
   })
 })

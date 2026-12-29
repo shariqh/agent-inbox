@@ -178,7 +178,8 @@ describe('Live Operations Desk dashboard', () => {
       .toEqual(['worker-0', 'worker-1', 'worker-2', 'worker-3', 'worker-4'].map((name) => `${name}: Working`))
     // an idle session's stale children are not drawn
     expect(document.querySelectorAll('.agents-home .sc-kids')).toHaveLength(1)
-    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('1 working')
+    expect(document.querySelector('#sessionsIndicator .si-k')?.textContent).toBe('1')
+    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('working')
   })
 
   it('draws no cards when no agents are present', async () => {
@@ -187,7 +188,8 @@ describe('Live Operations Desk dashboard', () => {
 
     expect(chip('working')).toBe('0')
     expect(cards()).toHaveLength(0)
-    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('No sessions')
+    expect(document.querySelector('#sessionsIndicator .si-k')?.textContent).toBe('0')
+    expect(document.querySelector('#agentSlot .strip-quiet')?.textContent).toBe('0 quiet')
   })
 
   it('draws a connection with no current task as idle, never its old report as work', async () => {

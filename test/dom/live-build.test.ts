@@ -324,7 +324,7 @@ describe('the Agents home shows the build each session runs (#197, #454)', () =>
     expect(hint('beta')).toBe('older build (v1.2.6)')
   })
 
-  it('is presence, not attention: an older build moves no badge or count', async () => {
+  it('an older build moves no badge or count; an asking session is pink in the strip and still counts once (T11)', async () => {
     const d = open()
     const asked = insertItem(d, { project: 'beta', stream: 'main', agent: 'claude-code', kind: 'question', title: 'Ship the fix?', session: 'stale' })
     advanceClock()
@@ -338,6 +338,7 @@ describe('the Agents home shows the build each session runs (#197, #454)', () =>
     expect(['alpha', 'beta', 'gamma'].map(chip).filter(Boolean)).toHaveLength(2)
     expect(document.querySelector('[data-session-card] .tone-warn')).toBeNull()
     expect(older()).toBe('2 on an older build')
+    expect(document.querySelector('#agentSlot [data-strip-session="stale"]')?.getAttribute('data-asking')).toBe('true')
     await showInbox()
 
     // exactly the two open questions — the two older builds add nothing

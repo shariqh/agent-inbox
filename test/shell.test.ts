@@ -197,6 +197,10 @@ describe('the strip is global, never rail-scoped (A8, T2)', () => {
     const body = sourceFn('function renderAgentStrip()', '\nfunction ')
     expect(body).toMatch(/globalCards/)
     expect(body).not.toMatch(/visibleData|liveInLens|projectFilter|agentFilter/)
+    // and globalCards itself is built with no lens: the closed list it reads is not narrowed by a peek
+    const built = sourceFn('const everyAsk = buildRelay(', 'globalOutcomes = everyAsk.outcomes')
+    expect(built).toMatch(/globalCards = /)
+    expect(built).not.toMatch(/visibleData|liveInLens|projectFilter|agentFilter|dashboardClosedProjects/)
   })
 
   it('reads the Agents home under the rail lens', () => {

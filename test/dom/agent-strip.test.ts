@@ -91,6 +91,25 @@ describe('the strip (release 5)', () => {
     expect(badgeCount()).toBe(1)
   })
 
+  it('leaves a closed project out whatever the lens, a peek into it included (A8, T2)', async () => {
+    db = freshDb()
+    work(db, 'a1', 'alpha', 'Weeding the beds')
+    work(db, 'b1', 'beta', 'Sorting the spice rack')
+    await bootApp(db)
+    expect(text('#sessionsIndicator .si-k')).toBe('2')
+    click(document.querySelector('#rail button.rail-tab[data-project="beta"]')?.parentElement?.querySelector('.rail-close'))
+    await settle()
+    expect(text('#sessionsIndicator .si-k')).toBe('1')
+    expect(keys()).toEqual(['a1'])
+    click(document.getElementById('closedProjectsTrigger'))
+    await settle()
+    click(document.querySelector('#launcher [role="option"][data-entry="archived:beta"]'))
+    await settle()
+    expect(document.querySelector('.closed-banner')?.textContent).toContain('beta is closed')
+    expect(text('#sessionsIndicator .si-k')).toBe('1')
+    expect(keys()).toEqual(['a1'])
+  })
+
   it('keeps its order, appends a new item, and holds a stopped one while focus is on the strip (T5)', async () => {
     db = freshDb()
     work(db, 'g1', 'garden', 'Weeding the beds')

@@ -5153,11 +5153,12 @@ function paintAmbient() {
   // withoutClosed reads projectFilter to decide whether this is a peek.
   visibleData = withoutClosed(lastData)
   // T2: every session, whatever the lens: the session page and the strip read these (S4, T3). Every Mac's asks,
-  // as the lanes have them: a page shows an offline studio's asks greyed (A9); the strip counts by row (V2)
+  // as the lanes have them: a page shows an offline studio's asks greyed (A9); the strip counts by row (V2).
+  // Every closed project stays closed here, a peek into one included, so a peek never widens the strip
   const everyAsk = buildRelay(allItems(lastData.g), lastData.boards, lastData.archived, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
   globalCards = Array.isArray(lastData.activity) ? sessionCards({
     activity: lastData.activity, launches: launchesOn() ? lastData.launches ?? [] : null, boards: lastData.boards,
-    attention: everyAsk.human, answered: everyAsk.agent, closed: dashboardClosedProjects(), viewer: countReader(), nowMs: Date.now(),
+    attention: everyAsk.human, answered: everyAsk.agent, closed: lastData.closed ?? [], viewer: countReader(), nowMs: Date.now(),
   }) : []
   globalOutcomes = everyAsk.outcomes
   // Agents whose only items are closed history the page omitted stay selectable.

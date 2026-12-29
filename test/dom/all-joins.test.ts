@@ -61,8 +61,8 @@ describe('joins stay on one Mac in All', () => {
       recordActivityCall(db, name)
     }
     await bootAll(laptop, studio)
-    // the sessions line counts the laptop's older build only
-    expect(document.querySelector('#sessionsIndicator .si-older')?.textContent).toBe('1 on an older build')
+    // the sessions line counts the laptop's older build only (release 5, T1: in the strip's .strip-rest)
+    expect(document.querySelector('#agentSlot .si-older')?.textContent).toBe('1 on an older build')
     const hintFor = async (name: string) => {
       press(sessionCard(name)?.querySelector('.sc-doing'))
       await settle()

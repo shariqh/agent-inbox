@@ -60,9 +60,9 @@ async function tickUntil(done: () => boolean, limitMs: number): Promise<number> 
   throw new Error(`not within ${limitMs} ms`)
 }
 
-// #454: the sidebar Sessions line, where the Live strip was
+// #454: the sidebar Sessions line, where the Live strip was; release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s)
 const strip = (): string => [
-  document.querySelector('#sessionsIndicator .si-v')?.textContent, document.querySelector('#sessionsIndicator .si-s')?.textContent,
+  document.querySelector('#sessionsIndicator .si-v')?.textContent,
 ].filter(Boolean).join(' · ')
 
 describe('an idle tick (#298)', () => {
@@ -450,15 +450,15 @@ describe('clock-derived content still moves on an idle window (#298)', () => {
     recordActivityCall(d, 'worker')
     const calledAt = Date.now()
     await bootApp(d)
-    expect(strip()).toBe('1 working · 1 connected')
+    expect(strip()).toBe('1 working')
     // /api/activity derives the decay on every read (#45), so this one reaches
     // the frame as a changed read rather than through the slow clock.
     advanceClock(30 * 60_000 - 20_000)
     touchActivity(d, 'worker') // the liveness heartbeat: not work
     await pollTick()
-    expect(strip()).toBe('1 working · 1 connected')
-    const coldAt = await tickUntil(() => strip() !== '1 working · 1 connected', 20_000 + CLOCK_LAG_MS)
+    expect(strip()).toBe('1 working')
+    const coldAt = await tickUntil(() => strip() !== '1 working', 20_000 + CLOCK_LAG_MS)
     expect(coldAt - (calledAt + 30 * 60_000)).toBeLessThanOrEqual(CLOCK_LAG_MS)
-    expect(strip()).toContain('all quiet')
+    expect(strip()).toBe('1 connected')
   })
 })

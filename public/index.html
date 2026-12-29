@@ -31,6 +31,10 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
           <svg class="tab-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h10v12H3zM5.5 5h5M5.5 8h5M5.5 11h3"></path></svg>
           <span class="tab-name">Plans</span><span class="tab-count" hidden></span>
         </button>
+        <button class="tab" type="button" role="tab" data-key-hint-gutter data-tab="agents" aria-selected="false" data-tip="Agents" data-keys="G L">
+          <svg class="tab-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM10.5 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM2 13c.5-2.2 1.8-3.5 3.5-3.5S8.5 10.8 9 13M8.5 10c.5-.4 1.2-.5 2-.5 1.7 0 3 1.3 3.5 3.5"></path></svg>
+          <span class="tab-name">Agents</span><span class="tab-count" hidden></span>
+        </button>
         <button class="tab" type="button" role="tab" data-key-hint-gutter data-tab="find" aria-selected="false" data-tip="Find" data-keys="G F">
           <svg class="tab-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg>
           <span class="tab-name">Find</span><span class="tab-count" hidden></span>
@@ -109,6 +113,25 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
         </section>
         <section class="panel" id="dashboard" role="tabpanel"><div class="dashboard"></div></section>
         <section class="panel" id="boards" role="tabpanel" hidden><div class="boards"></div></section>
+        <section class="panel" id="agents" role="tabpanel" aria-labelledby="agentsTitle" hidden>
+          <div class="agents-page">
+            <header class="agents-head">
+              <div class="agents-head-text">
+                <h2 id="agentsTitle" tabindex="-1">Agents</h2>
+                <p id="agentsLead">Checking sessions…</p>
+              </div>
+              <div id="agentsRange" class="seg" role="radiogroup" aria-label="Period">
+                <button type="button" role="radio" data-range="24h" aria-checked="true" tabindex="0">24 hours</button>
+                <button type="button" role="radio" data-range="7d" aria-checked="false" tabindex="-1">7 days</button>
+                <button type="button" role="radio" data-range="30d" aria-checked="false" tabindex="-1">30 days</button>
+              </div>
+            </header>
+            <section id="agentsTimeline" class="tl-card" hidden></section>
+            <section id="agentsStats" class="stats" hidden></section>
+            <section id="agentsUsage" class="usage-panel" hidden></section>
+            <div class="lanes-slot" data-tab="agents"></div>
+          </div>
+        </section>
         <!-- UX pass, slice 4: Find. The field and the chips are static markup, never rebuilt by a
           frame; the list's rows are reconciled by key (app.js renderFind). -->
         <section class="panel" id="find" role="tabpanel" aria-labelledby="pageTitle" hidden>
@@ -147,13 +170,16 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
         </section>
         <section class="panel" id="setup" role="tabpanel" hidden><div class="setup-body"></div></section>
       </main>
-      <!-- the bottom slot: Sessions until the Agents strip (release 5) -->
-      <footer id="agentSlot" class="agent-slot" aria-label="Sessions">
-        <button id="sessionsIndicator" class="sessions-indicator" type="button" data-tone="idle" title="Sessions · Checking sessions…"
-          aria-label="Sessions · Checking sessions…. Show the sessions on Home">
+      <!-- the bottom slot: the strip (release 5, T1) -->
+      <footer id="agentSlot" class="agent-slot" aria-label="Agents at work">
+        <button id="sessionsIndicator" class="sessions-indicator" type="button" data-tone="idle" aria-label="Checking sessions…, show Agents">
           <span class="si-dot" aria-hidden="true"></span>
-          <span class="si-text"><span class="si-k">Sessions</span><span class="si-v">Checking sessions…</span><span class="si-s"></span><span class="si-older" hidden></span></span>
+          <span class="si-text"><span class="si-k"></span><span class="si-v">Checking sessions…</span></span>
         </button>
+        <div class="strip-items"></div>
+        <button class="strip-more" type="button" hidden></button>
+        <div class="strip-rest"><span class="strip-quiet" hidden></span><span class="si-older" hidden></span><span class="strip-offline" hidden></span></div>
+        <span class="strip-measure" aria-hidden="true"></span>
       </footer>
     </div>
     <!-- the rail's one name tip (R9), outside the rail: the rail's fixed z 30 makes its own stacking layer,

@@ -541,23 +541,23 @@ describe('the session panel from both lanes (§3.6)', () => {
     db = freshDb()
     rest(db, 'q')
     await bootApp(db)
-    // the split's own position: an outside click closes only a panel beside the lanes, never an inline one
+    // release 5 (S9): the panel is in flow at every width, so an outside click no longer closes it
     attachStylesheet()
     trust.on = true
     click(item('session:q')?.querySelector('.sc-doing'))
     await settle()
     expect([panel().hidden, panel().dataset.session]).toEqual([false, 'q'])
-    expect(getComputedStyle(panel()).position).toBe('sticky')
+    // release 5 (S9): the split and the sticky panel have no CSS any more
     // on the row itself: neither closed by the outside click nor reopened by the row
     click(item('session:q')?.querySelector('.qt-since'))
     await settle()
     expect(panel().hidden).toBe(true)
-    // a trusted click elsewhere still closes it
+    // a trusted click elsewhere leaves it open (release 5, S9)
     click(item('session:q')?.querySelector('.sc-doing'))
     await settle()
     click(document.getElementById('dashLandedTitle'))
     await settle()
-    expect(panel().hidden).toBe(true)
+    expect(panel().hidden).toBe(false)
   })
 
   it('keeps the panel, its draft, caret and focus when its session changes lane (narrow)', async () => {

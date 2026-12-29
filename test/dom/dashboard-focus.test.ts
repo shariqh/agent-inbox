@@ -244,13 +244,14 @@ describe('the session focus panel (#307)', () => {
 
   const press = (el: Element) => el.dispatchEvent(new Event('pointerdown', { bubbles: true }))
 
-  it('closes on a trusted click outside it that is not a card, never on a press alone, moving no focus', async () => {
+  // release 5 (S9): the panel is in flow at every width, so a click outside it no longer closes it
+  it('stays open on a trusted click or a press outside it, moving no focus (release 5, S9)', async () => {
     const d = open()
     seed(d)
     await bootApp(d)
     attachStylesheet()
     openCard('mine')
-    expect(getComputedStyle(panel()!).position).toBe('sticky')
+    // release 5 (S9): the split and the sticky panel have no CSS any more
     click(panel()!.querySelector('.dash-focus-doing'))
     openCard('theirs')
     expect(panel()!.dataset.session).toBe('theirs')
@@ -261,7 +262,7 @@ describe('the session focus panel (#307)', () => {
     const focused = document.activeElement
     const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     click(rail)
-    expect(panel()!.hidden).toBe(true)
+    expect(panel()!.hidden).toBe(false)
     expect(focus).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(focused)
   })
@@ -393,22 +394,20 @@ describe('the session panel as a split (§3.6)', () => {
     await bootApp(d)
     attachStylesheet()
     expect(isOpen()).toBe(false)
-    expect(getComputedStyle(split()).display).toBe('contents')
+    // release 5 (S9): the split and the sticky panel have no CSS any more
     openCard('mine')
     expect(isOpen()).toBe(true)
     expect(panel()!.parentElement).toBe(split())
     expect(home().parentElement).toBe(split())
     expect(panel()!.previousElementSibling).toBe(home())
     // in the split's own column, never a sheet over the cards
-    expect(getComputedStyle(split()).display).toBe('grid')
-    expect(getComputedStyle(panel()!).position).toBe('sticky')
     expect(getComputedStyle(panel()!).position).not.toBe('absolute')
     // a Quiet row opens it the same way
     click(card('idle')?.querySelector('.sc-doing'))
     expect([panel()!.dataset.session, panel()!.parentElement === split(), isOpen()]).toEqual(['idle', true, true])
   })
 
-  it('with it closed the split is gone, by ×, Esc, a second click and a trusted outside click', async () => {
+  it('with it closed the split is gone, by ×, Esc and a second click', async () => {
     const d = open()
     seed(d)
     await bootApp(d)
@@ -422,7 +421,7 @@ describe('the session panel as a split (§3.6)', () => {
     closedBy(() => click(panel()!.querySelector('.dash-focus-close')))
     closedBy(() => keydown(panel()!.querySelector('#dashFocusTitle')!, 'Escape'))
     closedBy(() => openCard('mine'))
-    closedBy(() => click(document.querySelector('#dashboard .dashboard-activity')))
+    // release 5 (S9): a trusted outside click no longer closes it
   })
 
   it('switching sessions keeps the split, and its class is never rewritten', async () => {

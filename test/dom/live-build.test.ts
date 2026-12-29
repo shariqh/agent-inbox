@@ -79,7 +79,8 @@ const panelHint = (): string | null => {
   return el && !el.hidden ? el.textContent : null
 }
 const older = (): string | null => {
-  const el = document.querySelector<HTMLElement>('#sessionsIndicator .si-older')
+  // release 5 (T1): the older count sits in the strip's .strip-rest, beside the count button
+  const el = document.querySelector<HTMLElement>('#agentSlot .si-older')
   return el && !el.hidden ? el.textContent : null
 }
 

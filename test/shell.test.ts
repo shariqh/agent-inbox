@@ -51,7 +51,7 @@ describe('shell markup', () => {
     expect(html).toContain('id="rail"')
     const tabs = [...html.matchAll(/<button class="tab"[^>]*data-tab="(\w+)"/g)].map((m) => m[1])
     // UX pass, slice 4: Find in place of Notes and History, and (step B) of Chats
-    expect(tabs).toEqual(['dashboard', 'boards', 'find', 'cards'])
+    expect(tabs).toEqual(['dashboard', 'boards', 'agents', 'find', 'cards'])
     expect(html).not.toContain('data-tab="live"')
     // Agent cards step 1 (D1): hidden until the mesh is on, with no count, and CSS that lets it hide
     const cards = /<button class="tab"[^>]*data-tab="cards"[^>]*>[\s\S]*?<\/button>/.exec(html)?.[0] ?? ''
@@ -81,14 +81,28 @@ describe('shell markup', () => {
     ]) expect(html, host).toContain(host)
   })
 
-  it('has the Sessions line where the Live footer strip was (spec §16, #454), in the bottom slot (F11)', () => {
+  it('has the strip in the bottom slot (T1, F11)', () => {
     expect(html).not.toMatch(/id="live(Bar|Strip|Drawer|Pin)"/)
     expect(html).toMatch(/<button id="sessionsIndicator"[^>]*type="button"/)
-    expect(html).toContain('<span class="si-k">Sessions</span><span class="si-v">Checking sessions…</span>')
+    expect(html).toContain('<span class="si-k"></span><span class="si-v">Checking sessions…</span>')
     // inside the slot, the workspace's last child, past the rail and its gear
     const slot = html.slice(html.indexOf('<footer id="agentSlot"'), html.indexOf('</footer>'))
     expect(slot).toMatch(/<button id="sessionsIndicator"/)
+    expect(slot).toContain('aria-label="Agents at work"')
+    for (const cls of ['strip-items', 'strip-more', 'strip-rest', 'strip-quiet', 'si-older', 'strip-offline', 'strip-measure']) expect(slot).toContain(`class="${cls}"`)
     expect(html.indexOf('id="gear"')).toBeLessThan(html.indexOf('id="sessionsIndicator"'))
+  })
+
+  it('places Agents between Plans and Find, with its page after Plans (release 5, A1, A2)', () => {
+    expect(html.indexOf('data-tab="boards"')).toBeLessThan(html.indexOf('data-tab="agents"'))
+    expect(html.indexOf('data-tab="agents"')).toBeLessThan(html.indexOf('data-tab="find"'))
+    expect(html).toMatch(/data-tab="agents" aria-selected="false" data-tip="Agents" data-keys="G L"/)
+    expect(html.indexOf('id="boards"')).toBeLessThan(html.indexOf('<section class="panel" id="agents" role="tabpanel"'))
+    const page = html.slice(html.indexOf('id="agents"'), html.indexOf('</section>', html.indexOf('class="lanes-slot" data-tab="agents"')))
+    const order = ['id="agentsTitle"', 'id="agentsLead"', 'id="agentsRange"', 'id="agentsTimeline"', 'id="agentsStats"', 'id="agentsUsage"', 'class="lanes-slot" data-tab="agents"']
+    expect(order.map((s) => page.indexOf(s))).toEqual([...order.map((s) => page.indexOf(s))].sort((a, b) => a - b))
+    expect(page).toMatch(/role="radiogroup" aria-label="Period"/)
+    expect([...page.matchAll(/data-range="(\w+)"/g)].map((m) => m[1])).toEqual(['24h', '7d', '30d'])
   })
 
   it('leaves the pieces later tasks build in JS out of the static markup', () => {

@@ -43,7 +43,7 @@ describe('session presence and project identity', () => {
     expect(card('active')?.closest<HTMLElement>('.ah-group')?.querySelector<HTMLElement>('.ah-group-head i')?.dataset.slot).toBe(projectColor('alpha', localStorage).slot)
     expect(card('idle')?.dataset.slot).toBe(projectColor('beta', localStorage).slot)
     expect(indicator('si-v')).toBe('1 working')
-    expect(indicator('si-s')).toBe('2 connected')
+    // release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s)
     expect(document.getElementById('sessionsIndicator')?.dataset.tone).not.toBe('idle')
   })
 
@@ -61,7 +61,7 @@ describe('session presence and project identity', () => {
       expect(card(session)?.querySelector('.sc-doing')?.textContent, session).toBe('No task reported yet')
     }
     expect(indicator('si-v')).toBe('2 connected')
-    expect(indicator('si-s')).toBe('all quiet')
+    // release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s)
     // neither is drawn as work: both are Quiet rows, and Working says it has none
     expect(document.querySelector('.agents-home .ah-groups')?.textContent).toBe('')
     expect(document.querySelector('.agents-home .qt-rows')?.textContent).not.toMatch(/\bWorking\b|no agents running/)

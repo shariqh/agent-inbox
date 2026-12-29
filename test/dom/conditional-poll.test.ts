@@ -174,7 +174,7 @@ describe('conditional snapshot polling', () => {
     expect(badgeCount()).toBe(1)
     expect(row(id)?.closest('details')).toBeNull()
     expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('1 connected')
-    expect(document.querySelector('#sessionsIndicator .si-s')?.textContent).toBe('all quiet')
+    // release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s)
     expect(freshHeaders.every((header) => header === null)).toBe(true)
   })
 

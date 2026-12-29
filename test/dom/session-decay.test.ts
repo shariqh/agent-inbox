@@ -41,7 +41,7 @@ describe('a session card after a claim goes cold (#45)', () => {
     expect(card('s1')?.querySelector('.sc-asking')?.textContent).toBe('Asking you · 1')
     expect(card('s1')?.querySelector('.sc-doing')?.textContent).toBe('Last reported: Executing Track B — 18-task viewer redesign · 31m ago')
     expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('1 connected')
-    expect(document.querySelector('#sessionsIndicator .si-s')?.textContent).toBe('all quiet')
+    // release 5 (T7): the strip drops "N connected" and "all quiet" (.si-s)
 
     // the row did NOT expire, so the item is still an agent blocked on you
     click(document.querySelector('.tab[data-tab="dashboard"]'))

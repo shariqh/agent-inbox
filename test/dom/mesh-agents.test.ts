@@ -837,8 +837,8 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
 
       // another agent replaces it in the same slot
       await openAgent('request-post')
-      // UX pass, slice 4: Home, Plans, Find and (step 1) the Agent cards
-      expect(document.querySelectorAll('#tabs .tab:not([hidden])')).toHaveLength(4)
+      // Home, Plans, Agents, Find and (step 1) the Agent cards
+      expect(document.querySelectorAll('#tabs .tab:not([hidden])')).toHaveLength(5)
       expect([document.getElementById('pageTitle')?.textContent, heading()[1]]).toEqual(['request-post', 'request-post'])
       expect(pageLines()).toContainEqual(['Where', 'Remote · https://request-post.tailnet-name.ts.net'])
       expect(pageLines().find(([label]) => label === 'Where')).not.toContain('profile: unslop')

@@ -1185,12 +1185,11 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .si-text { display: grid; min-width: 0; gap: 1px; }
 .si-k { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .si-v { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.si-s { color: var(--app-text-soft); font-size: var(--fs-meta); }
-.si-s:empty, .si-older[hidden] { display: none; }
+.si-older[hidden] { display: none; }
 .si-older { color: var(--app-muted); font-size: var(--fs-meta); }
 /* The bottom slot (F11): fixed past the rail on the rail ground, on every page; Sessions on one line. */
-.agent-slot { position: fixed; left: var(--rail-w); right: 0; bottom: 0; z-index: 30; display: flex; height: var(--slot-h); align-items: center; padding: 0 var(--sp-5); border-top: 1px solid var(--app-border); background: var(--app-bg); }
-.agent-slot .sessions-indicator { display: flex; width: auto; min-width: 0; max-width: 100%; height: 32px; align-items: center; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-3); white-space: nowrap; }
+.agent-slot { position: fixed; left: var(--rail-w); right: 0; bottom: 0; z-index: 30; display: flex; height: var(--slot-h); align-items: center; gap: var(--sp-3); padding: 0 var(--sp-5); border-top: 1px solid var(--app-border); background: var(--app-bg); }
+.agent-slot .sessions-indicator { display: flex; flex: none; width: auto; min-width: 0; max-width: 100%; height: 32px; align-items: center; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-3); white-space: nowrap; }
 .agent-slot .si-dot { flex: none; align-self: center; margin-top: 0; }
 .agent-slot .si-text { display: flex; min-width: 0; align-items: baseline; gap: var(--sp-2); }
 .agent-slot .si-v { min-width: 0; }
@@ -2201,14 +2200,6 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
    they wrap to the next line instead (lanes PR 3 visual check, about 700px) */
 .dashboard-card-head > h2 { min-width: max-content; flex: 1; }
 .dashboard-card h2 { margin: 0; font-size: var(--fs-page); font-weight: 600; line-height: 1.15; letter-spacing: -.02em; }
-.dashboard-range {
-  min-height: 40px;
-  padding: var(--sp-1) var(--sp-5) var(--sp-1) var(--sp-2);
-  border: 1px solid var(--app-field-edge);
-  border-radius: var(--radius-field);
-  background: var(--app-field);
-  color: var(--app-text);
-}
 .dashboard-history-empty {
   display: grid;
   min-height: 150px;
@@ -2291,49 +2282,63 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 /* #303's icons, an ask's Snooze, Pin and Open in Inbox in the session panel (#454) */
 .ask-icon { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .ask-icon svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.4; }
-/* #307 grown by #454, dashboard lanes design §3.6: the session panel, in the
-   split it shares with the lanes (.dash-split, never inside a card a lens could
-   hide). At 1280px and wider an open panel turns the split on (app.js
-   syncSplit): the lanes narrow to the left column and the panel takes the
-   right one, covering nothing. Sticky under the top bar (116px, its height, as
-   the Inbox inspector's offset), with its own scroll when taller than the
-   window; no z-index, so the top bar and every dialog stay over it, and its
-   grid area keeps it off Needs you and the ribbon. Below 1280px it is in flow
-   after its card or row (the compact block at the end). Its one-shot entrance
-   uses the motion tokens; reduced motion makes it instant and Calm drops it. */
-.dash-focus {
-  position: sticky;
-  top: calc(116px + var(--hub-strip-h, 0px));
-  display: flex;
-  max-height: calc(100vh - 116px - var(--hub-strip-h, 0px) - var(--sp-4) - var(--slot-h));
-  flex-direction: column;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--radius-panel);
-  background: var(--app-surface);
-  box-shadow: var(--app-card-ring);
-  animation: dash-focus-in var(--motion-moderate) var(--motion-ease-out) 1;
-}
 .dash-focus[hidden], .dash-focus [hidden] { display: none; }
-/* closed, the split is no box at all, so the lanes and the grid lay out as without it */
-.dash-split { display: contents; }
-/* 360px keeps the panel's action bar and composer readable; 34%, capped at 460px, keeps
-   the lanes 556px or wider at 1280px with the default 220px sidebar. Beside the panel
-   Working has one card column up to about 1485px wide and two above (spec §3.6) */
-.dash-split.open { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) clamp(360px, 34%, 460px); column-gap: var(--sp-4); align-items: start; }
-.dash-split.open > .agents-home { grid-column: 1; grid-row: 1; }
-.dash-split.open > .dash-focus { grid-column: 2; grid-row: 1; }
-/* held inline by focus across a resize to 1280px or wider (app.js placeFocusPanel):
-   the narrow panel's own layout until focus leaves, never one card cell */
-:is(.ah-cards, .qt-rows) > .dash-focus { position: static; grid-column: 1 / -1; max-height: none; }
-.sp-head { display: grid; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4) var(--sp-2); border-bottom: 1px solid var(--app-border); }
+/* release 5: the Agents page, the session page and the strip (A2, S7, S8, T1, T4) */
+#agents { padding: 0 0 var(--page-end); }
+.agents-page { --lane-gap: var(--sp-6); container: operations-desk / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1500px; margin: 0 auto; row-gap: var(--lane-gap); }
+.agents-page[hidden] { display: none; }
+.agents-page .agents-home, .agents-page .dashboard-activity { grid-column: 1 / -1; }
+.agents-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-3) var(--sp-5); }
+#agentsTitle { margin: 0; font-size: var(--fs-page); font-weight: 600; line-height: 1.2; letter-spacing: -.01em; }
+#agentsLead { margin: var(--sp-1) 0 0; color: var(--app-muted); font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.lanes-slot { display: contents; }
+.seg { display: inline-flex; padding: var(--sp-1); gap: var(--sp-1); border-radius: var(--radius-control); background: var(--app-inset); }
+.seg button { height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: var(--radius-small); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; }
+.seg button:hover { color: var(--app-text); }
+.seg button[aria-checked="true"] { background: var(--app-surface); color: var(--app-text); font-weight: 500; }
+
+.dash-focus { display: grid; min-width: 0; gap: var(--sp-5); }
+.sp-head { display: grid; gap: var(--sp-2); }
+.dash-focus-head { display: flex; min-width: 0; align-items: center; gap: var(--sp-3); }
+#dashFocusTitle { margin: 0; min-width: 0; overflow: hidden; font-size: var(--fs-page); font-weight: 600; line-height: 1.2; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
+.sp-back svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
+.sp-where { display: inline-flex; min-width: 0; align-items: center; gap: var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); }
+.sp-where-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-head-actions { display: flex; flex: none; align-items: center; gap: var(--sp-2); margin-left: auto; }
+.sp-more { display: inline-grid; width: 32px; height: 32px; place-items: center; padding: 0; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-lead); cursor: pointer; }
+.sp-more[aria-expanded="true"] { background: var(--app-inset); color: var(--app-text); }
+.sp-more-box { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-control); background: var(--app-inset); }
+.sp-more-box .sp-actions { padding: 0; border-bottom: 0; background: transparent; }
+.sp-columns { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
+.sp-main, .sp-side { display: grid; min-width: 0; align-content: start; gap: var(--sp-4); }
+.sp-facts { display: grid; margin: 0; font-size: var(--fs-meta); }
+.sp-fact { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--app-border); }
+.sp-fact:first-child { border-top: 0; }
+.sp-fact dt { color: var(--app-text-soft); }
+.sp-fact dd { min-width: 0; margin: 0; color: var(--app-text); overflow-wrap: anywhere; }
+.sp-plan-n { color: var(--app-text); font-size: var(--fs-plan-figure); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+.sp-plan-u { margin-left: var(--sp-1); color: var(--app-figure-unit); font-size: var(--fs-lead); font-weight: 500; }
+
+.agent-slot .si-k { color: var(--app-text); font-size: var(--fs-meta); font-weight: 600; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+.agent-slot .si-k:empty { display: none; }
+.strip-items { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: var(--sp-1); overflow: hidden; }
+.ag { display: inline-flex; flex: none; height: 32px; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; }
+.ag:hover { background: var(--app-hover); }
+.ag .ag-dot { width: 8px; height: 8px; }
+.ag[data-working="false"] .ag-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--slot, var(--app-p-stone)); }
+.ag-doing { color: var(--app-text); }
+.ag-meta { color: var(--app-text-soft); font-variant-numeric: tabular-nums; }
+.ag .ask-mark { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-soft); color: var(--app-text); font-weight: 500; }
+.ag .ask-mark::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--app-accent-mark); }
+.strip-more { flex: none; height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; cursor: pointer; }
+.strip-more:hover { background: var(--app-hover); color: var(--app-text); }
+.strip-rest { display: flex; flex: none; align-items: center; gap: var(--sp-3); margin-left: auto; color: var(--app-text-soft); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.strip-measure { position: absolute; top: 0; left: 0; visibility: hidden; font-size: var(--fs-meta); white-space: nowrap; pointer-events: none; }
 .sp-state { flex: none; padding: 1px var(--sp-2); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--sp-tone, var(--app-text-soft)) 16%, transparent); color: var(--sp-tone, var(--app-text-soft)); font-size: var(--fs-meta); font-weight: 700; }
 .sp-state.tone-working { --sp-tone: var(--app-text); }
 .sp-state.tone-parked, .sp-state.tone-terminal { --sp-tone: var(--app-text-soft); }
 .sp-state.tone-failed, .sp-state.tone-lost { --sp-tone: var(--app-danger); }
 .sp-state.tone-starting, .sp-state.tone-stopping { --sp-tone: var(--app-text); }
-/* room for the close button's key hint (Esc) under it */
-.sp-head .dash-focus-meta { padding-right: var(--close-room); }
 .sp-hint { color: var(--app-text); font-size: var(--fs-meta); }
 .sp-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--app-border); background: var(--app-inset); }
 .sp-actions .launch-action { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); background: var(--app-surface); font-size: var(--fs-meta); font-weight: 600; }
@@ -2341,7 +2346,6 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .sp-actions .launch-action.sp-end { margin-left: auto; }
 .sp-actions-hint { align-self: center; color: var(--app-muted); font-size: var(--fs-meta); }
 .sp-note { padding: var(--sp-1) var(--sp-4); color: var(--app-text); font-size: var(--fs-meta); }
-.sp-body { display: grid; min-height: 0; flex: 1; align-content: start; gap: var(--sp-2); overflow: auto; overscroll-behavior: contain; padding: var(--sp-3) var(--sp-4); }
 .sp-approval { border-top: 0; padding-top: 0; }
 .sp-approval-count { font-size: var(--fs-small); padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-mark); color: var(--app-on-mark); letter-spacing: .04em; }
 .sp-approval-count:empty { display: none; }
@@ -2383,13 +2387,10 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .sp-resume-budget-note { flex-basis: 100%; margin: 0; color: var(--app-muted); font-size: var(--fs-meta); }
 .sp-resume-budget-field { display: grid; gap: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
 .sp-resume-budget-field input { width: 96px; min-height: 40px; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-meta); }
-.dash-focus-head { display: flex; align-items: center; gap: var(--sp-2); }
-.dash-focus-head h2 { min-width: 0; flex: 1; margin: 0; overflow: hidden; font-size: var(--fs-lead); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 #dashFocusTitle:focus { outline: none; } /* a landing heading, not a control */
-.dash-focus-close { display: grid; width: 26px; height: 26px; place-items: center; padding: 0; border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font-size: var(--fs-lead); line-height: 1; }
+.dash-focus-close { display: inline-flex; flex: none; height: 32px; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); background: var(--app-quiet); color: var(--app-muted); font: inherit; font-size: var(--fs-body); font-weight: 500; cursor: pointer; }
 .dash-focus p { margin: 0; }
 .dash-focus-meta, .dash-focus-none, .dash-focus-gone, .dash-focus-sub { color: var(--app-muted); font-size: var(--fs-meta); }
-.dash-focus-doing { font-size: var(--fs-lead); font-weight: 600; }
 .dash-focus-detail { color: var(--app-text-soft); font-size: var(--fs-meta); }
 .dash-focus-part { display: grid; gap: var(--sp-1); padding-top: var(--sp-2); border-top: 1px solid var(--app-border); }
 .dash-focus-part h3 { margin: 0; color: var(--app-muted); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
@@ -2423,16 +2424,11 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .sp-answered { display: flex; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .sp-answered-tag { padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: var(--app-raise); font-size: var(--fs-meta); font-weight: 700; }
 .sp-answered-title { color: var(--app-muted); font-weight: 600; }
-.dash-focus-plan-count { color: var(--app-muted); font-size: var(--fs-meta); }
 .dash-focus-place { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); }
 .dash-focus-go { flex: none; justify-self: start; padding: var(--sp-1) var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font-size: var(--fs-meta); }
 .dash-focus-outcome { display: grid; min-width: 0; gap: 1px; padding: var(--sp-1) 0; border: 0; background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); text-align: left; }
 .dash-focus-outcome span { overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; white-space: nowrap; }
 .dash-focus-source { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-@keyframes dash-focus-in {
-  from { opacity: 0; transform: translateX(16px); }
-  to { opacity: 1; transform: none; }
-}
 /* #304, #454: the one-shot pulse of a working session card on a new call (no
    infinite animation: a loop cost ~5.6 pp of renderer and ~34 pp of GPU CPU) */
 @keyframes dash-lane-pulse {
@@ -3125,7 +3121,7 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 
 /* #304: Calm stops the session cards' activity one-shots too (app.js does not
    start them; this is the backstop). Other one-shots stay under Calm. */
-:root[data-motion="calm"] .sc.pulse .sc-dot::after, :root[data-motion="calm"] .dashboard-outcome.arrived::before, :root[data-motion="calm"] .dash-focus { animation: none !important; }
+:root[data-motion="calm"] .sc.pulse .sc-dot::after, :root[data-motion="calm"] .dashboard-outcome.arrived::before { animation: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .sc.pulse .sc-dot::after, .dashboard-outcome.arrived::before, button[data-press="sending"]::before { animation: none !important; }
@@ -3328,20 +3324,12 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   .settings-row { flex-wrap: wrap; }
   body:has(#guideSheet:not([hidden])) main { padding-right: var(--sp-4); }
   .guide-sheet { inset: 0; top: var(--hub-strip-h, 0px); z-index: 90; width: auto; border: 0; border-radius: 0; }
-  /* #307, #454: the session panel joins the flow after the list, never sticky
-     over the masthead's selectors, tabs or project menu. */
-  .dash-focus { position: static; grid-column: 1 / -1; max-height: none; margin-top: calc(var(--sp-3) - var(--lane-gap)); }
   /* #454 A.3: two columns of session cards, one in a narrow desk, where the
      panel sits inline under its card (placeFocusPanel) */
   .ah-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   @container operations-desk (max-width: 900px) {
     .ah-cards { grid-template-columns: minmax(0, 1fr); }
   }
-  /* inline in a lane's list, after its card or Quiet row: the pull-up above is for
-     the panel after the lanes, and inside a list it would cover the card above */
-  .ah-cards > .dash-focus { margin-top: 0; }
-  .qt-rows > .dash-focus { margin: var(--sp-2) 0; }
-  .sp-body { overflow: visible; }
   .layout { gap: var(--sp-2); }
 
   /* expanded needs-you card goes full width instead of tracking the wide-rail gutter */
@@ -3427,6 +3415,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
      rows, the title group and the notices (52 px), then the field at full width. The rail and the slot
      never change. --top-h is set on the workspace, the bar's ancestor inside the container. */
   @container compact-masthead (max-width: 1180px) {
+    .sp-columns { grid-template-columns: minmax(0, 1fr); }
     #topbar { padding: 0 var(--sp-5); gap: var(--sp-3); }
     .floating-search { flex-basis: 300px; }
     .topbar-notices { flex: 0 1 auto; max-width: 240px; }

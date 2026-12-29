@@ -323,7 +323,7 @@ DOM tests (`test/dom`):
 - `test/dom/hub-strip-keys.test.ts`: `row(`
 - `test/dom/idle-frame.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `row(`, `rowTitles(`, `queueLines(`
 - `test/dom/idle-panes.test.ts`: `data-card-id`
-- `test/dom/inspector-scroll.test.ts`: `.nrow-card`, `row(`
+- `test/dom/inspector-scroll.test.ts`: `.nrow-card`, `.queue-list`, `.queue-footer`, `row(`
 - `test/dom/issue-31.test.ts`: `#needsYouList`, `row(`, `rowTitles(`
 - `test/dom/issue-34.test.ts`: `row(`
 - `test/dom/issue-attention.test.ts`: `#needsYouList`, `rows(`
@@ -469,7 +469,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-actions.test.ts`: `data-press-control`
 - `test/dom/home-keys-space.test.ts`: `.opt-pill`
 - `test/dom/idle-frame.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`
-- `test/dom/inspector-scroll.test.ts`: `.opt-pill`
+- `test/dom/inspector-scroll.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`
 - `test/dom/issue-31.test.ts`: `answerInput(`
 - `test/dom/issue-34.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/issue-relations.test.ts`: `answerInput(`

@@ -2343,9 +2343,11 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .tl[data-view="session"] .tl-track:has(.tl-rail) { height: 36px; }
 .tl[data-view="session"] .tl-pill { top: 3px; }
 .tl[data-view="session"] .tl-rail { top: 29px; }
-/* an answer under the pill: 6 px taller, as with a rail, and its line 5 px under the pill's 27 px */
-.tl[data-view="session"] .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track { height: 36px; }
-.tl[data-view="session"] .tl-mark[data-mark="answer"][data-place="under"] { top: 32px; }
+/* the session lane is the Agents lane moved up 2 px (C107): an answer under the pill has its line at 33 px, so its dots
+   meet an open ask's rail (29 px) by 1 px as on Agents, in a track 38 px high; with a rail too it is still 38, as this
+   rule is the later and the more specific */
+.tl[data-view="session"] .tl-row:has(> .tl-mark[data-place="under"]) > .tl-track { height: 38px; }
+.tl[data-view="session"] .tl-mark[data-mark="answer"][data-place="under"] { top: 33px; }
 /* one grid for the log: the time and length columns take their longest value in every row, the label gives way */
 .tl-log { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; column-gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
 .tl-log-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 28px; color: var(--app-muted); font-size: var(--fs-meta); }

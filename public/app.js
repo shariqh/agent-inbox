@@ -3728,7 +3728,7 @@ const homeTimeline = installHomeTimeline({
   },
   onQuiet: () => showAgents(),
   room: () => homeTimelineRoomNow(),
-  width: () => window.innerWidth,
+  width: () => homeFoldWidth(), // the width Home folds by, so the guide sheet beside it counts (L4)
   calm: () => !document.body.classList.contains('home-waits'),
   // H5: the band on This Mac only, never in All, a guest's or the other Mac's view
   canBand: () => hubMode.local() && !guestHub() && !allView.on(),
@@ -9827,7 +9827,7 @@ let homeRoomParts = null
 let homeAskPx = 0
 function homeTimelineRoomNow() {
   if (!homeRoomParts) return 0
-  const gap = homeNarrow(window.innerWidth) ? HOME_GAP.narrow : HOME_GAP.wide
+  const gap = homeNarrow(homeFoldWidth()) ? HOME_GAP.narrow : HOME_GAP.wide
   return homeTimelineRoom(window.innerHeight, { ...homeRoomParts, undo: homeRoomParts.undo || 60, askHeight: homeAskPx, gap })
 }
 

@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { agentTimeSeries } from '../../public/dash-tokens.js'
+import { homeLineBudget } from '../../public/timeline.js'
 import { endActivity, insertItem, listActivitySpans, recordActivityCall, touchActivity, upsertActivity, upsertBoard } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import { scratchDir } from '../scratch.js'
@@ -332,6 +333,27 @@ describe('the stage under the ask (H2, U9, L4)', () => {
     await resize()
     expect(stage()).toBe('line')
     expect(section().dataset.band).toBe('false')
+  })
+
+  it('reads the width Home folds by, so the guide sheet beside it takes the timeline to one line (L4)', async () => {
+    setViewport(1500)
+    tall(400)
+    await homeWithWork()
+    await resize()
+    expect(stage()).toBe('full')
+    // jsdom lays nothing out: main's padding is what the stylesheet gives it while the side sheet is open (home-ask's W4 test)
+    const real = window.getComputedStyle
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
+      const style = real(el, pseudo)
+      const open = el.matches('main') && document.getElementById('guideSheet')?.hidden === false
+      return open ? ({ ...style, paddingLeft: '24px', paddingRight: '444px' } as CSSStyleDeclaration) : style
+    })
+    document.getElementById('guideSheet')!.hidden = false
+    await resize()
+    expect(document.body.classList.contains('home-one-line')).toBe(true)
+    expect(stage()).toBe('line')
+    // the line's budget reads the same 1080 px
+    expect([...section().querySelectorAll('.ht-item')].length).toBeLessThanOrEqual(homeLineBudget(1080))
   })
 
   it('keeps an answered lane its height, so nothing jumps on an answer (H3)', async () => {

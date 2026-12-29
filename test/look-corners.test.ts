@@ -50,7 +50,7 @@ describe('cards, panels and lists at 26 (K20, K21)', () => {
     expect(cornersOf(selector)).toEqual(want)
   })
   it('keeps the flattened layouts and the guide sheet square', () => {
-    for (const selector of ['.dashboard .dashboard-card', '#boards .board', '#needsYouList > .calm-panel']) expect(rule(flat, selector), selector).toMatch(/border-radius: 0;/)
+    for (const selector of ['.dashboard .dashboard-card', '#boards .board', '#needsYouList .calm-panel']) expect(rule(flat, selector), selector).toMatch(/border-radius: 0;/)
     expect(rule(flat, '.guide-sheet')).toMatch(/border-radius: 0;/)
   })
 })

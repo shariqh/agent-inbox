@@ -143,6 +143,12 @@ describe('the card’s parts (L13, L14, L17) and the lanes (L16)', () => {
     expect(body('.nrow-card.enter')).toMatch(/animation: ask-enter var\(--motion-base\) var\(--motion-ease-out\) 1/)
     expect(css).toMatch(/@keyframes ask-enter \{\s*from \{ opacity: 0; transform: translateY\(6px\); \}/)
   })
+  it('draws calm Home’s “Nothing needs you” as one line inside the queue, not a panel', () => {
+    expect(body('#needsYouList .calm-panel')).toMatch(/border: 0/)
+    expect(body('#needsYouList .calm-panel')).toMatch(/background: none/)
+    expect(body('#needsYouList .calm-panel')).toMatch(/text-align: start/)
+    expect(body('#needsYouList > .calm-panel')).toBe('')
+  })
   it('hides the lanes while anything waits, whatever Show hides (L16, W73)', () => {
     expect(body('body.home-waits #dashboard')).toMatch(/display: none/)
     expect(body('body.ask-front #dashboard')).toBe('')

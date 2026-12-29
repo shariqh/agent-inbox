@@ -12,7 +12,7 @@ const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
 // Fix 2: changeAnswer() used to POST to /api/items/:id/reply and throw away the
 // response. The server can legitimately refuse (src/store.ts's replyItem guard — an
 // already-picked-up reply cannot be silently blanked), returning { ok: false }. Nothing
-// read it: the human clicked "Change answer" (or Undo, once staged) and nothing
+// read it: the human clicked "Change answer" and nothing
 // happened, with zero explanation.
 describe('changeAnswer surfaces a refused undo instead of silently doing nothing (fix 2)', () => {
   it('reads `ok` off the reply response and branches on refusal', () => {

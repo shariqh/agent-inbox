@@ -627,8 +627,16 @@ describe('STEPS writes and fit', () => {
       writes: [{ method: 'POST', path: '/api/items/k1/resolve', at: 2, keepalive: true }, { method: 'POST', path: '/api/boards/rows/handled', at: 3, keepalive: true }],
       inputs: [],
     }) })
-    expect((await STEPS.writes!({ do: 'writes', equals: 0 }, noHover(f.page))).problems)
-      .toEqual(['the page sent 2 writes, not 0: POST /api/items/k1/resolve, POST /api/boards/rows/handled'])
+    // inputs is the count of hold starts handed over, not the count of writes: here 2 writes and no hold start
+    expect(await STEPS.writes!({ do: 'writes', equals: 0 }, noHover(f.page))).toEqual({
+      problems: ['the page sent 2 writes, not 0: POST /api/items/k1/resolve, POST /api/boards/rows/handled'],
+      count: 2,
+      inputs: 0,
+      writes: [
+        { method: 'POST', path: '/api/items/k1/resolve', keepalive: true, from: null, afterMs: null },
+        { method: 'POST', path: '/api/boards/rows/handled', keepalive: true, from: null, afterMs: null },
+      ],
+    })
   })
 
   const fitIn = async (view: string, read: () => unknown) => {

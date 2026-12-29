@@ -292,6 +292,7 @@ export function sessionCards({ activity, launches = null, boards = [], attention
     card.label = card.state === 'parked' && card.launch?.status === 'ended' ? 'Stopped'
       : STATES[card.state === 'idle' && card.quiet ? 'quiet' : card.state].label
     card.line = doingLine(card, nowMs)
+    card.stripLine = doingLine(card, nowMs, false)
     if (isClosedFor(shut, card)) card.place = 'closed'
     else if (card.state === 'dormant') card.place = 'dormant'
     else if (card.base === 'ended' || card.base === 'terminal' || card.base === 'failed') card.place = kept(card.launch) ? 'ended' : 'earlier'
@@ -302,17 +303,18 @@ export function sessionCards({ activity, launches = null, boards = [], attention
 
 // The card's and the panel's "doing" line. A claim that is no longer live is
 // what the session last reported (#466), dated by its last Agent Inbox call:
-// the claim was live then, and nothing since says what it is doing now.
-function doingLine(card, nowMs) {
+// the claim was live then, and nothing since says what it is doing now. The strip leaves the
+// age out: its item says it beside the project.
+function doingLine(card, nowMs, withAge = true) {
   if (card.unreported) {
     if (card.text === NO_TASK) return 'Task not reported'
     const ms = ago(nowMs, time(card.row.last_call_at) ?? time(card.row.started_at))
-    return `Task not reported · last reported: ${card.text}${ms === null ? '' : ` · ${agoText(ms)}`}`
+    return `Task not reported · last reported: ${card.text}${ms === null || !withAge ? '' : ` · ${agoText(ms)}`}`
   }
   if (!(card.historical && card.base !== 'working' && card.row && card.text !== NO_TASK)) return card.text
   if (!card.claim) return `was: ${card.text}`
   const ms = ago(nowMs, time(card.row.last_call_at) ?? time(card.row.started_at))
-  if (ms === null) return `Last reported: ${card.text}`
+  if (ms === null || !withAge) return `Last reported: ${card.text}`
   return `Last reported: ${card.text} · ${agoText(ms)}`
 }
 
@@ -414,7 +416,7 @@ export function stripModel(cards) {
     items.push({
       key: card.launch ? card.id : card.session,
       project: card.project,
-      doing: card.line,
+      doing: card.stripLine,
       mac: card.row ? macOf(card.row) : 'this',
       lastCallAt: card.lastCallAt,
       asking,

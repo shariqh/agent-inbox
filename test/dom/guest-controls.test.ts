@@ -155,13 +155,25 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
     click(document.querySelector('.sc-action[data-ah-action="open"]'))
     await settle()
     const panel = document.getElementById('dashFocus') as HTMLElement
-    for (const selector of ['.msg-composer', '[data-ask-action="snooze"]', '[data-ask-action="pin"]']) {
+    // the message part is hidden whole for a guest (below), so its composer is never drawn
+    for (const selector of ['[data-ask-action="snooze"]', '[data-ask-action="pin"]']) {
       const el = panel.querySelector(selector)
       expect(el, `${selector} is drawn`).toBeTruthy()
       expect(styledAway(el as Element), `${selector} is hidden`).toBe(true)
     }
     const open = panel.querySelector('[data-ask-action="open"]')
     expect(styledAway(open as Element)).toBe(false)
+  })
+
+  it('leaves the panel\'s message part hidden for a guest, whose composer is hidden: no empty band', async () => {
+    db = freshDb()
+    seed(db)
+    await boot(db, ['garden'])
+    click(document.querySelector('.sc-action[data-ah-action="open"]'))
+    await settle()
+    const panel = document.getElementById('dashFocus') as HTMLElement
+    expect(panel.querySelector<HTMLElement>('.dash-focus-message')!.hidden).toBe(true)
+    expect(panel.querySelector<HTMLElement>('.sp-resume')!.hidden).toBe(true)
   })
 
   it('S and P on a guest’s session page send nothing (K4)', async () => {

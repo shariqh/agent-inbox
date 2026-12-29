@@ -131,6 +131,40 @@ describe('a guest\'s holds (part 4, K8)', () => {
     expect(styledAway(undo as Element), '"Not done after all" is hidden').toBe(true)
   })
 
+  it('a guest\'s held step stays drawn on Plans; the same option pressed again there sends nothing more', async () => {
+    db = freshDb()
+    upsertBoard(db, { project: 'garden', ...A, title: 'Garden release', rows: [
+      { label: 'Pick a bed', status: 'blocked', next_step: 'Pick the bed to sow first', action_owner: 'decision',
+        options: [{ label: 'Front bed', recommended: true }, { label: 'Back bed' }] },
+    ] } as never)
+    const step = getBoard(db, 'garden', 'Garden release')!.rows[0]!
+    const requests = await boot(db, ['garden'])
+    const annotate = new RegExp(`/rows/${step.id}/annotate$`)
+    click((await inFront(step.id)).querySelector('.opt-pill.rec'))
+    await settle()
+    expect(undoWords()).toBe('Answered “Front bed” · Pick a bed')
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    click(document.querySelector('#boards .plan-bar'))
+    await settle()
+    const pill = () => shownIn('#boards .opt-pill[data-press-control="option:Front bed"]') as HTMLElement | undefined
+    const expand = document.querySelector('#boards .board-row .row-expand')
+    if (expand && !pill()) {
+      click(expand)
+      await settle()
+    }
+    expect(pill()!.getAttribute('data-press')).toBeNull()
+    click(pill())
+    await settle()
+    expect(posted(requests, annotate)).toEqual([])
+    expect(undoWords()).toBe('Answered “Front bed” · Pick a bed')
+    await holdPast()
+    await pollTick()
+    await holdPast()
+    expect(posted(requests, annotate)).toHaveLength(1)
+    expect(getBoard(db, 'garden', 'Garden release')!.rows[0]!.annotation).toBe('Front bed')
+  })
+
   it('never holds what a guest may not send: More shows no Resolve, Dismiss, snooze or pin', async () => {
     db = freshDb()
     const question = insertItem(db, {

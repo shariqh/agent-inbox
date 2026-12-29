@@ -294,6 +294,46 @@ describe('holds in All (part 4)', () => {
     expect(getItem(studio, theirs)?.reply).toBe('In March')
   })
 
+  it('a held studio step stays drawn on Plans; the same option pressed again there sends nothing more', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    upsertBoard(studio, { project: 'orchard', stream: 'main', agent: 'planter', title: 'Pruning plan', rows: [{
+      label: 'Pick a tree', status: 'blocked', next_step: 'Pick the tree to prune first.', action_owner: 'decision',
+      options: [{ label: 'The pear', recommended: true }, { label: 'The plum' }],
+    }] })
+    const step = getBoard(studio, 'orchard', 'Pruning plan')!.rows[0]!
+    const page = await bootAll(laptop, studio)
+    const id = `${HUB}_${step.id}`
+    press(row(id))
+    await settle()
+    press(row(id)?.querySelector('.opt-pill.rec'))
+    await settle()
+    expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe('Answered “The pear” · Pick a tree')
+    press(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    const plan = document.querySelector<HTMLDetailsElement>('#boards details.board')
+    if (plan && !plan.open) {
+      press(plan.querySelector('summary'))
+      await settle()
+    }
+    const pill = () => document.querySelector<HTMLElement>('#boards .opt-pill[data-press-control="option:The pear"]')
+    const expand = document.querySelector('#boards .board-row .row-expand')
+    if (expand && !pill()) {
+      press(expand)
+      await settle()
+    }
+    expect(pill()!.getAttribute('data-press')).toBeNull()
+    press(pill())
+    await settle()
+    const annotates = () => posts(page).filter((u) => u.endsWith('/annotate'))
+    expect(annotates()).toEqual([])
+    await holdPast()
+    await pollTick()
+    await holdPast()
+    expect(annotates()).toHaveLength(1)
+    expect(getBoard(studio, 'orchard', 'Pruning plan')!.rows[0]!.annotation).toBe('The pear')
+  })
+
   it('holds nothing for a greyed Mac: its answer is refused with today\'s words', async () => {
     const laptop = freshDb()
     const studio = freshDb()

@@ -9669,10 +9669,13 @@ function holdable(entity, kind, url, macRecord = entity) {
 
 // U2, U5: starts the hold. `run` is today's write, run at 5 s (or at a flush) with no press: the
 // press ended when the hold started, and a flush may run inside another press.
-function holdAsk(id, how, { label = '', text = '', title = '' }, run) {
+// A press of the same way with the same answer on an ask still held or in flight (Plans and its Plan flow
+// draw a held step) is the same decision again: it sends nothing more (createHolds' `same`).
+function holdAsk(id, how, { label = '', text = '', title = '', more = '' }, run) {
+  const same = JSON.stringify([how, label, text, more])
   const record = lastData ? heldRecord(id)?.entity : null
   if (record) heldAtPress.set(id, record)
-  askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => unpressed(run) })
+  askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => unpressed(run), same })
 }
 
 // U6: a held write runs with no press (unpressed) while its ask is still in askHolds, and its result comes
@@ -13755,7 +13758,7 @@ function sendReply(...args) {
   if (!replay && String(args[1] ?? '').trim() && holdable(it, 'item', `/api/items/${it.id}/reply`)) {
     const [how, label] = replyHow(it, args[1], args[3])
     const known = knownAnswer(it.id)
-    holdAsk(it.id, how, { label, text: String(args[1]), title: it.title ?? '' }, () => {
+    holdAsk(it.id, how, { label, text: String(args[1]), title: it.title ?? '', more: String(args[2] ?? '') }, () => {
       pressAnswers.set(it.id, known)
       try {
         return sendReplyNow(it, args)

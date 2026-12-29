@@ -212,6 +212,27 @@ describe('createHolds (U2, U5)', () => {
     expect(runs).toEqual(['r1-answer', 'r1-done'])
   })
 
+  it('the same decision again, held or in flight, changes nothing; a different one still flushes (U5)', async () => {
+    const { clock, holds, runs, run, answer } = holdsOn()
+    expect(holds.hold('r1', { how: 'answered', words: 'w', run: run('r1-a'), same: 'a' })).toBe(true)
+    clock.advance(2_000)
+    expect(holds.hold('r1', { how: 'answered', words: 'w', run: run('r1-a2'), same: 'a' })).toBe(false)
+    expect(runs).toEqual([])
+    clock.advance(3_000)
+    expect(runs).toEqual(['r1-a'])
+    // in flight: the same press again holds nothing
+    expect(holds.hold('r1', { how: 'answered', words: 'w', run: run('r1-a3'), same: 'a' })).toBe(false)
+    expect(holds.newest()).toBeNull()
+    await answer('r1-a')
+    expect(holds.ids()).toEqual([])
+    clock.advance(10_000)
+    expect(runs).toEqual(['r1-a'])
+    // once let go, the same decision is a new press
+    expect(holds.hold('r1', { how: 'answered', words: 'w', run: run('r1-b'), same: 'a' })).toBe(true)
+    expect(holds.hold('r1', { how: 'answered', words: 'w', run: run('r1-c'), same: 'b' })).toBe(true)
+    expect(runs).toEqual(['r1-a', 'r1-b'])
+  })
+
   it('keeps a fired hold in ids() until its write answers, then lets it go', async () => {
     const { clock, holds, run, answer } = holdsOn()
     holds.hold('q1', { how: 'answered', words: 'w', run: run('q1') })

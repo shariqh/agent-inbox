@@ -62,7 +62,9 @@ export const HOLD_MS = 5000
  * settles or PRESS_LIMIT_MS after firing, whichever is first. `ids()` names every hold not let go
  * (held or sending), oldest first; `newest()` the last one still held. `onChange` is told after
  * every change, after the write when a hold fires; a throw in it is swallowed, so it never stops a
- * write or a flush.
+ * write or a flush. `same` names the decision: a hold whose `same` equals that of the ask's hold not
+ * yet let go (held or sending) is the same press again, and changes nothing (the write is never sent
+ * twice); `hold` returns false then.
  */
 export function createHolds({
   delayMs = HOLD_MS,
@@ -126,13 +128,15 @@ export function createHolds({
   }
 
   return {
-    hold(id, { how, words, run }) {
+    hold(id, { how, words, run, same = null }) {
+      if (same !== null && entries.get(id)?.same === same) return false
       flushId(id)
-      const entry = { how, words, run, phase: 'held', release: null }
+      const entry = { how, words, run, same, phase: 'held', release: null }
       entries.delete(id)
       entries.set(id, entry)
       staged.stage(id, { id, entry })
       tell()
+      return true
     },
     undo,
     undoNewest() {

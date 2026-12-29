@@ -325,7 +325,16 @@ edge after a count that stays `2 working`, does not move. The Home tab, the rail
 top bar are not held: Home has no tab strip of its own now, and the frame is held by the frame's cases.
 
 - **Contrast, clipping and holding still**: nothing, in every state, including the four the controls
-  step added (`decline-hover`, `send-hover`, `rec-hover`, `keys-shown`).
+  step added (`decline-hover`, `send-hover`, `rec-hover`, `keys-shown`), but Home's queue as the design draws it
+  (below), in `home` at 1440x900 in every view: three lines in each of those six combinations.
+
+Home's queue as designed, the lines `QUEUE_AS_DESIGNED` in the live test, found wherever Home with an ask is measured
+at 1440x900 (at 1000x700 the queue is its one compact line). The queue's figure: the count is 34 px on a 30 px line in
+a 30 px box, as `design/one-at-a-time/spec.md` 4.9 gives it ("figure box 30 px, 8 px up"; "34 px / 500 / -.035em /
+line 30"), so the count's glyph box, its font's ascent and descent, passes the figure's box by 5 px, though the box
+cuts nothing and the numerals are drawn inside it: `clip` on `h2#needsYouTitle.queue-figure` and on its
+`b.queue-count`. A queue line's title: one line ending in an ellipsis, as the design's queue row draws it, the whole
+title in the line's tooltip: `clip` on `span.nrow-title`.
 
 Gone with the depth step: the sidebar's tab strip at 1000x700 (a tab's count, 3.54 to 1 dark and
 4.41 to 1 light, and a tab's name in the dark theme, 4.25 to 1), now that the sidebar stands on the
@@ -355,7 +364,7 @@ fence and tomatoes asks, which moved up by 3.9 px when the soil ask opened and s
 the three polls, in every combination, now that the board row's `Plan` glyph keeps a line height of
 1 and no longer makes the row taller while it shows.
 
-Lines in `TODAY`: 0.
+Lines in `TODAY`: 18.
 
 ### look-home-ask
 
@@ -389,7 +398,10 @@ The pinned numbers: 20 queue lines; `fit` five times at 1440x900 and four at 100
 times; presses four at 1440x900 and two at 1000x700; `:focus` sees nine at 1440x900 and six at
 1000x700.
 
-Lines in `TODAY`: 0.
+At 1440x900, in every view, the three states measured over the queue (`queue`, `fold`, `more`) find Home's queue as
+designed (see home-today): three lines each, nine in each of those six combinations.
+
+Lines in `TODAY`: 54.
 
 ### look-plans
 
@@ -674,7 +686,8 @@ Reopen. The guest is given garden only, so cellar never reaches its page: this s
 no archived project by name, and that a guest's archived rows carry no Reopen is the page's own
 tests' (`test/dom/launcher.test.ts`).
 
-- **Contrast, clipping and colours**: nothing, in every state.
+- **Contrast, clipping and colours**: nothing, in every state, but the guest's `home` at 1440x900, Home with
+  garden's asks waiting, which finds Home's queue as designed (see home-today): three lines in each theme.
 
 Gone with release 2's frame: in `archived` at 1440x900, light theme, the queue tools' filter buttons
 (3.21 to 1, a kept dim, disabled control), now that the archived projects are measured alone at
@@ -706,7 +719,7 @@ Gone with the controls step: at 1440x900, the reply box of the ask in front (in 
 guest's `home`), whose card is open by itself at that size: the field is 44 px now and the app counts
 its border when it sizes it.
 
-Lines in `TODAY`: 0.
+Lines in `TODAY`: 6.
 
 ### look-calm
 

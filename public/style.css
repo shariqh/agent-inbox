@@ -1536,7 +1536,11 @@ body.ask-front #needsYou { padding-top: calc(var(--sp-6) + var(--sp-1)); padding
 body.ask-front.home-one-line #needsYou { padding-top: var(--sp-18px); padding-bottom: var(--sp-5); }
 #needsYouList { --home-side: max(0px, (100% - var(--ask-w) - var(--home-gap) - var(--queue-w)) / 2); position: relative; }
 body.ask-front #needsYouList { height: var(--home-ask-h); }
-body.ask-front.home-one-line #needsYouList { height: auto; min-height: calc(var(--home-ask-h) + var(--q-compact-h) + var(--q-foot-h)); }
+body.ask-front.home-one-line #needsYouList { gap: 0; height: auto; min-height: calc(var(--home-ask-h) + var(--q-compact-h) + var(--q-foot-h)); }
+/* L3, Home never scrolls: body holds the window's height with its bottom padding (the strip and --body-end, which
+   fit in the strip and --undo-room homeAskRoom keeps), so the shell's own 100vh floor and main's page end go */
+body.ask-front :is(.app-shell, .workspace-shell) { min-height: 0; }
+body.ask-front main { padding-bottom: 0; }
 body.home-waits #dashboard { display: none; }
 #askMeasure { position: absolute; top: 0; left: 0; width: min(var(--ask-w), 100% - var(--home-gap) - var(--queue-w)); visibility: hidden; pointer-events: none; }
 body.home-one-line #askMeasure { width: min(760px, 100%); }
@@ -1646,6 +1650,8 @@ body.home-one-line .queue > .mac-gone { padding: 0 var(--sp-1); }
 body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) { margin-top: var(--home-ask-h); }
 body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) + .queue-footer { margin-top: var(--sp-2); }
 body.home-one-line .queue-footer > details[open] { flex-basis: 100%; }
+/* the footer row is as tall as its lines (L2): with an ask in front, a fold keeps no margin of its own here; calm Home keeps it */
+body.ask-front.home-one-line .queue-footer > details { margin-top: 0; }
 body.home-one-line .ask-title { margin-top: var(--sp-2); font-size: var(--fs-field); }
 body.home-one-line .ask-title.long { font-size: var(--fs-unit); }
 .tab-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--app-border); }

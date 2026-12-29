@@ -102,6 +102,20 @@ export async function readPills(win, selector) {
   }
   const now = Number(tl.getAttribute('data-now'))
   const span = Number(tl.getAttribute('data-win'))
+  // the pills are read in the same pass as the picture's now, before history is fetched: the picture may move on a
+  // minute while that fetch is out
+  const pills = [...tl.querySelectorAll('.tl-pill')].map((el) => {
+    const track = el.closest('.tl-track')
+    return {
+      key: el.getAttribute('data-span'),
+      row: el.closest('.tl-row')?.getAttribute('data-lane') ?? null,
+      from: Number(el.getAttribute('data-from')),
+      solidTo: Number(el.getAttribute('data-solid-to')),
+      to: Number(el.getAttribute('data-to')),
+      box: boxOf(el),
+      track: track ? boxOf(track) : boxOf(el),
+    }
+  })
   const res = await win.fetch(`/api/activity/history?since_ms=${now - span}`)
   if (!res.ok) throw new Error(`/api/activity/history answered ${res.status}`)
   const body = await res.json()
@@ -110,18 +124,7 @@ export async function readPills(win, selector) {
     now,
     win: span,
     spans: list.map((s) => ({ session: s?.session, started_at: s?.started_at, ended_at: s?.ended_at ?? null, effective_ended_at: s?.effective_ended_at ?? null })),
-    pills: [...tl.querySelectorAll('.tl-pill')].map((el) => {
-      const track = el.closest('.tl-track')
-      return {
-        key: el.getAttribute('data-span'),
-        row: el.closest('.tl-row')?.getAttribute('data-lane') ?? null,
-        from: Number(el.getAttribute('data-from')),
-        solidTo: Number(el.getAttribute('data-solid-to')),
-        to: Number(el.getAttribute('data-to')),
-        box: boxOf(el),
-        track: track ? boxOf(track) : boxOf(el),
-      }
-    }),
+    pills,
   }
 }
 
@@ -197,6 +200,10 @@ export async function readRails(win, selector) {
       track: track ? boxOf(track) : boxOf(el),
     }
   })
+  // the picture's now, window and lanes are read in the same pass as the rails, before any list is fetched
+  const now = Number(tl.getAttribute('data-now'))
+  const span = Number(tl.getAttribute('data-win'))
+  const lanes = [...tl.querySelectorAll('.tl-row')].map((row) => row.getAttribute('data-lane'))
   const asks = []
   const seen = new Set()
   for (const item of await listOf('/api/items')) {
@@ -212,13 +219,7 @@ export async function readRails(win, selector) {
       }
     }
   }
-  return {
-    now: Number(tl.getAttribute('data-now')),
-    win: Number(tl.getAttribute('data-win')),
-    lanes: [...tl.querySelectorAll('.tl-row')].map((row) => row.getAttribute('data-lane')),
-    asks,
-    rails,
-  }
+  return { now, win: span, lanes, asks, rails }
 }
 
 /**
@@ -275,6 +276,12 @@ export async function readFigures(win, selector) {
     }
   })
   const time = tiles.find((tile) => tile.figure === 'time')
+  // the checked range and the panel are read in the same pass as the tiles, before history is fetched: the page may
+  // paint again while that fetch is out, and a tile from one paint is never held against a panel from the next
+  const usage = doc.querySelector('#agentsUsage')
+  const checked = doc.querySelector('#agentsRange [aria-checked="true"]')?.getAttribute('data-range') ?? null
+  const blocks = usage ? [...usage.querySelectorAll('.ap-block')].map((el) => ({ share: Number(el.getAttribute('data-share')), ms: Number(el.getAttribute('data-ms')) })) : []
+  const tools = usage ? [...usage.querySelectorAll('.at-seg')].map((el) => ({ ms: Number(el.getAttribute('data-ms')) })) : []
   let history = null
   if (time && time.endMs != null && RANGE[time.range]) {
     const start = time.endMs - RANGE[time.range]
@@ -290,14 +297,7 @@ export async function readFigures(win, selector) {
       history += Math.max(0, Math.min(end, time.endMs) - Math.max(Date.parse(span.started_at), start))
     }
   }
-  const usage = doc.querySelector('#agentsUsage')
-  return {
-    checked: doc.querySelector('#agentsRange [aria-checked="true"]')?.getAttribute('data-range') ?? null,
-    tiles,
-    history,
-    blocks: usage ? [...usage.querySelectorAll('.ap-block')].map((el) => ({ share: Number(el.getAttribute('data-share')), ms: Number(el.getAttribute('data-ms')) })) : [],
-    tools: usage ? [...usage.querySelectorAll('.at-seg')].map((el) => ({ ms: Number(el.getAttribute('data-ms')) })) : [],
-  }
+  return { checked, tiles, history, blocks, tools }
 }
 
 /** The words `formatDuration` gives for `ms`: whole minutes, then hours and minutes. */

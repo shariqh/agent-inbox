@@ -292,4 +292,42 @@ describe('the live picture readers (release 5, P2)', () => {
     })
     expect(figureProblems(read!)).toEqual([])
   })
+
+  it('readFigures reads the tiles and the panel from one paint, though the page repaints while history is fetched', async () => {
+    const end = 1772636400000
+    const page = (ms: number, range: string) => `<div id="agentsRange"><button data-range="${range}" aria-checked="true"></button></div>`
+      + `<section id="agentsStats"><div class="stat" data-figure="time" data-range="${range}" data-end-ms="${end}" data-ms="${ms}">`
+      + '<div class="stat-figure"><span class="visually-hidden">6m</span></div></div></section>'
+      + `<section id="agentsUsage"><div class="ap-block" data-project="garden" data-share="100" data-ms="${ms}"></div><i class="at-seg" data-ms="${ms}"></i></section>`
+    document.body.innerHTML = page(370_563, '24h')
+    // the page paints again, a moment later and at another range, before the history answers
+    const fetch = vi.fn(async (_url: string) => {
+      document.body.innerHTML = page(370_771, '7d')
+      return json([{ project: 'garden', session: 'g', started_at: new Date(end - 370_563).toISOString(), ended_at: null, effective_ended_at: null }])
+    })
+    const read = await readFigures({ document, fetch } as never, '#agentsStats')
+    expect(read).toMatchObject({ checked: '24h', tiles: [{ figure: 'time', range: '24h', ms: 370_563 }], blocks: [{ share: 100, ms: 370_563 }], tools: [{ ms: 370_563 }] })
+    expect(figureProblems(read!)).toEqual([])
+  })
+
+  it('readPills and readRails read the timeline from one paint, though it moves on a minute while they wait', async () => {
+    const first = 1772636400000
+    const paint = (now: number, lane: string) => {
+      const tl = document.querySelector('.tl')!
+      tl.setAttribute('data-now', String(now))
+      tl.querySelector('.tl-row')!.setAttribute('data-lane', lane)
+      const pill = tl.querySelector('.tl-pill')!
+      pill.setAttribute('data-from', String(now - 900_000))
+      pill.setAttribute('data-solid-to', String(now))
+      pill.setAttribute('data-to', String(now))
+      tl.querySelector('.tl-rail')!.setAttribute('data-from', String(now - 600_000))
+    }
+    document.body.innerHTML = timeline('<div class="tl-row"><div class="tl-track"><div class="tl-pill" data-span="g1@x:0"></div><div class="tl-rail" data-ask="q1"></div></div></div>')
+    // the page keeps its nodes and paints them again, a minute on, before the fetch answers
+    const repaint = vi.fn(async (_url: string) => { paint(first + 60_000, 'session:later'); return json([]) })
+    paint(first, 'session:g1')
+    expect(await readPills({ document, fetch: repaint } as never, '#agentsTimeline')).toMatchObject({ now: first, pills: [{ row: 'session:g1', from: first - 900_000, solidTo: first, to: first }] })
+    paint(first, 'session:g1')
+    expect(await readRails({ document, fetch: repaint } as never, '#agentsTimeline')).toMatchObject({ now: first, lanes: ['session:g1'], rails: [{ ask: 'q1', from: first - 600_000, row: 'session:g1' }] })
+  })
 })

@@ -57,6 +57,16 @@ describe('row 1 and the ask in front (L1, L2, L3)', () => {
     expect(body('.nrow-card-compose')).toMatch(/margin-top: var\(--sp-4\)/)
     expect(body('.nrow-card-compose')).toMatch(/border: 0/)
   })
+  it('keeps Home with an ask inside the window: no shell floor and no page end under row 1 (L3: Home never scrolls)', () => {
+    // body keeps its bottom padding (the strip's height and --body-end) and holds min-height: 100vh itself, so a
+    // 100vh floor on the shell inside it, or main's page end, would make the page that much taller than the window
+    expect(body('body.ask-front :is(.app-shell, .workspace-shell)')).toMatch(/min-height: 0/)
+    expect(body('body.ask-front main')).toMatch(/padding-bottom: 0/)
+    // homeAskRoom keeps --slot-h and --undo-room under the card; the page draws --slot-h and --body-end there
+    const token = (name: string): number => Number(css.match(new RegExp(`${name}: (\\d+)px;`))![1])
+    expect(token('--body-end')).toBeLessThanOrEqual(token('--undo-room'))
+    expect(body('body')).toMatch(/padding: 0 0 calc\(var\(--slot-h\) \+ var\(--body-end\)\)/)
+  })
   it('measures out of sight', () => {
     expect(html).toMatch(/<div id="askMeasure" inert aria-hidden="true"><\/div>/)
     expect(body('#askMeasure')).toMatch(/visibility: hidden/)
@@ -130,6 +140,17 @@ describe('the 1180 fold (L4, L5, W4)', () => {
     expect(body('body.home-one-line .queue-footer')).not.toMatch(/--home-ask-h/)
     expect(body('body.ask-front.home-one-line .queue-footer')).toMatch(/margin-top: var\(--home-ask-h\)/)
     expect(body('body.ask-front.home-one-line #needsYouList')).toMatch(/min-height: calc\(var\(--home-ask-h\) \+ var\(--q-compact-h\) \+ var\(--q-foot-h\)\)/)
+  })
+  it('draws row 1 as the room counts it: the compact line, the card, and a footer row with no gap or margin of its own (L2, L3)', () => {
+    // the card sits right under the compact line (top: var(--q-compact-h)), and the footer under the card by the
+    // queue's start; the list's .rows gap and a fold's own margin would put 16 px under the card that homeAskRoom
+    // does not keep, and Home would scroll by 8 px once the card reaches the free height
+    expect(body('.rows')).toMatch(/gap:/)
+    expect(body('body.ask-front.home-one-line #needsYouList')).toMatch(/gap: 0/)
+    expect(body('.stale-fold')).toMatch(/margin-top: var\(--sp-2\)/)
+    expect(body('body.ask-front.home-one-line .queue-footer > details')).toMatch(/margin-top: 0/)
+    // calm Home draws the same footer and keeps its folds' margin at every width
+    expect(body('body.home-one-line .queue-footer > details')).toBe('')
   })
   it('puts the offline line under the footer lines, below the card, and lines it up with the queue’s lines', () => {
     expect(body('.queue > .mac-gone')).toMatch(/padding: 0 var\(--sp-3\)/)

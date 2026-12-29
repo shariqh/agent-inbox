@@ -322,6 +322,10 @@ describe('what the person reads', () => {
     click(sendButton(rowId))
     await settle()
     await holdPast()
+    // the refusal comes 5 s after the press and opens nothing (L8); the step is in its fold, and its
+    // line opens its card with the kept text and the notice beside it
+    click(row(rowId))
+    await settle()
 
     expect(annotation(d)).toBeNull()
     expect(editedNotice(rowId)).toBe(ANSWERED)
@@ -388,6 +392,9 @@ describe('text the row already holds', () => {
     click(sendButton(rowId))
     await settle()
     await holdPast()
+    // the step is answered, so it waits in its fold (L8); its line opens its card
+    click(row(rowId))
+    await settle()
 
     expect(annotatePosts(bridge)).toHaveLength(1)
     expect(answerInput(rowId)?.value).toBe('')

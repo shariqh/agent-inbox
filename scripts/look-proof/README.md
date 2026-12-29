@@ -858,7 +858,8 @@ over three polls. A hover over the working pill shows its card (`hover`). Then, 
 kitchen's strip item opens its page: its lane says `Working` and how long of the last 30 minutes
 (`of the last 30m`), its wait line shows, the rails
 are read back, and the lane is measured alone at rest (clip, contrast, colours), with the rail and the line under
-the pill named as `boxed`, so the dots are proved inside the track, and pictured as it is (`session-asks`): the
+the pill named as `boxed`, so both are measured while they overlap in time (the stylesheet test keeps the dots
+inside the track), and pictured as it is (`session-asks`): the
 open ask's rail and the answered ask's line under the pill overlap in time, so the picture shows the line's dots
 meeting the rail by 1 px (the session lane is the Agents lane moved up 2 px). At 1000x700 the lane is below the
 fold, so a hover on its log brings it into view for the picture. The `1` key answers the

@@ -9875,7 +9875,9 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const scrollOwnerId = openRowId
   const openQueueRow = openRowId ? needsYouRowEl(openRowId) : null
   const openCard = openQueueRow?.querySelector('.nrow-card') ?? null
-  const openRowViewportTop = openQueueRow ? openQueueRow.getBoundingClientRect().top : null
+  // Release 6: the card is placed in row 1 wherever its line is (an answer moves the line to With the agent), so the
+  // open ask keeps its place by its card, and by its line only when it has none
+  const openRowViewportTop = openQueueRow ? (openCard ?? openQueueRow).getBoundingClientRect().top : null
   const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
   // A hidden panel gives its card no layout: it reads 0 and ignores writes, and when Home shows
   // again the card still reads 0. Keep the saved offsets and restore them on the first visible paint.
@@ -9990,8 +9992,9 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
       if (compose) compose.scrollTop = openRowComposeScrollTop
       restoredCard.scrollTop = openRowCardScrollTop
     }
-    if (restoredRow && openRowViewportTop !== null) {
-      const viewportDelta = restoredRow.getBoundingClientRect().top - openRowViewportTop
+    const anchor = openCard ? restoredCard : restoredRow
+    if (anchor && openRowViewportTop !== null) {
+      const viewportDelta = anchor.getBoundingClientRect().top - openRowViewportTop
       if (Number.isFinite(viewportDelta) && Math.abs(viewportDelta) > 0.5) {
         window.scrollBy(0, viewportDelta)
       }

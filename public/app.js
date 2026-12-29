@@ -3707,12 +3707,14 @@ function timelineInput(view, cards) {
     grey: allView.on() ? (record) => macGrey(record) !== null : undefined,
     countable: (card) => !card.row || countable.has(card.row),
     order: view === 'agents' ? timelineOrder : view === 'home' ? homeOrder : [],
+    live: view === 'home' ? homeLive : null,
   }
 }
 
 const timelineDeps = { slotOf: (project) => pcolor(project).slot, toolShape }
 // Release 6 (H1, H5, H9): Home's timeline under the ask; painted with Home's polls, never by renderNeedsYou
 let homeOrder = []
+let homeLive = null // the key of the lane that carries the live line, kept like the order
 const homeTimeline = installHomeTimeline({
   host: document.getElementById('homeTimeline'),
   ...timelineDeps,
@@ -3778,6 +3780,7 @@ function paintHomeTimeline() {
   const homeModel = buildTimeline(timelineInput('home', agentsHome.cards()))
   homeTimeline.paint(homeModel) // no `forced`: a paint never loosens the stage (T24)
   homeOrder = homeModel.lanes.map((lane) => lane.key)
+  homeLive = homeModel.lanes.find((lane) => lane.live)?.key ?? null
 }
 
 function renderDashboardAmbient(model, { forced = false } = {}) {
@@ -9829,6 +9832,7 @@ function homeAskHeight() {
   // the kept lane order goes where the stage does: the active band is ordered by state again, drawn now so that the
   // order kept from here on is the one on screen
   homeOrder = []
+  homeLive = null
   paintHomeTimeline()
   homeAskStale = false
 }

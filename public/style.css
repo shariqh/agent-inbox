@@ -2330,7 +2330,7 @@ body.home-one-line .home-timeline { max-width: 760px; margin-top: var(--sp-3); }
 .ht-full:has(> .tl[data-all="true"]) > .tl-quiet { max-width: 194px; }
 .home-timeline[data-stage="tight"] .tl-head { min-height: 24px; }
 .home-timeline[data-stage="tight"] .tl { margin-top: var(--sp-6px); }
-.home-timeline[data-stage="tight"] .tl-row[data-state="quiet"] { display: none; }
+.home-timeline[data-stage="tight"] .tl-row[data-state="quiet"]:not([data-held="true"]) { display: none; }
 .home-timeline[data-stage="tight"] .tl-who { line-height: 24px; }
 .home-timeline[data-stage="tight"] .tl-row > .tl-track { height: 24px; }
 .home-timeline[data-stage="tight"] .tl-row[data-tall="true"] > .tl-track { height: 30px; }

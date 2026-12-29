@@ -340,6 +340,8 @@ function drawable(spans, cards, startMs) {
 
 const latestMoment = (lane) => Math.max(-Infinity, ...lane.pills.map((p) => p.from), ...lane.rails.map((r) => r.askedAt), ...lane.marks.map((m) => m.at))
 const STATE_ORDER = ['working', 'waiting', 'quiet']
+// Home's active band: working, waiting, and a quiet lane that holds an answer its agent has not picked up
+const isActive = (lane) => lane.state !== 'quiet' || lane.held === true
 
 // Release 5, design 5, L7, L8, L11, L13, L14, L15, V2 and K6: the timeline's model, pure and keyed by its records and
 // the minute. Lanes are working, then waiting, then quiet, and keep the last paint's order inside a group.
@@ -407,6 +409,8 @@ export function buildTimeline(input) {
       project,
       branch,
       state,
+      // Home: an answer not picked up yet keeps a lane that would go quiet in the active band
+      held: view === 'home' && state === 'quiet' && (card?.answered ?? []).length > 0,
       who: mac ? `${whoOf(project, branch)} · ${mac}` : whoOf(project, branch),
       mac,
       machine: laneRow?.machine ?? null,
@@ -462,14 +466,15 @@ export function buildTimeline(input) {
   const ordered = []
   // Home draws two bands: working and waiting together, then quiet. An answer (waiting to working) or a new ask moves
   // no lane, so the active band keeps the last paint's order across its two states; a lane new to it joins at its end
-  const bands = view === 'home' ? [['working', 'waiting'], ['quiet']] : STATE_ORDER.map((state) => [state])
-  for (const band of bands) {
-    const group = lanes.filter((lane) => band.includes(lane.state))
-      .sort((a, b) => band.indexOf(a.state) - band.indexOf(b.state) || latestMoment(b) - latestMoment(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  const bandOf = (lane) => (view === 'home' ? (isActive(lane) ? 0 : 1) : STATE_ORDER.indexOf(lane.state))
+  for (let band = 0; band < (view === 'home' ? 2 : STATE_ORDER.length); band++) {
+    const group = lanes.filter((lane) => bandOf(lane) === band)
+      .sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || latestMoment(b) - latestMoment(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
     const byKey = new Map(group.map((lane) => [lane.key, lane]))
     for (const key of pinLaneOrder(input.order ?? [], group.map((lane) => ({ session: lane.key })))) ordered.push(byKey.get(key))
   }
-  const first = ordered.find((lane) => lane.state === 'working')
+  // the live line stays on the lane that carries it while that lane works, so an answer shifts no lane below it
+  const first = (view === 'home' && ordered.find((lane) => lane.key === input.live && lane.state === 'working')) || ordered.find((lane) => lane.state === 'working')
   if (first) {
     const { turn, last } = liveWords(first.row, nowMs)
     const sentence = first.row?.detail ?? ''
@@ -916,6 +921,7 @@ function paintRow(doc, parts, lane, model, state) {
   setAttr(row, 'data-lane', lane.key)
   setAttr(row, 'data-state', lane.state)
   setAttr(row, 'data-tall', lane.tall ? 'true' : null)
+  setAttr(row, 'data-held', lane.held ? 'true' : null)
   // V2: an offline Mac's lane takes today's grey.
   if (row.classList.contains('mac-stale') !== lane.grey) row.classList.toggle('mac-stale', lane.grey)
   if (parts.who) paintWho(doc, parts, lane, state.deps)
@@ -1302,7 +1308,7 @@ const DAY_MS = 86_400_000
 export function foldTight(lanes) {
   const shown = []
   const folded = []
-  for (const lane of lanes) (lane.state === 'quiet' ? folded : shown).push(lane)
+  for (const lane of lanes) (isActive(lane) ? shown : folded).push(lane)
   return { shown, folded }
 }
 
@@ -1350,7 +1356,7 @@ export function pickHomeStage({ room, lanes, width, calm, canBand, previous = nu
 
 /** LP: the one-line form; lanes that don't fit give way, the last working lane first and waiting lanes last. */
 export function lineForm(lanes, budget) {
-  const active = lanes.filter((lane) => lane.state !== 'quiet')
+  const active = lanes.filter(isActive)
   const keep = new Set(active)
   const giveWay = [...active.filter((lane) => lane.state !== 'waiting').reverse(), ...active.filter((lane) => lane.state === 'waiting').reverse()]
   for (const lane of giveWay) {

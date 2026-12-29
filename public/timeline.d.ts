@@ -152,6 +152,8 @@ export interface TimelineInput {
   countable?: (card: TimelineCard) => boolean
   /** The last paint's lane order, as lane keys. */
   order?: readonly string[]
+  /** Release 6, home view only: the key of the lane that carried the live line at the last paint. */
+  live?: string | null
 }
 
 /** How a past claim ended: a done note or an ask within a minute of its end. */
@@ -219,6 +221,8 @@ export interface TimelineLane {
   live: { sentence: string; words: string } | null
   /** Release 6, home view only: the lane is 6 px taller while its session has an open, held or answered ask (H3). */
   tall?: boolean
+  /** Release 6, home view only: a quiet lane whose card holds an answer not picked up yet stays in the active band. */
+  held?: boolean
   /** The waiting line, on a waiting lane; none in the home view. */
   wait: { text: string; since: string } | null
   lastTask: string
@@ -340,7 +344,7 @@ export declare const BAND_H: 74
 export declare const HOME_ROWS: Readonly<{ full: 26; tight: 24; tall: 6; live: 20; head: 36; headTight: 30; line: 24; empty: 26; axis: 20; lineNarrow: 36 }>
 export type HomeStage = 'full' | 'tight' | 'line' | 'gone'
 export interface HomeStagePick { stage: HomeStage; band: boolean; live: boolean }
-export interface HomeLane { state: 'working' | 'waiting' | 'quiet'; tall?: boolean; live?: unknown }
+export interface HomeLane { state: 'working' | 'waiting' | 'quiet'; tall?: boolean; held?: boolean; live?: unknown }
 /** H3: Tight folds the lanes that neither work nor wait. */
 export declare function foldTight<L extends HomeLane>(lanes: L[]): { shown: L[]; folded: L[] }
 /** H2-H4: the height a stage takes; `narrow` is the window at 1180 or narrower. */

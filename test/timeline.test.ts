@@ -872,6 +872,36 @@ describe('the home view (release 6)', () => {
       expect(liveOn(homeOf([cardOf('s1'), asking('s2'), cardOf('s3'), cardOf('s4')], order))).toEqual(['s1'])
       expect(liveOn(homeOf([cardOf('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], order))).toEqual(['s2'])
     })
+
+    it('keeps the live line on the lane that carries it while that lane works, so an answer shifts nothing below it', () => {
+      const liveOn = (model: ReturnType<typeof buildTimeline>) => model.lanes.filter((l) => l.live).map((l) => l.session)
+      const order = ['session:s2', 'session:s1', 'session:s3', 'session:s4']
+      const carried = { live: 'session:s1' }
+      // s2 is drawn above s1, which carries the line; s2's answer leaves it on s1
+      expect(liveOn(homeOf([cardOf('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], order, carried))).toEqual(['s1'])
+      // the carrying lane asks: the line goes to the first working lane in the drawn order, once
+      expect(liveOn(homeOf([asking('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], order, carried))).toEqual(['s2'])
+      // a lane that is gone from the model carries nothing
+      expect(liveOn(homeOf([cardOf('s1'), cardOf('s2')], order, { live: 'session:s9' }))).toEqual(['s2'])
+    })
+
+    it('keeps a lane in the active band while its answer waits to be picked up, though its agent ended its turn', () => {
+      const idle = (session: string, more: Record<string, unknown> = {}) => ({ ...cardOf(session), base: 'idle', ...more })
+      const order = ['session:s1', 'session:s2', 'session:s3']
+      const waiting = homeOf([cardOf('s1'), idle('s2', { asks: [{ kind: 'item', item: ask('a-s2', 's2', '14:50') }] }), cardOf('s3')], order)
+      expect(waiting.lanes.map((l) => l.state)).toEqual(['working', 'waiting', 'working'])
+      const replied = ask('a-s2', 's2', '14:50', { reply: 'Yes', replied_at: iso('14:55') })
+      const answered = homeOf([cardOf('s1'), idle('s2', { answered: [{ kind: 'item', item: replied }] }), cardOf('s3')], order)
+      expect(lanesOf(answered)).toEqual(['s1', 's2', 's3'])
+      expect(answered.lanes.map((l) => [l.state, l.held])).toEqual([['working', false], ['quiet', true], ['working', false]])
+      // the lane still shows in Tight and counts in the line, as it did while it waited
+      expect(foldTight(answered.lanes).shown.map((l) => l.session)).toEqual(['s1', 's2', 's3'])
+      expect(lineForm(answered.lanes, 3).shown.map((l) => l.session)).toEqual(['s1', 's2', 's3'])
+      // once the agent picks the answer up, it is quiet like any other
+      const picked = homeOf([cardOf('s1'), idle('s2'), cardOf('s3')], order)
+      expect(lanesOf(picked)).toEqual(['s1', 's3', 's2'])
+      expect(foldTight(picked.lanes).folded.map((l) => l.session)).toEqual(['s2'])
+    })
   })
 
   it('describes Home in the words of Agents', () => {

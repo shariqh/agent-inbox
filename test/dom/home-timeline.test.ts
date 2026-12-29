@@ -42,10 +42,12 @@ const rowsOf = () => [...section().querySelectorAll<HTMLElement>('.tl-row')]
 // jsdom lays nothing out, so a lane's box is what the stage's row heights give it: its top is the heights of the lanes
 // above, its height the stage's row plus 6 px when it is tall; the timeline's own box is its stage, band and live line
 const boxesOf = () => {
-  const row = section().dataset.stage === 'tight' ? HOME_ROWS.tight : HOME_ROWS.full
+  const tight = section().dataset.stage === 'tight'
+  const row = tight ? HOME_ROWS.tight : HOME_ROWS.full
   let top = 0
-  const lanes = rowsOf().map((el) => {
-    const height = row + (el.dataset.tall === 'true' ? HOME_ROWS.tall : 0)
+  // Tight hides the quiet rows its head folds away, unless one holds an answer its agent has not picked up
+  const lanes = rowsOf().filter((el) => !tight || el.dataset.state !== 'quiet' || el.dataset.held === 'true').map((el) => {
+    const height = row + (el.dataset.tall === 'true' ? HOME_ROWS.tall : 0) + (el.querySelector('.tl-live') && section().dataset.live === 'true' ? HOME_ROWS.live : 0)
     const box = { lane: el.dataset.lane, top, height }
     top += height
     return box
@@ -230,6 +232,64 @@ describe('an answer moves no lane (H1, H3)', () => {
     await pollTick()
     expect(rowsOf().find((row) => row.dataset.lane === first)?.dataset.state).toBe('waiting')
     expect(lanesOf()).toEqual(before)
+  })
+
+  it('keeps every lane’s box when a waiting lane drawn above the live line’s lane is answered', async () => {
+    setViewport(1440)
+    const d = open()
+    claim(d, 'g1', T0 - 16 * MIN, 'Weeding the beds')
+    claim(d, 'k1', T0 - 12 * MIN, 'Sorting the spice rack', { project: 'kitchen' })
+    claim(d, 'o1', T0 - 10 * MIN, 'Picking pears', { project: 'orchard' })
+    call(d, 'g1', T0 - 2 * MIN)
+    call(d, 'k1', T0 - MIN)
+    call(d, 'o1', T0 - MIN)
+    question(d, 'Which pears?', { session: 'o1', project: 'orchard', options: [{ label: 'Anjou' }, { label: 'Bosc' }] })
+    vi.setSystemTime(T0)
+    await bootApp(d)
+    expect(section().dataset.live).toBe('true')
+    const liveLane = () => rowsOf().filter((row) => row.querySelector('.tl-live')).map((row) => row.dataset.lane)
+    const [top, next] = lanesOf()
+    // the lane drawn first asks: it is waiting above the working lane that now carries the live line
+    const ask = insertItem(d, { ...G, project: top === 'session:g1' ? 'garden' : 'kitchen', session: top!.replace('session:', ''), kind: 'question', title: 'Which soil?', options: [{ label: 'Loam' }, { label: 'Clay' }] })
+    vi.setSystemTime(T0)
+    await pollTick()
+    expect(rowsOf().find((row) => row.dataset.lane === top)?.dataset.state).toBe('waiting')
+    expect(liveLane()).toEqual([next])
+    expect(section().dataset.live).toBe('true')
+    const before = boxesOf()
+    await bringToFront(ask)
+    await pressFront()
+    expect(rowsOf().find((row) => row.dataset.lane === top)?.dataset.state).toBe('working')
+    expect(liveLane(), 'the live line stays where it was').toEqual([next])
+    expect(boxesOf()).toEqual(before)
+    await pollTick()
+    expect(boxesOf(), 'the poll after it').toEqual(before)
+  })
+
+  it('keeps every lane’s box when the answer is to an agent that ended its turn', async () => {
+    setViewport(1440)
+    const d = open()
+    claim(d, 'g1', T0 - 16 * MIN, 'Weeding the beds')
+    claim(d, 'k1', T0 - 12 * MIN, 'Sorting the spice rack', { project: 'kitchen' })
+    call(d, 'g1', T0 - 2 * MIN)
+    call(d, 'k1', T0 - MIN)
+    const soil = question(d, 'Which soil?', { session: 'g1', project: 'garden', options: [{ label: 'Loam' }, { label: 'Clay' }] })
+    question(d, 'Label the jars?', { session: 'k1', project: 'kitchen', options: [{ label: 'Yes' }, { label: 'No' }] })
+    // garden asked, then sent done: the session is idle, so it waits only through its rail
+    vi.setSystemTime(T0 - 30_000)
+    upsertActivity(d, { ...G, session: 'g1', doing: 'Weeding the beds', idle: true })
+    vi.setSystemTime(T0)
+    await bootApp(d)
+    const before = boxesOf()
+    expect(rowsOf().find((row) => row.dataset.lane === 'session:g1')?.dataset.state).toBe('waiting')
+    click(document.querySelector(`#needsYouList .nrow[data-card-id="${soil}"] .opt-pill`))
+    await settle()
+    const row = rowsOf().find((el) => el.dataset.lane === 'session:g1')!
+    expect(row.dataset.state, 'nothing picked the answer up yet').toBe('quiet')
+    expect(row.dataset.held).toBe('true')
+    expect(boxesOf()).toEqual(before)
+    await pollTick()
+    expect(boxesOf(), 'the poll after it').toEqual(before)
   })
 
   it('draws a quiet lane that wakes at the end of the active band, and keeps the others', async () => {

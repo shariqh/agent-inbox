@@ -1582,7 +1582,7 @@ body.ask-front .queue { width: var(--queue-w); height: 100%; margin-left: auto; 
 
 /* the ask in front: inside its open line, placed against #needsYouList */
 /* the card's own look, shared with its out-of-sight copies in #askMeasure so they measure true */
-.nrow-card { display: flex; flex-direction: column; box-sizing: border-box; margin: 0; overflow: hidden; padding: var(--sp-5) var(--sp-6) var(--sp-4); border: 0; border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); cursor: auto; }
+.nrow-card { display: flex; flex-direction: column; box-sizing: border-box; margin: 0; padding: var(--sp-5) var(--sp-6) var(--sp-4); border: 0; border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); cursor: auto; }
 body.home-one-line .nrow-card { padding: calc(var(--sp-4) + var(--sp-1)) var(--sp-22px) var(--sp-14px); }
 body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absolute; top: 0; left: var(--home-side); z-index: 2; width: min(var(--ask-w), 100% - var(--home-gap) - var(--queue-w)); height: var(--home-ask-h); }
 /* the open line never fades (W80): an answered or stale ask opened from a footer line is the ask in front, and its line's opacity would fade the card */
@@ -1596,7 +1596,8 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 .nrow-card-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: var(--sp-2); }
 .nrow-card-scroll .card-tldr-body { max-width: 60ch; color: var(--app-muted); font-size: var(--fs-lead); }
 .nrow-card .card-context > summary { display: none; }
-.nrow-card-compose { flex: none; margin-top: var(--sp-4); padding: 0; border: 0; background: transparent; }
+/* the answer area scrolls when the Note editor or a long reply outgrows the card's fixed height (L3) */
+.nrow-card-compose { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: var(--sp-4); padding: 0; border: 0; background: transparent; }
 .nrow-card .opt-rest { display: none; }
 .nrow-card:has(.card-context[open]) .opt-rest { display: inline; }
 .opt-enter { display: none; }
@@ -1604,6 +1605,10 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 .opt-enter::before { content: "↵"; }
 .ask-foot { display: flex; flex: none; align-items: center; gap: var(--sp-2); margin-top: var(--sp-14px); padding-top: var(--sp-3); border-top: 1px solid var(--app-border); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .ask-foot > .ask-more { margin: 0 0 0 auto; }
+/* More (L14, W10) opens as a menu over the card, never as rows inside its foot */
+.ask-more { position: relative; }
+.ask-more > .disposition-actions { position: absolute; right: 0; bottom: calc(100% + var(--sp-1)); z-index: 3; display: grid; width: max-content; margin: 0; padding: var(--sp-2); border-radius: var(--radius-menu); background: var(--app-surface); box-shadow: var(--app-float-sm); }
+.ask-foot > .ask-more > summary { display: inline-flex; align-items: center; min-height: 30px; padding: 0 var(--sp-2); border-radius: var(--radius-control); color: var(--app-text-soft); font-weight: inherit; list-style: none; }
 .ask-details { display: inline-flex; align-items: center; gap: var(--sp-6px); min-height: 30px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-text-soft); font: inherit; cursor: pointer; }
 .ask-details:hover, .ask-more > summary:hover { background: var(--app-hover); color: var(--app-text); }
 .nrow-card.enter { animation: ask-enter var(--motion-base) var(--motion-ease-out) 1; }

@@ -96,6 +96,40 @@ function boardPanelInput(rowId: string): HTMLInputElement {
   )!
 }
 
+// Release 6, pull request 4: a waiting step's Send waits 5 s under the Undo line and the step leaves
+// Home while it waits and while its write is in flight (U1 to U3), but Plans still draws it with its
+// editor (test/dom/undo-held-elsewhere.test.ts): a person types there while the write is out.
+async function openOnPlans(rowId: string): Promise<HTMLTextAreaElement> {
+  click(document.querySelector('.tab[data-tab="boards"]'))
+  await settle()
+  const plan = document.querySelector<HTMLDetailsElement>('#boards details.board')
+  if (plan && !plan.open) {
+    click(plan.querySelector('summary'))
+    await settle()
+  }
+  const expand = document.querySelector(`#boards [data-row-id="${rowId}"] .row-expand`)
+  if (expand && expand.getAttribute('aria-expanded') !== 'true') {
+    click(expand)
+    await settle()
+  }
+  return await reach(() => planInput(rowId))
+}
+const planInput = (rowId: string) => document.querySelector<HTMLTextAreaElement>(`#boards [data-draft-focus-key="row:${rowId}"]`)
+
+// A question's held write leaves it in no list until it settles; a kept response's Retry is not held
+// (U3), so the question stays drawn, with its editor, while the Retry is in flight. `option` fails
+// once as a held write and waits in the unsent responses with its Retry.
+async function keptOption(bridge: { failPostsWith(status: number | null): void }, id: string, option: string) {
+  bridge.failPostsWith(503)
+  click(buttonLabelled(option, row(id)!))
+  await settle()
+  await holdPast()
+  bridge.failPostsWith(null)
+  const fold = document.querySelector<HTMLElement>('.stale-drafts-fold')!
+  expect(fold.textContent).toContain(option)
+  return fold
+}
+
 describe('async draft ownership', () => {
 
   it('does not restore a failed row submission over a newer draft', async () => {
@@ -110,17 +144,21 @@ describe('async draft ownership', () => {
 
     click(row(rowId))
     await settle()
-    const input = answerInput(rowId)!
-    type(input, 'submission A')
+    type(answerInput(rowId), 'submission A')
     expectConsoleError(/annotate failed: HTTP 503/)
     const release = deferPost(`/rows/${rowId}/annotate`, new Response('offline', { status: 503 }))
     click(buttonLabelled('Send', row(rowId)!))
-    type(input, 'newer draft B')
+    await settle()
+    // the step leaves Home; Plans still draws it, with its editor
+    expect((await openOnPlans(rowId)).value).toBe('submission A')
+    await holdPast()
+    // the held write is out; the person types newer text into the step's editor on Plans
+    type(planInput(rowId), 'newer draft B')
     release()
     await settle()
     await holdPast()
 
-    expect(answerInput(rowId)?.value).toBe('newer draft B')
+    expect(planInput(rowId)?.value).toBe('newer draft B')
     expect(document.querySelector('.stale-drafts-fold')?.textContent ?? '').not.toContain('submission A')
   })
 
@@ -136,19 +174,23 @@ describe('async draft ownership', () => {
 
     click(row(rowId))
     await settle()
-    const input = answerInput(rowId)!
-    type(input, 'submission A')
+    type(answerInput(rowId), 'submission A')
     const release = deferPost(`/rows/${rowId}/annotate`, new Response(
       JSON.stringify({ ok: false }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     ))
     click(buttonLabelled('Send', row(rowId)!))
-    type(input, 'newer draft B')
+    await settle()
+    // the step leaves Home; Plans still draws it, with its editor
+    expect((await openOnPlans(rowId)).value).toBe('submission A')
+    await holdPast()
+    // the held write is out; the person types newer text into the step's editor on Plans
+    type(planInput(rowId), 'newer draft B')
     release()
     await settle()
     await holdPast()
 
-    expect(answerInput(rowId)?.value).toBe('newer draft B')
+    expect(planInput(rowId)?.value).toBe('newer draft B')
     expect(document.querySelector('.stale-drafts-fold')?.textContent ?? '').not.toContain('submission A')
   })
 
@@ -189,22 +231,24 @@ describe('async draft ownership', () => {
 
   it('preserves a newer item answer when an earlier successful reply completes', async () => {
     db = freshDb()
-    const id = insertItem(db, { ...AGENT, kind: 'question', title: 'Ship it?' })
-    await bootApp(db)
+    const id = insertItem(db, { ...AGENT, kind: 'question', title: 'Ship it?', options: [{ label: 'Ship now' }] })
+    const bridge = await bootApp(db)
+    expectConsoleError(new RegExp(`/items/${id}/reply failed: HTTP 503`))
 
     click(row(id))
     await settle()
-    const input = answerInput(id)!
-    type(input, 'submission A')
+    const fold = await keptOption(bridge, id, 'Ship now')
+    // the earlier reply is the kept answer's Retry, which is not held: the question stays drawn
     const release = deferPost(`/items/${id}/reply`)
-    click(buttonLabelled('Send', row(id)!))
-    type(input, 'newer draft B')
+    click(buttonLabelled('Retry', fold))
+    await settle()
+    type(answerInput(id), 'newer draft B')
     release()
     await settle()
     await holdPast()
 
     expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('newer draft B')
-    expect(row(id)?.textContent).toContain('submission A')
+    expect(row(id)?.textContent).toContain('Ship now')
   })
 
   it('regenerates corrupt window reply intent state before sending', async () => {
@@ -247,14 +291,16 @@ describe('async draft ownership', () => {
     const bridge = await bootApp(db)
     click(row(id))
     await settle()
-    const input = answerInput(id)
-    type(input, 'Draft X')
-
-    const release = deferPost(`/items/${id}/reply`)
-    click(buttonLabelled('Option Y', row(id)!))
-    await holdPast()
-    type(input, 'Draft X, revised while Y sends')
+    type(answerInput(id), 'Draft X')
     expectConsoleError(new RegExp(`/items/${id}/reply failed: HTTP 503`))
+
+    // Option Y's held write fails once, and its Retry (not held) is in flight while the draft is revised
+    const kept = await keptOption(bridge, id, 'Option Y')
+    expect(answerInput(id)?.value).toBe('Draft X')
+    const release = deferPost(`/items/${id}/reply`)
+    click(buttonLabelled('Retry', kept))
+    await settle()
+    type(answerInput(id), 'Draft X, revised while Y sends')
     bridge.failPostsWith(503)
     release()
     await settle()
@@ -519,7 +565,11 @@ describe('async draft ownership', () => {
     click(buttonLabelled('Send', row(id)!))
     await settle()
     await holdPast()
-    type(input, 'Draft B')
+    // the held Send's answer was lost: the ask is back, its card drawn anew, and the draft is edited there
+    click(row(id))
+    await settle()
+    expect(answerInput(id)?.value).toBe('Draft A')
+    type(answerInput(id), 'Draft B')
     click(buttonLabelled('Send', row(id)!))
     await settle()
     await holdPast()
@@ -531,14 +581,15 @@ describe('async draft ownership', () => {
     expect(edited.intent_sequence).toBeGreaterThan(first.intent_sequence)
     // #321: the edited send expected the unanswered question its editor showed,
     // but Draft A had landed: the server refused it, and the notice says whose
-    // text that is. Only the next click replaces it.
+    // text that is. Only the next click replaces it. The refusal comes 5 s after the press, with the
+    // question answered and in its fold: it opens no card (U6), and the text waits in the unsent
+    // responses with that notice
     expect(getItem(db, id)?.reply).toBe('Draft A')
-    expect(row(id)?.querySelector('.write-error')?.textContent)
-      .toBe('Your earlier send went through: “Draft A”. Send replaces it.')
-    expect(answerInput(id)?.value).toBe('Draft B')
-    click(buttonLabelled('Send', row(id)!))
+    const kept = document.querySelector<HTMLElement>('.stale-drafts-fold')!
+    expect(kept.textContent).toContain('answer: Draft B')
+    expect(kept.textContent).toContain('Your earlier send went through: “Draft A”. Retry replaces it.')
+    click(buttonLabelled('Retry', kept))
     await settle()
-    await holdPast()
     expect(getItem(db, id)?.reply).toBe('Draft B')
   })
 

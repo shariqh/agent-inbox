@@ -1538,39 +1538,6 @@ describe('a replay the server answered from its record (#322)', () => {
     expect(storedTexts()).toEqual(['Tuesday'])
   })
 
-  it('keeps the newer text of an editor typed in while the replay was in flight', async () => {
-    db = freshDb()
-    const id = question(db)
-    let replies = 0
-    let release!: () => void
-    const held = new Promise<void>((resolve) => { release = resolve })
-    await bootApp(db, {
-      interceptFetch: async (input, init, next) => {
-        if (init?.method !== 'POST' || !String(input).includes(`/items/${id}/reply`)) return next()
-        replies += 1
-        const response = await (replies === 2 ? held.then(next) : next())
-        if (replies === 1) throw new Error('lost reply response')
-        return response
-      },
-    })
-    expectConsoleError(/lost reply response/)
-    await draftAnswer(id, 'Ship Tuesday.')
-    click(sendButton(id))
-    await settle()
-    await holdPast()
-    answerInWindowB(db, id)
-    click(sendButton(id))
-    await holdPast()
-    await vi.advanceTimersByTimeAsync(0)
-    type(answerInput(id), 'Ship Thursday instead.')
-    release()
-    await settle()
-    expect(getItem(db, id)?.reply).toBe('Later Y')
-    const fold = recovery()!
-    expect(fold.textContent, 'the newer text is the human\'s').toContain('Ship Thursday instead.')
-    expect(fold.textContent).not.toContain('Ship Tuesday.')
-  })
-
   it('spends the replayed intent: the kept response\'s Retry is a fresh send', async () => {
     const { id, bridge } = await replayEditorSend(loseFirstReply, answerInWindowB)
     const replayed = body(bridge.posts.at(-1))
@@ -1865,41 +1832,6 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
       expect(recovery()).toBeNull()
     },
   )
-
-  // Both clicks expect the unanswered question. Since #669 the second click is held
-  // while the first is in flight, so it sends nothing: the answer goes through once.
-  it('holds a double Send while the first is in flight: one write, no notice, nothing left over', async () => {
-    db = freshDb()
-    const id = question(db)
-    let replies = 0
-    let releaseFirst!: () => void
-    const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve })
-    const bridge = await bootApp(db, {
-      interceptFetch: async (input, init, next) => {
-        if (init?.method !== 'POST' || !String(input).includes(`/items/${id}/reply`)) return next()
-        replies += 1
-        const response = await next()
-        // the first send lands at once, but its answer comes back after the second's
-        if (replies === 1) await firstHeld
-        return response
-      },
-    })
-    await draftAnswer(id, 'Ship Tuesday.')
-    click(sendButton(id))
-    click(sendButton(id))
-    await settle()
-    await holdPast()
-    expect(replyPosts(bridge, id), 'the second click sends nothing (#669)').toHaveLength(1)
-    releaseFirst()
-    await settle()
-
-    expect(getItem(db, id), 'written once').toMatchObject({ reply: 'Ship Tuesday.', reply_source: 'inbox', response_revision: 1 })
-    expect(answerInput(id), 'no draft is left in an editor').toBeNull()
-    expect(recovery(), 'and no unsent response').toBeNull()
-    expect(document.body.textContent).not.toContain('replaces it')
-    await saved()
-    expect(stored()).toEqual({})
-  })
 
   // #669 (review P4): the double Send above no longer reaches submitItemReply's "delivered meanwhile"
   // branch (a second click is held). An unsent response's Retry is no press, so a Send can still meet

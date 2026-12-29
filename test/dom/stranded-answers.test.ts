@@ -118,6 +118,30 @@ const editedNotice = (id: string) => noticeIn(row(id))
 const panel = (id: string) => document.querySelector<HTMLElement>(`#boards [data-row-id="${id}"] + .row-panel-row`)
 const panelInput = (id: string) => panel(id)?.querySelector<HTMLTextAreaElement>('.reply-input') ?? null
 const panelSend = (id: string) => buttonLabelled('Send', panel(id) ?? document)
+// Release 6, pull request 4: a step whose Send is held leaves Home while it waits and while its write is
+// out (U1), but Plans still draws it with its editor (test/dom/undo-held-elsewhere.test.ts)
+async function onPlans(id: string): Promise<HTMLTextAreaElement> {
+  click(document.querySelector('.tab[data-tab="boards"]'))
+  await settle()
+  const plan = document.querySelector<HTMLDetailsElement>('#boards details.board')
+  if (plan && !plan.open) {
+    click(plan.querySelector('summary'))
+    await settle()
+  }
+  const expand = document.querySelector(`#boards [data-row-id="${id}"] .row-expand`)
+  if (expand && expand.getAttribute('aria-expanded') !== 'true') {
+    click(expand)
+    await settle()
+  }
+  return await reach(() => planEditor(id))
+}
+const planEditor = (id: string) => document.querySelector<HTMLTextAreaElement>(`#boards [data-draft-focus-key="row:${id}"]`)
+// the step's failure slot on Plans, as shown
+const planError = (id: string) => {
+  const slot = planEditor(id)?.closest('.row-answer')?.parentElement?.querySelector<HTMLElement>(`.write-error[data-error-for="${id}"]`)
+    ?? document.querySelector<HTMLElement>(`#boards .write-error[data-error-for="${id}"]`)
+  return slot && !slot.hidden ? slot.textContent ?? '' : ''
+}
 const notesRow = (d: Database.Database) => getBoard(d, 'alpha', TITLE)!.rows.find((r) => r.label === 'Notes')!
 async function noteOn(id: string, text = 'A note on this step'): Promise<void> {
   click(document.querySelector('.tab[data-tab="boards"]'))
@@ -564,25 +588,30 @@ describe('what a Send or a click says and leaves', () => {
     const bridge = await bootApp(d, {
       interceptFetch: async (input, init, next) => {
         if (armed && init?.method !== 'POST') await gate
+        // the agent's write lands after the page's last read, as the held Send leaves: a poll inside
+        // the hold would have shown it, and the Send would then go to the current revision (H20)
+        if (init?.method === 'POST' && String(input).includes('/annotate')) agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
         const response = await next()
         if (init?.method === 'POST' && String(input).includes('/annotate')) armed = true
         return response
       },
     })
     await draftOn(rowId)
-    agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
     click(sendButton(rowId))
     await settle()
+    // the step leaves Home for its hold (U1); Plans still draws it, with its editor
+    const input = await onPlans(rowId)
+    expect(input.value).toBe('Half an answer')
     await holdPast()
     // the first send was refused and the re-read is in flight
-    type(answerInput(rowId), 'Newer words')
+    type(planEditor(rowId), 'Newer words')
     release()
     await settle()
 
     expect(annotatePosts(bridge)).toHaveLength(1)
     expect(annotation(d)).toBeNull()
-    expect(answerInput(rowId)?.value).toBe('Newer words')
-    expect(row(rowId)?.querySelector('.write-error')?.textContent ?? '').toBe('')
+    expect(planEditor(rowId)?.value).toBe('Newer words')
+    expect(planError(rowId)).toBe('')
   })
 
   it('keeps newer text and says an earlier response was not applied when it is typed while the send is in flight', async () => {
@@ -591,25 +620,27 @@ describe('what a Send or a click says and leaves', () => {
     const gate = new Promise<void>((resolve) => { release = resolve })
     const bridge = await bootApp(d, {
       interceptFetch: async (input, init, next) => {
+        // the agent's edit lands as the held Send leaves, after the page's last read (see the test above)
+        if (init?.method === 'POST' && String(input).includes('/annotate')) agentWrite(d, { note: 'The 1.4.1 build is ready.' })
         const response = await next()
         if (init?.method === 'POST' && String(input).includes('/annotate')) await gate
         return response
       },
     })
     await draftOn(rowId)
-    agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
+    // the step leaves Home for its hold (U1); Plans still draws it, with its editor
+    await onPlans(rowId)
     await holdPast()
-    type(answerInput(rowId), 'Newer words')
+    type(planEditor(rowId), 'Newer words')
     release()
     await settle()
 
     expect(annotatePosts(bridge)).toHaveLength(1)
     expect(annotation(d)).toBeNull()
-    expect(answerInput(rowId)?.value).toBe('Newer words')
-    expect(row(rowId)?.querySelector('.write-error')?.textContent)
-      .toBe('An earlier response was not applied; your newer draft is preserved.')
+    expect(planEditor(rowId)?.value).toBe('Newer words')
+    expect(planError(rowId)).toBe('An earlier response was not applied; your newer draft is preserved.')
   })
 
   it('leaves what was typed alone when an option click gets no answer', async () => {

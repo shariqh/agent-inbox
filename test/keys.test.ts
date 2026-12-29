@@ -205,10 +205,11 @@ describe('app.js wiring — keyboard row selection survives the poll rebuild (sp
     const body = js.slice(start, js.indexOf('function staleFoldEl'))
     const captureAt = body.indexOf('hadListFocus =')
     // release 6: the queue column keeps its head and rebuilds the rest; the age is no tab stop any more (L6)
-    const clearAt = body.indexOf('replaceNeedsYouBody(queue, head)')
+    // a poll under the pointer keeps its list in the page (L10): the call names it as a third argument
+    const clearAt = body.indexOf('replaceNeedsYouBody(queue, head')
     const restoreAt = body.lastIndexOf('restoreRowSelection(hadListFocus && !restoredCardFocus, ')
     expect(captureAt, 'hadListFocus is not captured').toBeGreaterThan(-1)
-    expect(clearAt, 'replaceNeedsYouBody(queue, head) not found').toBeGreaterThan(-1)
+    expect(clearAt, 'replaceNeedsYouBody(queue, head, …) not found').toBeGreaterThan(-1)
     expect(restoreAt, 'row focus is not restored after giving card controls first refusal').toBeGreaterThan(-1)
     // captured BEFORE the list is cleared — clearing a focused element's
     // subtree moves document.activeElement immediately, so capturing after

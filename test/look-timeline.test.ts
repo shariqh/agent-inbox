@@ -217,3 +217,12 @@ describe("a lane's caption sits with its own lane (picture fix X3)", () => {
     }
   })
 })
+
+describe('a mark on the now line is drawn over it (picture fix X4)', () => {
+  it('lifts the marks over the now line, which comes later in the picture, and keeps the words over the marks', () => {
+    const z = (selector: string) => Number(/(?:^|[;\s])z-index:\s*(-?\d+);/.exec(rule(flat, selector))?.[1] ?? 0)
+    expectRule('.tl-mark', ['z-index: 1;'])
+    expect(z('.tl-mark')).toBeGreaterThan(z('.tl-now'))
+    expect(z('.tl-live, .tl-wait, .tl-mark-words')).toBeGreaterThan(z('.tl-mark'))
+  })
+})

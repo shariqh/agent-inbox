@@ -7,14 +7,13 @@ paths:
   - "public/motion.js"
   - "public/style.css"
   - "public/layout.js"
-  - "public/panes.js"
   - "public/tabs.js"
   - "public/search.js"
   - "public/search-index.js"
   - "public/index.html"
   - "public/theme.js"
   - "public/theme-bootstrap.js"
-applyTo: "public/dashboard.js,public/ribbon.js,public/lanes.js,public/plans-lane.js,public/motion.js,public/style.css,public/layout.js,public/panes.js,public/tabs.js,public/search.js,public/search-index.js,public/index.html,public/theme.js,public/theme-bootstrap.js"
+applyTo: "public/dashboard.js,public/ribbon.js,public/lanes.js,public/plans-lane.js,public/motion.js,public/style.css,public/layout.js,public/tabs.js,public/search.js,public/search-index.js,public/index.html,public/theme.js,public/theme-bootstrap.js"
 ---
 
 # Viewer dashboard, Agents home and shell
@@ -845,7 +844,7 @@ These landed after v1 and still hold invariants; the release history itself is i
   Above 620px the title and its metadata share a line only while the title keeps 18rem; a row
   whose metadata is wider moves it to a line of its own, right-aligned, rather than squeezing the
   title to a letter per line (#590).
-  `test/editorial-shell.test.ts`, `test/look-shell.test.ts`, `test/panes.test.ts`,
+  `test/editorial-shell.test.ts`, `test/look-shell.test.ts`,
   `test/layout.test.ts`, `test/dom/search-index.test.ts`, `test/dom/boot.test.ts`, and
   `test/dom/tablet-projects.test.ts` pin the contract; jsdom still
   cannot validate the responsive media layer or CSS vars.

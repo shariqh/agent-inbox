@@ -171,7 +171,7 @@ describe('the session page (release 5)', () => {
     expect(page().querySelector('.dash-focus-plan-count')).toBeNull()
   })
 
-  it('draws the message box on the same inset band as Resume and send: every selector of that rule finds its part', async () => {
+  it('draws the message box with the same rule as Resume and send: every selector of that rule finds its part', async () => {
     db = freshDb()
     work(db, 'g1', 'garden', 'Weeding the beds')
     await bootApp(db)
@@ -181,13 +181,25 @@ describe('the session page (release 5)', () => {
     expect(message.hidden).toBe(false)
     // jsdom draws no stylesheet, so the rule is read from the source and each of its selectors matched against the page
     const css = readFileSync(resolve(import.meta.dirname, '..', '..', 'public', 'style.css'), 'utf8')
-    const band = [...css.matchAll(/(?:^|\n)([^{}\n]*\.sp-resume)\s*\{([^}]*)\}/g)].find((m) => m[2]!.includes('background: var(--app-inset)'))
+    const band = [...css.matchAll(/(?:^|\n)([^{}\n]*\.sp-resume)\s*\{([^}]*)\}/g)].find((m) => m[1]!.includes('.sp-main > .dash-focus-message'))
     expect(band).toBeDefined()
     const selectors = band![1]!.split(',').map((part) => part.trim())
     expect(selectors).toHaveLength(2)
     const parts = selectors.map((selector) => [...document.querySelectorAll(selector)].filter((el) => page().contains(el)))
     expect(parts[0]).toEqual([message])
     expect(parts[1]).toEqual([page().querySelector('.sp-resume')])
+  })
+
+  it("the session page's message and resume parts sit on the page, not on a band", () => {
+    // jsdom draws no stylesheet, so the rule is read from the source
+    const css = readFileSync(resolve(import.meta.dirname, '..', '..', 'public', 'style.css'), 'utf8')
+    const rule = [...css.matchAll(/(?:^|\n)([^{}\n]*\.sp-resume)\s*\{([^}]*)\}/g)].find((m) => m[1]!.includes('.sp-main > .dash-focus-message'))
+    expect(rule).toBeDefined()
+    const declarations = rule![2]!
+    expect(declarations).not.toMatch(/background/)
+    const padding = declarations.match(/(?:^|[;\s])padding:\s*([^;]+);/)![1]!.trim().split(/\s+/)
+    // padding: top right bottom: the sides are 0, so the parts sit flush with the column
+    expect(padding).toEqual(['var(--sp-2)', '0', 'var(--sp-3)'])
   })
 
   it('stays open through Settings opened and closed over it, still going back where it came from (C2)', async () => {

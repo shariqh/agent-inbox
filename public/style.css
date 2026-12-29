@@ -2507,7 +2507,7 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .sp-children { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); }
 .sp-children span { color: var(--app-muted); }
 .sp-child-state { margin-left: var(--sp-1); padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-text-soft); font-size: var(--fs-meta); }
-.sp-main > .dash-focus-message, .sp-resume { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-4) var(--sp-3); border-top: 1px solid var(--app-border); background: var(--app-inset); }
+.sp-main > .dash-focus-message, .sp-resume { display: grid; gap: var(--sp-1); padding: var(--sp-2) 0 var(--sp-3); border-top: 1px solid var(--app-border); }
 .sp-resume h3 { margin: 0; color: var(--app-muted); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .sp-resume-input { width: 100%; min-height: 52px; box-sizing: border-box; resize: vertical; padding: var(--sp-2) var(--sp-2); border: 1px solid var(--app-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-meta); }
 .sp-resume-actions { display: flex; justify-content: flex-end; }

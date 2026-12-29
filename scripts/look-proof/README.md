@@ -1155,7 +1155,8 @@ in `test/dom/harness.ts`, so a typo fails.
   `HOME` and every Agent Inbox path inside the run folder. The MCP SDK copies `LOGNAME`, `SHELL`,
   `TERM` and `USER` from the tool before it lays the given environment over them, so the list gives
   those four fixed values (`owner`, `/usr/bin/false`, `dumb`, `owner`) and the guard refuses a child
-  whose values differ. Ports come from 4400-4499; 4319 and 4392 are never used. A combination's
+  whose values differ. Ports come from 4400-4499, less 4420 and 4421, the default ports of the two
+  local agents the app can start (`src/meshctl.ts`); 4319 and 4392 are never used. A combination's
   ports are freed once its processes have stopped and nothing listens on them any more. A port the
   run has not used yet is picked first, so each combination has a fresh browser origin until the
   range runs out; after that a freed port is used again (each combination clears the page's

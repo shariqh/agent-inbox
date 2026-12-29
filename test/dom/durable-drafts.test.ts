@@ -1670,11 +1670,23 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
 
   it('names a reply that landed after the last poll, from the server\'s refusal, and sends only on the next click', async () => {
     db = freshDb()
-    const id = question(db)
-    const bridge = await bootApp(db)
+    const d = db
+    const id = question(d)
+    // window B's answer lands after this window's last read, as the held Send leaves: a poll inside the
+    // hold would otherwise show it, and this window would no longer be one that has not shown it
+    let before = getItem(d, id)
+    let first = true
+    const bridge = await bootApp(d, {
+      interceptFetch: async (input, init, next) => {
+        if (first && init?.method === 'POST' && String(input).includes(`/items/${id}/reply`)) {
+          first = false
+          laterYPickedUp(d, id)
+          before = getItem(d, id)
+        }
+        return await next()
+      },
+    })
     await draftAnswer(id, 'Mine.')
-    laterYPickedUp(db, id)
-    const before = getItem(db, id)
     const attention = [badgeCount(), tabCount('dashboard')]
 
     click(sendButton(id))
@@ -1946,6 +1958,8 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
       interceptFetch: async (input, init, next) => {
         if (init?.method !== 'POST' || !String(input).includes(`/items/${id}/reply`)) return next()
         replies += 1
+        // window B's answer lands after this window's last read, as the first held Send leaves
+        if (replies === 1) laterYPickedUp(db!, id)
         const response = await next()
         // the send made after the notice lands, but its answer is lost
         if (replies === 2) throw new Error('lost reply response')
@@ -1954,7 +1968,6 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     })
     expectConsoleError(/lost reply response/)
     await draftAnswer(id, 'Mine.')
-    laterYPickedUp(db, id)
     click(sendButton(id))
     await settle()
     await holdPast()

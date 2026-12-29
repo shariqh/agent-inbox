@@ -56,8 +56,8 @@ const MIN_IDLE_MS = 2000
 
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
-  'home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline',
-  'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher',
+  'home-today', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
+  'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
@@ -111,24 +111,23 @@ const PLANS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 // look-find: the three searches (answer, plan, done) find the same, in every view: nothing, now that the quiet
 // project's name in the rail passes
 const FIND: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
-// look-agents: the home with seven sessions at work, Just landed and the ribbon (home), and the first session's panel
-// open beside its card (session). The two answered asks, in cellar and attic, are not a guest's, given garden only
-const AGENT_STATES = ['home', 'session']
+// look-agents: Home with seven sessions at work and Just landed (home), Agents with the lanes and Today (agents), and
+// the first session's page (session). The two answered asks, in cellar and attic, show in Needs you on Home only, and
+// are not a guest's, given garden only
 const ASK_META = 'div.nrow.nrow-item > div.nrow-l1 > div.nrow-meta'
 const MSG_SEND = 'div.dash-focus-composer > div.msg-composer > div.msg-actions > button.msg-send'
 // since step 14 the green of the outcomes (each outcome's arrow in Just landed, the ribbon's key and its outcome marks)
 // is drawn ticks and dots, so a guest finds nothing; what the owner's views find is all kept dims (KEPT_DIMS), so no
 // view leaves a line in TODAY
 const AGENTS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
-// each answered ask's muted chip and its time, in both states, and its dismiss button at home, all under the answered
-// row's kept dim
+// each answered ask's muted chip and its time, and its dismiss button, at home, all under the answered row's kept dim
 const AGENTS_ASKS_DARK = [
-  ...inStates(AGENT_STATES, `contrast 3.21 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.85 at ${ASK_META} > span.chip.chip-muted`,
+  ...inStates(['home'], `contrast 3.21 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.85 at ${ASK_META} > span.chip.chip-muted`,
     `contrast 3.21 at ${ASK_META} > time.nrow-asked`, `contrast 3.85 at ${ASK_META} > time.nrow-asked`),
   ...inStates(['home'], `contrast 4.19 at ${ASK_META} > button.nrow-dismiss`),
 ]
 const AGENTS_ASKS_LIGHT = [
-  ...inStates(AGENT_STATES, `contrast 2.78 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
+  ...inStates(['home'], `contrast 2.78 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
     `contrast 2.78 at ${ASK_META} > time.nrow-asked`, `contrast 3.01 at ${ASK_META} > time.nrow-asked`),
   ...inStates(['home'], `contrast 3.65 at ${ASK_META} > button.nrow-dismiss`),
 ]
@@ -194,6 +193,10 @@ const GUEST_DIALOGS: Record<string, string[]> = {
   'light-1000x700': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
 }
 
+// look-strip: the strip with four at work, one asking, a long task cut at a word and a quiet one asking (strip), held
+// still while a session starts and another ends, and the first item's page (session): nothing, in every view
+const STRIP_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
 // (QUIET_HOME). look-empty: Home on an empty store (home), the same in every view, finds nothing since step 14, when
 // the empty outcomes card came to fit its row
@@ -216,6 +219,7 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('look-plans', () => PLANS),
   ...listsOf('look-find', () => FIND),
   ...listsOf('look-agents', () => AGENTS_TODAY),
+  ...listsOf('look-strip', () => STRIP_TODAY),
   ...listsOf('look-cards', (view) => (view === 'guest' ? QUIET_HOME : CARDS)),
   ...listsOf('look-sheets', () => SHEETS),
   ...listsOf('look-dialogs', () => DIALOGS_TODAY),
@@ -1123,13 +1127,13 @@ describe('KEPT_DIMS', () => {
   const count = (kind: KeptDimKind): number => Object.values(KEPT_DIMS[kind].lines).reduce((n, list) => n + list.length, 0)
   const LINE = /^[\w-]+: contrast [\d.]+ at (.+)$/
 
-  it('holds every dim kept on purpose, by kind, 90 lines today', () => {
+  it('holds every dim kept on purpose, by kind, 58 lines today', () => {
     expect(Object.keys(KEPT_DIMS)).toEqual([...KEPT_DIM_KINDS])
     expect(Object.fromEntries(KEPT_DIM_KINDS.map((kind) => [kind, count(kind)]))).toEqual({
-      'answered row': 72, 'disabled control': 18, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
+      'answered row': 40, 'disabled control': 18, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
     })
     const byCase = Object.fromEntries(CASES.map((name) => [name, expandCase(LOADED[name]!).reduce((n, x) => n + keptOf(x.id).length, 0)]))
-    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 76, 'look-dialogs': 14 } as Record<string, number>)[name] ?? 0])))
+    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 44, 'look-dialogs': 14 } as Record<string, number>)[name] ?? 0])))
   })
 
   it('keeps only contrast lines, each at a path its kind names, and every path still found', () => {
@@ -1206,7 +1210,8 @@ describe('KEPT_DIMS', () => {
   it('expects of each combination its TODAY list and its kept dims, and nothing else', () => {
     expect(expectedOf(['home-today-this-mac-dark-1440x900'])).toEqual({ 'home-today-this-mac-dark-1440x900': [] })
     const agents = expectedOf(['look-agents-this-mac-light-1440x900'])['look-agents-this-mac-light-1440x900']!
-    expect(agents).toHaveLength(10)
+    // the five answered-ask lines at home and the send button on the session page
+    expect(agents).toHaveLength(6)
     expect(agents).toContain(`session: contrast 3.54 at ${MSG_SEND}`)
     const guest = expectedOf(['look-dialogs-guest-light-1000x700'])['look-dialogs-guest-light-1000x700']!
     expect(guest).toHaveLength(2)

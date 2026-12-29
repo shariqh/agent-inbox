@@ -1,12 +1,12 @@
 {
   "name": "look-agents",
-  "about": "The agents home, on this Mac and as the owner and a guest see studio's from another Mac: seven projects at work across three tools, three of them a while, three done notes that landed with an outcome and two answered asks. Wait one poll for the history Just landed and the ribbon read, count the session cards, see the activity total, the ribbon, Just landed and the stone disc shown, measure, measure the project colours as colour-blind eyes see them, then open the first session and measure its panel.",
+  "about": "Home and Agents with seven projects at work across three tools, three of them a while, three done notes that landed with an outcome and two answered asks. Wait one poll, count the session cards on Home, see Just landed and the stone disc there, measure, measure the project colours as colour-blind eyes see them, go to Agents with G L, count the cards there, see the activity total and the ribbon, measure, then open the first session as a page, measure it and go back with Esc.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
-    "pink": [".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
+    "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-count", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
     "green": [".bar-fill", ".board.complete .bar-fill", ".dash-ribbon-key-outcome", ".dash-ribbon-mark.outcome", ".landed-count", ".mission-result.outcome > span:first-child::before", ".ok-tick", ".outcome-label::before", ".pickup.picked::before", ".relay-dot.outcome", ".step-mark[data-state=\"done\"]", ".step-mark[data-state=\"progress\"]", ".structured-code-status[data-state=\"success\"]::before", ".tile-pic-steps > i[data-state=\"done\"]", ".tile-pic-steps > i[data-state=\"progress\"]", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"done\"]", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"progress\"]"],
     "red": ["#status", ".actions button.confirm", ".actions button.confirm:hover", ".agents-result.failure", ".archive-stalled.confirm", ".archive-stalled.confirm:hover", ".board-table.matrix tr.needs-answer td", ".chip-blocked", ".chip-hot", ".connect-message", ".connect-settings button.connect-danger", ".connect-settings button.connect-danger:hover", ".disposition-btn.decline", ".disposition-btn.decline:hover", ".find-row-problem", ".hub-strip-state[data-state=\"offline\"]::before", ".hub-strip-state[data-state=\"retrying\"]::before", ".link-open-status[data-state=\"error\"]", ".link-settings-message", ".relay-settings button.connect-danger", ".relay-settings button.connect-danger:hover", ".remote-flag", ".remote-flag-message", ".remote-flag-title", ".remote-guest-message", ".remote-share-message", ".runtimes-actions .runtimes-remove-btn", ".runtimes-result.failure", ".selection-copy-status[data-state=\"error\"]", ".shared-settings .shared-problem", ".sp-actions .launch-action.danger", ".sp-actions .launch-action.danger:hover", ".sp-state.tone-failed", ".sp-state.tone-lost", ".src-chip.tone-bad", ".stale-draft-line", ".step-mark[data-state=\"missing\"]", ".step-missing-word", ".structured-code-status[data-state=\"error\"]", ".tile-pic-steps > i[data-state=\"missing\"]", ".write-error", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"missing\"]", ":is(.sc, .qt-row).tone-failed", ":is(.sc, .qt-row).tone-lost", "span.hub-reconnecting::before"],
-    "project": [".dash-ribbon-bar", ".dash-ribbon-bar:hover", ".project-disc", ".tile-disc", ".tile-lane > i", "[data-slot=\"1\"]", "[data-slot=\"2\"]", "[data-slot=\"3\"]", "[data-slot=\"4\"]", "[data-slot=\"5\"]", "[data-slot=\"6\"]", "[data-slot=\"stone\"]"]
+    "project": [".ag[data-working=\"false\"] .ag-dot", ".dash-ribbon-bar", ".dash-ribbon-bar:hover", ".project-disc", ".tile-disc", ".tile-lane > i", "[data-slot=\"1\"]", "[data-slot=\"2\"]", "[data-slot=\"3\"]", "[data-slot=\"4\"]", "[data-slot=\"5\"]", "[data-slot=\"6\"]", "[data-slot=\"stone\"]"]
   },
   "marks": [".dashboard-outcome .ok-tick", ".landed-count .ok-tick", ".dash-ribbon-mark.outcome", ".dash-ribbon-key-outcome", ".project-disc:not(.nrow.answered *)"],
   "pairs": [
@@ -89,19 +89,28 @@
     { "do": "wait", "polls": 1 },
     { "do": "count", "selector": "#dashboard [data-session-card]", "equals": 7, "views": ["this-mac", "other-mac"] },
     { "do": "count", "selector": "#dashboard [data-session-card]", "equals": 1, "views": ["guest"] },
-    { "do": "see", "selector": ".dashboard-activity-total:not([hidden])" },
-    { "do": "see", "selector": ".dash-ribbon:not([hidden])" },
     { "do": "see", "selector": ".dashboard-outcome-list", "text": "Beds dug" },
     { "do": "see", "selector": ".landed-count:not([hidden])" },
     { "do": "see", "selector": ".dashboard-outcome > .ok-tick" },
-    { "do": "see", "selector": ".dash-ribbon-mark.outcome" },
     { "do": "see", "selector": ".project-disc[data-slot=\"stone\"]", "views": ["this-mac", "other-mac"] },
     { "do": "picture", "name": "home" },
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "measure", "scope": "body", "checks": ["cvd"], "views": ["this-mac", "other-mac"], "sizes": ["1440x900"] },
-    { "do": "press", "selector": "#dashboard [data-session-card]" },
+    { "do": "key", "key": "g" },
+    { "do": "key", "key": "l" },
+    { "do": "see", "selector": "#agentsTitle:focus" },
+    { "do": "count", "selector": "#agents [data-session-card]", "equals": 7, "views": ["this-mac", "other-mac"] },
+    { "do": "count", "selector": "#agents [data-session-card]", "equals": 1, "views": ["guest"] },
+    { "do": "see", "selector": "#agents .dashboard-activity-total:not([hidden])" },
+    { "do": "see", "selector": "#agents .dash-ribbon:not([hidden])" },
+    { "do": "see", "selector": ".dash-ribbon-mark.outcome" },
+    { "do": "picture", "name": "agents" },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
+    { "do": "press", "selector": "#agents [data-session-card]" },
     { "do": "see", "selector": "#dashFocus:not([hidden])" },
     { "do": "picture", "name": "session" },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] }
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
+    { "do": "key", "key": "Escape" },
+    { "do": "see", "selector": "#agents .agents-page:not([hidden])" }
   ]
 }

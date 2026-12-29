@@ -100,3 +100,6 @@ export function laneStretches(input: {
   nowMs: number
   windowMs?: number
 }): Stretch[]
+
+/** T4: the longest whole-word prefix of `text` that fits `widthPx` as `measure` reads it, with "…"; never fewer than `minWords` words (release 5). */
+export function fitLabel(text: string, widthPx: number, measure: (text: string) => number, options?: { minWords?: number }): string

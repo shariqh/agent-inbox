@@ -12,7 +12,7 @@ import { COUNT_TOKENS_KEY } from '../../public/usage.js'
 import { macClock } from '../../public/mac.js'
 import { HUB, ask, freshDb } from '../all-fixtures.js'
 import type { FakeFigures } from '../all-fixtures.js'
-import { T0, advanceClock, click, openFindChats, pollTick, settle, useDomTest } from './harness.js'
+import { T0, advanceClock, click, openFindChats, pollTick, settle, showAgents, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 import type { AllPage } from './all-page.js'
 
@@ -306,7 +306,10 @@ function seedMacs(): { laptop: Database.Database; studio: Database.Database } {
 
 async function bootCard(opts: Parameters<typeof bootAll>[2] = {}) {
   const { laptop, studio } = seedMacs()
-  return bootAll(laptop, studio, { laptopUsage: LAPTOP_CARD, studioUsage: STUDIO_CARD, ...opts })
+  const page = await bootAll(laptop, studio, { laptopUsage: LAPTOP_CARD, studioUsage: STUDIO_CARD, ...opts })
+  // release 5 (A4, A9): the card and its usage read are on Agents
+  await showAgents()
+  return page
 }
 
 const sum = () => document.querySelector<HTMLElement>('.dash-ribbon-sum')!
@@ -330,6 +333,7 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
     const { laptop, studio } = seedMacs()
     insertItem(laptop, { project: 'garden', stream: 'main', agent: 'claude-code', kind: 'question', title: 'Pick a tomato variety' })
     await bootAll(laptop, studio, { laptopUsage: LAPTOP_CARD, studioUsage: STUDIO_CARD, studioVersion: ADDS_STUDIO })
+    await showAgents()
     expect(sum().getAttribute('title')).toBe('This Mac 1.92M · studio 1.98M')
     const agents = document.getElementById('agentSelect') as HTMLSelectElement
     expect([...agents.options].map((option) => option.value)).toContain('claude-code')
@@ -351,6 +355,7 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
     const { laptop, studio } = seedMacs()
     ask(laptop, { project: 'garden', title: 'Pick a tomato variety' })
     await bootAll(laptop, studio, { laptopUsage: LAPTOP_CARD, studioUsage: STUDIO_CARD, studioVersion: ADDS_STUDIO })
+    await showAgents()
     press(document.querySelector('#rail button.rail-tab[data-project="garden"]'))
     await settle()
     await pollTick()

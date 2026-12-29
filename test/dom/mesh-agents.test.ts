@@ -198,7 +198,8 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
     pressKey('m')
     await settle()
     await pollTick()
-    expect(activeTab()).toBe('dashboard')
+    // release 5 (K1): the count opened Agents
+    expect(activeTab()).toBe('agents')
     expect(triggers(bridge)).toEqual([])
     expect(bridge.posts).toEqual([])
     expect(log.some((entry) => entry.includes('/api/mesh/'))).toBe(false)
@@ -351,13 +352,13 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
       expect(triggers(bridge)).toEqual(['open'])
     })
 
-    it('showAgentsHome() posts none, from another tab or from Home (D5)', async () => {
+    it('showAgents() posts none, from another tab or from Agents (D5)', async () => {
       const { bridge } = await boot()
       tab('boards')
       await settle()
       click(document.getElementById('sessionsIndicator'))
       await settle()
-      expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
+      expect(document.querySelector('.tab[data-tab="agents"]')?.getAttribute('aria-selected')).toBe('true')
       click(document.getElementById('sessionsIndicator'))
       await settle()
       expect(triggers(bridge)).toEqual([])
@@ -377,7 +378,7 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
       const before = versions()
       click(document.querySelector('[data-session-card="session:k2"] .sc-doing'))
       await settle()
-      expect(document.querySelector<HTMLElement>('#dashboard .dash-focus')?.hidden).toBe(false)
+      expect(document.querySelector<HTMLElement>('#dashFocus')?.hidden).toBe(false)
       // Settings → Agents → Set up agents: Claude Code's fixed target, then Copilot's
       click(document.querySelector('.agents-setup-btn'))
       await settle()
@@ -390,8 +391,8 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
       await settle()
       click(document.querySelector('.nrow-show-agents'))
       await settle()
-      expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
-      expect(document.querySelector<HTMLElement>('#dashboard .dash-focus')?.dataset.session).toBe('k2')
+      expect(document.querySelector('.tab[data-tab="agents"]')?.getAttribute('aria-selected')).toBe('true')
+      expect(document.querySelector<HTMLElement>('#dashFocus')?.dataset.session).toBe('k2')
       expect(versions()).toBe(before + 3)
       expect(triggers(bridge)).toEqual([])
     })
@@ -518,7 +519,7 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
     click(document.getElementById('sessionsIndicator'))
     await settle()
     await pollTick()
-    expect([activeTab(), cardsTab().hidden]).toEqual(['dashboard', true])
+    expect([activeTab(), cardsTab().hidden]).toEqual(['agents', true])
     expect(meshReads(log)).toBe(reads)
     // one with it brings the tab back, and entering reads and shows the cards
     s.version = { agents: 2 }
@@ -837,8 +838,8 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
 
       // another agent replaces it in the same slot
       await openAgent('request-post')
-      // UX pass, slice 4: Home, Plans, Find and (step 1) the Agent cards
-      expect(document.querySelectorAll('#tabs .tab:not([hidden])')).toHaveLength(4)
+      // Home, Plans, Agents, Find and (step 1) the Agent cards
+      expect(document.querySelectorAll('#tabs .tab:not([hidden])')).toHaveLength(5)
       expect([document.getElementById('pageTitle')?.textContent, heading()[1]]).toEqual(['request-post', 'request-post'])
       expect(pageLines()).toContainEqual(['Where', 'Remote · https://request-post.tailnet-name.ts.net'])
       expect(pageLines().find(([label]) => label === 'Where')).not.toContain('profile: unslop')

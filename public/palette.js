@@ -140,6 +140,7 @@ function entry(row, ctx, over = {}) {
     keys: row.key,
     guest: row.guest,
     action: { type: 'action', id: row.id },
+    ...(target?.title ? { via: { target: row.target, title: target.title } } : {}),
     ...over,
   }
 }

@@ -39,18 +39,19 @@ describe('keys in the lanes and the session panel', () => {
     expect(openIds()).toEqual([listAsk])
     expect(selected()).toBe(listAsk)
 
-    // the session's panel: the ask in front closes, the list keeps its selected row
-    const card = [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset['sessionCard'] === 'session:here')!
+    // the session's page, in Agents (release 5, S1): the list's ask in front on Home is left as it was
+    const card = [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset['sessionCard'] === 'session:here')!
     click(card.querySelector('[data-ah-action]'))
     await settle()
-    const panel = document.querySelector<HTMLElement>('#dashboard .dash-focus')!
+    const panel = document.querySelector<HTMLElement>('#dashFocus')!
     expect(panel.hidden).toBe(false)
     expect(panel.contains(document.activeElement)).toBe(true)
-    expect(selected()).toBe(listAsk)
+    expect(openIds()).toEqual([listAsk])
     const block = panel.querySelector<HTMLElement>(`[data-panel-ask="${panelAsk}"]`)!
     expect(block).not.toBeNull()
 
-    // on the panel's heading: no ask is the key's target
+    // on the page's heading: no ask is the key's target
+    document.getElementById('dashFocusTitle')!.focus()
     for (const key of ['1', 'e', 'x', 'j', 'Enter']) {
       press(key)
       await settle()
@@ -58,25 +59,12 @@ describe('keys in the lanes and the session panel', () => {
     expect(getItem(db, listAsk)?.reply ?? null, 'a digit in the panel answered the list’s ask').toBeNull()
     expect(getItem(db, listAsk)?.status).toBe('open')
     expect(row(listAsk)?.classList.contains('staged'), 'X in the panel staged a dismiss of the list’s ask').toBe(false)
-    expect(openIds(), 'Enter in the panel opened the list’s ask').toEqual([])
+    expect(openIds(), 'Enter in the panel changed the list’s ask').toEqual([listAsk])
     expect(panel.hidden).toBe(false)
     expect(panel.contains(document.activeElement), 'J in the panel moved focus to the list').toBe(true)
     expect(bridge.posts.filter((post) => /\/api\/items\//.test(post.url))).toEqual([])
 
-    // on a lane's heading (where G L lands): the same
-    const heading = document.getElementById('workingLaneTitle')!
-    heading.focus()
-    for (const key of ['2', 'e', 'x', 'k', 'Enter']) {
-      press(key)
-      await settle()
-    }
-    expect(getItem(db, listAsk)?.reply ?? null).toBeNull()
-    expect(getItem(db, listAsk)?.status).toBe('open')
-    expect(openIds()).toEqual([])
-    expect(document.activeElement).toBe(heading)
-    expect(bridge.posts.filter((post) => /\/api\/items\//.test(post.url))).toEqual([])
-
-    // inside the panel's own ask: E and X still do not reach the list, and a digit answers THIS ask
+    // inside the page's own ask: E and X still do not reach the list, and a digit answers THIS ask
     block.tabIndex = -1
     block.focus()
     press('e')
@@ -89,12 +77,20 @@ describe('keys in the lanes and the session panel', () => {
     expect(getItem(db, panelAsk)?.reply).toBe('Yes')
     expect(getItem(db, listAsk)?.reply ?? null).toBeNull()
 
-    // with the ask in front again and focus in the lanes, Esc leaves it alone: no close, no focus
-    // move, no scroll up to the list
-    click(panel.querySelector('.dash-focus-close'))
+    // back on Home, with the ask in front and focus on a lane's heading: the same, and Esc leaves it alone:
+    // no close, no focus move, no scroll up to the list
+    click(panel.querySelector('.sp-back'))
     await settle()
     expect(openIds()).toEqual([listAsk])
+    const heading = document.getElementById('workingLaneTitle')!
     heading.focus()
+    for (const key of ['2', 'e', 'x', 'k', 'Enter']) {
+      press(key)
+      await settle()
+    }
+    expect(getItem(db, listAsk)?.reply ?? null).toBeNull()
+    expect(getItem(db, listAsk)?.status).toBe('open')
+    expect(document.activeElement).toBe(heading)
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
     press('Escape')
     await settle()

@@ -196,7 +196,8 @@ describe('every setting the launcher knows', () => {
         expect(optionIds('Setting').slice(0, 6), entry.label).toContain(`setting:${entry.id}`)
         await escape()
       }
-    })
+      // one search and Escape per setting, up to 55 of them: about 5 seconds alone, more under a full run's load
+    }, 60_000)
   }
 })
 
@@ -226,9 +227,62 @@ describe('Enter opens Settings where the setting is', () => {
     expect(row.classList.contains('settings-flash')).toBe(true)
     vi.advanceTimersByTime(1)
     expect(row.classList.contains('settings-flash')).toBe(false)
-    // the stylesheet draws it: grey, the small radius, no motion
+    // the stylesheet draws it: grey, the small radius, no motion, and a band past the row's edges on every side (a
+    // shadow, so nothing moves) so its words and its switch's focus ring sit inside the grey
     expect(rule(topLevel(stripComments(readRepo('public/style.css'))), '#setup .settings-flash'))
-      .toBe('background: var(--app-raise); border-radius: var(--radius-small);')
+      .toBe('background: var(--app-raise); border-radius: var(--radius-small); box-shadow: 0 0 0 var(--sp-2) var(--app-raise);')
+  })
+
+  it('a setting whose block a bridge draws a frame late lands on its control, not the heading (ruling 18)', async () => {
+    await boot('this')
+    const block = document.querySelector<HTMLElement>('#settings-group-inbox .later-settings')!
+    const parent = block.parentElement!
+    const next = block.nextSibling
+    await searchFor('Later section for pinned and snoozed asks')
+    block.remove()
+    // drawn on the frame after Settings opens, as a card a bridge answers late
+    requestAnimationFrame(() => parent.insertBefore(block, next))
+    chooseNow(`setting:${idOf('Later section for pinned and snoozed asks')}`)
+    await vi.advanceTimersByTimeAsync(200)
+    const box = block.querySelector('input[type="checkbox"]')
+    expect(document.activeElement).toBe(box)
+    expect(box!.closest('.settings-row')!.classList.contains('settings-flash')).toBe(true)
+  })
+
+  it('Settings closed while a setting waits for its block lands nowhere in the closed Settings', async () => {
+    await boot('this')
+    document.querySelector('#settings-group-inbox .later-settings')!.remove()
+    await searchFor('Later section for pinned and snoozed asks')
+    chooseNow(`setting:${idOf('Later section for pinned and snoozed asks')}`)
+    expect(setup().hidden).toBe(false)
+    key(document.activeElement, { key: 'Escape' })
+    expect(setup().hidden).toBe(true)
+    const before = document.activeElement
+    await vi.advanceTimersByTimeAsync(200)
+    expect(setup().contains(document.activeElement)).toBe(false)
+    expect(document.activeElement).toBe(before)
+  })
+
+  it('a landing scrolls its row no further than into view, so the index keeps the setting\'s group chosen', async () => {
+    await boot('this')
+    await searchFor('Later section for pinned and snoozed asks')
+    const calls: Array<[Element, unknown]> = []
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, arg?: unknown) {
+      calls.push([this, arg])
+    })
+    try {
+      chooseNow(`setting:${idOf('Later section for pinned and snoozed asks')}`)
+      await settle()
+    } finally {
+      spy.mockRestore()
+    }
+    const row = document.querySelector('#settings-group-inbox .later-settings')!.closest('.settings-row')!
+    // the group's start first (the index's own select), then the row only as far as it must: a centred row pulls
+    // the group above into the band the index follows, which then names that group (a browser shows it)
+    expect(calls.map(([el, arg]) => [el === row ? 'row' : el.id, arg])).toEqual([
+      ['settings-section-inbox', { block: 'start' }], ['row', { block: 'nearest' }],
+    ])
+    expect(document.querySelector('#setup .settings-tab[aria-current="true"]')?.textContent).toBe('Inbox')
   })
 
   it('a radio setting focuses its chosen radio', async () => {
@@ -293,6 +347,18 @@ describe('Enter opens Settings where the setting is', () => {
     const ids = optionIds('Setting')
     expect(ids[0]).toBe('setting:macs.login')
     expect(ids[1]).toBe('setting:drive.open-folder')
+  })
+})
+
+describe('Guide rows found through a section', () => {
+  it('a Guide row found through a section past its first three lists that section first', async () => {
+    await boot('this')
+    await searchFor('Macs')
+    expect(subOf('guide:macs')).toBe('Guide · Let your other Macs use this Inbox, Use another Mac’s Inbox, Remove or test a paired Mac')
+    await escape()
+    // the row's sub-line cuts at its end: the section that matched comes first, where it is never cut
+    await searchFor('Update')
+    expect(subOf('guide:macs')).toBe('Guide · Update the other Mac, Let your other Macs use this Inbox, Use another Mac’s Inbox')
   })
 })
 

@@ -13,7 +13,7 @@ import type { ViewerOpts } from '../../src/viewer.js'
 import { blockTip } from '../../public/dash-tokens.js'
 import { formatTokens } from '../../public/usage.js'
 import { scratchDir } from '../scratch.js'
-import { T0, answerInput, bootApp, click, expectConsoleError, freshDb, pollTick, row, settle, showInbox, type, useDomTest } from './harness.js'
+import { T0, answerInput, bootApp, click, expectConsoleError, freshDb, pollTick, row, settle, showAgents, showInbox, type, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -100,6 +100,8 @@ async function boot(opts: { body?: (url: string) => unknown; answer?: (url: stri
       return await rig.answer.current(url)
     },
   })
+  // release 5 (A4, A9): Today and its usage read are on Agents
+  await showAgents()
   return rig
 }
 
@@ -108,7 +110,8 @@ const lane = (project: string) => document.querySelector<HTMLElement>(`.dash-rib
 const tail = (project: string) => lane(project).querySelector('.dash-ribbon-tail')!.textContent
 const total = () => document.querySelector('.dashboard-activity-total strong')!.textContent! + document.querySelector('.dash-ribbon-sum')!.textContent
 const tools = () => [...document.querySelectorAll('.dash-ribbon-tool')].map((el) => el.textContent)
-const range = () => document.querySelector<HTMLSelectElement>('.dashboard-range')!
+// release 5 (A6): the range is Agents' Period radios
+const choose = (range: '24h' | '7d' | '30d') => document.querySelector(`#agentsRange [data-range="${range}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 
 describe("agent time and tokens on Home's card (#693)", () => {
   it('says what the total is and lists each tool with time, in order', async () => {
@@ -153,6 +156,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     upsertActivity(db, { project: 'garden', stream: 'main', agent: 'claude-code', session: 'garden-live', doing: 'Working', idle: false })
     vi.setSystemTime(T0)
     await bootApp(db, { interceptFetch: async (input, _init, next) => (String(input).startsWith('/api/usage') ? json(timelineBody({ projects: GARDEN_TOKENS })) : await next()) })
+    await showAgents()
     const label = lane('garden').getAttribute('aria-label')!
     expect(label.startsWith(lane('garden').getAttribute('title')!)).toBe(true)
     expect(label.slice(lane('garden').getAttribute('title')!.length)).toBe(', working now')
@@ -180,8 +184,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     const rig = await boot({ body: () => timelineBody({ projects: GARDEN_TOKENS, uncountedBy: { garden: 2 }, uncounted: 2 }) })
     expect(tools()[0]).toBe('Claude Code 1h · 1.1M tokens · 2 chats not counted')
     rig.answer.current = () => json(timelineBody({ projects: GARDEN_TOKENS, uncountedBy: { garden: 1 }, uncounted: 1 }))
-    range().value = String(7 * DAY)
-    range().dispatchEvent(new Event('change', { bubbles: true }))
+    choose('7d')
     await settle()
     expect(tools()[0]).toBe('Claude Code 1h · 1.1M tokens · 1 chat not counted')
   })
@@ -264,7 +267,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     expect(localStorage.getItem(COUNT_KEY)).toBe('true')
     await settle()
     expect(rig.reads).toEqual([])
-    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    click(document.querySelector('.tab[data-tab="agents"]'))
     await settle()
     expect(rig.reads).toEqual(['/api/usage?range=24h'])
     expect(total()).toBe('2h 20m of agent time · 1.1M tokens')
@@ -273,7 +276,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     await settle()
     click(document.querySelector('#setup .count-tokens-toggle'))
     expect(localStorage.getItem(COUNT_KEY)).toBe('false')
-    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    click(document.querySelector('.tab[data-tab="agents"]'))
     await settle()
     const before = rig.reads.length
     for (let i = 0; i < 6; i++) {
@@ -291,13 +294,11 @@ describe("agent time and tokens on Home's card (#693)", () => {
         : timelineBody({ projects: GARDEN_TOKENS }),
     })
     expect(rig.reads).toEqual(['/api/usage?range=24h'])
-    range().value = String(7 * DAY)
-    range().dispatchEvent(new Event('change', { bubbles: true }))
+    choose('7d')
     await settle()
     expect(rig.reads).toEqual(['/api/usage?range=24h', '/api/usage?range=7d'])
     expect(tail('garden')).toBe('1h 20m · 2.5M')
-    range().value = String(DAY)
-    range().dispatchEvent(new Event('change', { bubbles: true }))
+    choose('24h')
     await settle()
     expect(rig.reads.length).toBe(2)
     expect(tail('garden')).toBe('1h 20m · 1.1M')
@@ -349,6 +350,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     })
     await pollTick()
     await settle()
+    await showAgents()
     expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
     expect(urls.filter((url) => url.startsWith('/api/usage'))).toEqual([])
     expect(lanes().map((el) => el.dataset.ribbonProject)).toEqual(['garden', 'kitchen'])
@@ -377,6 +379,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     span(db, 'garden-1', 'garden', 'claude-code', T0 - HOUR, T0 - HOUR + 20 * MIN)
     vi.setSystemTime(T0)
     await bootApp(db, { viewer: { agentHome: home, chatUsage: createChatUsage({ home }) } })
+    await showAgents()
     for (let i = 0; i < 4 && !tail('garden').includes(formatTokens(3750)); i++) await vi.advanceTimersByTimeAsync(5_000)
     expect(tail('garden')).toBe(`20m · ${formatTokens(3750)}`)
   })
@@ -603,8 +606,12 @@ describe('a usage read that stalls or fails changes only the card', () => {
     await showInbox()
     click(row(id))
     await settle()
+    type(answerInput(id)!, 'Plant the beans by the fence')
+    // release 5 (A9): Today and its usage read are on Agents, so the draft waits in Home's list while Agents reads;
+    // choosing the tab is the person's own action and paints, so the box is the one drawn after it
+    await showAgents()
     const input = answerInput(id)!
-    type(input, 'Plant the beans by the fence')
+    expect(input.value).toBe('Plant the beans by the fence')
     offline = true
     // past the draft's two idle minutes, so only a hold that never asks for the poll's frame keeps the box
     await vi.advanceTimersByTimeAsync(5 * MIN)
@@ -613,6 +620,9 @@ describe('a usage read that stalls or fails changes only the card', () => {
     expect(answerInput(id)).toBe(input)
     expect(input.isConnected).toBe(true)
     expect(input.value).toBe('Plant the beans by the fence')
+    // back on Home (the person's own choice paints), the draft is still there
+    await showInbox()
+    expect(answerInput(id)!.value).toBe('Plant the beans by the fence')
   })
 })
 

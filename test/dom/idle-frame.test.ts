@@ -14,7 +14,7 @@ import {
 import { STALE_MS } from '../../public/attention.js'
 import {
   advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, pollTick,
-  repaint, row, rowTitles, sendButton, setSystemDark, settle, showInbox, T0, type, useDomTest,
+  repaint, row, rowTitles, sendButton, setSystemDark, settle, showAgents, showInbox, T0, type, useDomTest,
 } from './harness.js'
 import type { BootOptions } from './harness.js'
 
@@ -60,9 +60,10 @@ async function tickUntil(done: () => boolean, limitMs: number): Promise<number> 
   throw new Error(`not within ${limitMs} ms`)
 }
 
-// #454: the sidebar Sessions line, where the Live strip was
+// #454: the sidebar Sessions line, where the Live strip was; release 5 (T7): the strip's figure, its word and the quiet count
 const strip = (): string => [
-  document.querySelector('#sessionsIndicator .si-v')?.textContent, document.querySelector('#sessionsIndicator .si-s')?.textContent,
+  [document.querySelector('#sessionsIndicator .si-k')?.textContent, document.querySelector('#sessionsIndicator .si-v')?.textContent].filter(Boolean).join(' '),
+  document.querySelector('#agentSlot .strip-quiet')?.textContent,
 ].filter(Boolean).join(' · ')
 
 describe('an idle tick (#298)', () => {
@@ -84,7 +85,8 @@ describe('an idle tick (#298)', () => {
 
   // Each surface's own rebuilt node: these are replaced by every painted frame.
   for (const [where, enter, node] of [
-    ['the Dashboard', async () => {}, () => document.querySelector('#dashboard .dashboard-activity > :not(.dashboard-card-head)')],
+    // release 5 (A4): Today is on Agents
+    ['the Dashboard', async () => { await showAgents() }, () => document.querySelector('#agents .dashboard-activity > :not(.dashboard-card-head)')],
     ['an open inspector', async (id: string) => {
       await showInbox()
       click(row(id))
@@ -269,7 +271,7 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     })
     const card = () => document.querySelector<HTMLElement>('[data-session-card="session:stale"]')
     // #454 A.3: the build advice is the session panel's
-    const hint = () => document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-hint')
+    const hint = () => document.querySelector<HTMLElement>('#dashFocus .sp-hint')
     await pollTick()
     expect(card()).not.toBeNull()
     click(card()!.querySelector('.sc-doing'))
@@ -450,15 +452,15 @@ describe('clock-derived content still moves on an idle window (#298)', () => {
     recordActivityCall(d, 'worker')
     const calledAt = Date.now()
     await bootApp(d)
-    expect(strip()).toBe('1 working · 1 connected')
+    expect(strip()).toBe('1 working · 0 quiet')
     // /api/activity derives the decay on every read (#45), so this one reaches
     // the frame as a changed read rather than through the slow clock.
     advanceClock(30 * 60_000 - 20_000)
     touchActivity(d, 'worker') // the liveness heartbeat: not work
     await pollTick()
-    expect(strip()).toBe('1 working · 1 connected')
-    const coldAt = await tickUntil(() => strip() !== '1 working · 1 connected', 20_000 + CLOCK_LAG_MS)
+    expect(strip()).toBe('1 working · 0 quiet')
+    const coldAt = await tickUntil(() => strip() !== '1 working · 0 quiet', 20_000 + CLOCK_LAG_MS)
     expect(coldAt - (calledAt + 30 * 60_000)).toBeLessThanOrEqual(CLOCK_LAG_MS)
-    expect(strip()).toContain('all quiet')
+    expect(strip()).toBe('0 working · 1 quiet')
   })
 })

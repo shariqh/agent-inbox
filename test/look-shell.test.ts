@@ -60,7 +60,7 @@ describe('the frame (F1, F3, F11)', () => {
   it('fixes the slot past the rail on the rail ground', () => {
     expectRule(flat, '.agent-slot', [
       'position: fixed;', 'left: var(--rail-w);', 'right: 0;', 'bottom: 0;', 'z-index: 30;', 'height: var(--slot-h);',
-      'padding: 0 var(--sp-5);', 'border-top: 1px solid var(--app-border);', 'background: var(--app-bg);',
+      'gap: var(--sp-3);', 'padding: 0 var(--sp-5);', 'border-top: 1px solid var(--app-border);', 'background: var(--app-bg);',
     ])
     expectRule(flat, '.agent-slot .sessions-indicator', ['white-space: nowrap;'])
   })
@@ -70,7 +70,7 @@ describe('the frame (F1, F3, F11)', () => {
     expectRule(flat, '.selection-copy-status, .link-open-status', ['bottom: calc(var(--slot-h) + 56px);'])
     expectRule(flat, '.guide-sheet', ['bottom: calc(var(--slot-h) + var(--sp-5));'])
     expectRule(flat, '.nrow-card', ['--card-max: calc(100dvh - 144px - var(--hub-strip-h, 0px) - var(--slot-h));'])
-    expectRule(flat, '.dash-focus', ['max-height: calc(100vh - 116px - var(--hub-strip-h, 0px) - var(--sp-4) - var(--slot-h));'])
+    expectRule(flat, '.dash-focus', ['display: grid;', 'gap: var(--sp-5);'])
   })
 })
 
@@ -261,7 +261,7 @@ describe('the markup (R1, Y1, Y2)', () => {
     expect(css).not.toMatch(/\.closed-muted\b/)
   })
 
-  it('puts the title group, the field and the notices in the bar, and Sessions in the slot', () => {
+  it('puts the title group, the field and the notices in the bar, and the strip in the slot', () => {
     expect(page.querySelector('#topbar > .top-title > .page-heading > #hubBrand[hidden]')).not.toBeNull()
     expect(page.querySelector('#topbar > .top-title > #projectChip[hidden] > .project-chip-clear')!.getAttribute('aria-label')).toBe('Show every project')
     expect(page.querySelector('#topbar > .top-title > label.agent-pick > select#agentSelect')!.getAttribute('aria-label')).toBe('Filter by agent')
@@ -269,13 +269,13 @@ describe('the markup (R1, Y1, Y2)', () => {
     expect(page.querySelector('#topbar > .topbar-notices > #status')).not.toBeNull()
     const slot = page.querySelector('.workspace-shell > footer#agentSlot')!
     expect(slot.parentElement!.lastElementChild).toBe(slot)
-    expect(slot.getAttribute('aria-label')).toBe('Sessions')
+    expect(slot.getAttribute('aria-label')).toBe('Agents at work')
     expect(slot.querySelector('#sessionsIndicator')).not.toBeNull()
   })
 
   it('gives each static data-keys its command’s display', () => {
     const keyed = [...page.querySelectorAll('[data-keys]')]
-    expect(keyed.map((el) => el.getAttribute('data-tip'))).toEqual(['Home', 'Plans', 'Find', 'Agent cards', 'Keyboard shortcuts', 'Settings'])
+    expect(keyed.map((el) => el.getAttribute('data-tip'))).toEqual(['Home', 'Plans', 'Agents', 'Find', 'Agent cards', 'Keyboard shortcuts', 'Settings'])
     for (const el of keyed) {
       const command = KEYBOARD_COMMANDS.find((c) => c.selector && el.matches(c.selector))
       expect(command, el.getAttribute('data-tip')!).toBeDefined()

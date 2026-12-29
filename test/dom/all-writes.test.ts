@@ -165,10 +165,10 @@ describe('writes in All go to the Mac that holds the record', () => {
     present(studio, 'dig-1', 'orchard')
     const page = await bootAll(laptop, studio)
     const session = `${HUB}_dig-1`
-    const card = [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`)
+    const card = [...document.querySelectorAll<HTMLElement>('[data-session-card]')].find((el) => el.dataset.sessionCard === `session:${session}`)
     press(card?.querySelector('[data-ah-action="message"]'))
     await settle()
-    const composer = [...document.querySelectorAll<HTMLElement>('#dashboard .dash-focus .msg-composer')].find((el) => el.dataset.msgSession === session)
+    const composer = [...document.querySelectorAll<HTMLElement>('#dashFocus .msg-composer')].find((el) => el.dataset.msgSession === session)
     type(composer?.querySelector('textarea'), 'Leave the old roots.')
     press(composer?.querySelector('.msg-send'))
     await settle()
@@ -181,7 +181,7 @@ describe('writes in All go to the Mac that holds the record', () => {
     expect(page.bridge.posts.filter((p) => p.url.includes('/messages'))).toHaveLength(1)
     expect(document.body.textContent).not.toContain('Not delivered')
     expect(document.body.textContent).not.toContain('not confirmed')
-    const line = [...document.querySelectorAll<HTMLElement>('#dashboard .msg-composer .msg-item')].map((el) => el.querySelector('.msg-text')?.textContent)
+    const line = [...document.querySelectorAll<HTMLElement>('#dashFocus .msg-composer .msg-item')].map((el) => el.querySelector('.msg-text')?.textContent)
     expect(line).toContain('Leave the old roots.')
   })
 
@@ -210,7 +210,7 @@ describe('writes in All go to the Mac that holds the record', () => {
     }
     press(card?.querySelector('[data-ah-action="message"]'))
     await settle()
-    const composer = [...document.querySelectorAll<HTMLElement>('#dashboard .dash-focus .msg-composer')].find((el) => el.dataset.msgSession === 'mcp-1')
+    const composer = [...document.querySelectorAll<HTMLElement>('#dashFocus .msg-composer')].find((el) => el.dataset.msgSession === 'mcp-1')
     type(composer?.querySelector('textarea'), 'Stop and run lint instead.')
     press(composer?.querySelector('.msg-interrupt'))
     await settle()

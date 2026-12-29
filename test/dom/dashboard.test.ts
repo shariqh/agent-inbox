@@ -5,7 +5,7 @@ import {
   archiveBoard, closeProject, getBoard, insertItem, resolveItem, upsertActivity, upsertBoard,
 } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, click, freshDb, pollTick, row, settle, type, useDomTest,
+  advanceClock, answerInput, bootApp, click, freshDb, pollTick, row, settle, showAgents, type, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -23,14 +23,17 @@ function open(): Database.Database {
 // is the asks in Home's list that still wait on the person.
 const chip = (key: 'needs' | 'working' | 'quiet'): string => String(key === 'needs'
   ? Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
-  : document.querySelectorAll(key === 'working' ? '#dashboard .working-lane .ah-cards [data-session-card]' : '#dashboard .quiet-lane .qt-rows [data-session-card]').length)
+  : document.querySelectorAll(key === 'working' ? '.working-lane .ah-cards [data-session-card]' : '.quiet-lane .qt-rows [data-session-card]').length)
 
 // the Needs you lane: every ask once (§3.2)
 const askCount = (): number => document.querySelectorAll('#needsYouList > .nrow:not(.answered)').length
 
 // #454: the session cards and rows of the Working and Quiet lanes, past the folds (dashboard lanes design §3.3, §3.4)
-const cards = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#dashboard .agents-home .ah-groups [data-session-card], #dashboard .agents-home .qt-rows [data-session-card]')]
-const quietRows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#dashboard .agents-home .qt-rows [data-session-card]')]
+const cards = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.agents-home .ah-groups [data-session-card], .agents-home .qt-rows [data-session-card]')]
+const quietRows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.agents-home .qt-rows [data-session-card]')]
+// release 5 (A6): Agents' Period radio for a range; the select is gone
+const radio = (range: '24h' | '7d' | '30d'): HTMLElement => document.querySelector<HTMLElement>(`#agentsRange [data-range="${range}"]`)!
+const press = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 const working = (): HTMLElement[] => cards().filter((card) => card.classList.contains('tone-working'))
 
 describe('Live Operations Desk dashboard', () => {
@@ -83,20 +86,24 @@ describe('Live Operations Desk dashboard', () => {
     expect(cards()[0]!.querySelector('.sc-branch')?.textContent).toBe('main')
     expect(cards()[0]!.querySelector('.sc-plan-text')?.textContent).toBe('0/1 Release plan')
     expect(document.querySelector('.dashboard-outcome')?.textContent).toContain('Package verified.')
+    expect(document.querySelector('.dashboard-outcomes h2')?.textContent).toBe('Just landed')
+    // lanes PR 6 (§3.5), release 5 (A4): Home ends with Just landed; Today is on Agents
+    const grid = document.querySelector('#dashboard .dashboard-grid')!
+    expect(grid.lastElementChild?.classList.contains('dashboard-outcomes')).toBe(true)
+    expect(document.querySelector('#dashboard .dashboard-activity')).toBeNull()
+    await showAgents()
     // #305: the Today ribbon replaces the bar chart: alpha's live work, its asks and its outcome.
-    expect(document.querySelector('.dashboard-activity h2')?.textContent).toBe('Today')
+    expect(document.querySelector('#agents .dashboard-activity h2')?.textContent).toBe('Today')
     const lane = document.querySelector<HTMLElement>('.dash-ribbon-lane[data-ribbon-project="alpha"]')!
     expect(lane.querySelectorAll('.dash-ribbon-bar.live')).toHaveLength(1)
     expect([...lane.querySelectorAll('.dash-ribbon-mark')].map((mark) => mark.getAttribute('title')?.split(':')[0]).sort())
       .toEqual(['Asked you', 'Asking you', 'Landed'])
     // #693 release 2: Copilot's tokens are counted when its chats end (release 1: "Copilot: tokens n/a")
     expect(lane.getAttribute('aria-label')).toBe('alpha: 1m of agent time over 1 chat · Copilot: counted when its chats end, working now, 2 asks (1 open), 1 outcome')
-    expect(document.querySelector('.dashboard-outcomes h2')?.textContent).toBe('Just landed')
-    // lanes PR 6 (§3.5): Just landed, then the ribbon, the page's last lane, its range select inside it
-    const grid = document.querySelector('#dashboard .dashboard-grid')!
-    expect(grid.lastElementChild?.classList.contains('dashboard-activity')).toBe(true)
-    expect(grid.lastElementChild?.previousElementSibling?.classList.contains('dashboard-outcomes')).toBe(true)
-    expect(grid.lastElementChild?.querySelector('select.dashboard-range')).not.toBeNull()
+    // A2, A6: Today is the last part of Agents, and its range is the head's Period radios
+    expect(document.querySelector('#agents .agents-page')!.lastElementChild?.classList.contains('dashboard-activity')).toBe(true)
+    expect(document.getElementById('agentsRange')).not.toBeNull()
+    expect(document.querySelector('select.dashboard-range')).toBeNull()
   })
 
   it('uses visuals instead of explanatory dashboard subtext', async () => {
@@ -171,7 +178,8 @@ describe('Live Operations Desk dashboard', () => {
       .toEqual(['worker-0', 'worker-1', 'worker-2', 'worker-3', 'worker-4'].map((name) => `${name}: Working`))
     // an idle session's stale children are not drawn
     expect(document.querySelectorAll('.agents-home .sc-kids')).toHaveLength(1)
-    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('1 working')
+    expect(document.querySelector('#sessionsIndicator .si-k')?.textContent).toBe('1')
+    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('working')
   })
 
   it('draws no cards when no agents are present', async () => {
@@ -180,7 +188,8 @@ describe('Live Operations Desk dashboard', () => {
 
     expect(chip('working')).toBe('0')
     expect(cards()).toHaveLength(0)
-    expect(document.querySelector('#sessionsIndicator .si-v')?.textContent).toBe('No sessions')
+    expect(document.querySelector('#sessionsIndicator .si-k')?.textContent).toBe('0')
+    expect(document.querySelector('#agentSlot .strip-quiet')?.textContent).toBe('0 quiet')
   })
 
   it('draws a connection with no current task as idle, never its old report as work', async () => {
@@ -264,9 +273,9 @@ describe('Live Operations Desk dashboard', () => {
     click(row(first))
     await settle()
     type(answerInput(first), 'unfinished answer')
-    click(document.querySelector('.tab[data-tab="dashboard"]'))
-    await settle()
-    const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
+    // release 5 (A6): the range is on Agents
+    await showAgents()
+    const range = radio('24h')
     range.focus()
 
     advanceClock()
@@ -296,7 +305,6 @@ describe('Live Operations Desk dashboard', () => {
     expect(working()[0]!.querySelector('.sc-kids')?.textContent).toBe('▸ 2 subagents')
     expect(cards()).toHaveLength(2)
     expect(document.activeElement).toBe(range)
-    expect(document.querySelector('.dashboard-range')).toBe(range)
     expect(document.getElementById('pauseHint')?.textContent).toContain('paused')
     expect(answerInput(first)?.value).toBe('unfinished answer')
   })
@@ -311,18 +319,18 @@ describe('Live Operations Desk dashboard', () => {
       title: 'Keep dashboard focus',
     })
     await bootApp(d)
+    // release 5 (A6): the range is Agents' Period radios
+    await showAgents()
 
-    const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
+    const range = radio('7d')
     range.focus()
     await pollTick()
     expect(document.activeElement).toBe(range)
-    expect(document.querySelector('.dashboard-range')).toBe(range)
 
-    range.value = String(7 * 24 * 60 * 60 * 1000)
-    range.dispatchEvent(new Event('change', { bubbles: true }))
+    press(range)
     await settle()
-    expect((document.activeElement as HTMLElement)?.dataset.dashboardFocusKey).toBe('activity-range')
-    expect(document.querySelector('.dashboard-range')).toBe(range)
+    expect(document.activeElement).toBe(range)
+    expect(range.getAttribute('aria-checked')).toBe('true')
   })
 
   it('refreshes all monitoring detail after choosing 7 days without blurring or replacing the range', async () => {
@@ -336,12 +344,12 @@ describe('Live Operations Desk dashboard', () => {
     })
     advanceClock(60_000)
     await bootApp(d)
-    const initial = document.querySelector<HTMLSelectElement>('.dashboard-range')!
-    initial.focus()
-    initial.value = String(7 * 24 * 60 * 60 * 1000)
-    initial.dispatchEvent(new Event('change', { bubbles: true }))
+    // release 5 (A6): the range is Agents' Period radios
+    await showAgents()
+    const range = radio('7d')
+    range.focus()
+    press(range)
     await settle()
-    const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
     expect(chip('needs')).toBe('5')
     expect(chip('working')).toBe('1')
     expect(document.querySelector('.dashboard-activity-total strong')?.textContent).toBe('1m')
@@ -369,8 +377,7 @@ describe('Live Operations Desk dashboard', () => {
     expect(document.querySelector('.dash-ribbon-title')?.textContent).toBe('Last 7 days')
     expect(document.querySelector('.dash-ribbon-from')?.textContent).toBe('7d ago')
     expect(document.querySelectorAll('.dash-ribbon-lane')).toHaveLength(1)
-    expect(document.querySelector('.dashboard-range')).toBe(range)
-    expect(range.value).toBe(String(7 * 24 * 60 * 60 * 1000))
+    expect(range.getAttribute('aria-checked')).toBe('true')
     expect(document.activeElement).toBe(range)
     expect(document.getElementById('pauseHint')?.textContent).toBe('')
   })
@@ -387,20 +394,21 @@ describe('Live Operations Desk dashboard', () => {
         ? new Response('unavailable', { status: 503 })
         : next(),
     })
-    const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
+    // release 5 (A6): the range is Agents' Period radios
+    await showAgents()
+    const range = radio('24h')
     range.focus()
     failHistory = true
     await pollTick()
     expect(document.querySelector('.dashboard-history-error')?.textContent).toBe('History unavailable')
     expect(document.querySelector('.dash-ribbon-lane')).toBeNull()
-    expect(document.querySelector('.dashboard-range')).toBe(range)
     expect(document.activeElement).toBe(range)
 
     failHistory = false
     await pollTick()
     expect(document.querySelector('.dashboard-history-error')).toBeNull()
     expect(document.querySelector('.dash-ribbon-lane')).not.toBeNull()
-    expect(document.querySelector('.dashboard-range')).toBe(range)
+    expect(range.getAttribute('aria-checked')).toBe('true')
     expect(document.activeElement).toBe(range)
   })
 
@@ -476,7 +484,9 @@ describe('Live Operations Desk dashboard', () => {
     await bootApp(d)
     click(document.querySelector('#rail .rail-tab[data-project="alpha"]'))
     await settle()
-    const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
+    // release 5 (A6): the range is Agents' Period radios
+    await showAgents()
+    const range = radio('24h')
     range.focus()
     for (const project of ['alpha', 'beta']) {
       insertItem(d, { project, stream: 'main', agent: 'copilot', kind: 'question', title: `New ${project} decision` })
@@ -493,7 +503,9 @@ describe('Live Operations Desk dashboard', () => {
     const d = open()
     insertItem(d, { project: 'alpha', stream: 'main', agent: 'copilot', kind: 'question', title: 'First decision' })
     await bootApp(d)
-    const range = document.querySelector<HTMLSelectElement>('.dashboard-range')!
+    // release 5 (A6): the range is Agents' Period radios
+    await showAgents()
+    const range = radio('24h')
     range.focus()
     await vi.advanceTimersByTimeAsync(2800)
     range.dispatchEvent(new Event('pointerdown', { bubbles: true }))
@@ -506,7 +518,7 @@ describe('Live Operations Desk dashboard', () => {
     await pollTick()
     expect(chip('needs')).toBe('2')
     expect(askCount()).toBe(2)
-    expect(document.querySelector('.dashboard-range')).toBe(range)
+    expect(document.activeElement).toBe(range)
   })
 
   it('shows an explicitly selected closed project as a deliberate dashboard peek', async () => {

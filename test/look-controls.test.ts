@@ -70,7 +70,6 @@ export const FIELDS: readonly (readonly [selector: string, height: string, edge:
   ['.sp-resume-budget-field input', '40px', 'var(--app-edge)', FIELD],
   ['.ms-input', '40px', EDGE, FIELD],
   ['.connect-field input', '40px', EDGE, FIELD],
-  ['.dashboard-range', '40px', EDGE, FIELD],
 ]
 
 describe('fields (S23, K43)', () => {
@@ -82,7 +81,7 @@ describe('fields (S23, K43)', () => {
   })
   it('keeps no field on the control corner or the strong border', () => {
     // release 2 (T7): the agent menu is no field: quiet words beside the title, on the control corner (its own test below)
-    const fieldish = /\b(?:input|select|textarea)\b|\.msg-input|\.reply-input|\.search-box|\.dashboard-range|\.rail-filter/
+    const fieldish = /\b(?:input|select|textarea)\b|\.msg-input|\.reply-input|\.search-box|\.rail-filter/
     const skip = /type="(?:checkbox|radio)"|::?(?:placeholder|focus)/
     for (const r of allRules(css).filter((r) => fieldish.test(r.selector) && !skip.test(r.selector))) {
       expect(r.body, r.selector).not.toMatch(/var\(--radius-control\)|var\(--app-border-strong\)/)

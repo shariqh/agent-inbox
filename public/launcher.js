@@ -81,6 +81,12 @@ function bestLadder(query, title, extra) {
 
 const extraOf = (entry) => [...(entry.keywords ?? []), entry.sub ?? ''].join(' ').toLowerCase()
 
+// C65: an Action row matched only through its target's title, which its sub-line names, is listed at most twice a
+// target, the first given; one its own name or keywords match is always listed
+const THROUGH_TARGET = 2
+const throughTarget = (query, entry) => entry.via != null
+  && !bestLadder(query, String(entry.title ?? ''), [...(entry.keywords ?? []), String(entry.sub ?? '').replace(entry.via.title, '')].join(' ').toLowerCase())
+
 // The kind and project modifiers on a base score above zero.
 function adjust(base, entry, projectQuery) {
   if (!base) return 0
@@ -151,6 +157,7 @@ export function launcherGroups(query, { entries = [], records = [], findCount = 
   const projectQuery = projectQueryOf(q, all.filter((e) => e.kind === 'Project').map((e) => e.project ?? e.title))
   // kind -> { best, scored: [{ entry, score, order }], kept: entries in the order given (records) }
   const byKind = new Map()
+  const viaCount = new Map()
   const slot = (kind) => {
     let g = byKind.get(kind)
     if (!g) byKind.set(kind, (g = { kind, best: 0, scored: [], records: [] }))
@@ -161,6 +168,11 @@ export function launcherGroups(query, { entries = [], records = [], findCount = 
     if (entry.kind === 'Archived project' && !bestLadder(q, String(entry.title ?? ''), null)) return
     const score = scoreEntry(q, entry, projectQuery)
     if (score <= 0) return
+    if (throughTarget(q, entry)) {
+      const n = viaCount.get(entry.via.target) ?? 0
+      if (n >= THROUGH_TARGET) return
+      viaCount.set(entry.via.target, n + 1)
+    }
     const g = slot(entry.kind)
     g.best = Math.max(g.best, score)
     g.scored.push({ entry, score, order })

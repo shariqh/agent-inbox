@@ -1,6 +1,6 @@
 {
   "name": "look-dialogs",
-  "about": "The dialogs over Home and the archived projects: two asks and a handoff in garden, and cellar closed with an ask in it. In every view, the guest's too, open the Review queue, then Handoffs, each measured alone and closed with Escape. Then, on this Mac and as the owner sees studio's from another Mac, the archived projects: a press on the rail's Archived trigger opens the launcher on its archived group, measured alone at both sizes, with Reopen on the row, and Enter looks at cellar. A guest, given garden only, has no archived project, which the case counts, measures Home, then opens the launcher by its key, types cellar and finds no archived project by that name, so no Reopen; that a guest's archived rows carry no Reopen is held by the page's own tests.",
+  "about": "The archived projects over Home: two asks and a handoff in garden, and cellar closed with an ask in it. On this Mac and as the owner sees studio's from another Mac, a press on the rail's Archived trigger opens the launcher on its archived group, measured alone at both sizes, with Reopen on the row, and Enter looks at cellar. A guest, given garden only, has no archived project, which the case counts, measures Home, then opens the launcher by its key, types cellar and finds no archived project by that name, so no Reopen; that a guest's archived rows carry no Reopen is held by the page's own tests.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-compact > :first-child::after", ".queue-words::before", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state=\"needs\"]"],
@@ -18,19 +18,6 @@
     { "op": "close", "project": "cellar" }
   ],
   "steps": [
-    { "do": "press", "selector": ".queue-tools-toggle" },
-    { "do": "press", "selector": ".triage-btn" },
-    { "do": "see", "selector": "#lightbox:not([hidden])" },
-    { "do": "picture", "name": "review" },
-    { "do": "measure", "scope": "#lightbox", "checks": ["overlap", "clip", "contrast", "colours"] },
-    { "do": "key", "key": "Escape" },
-    { "do": "count", "selector": "#lightbox:not([hidden])", "equals": 0 },
-    { "do": "press", "selector": ".relay-btn" },
-    { "do": "see", "selector": "#relaybox:not([hidden])" },
-    { "do": "picture", "name": "handoffs" },
-    { "do": "measure", "scope": "#relaybox", "checks": ["overlap", "clip", "contrast", "colours"] },
-    { "do": "key", "key": "Escape" },
-    { "do": "count", "selector": "#relaybox:not([hidden])", "equals": 0 },
     { "do": "see", "selector": "#closedProjectsTrigger", "views": ["this-mac", "other-mac"] },
     { "do": "press", "selector": "#closedProjectsTrigger", "views": ["this-mac", "other-mac"] },
     { "do": "see", "selector": "#launcher .search-result-group[data-launcher-kind=\"Archived project\"] > .search-result-group-label", "text": "Archived projects (1)", "exact": true, "views": ["this-mac", "other-mac"] },

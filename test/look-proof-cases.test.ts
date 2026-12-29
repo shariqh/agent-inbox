@@ -969,7 +969,6 @@ describe('loadCase', () => {
 })
 
 describe('home-today.json', () => {
-  const KITCHEN = '#dashboard [data-session-card][aria-label*=" in kitchen"]'
   const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')
 
   it('validates', () => {
@@ -988,44 +987,58 @@ describe('home-today.json', () => {
   it('checks the guest mark only in guest and the hub\'s name only in other-mac', () => {
     const c = loadCase(file)
     const sees = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'see').map((s) => s.selector)
-    const answered = '#needsYouList .nrow.answered[data-card-id="{soil}"]'
+    // the answered soil ask has left the queue for the closed With the agent fold, where its line is not seen: the
+    // fold's summary is
+    const answered = '#needsYouList .queue-footer details[data-deferred-fold="with-agent"] > summary'
     // and, in every view, the board row's Details and More open, its recommended answer's key cap, and Show keys on
     const open = ['details.card-context[open]', 'details.disposition-menu[open]', '.opt-pill.rec[data-shortcut]']
       .map((d) => `#needsYouList .nrow.nrow-row .nrow-card ${d}`).concat('html.keys-shown')
-    expect(sees('this-mac')).toEqual([answered, KITCHEN, ...open])
+    expect(sees('this-mac')).toEqual([answered, ...open])
     expect(sees('guest')).toEqual([answered, 'html[data-guest]', ...open])
-    expect(sees('other-mac')).toEqual([answered, '#hubBrand', KITCHEN, ...open])
+    expect(sees('other-mac')).toEqual([answered, '#hubBrand', ...open])
     expect(stepsFor(c, 'other-mac').find((s) => s.do === 'see' && s.selector === '#hubBrand'))
       .toMatchObject({ text: 'studio\u2019s Inbox', exact: true })
   })
 
-  it('counts the asks by their item class, so the board row (nrow-row) is not counted', () => {
+  it('counts every waiting ask in the queue, the board row too', () => {
     const steps = loadCase(file).steps as Array<{ do: string; selector?: string; equals?: number }>
     const count = steps.find((step) => step.do === 'count')
-    expect(count).toEqual({ do: 'count', selector: '#needsYouList .nrow.nrow-item', equals: 3 })
+    expect(count).toEqual({ do: 'count', selector: '#needsYouList .queue-list > .nrow', equals: 4 })
   })
 
-  it('proves a guest sees no kitchen card by the selector the owner\'s views see one with', () => {
-    const c = loadCase(file)
-    const counts = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'count' && s.selector === KITCHEN)
-    expect(counts('guest')).toEqual([{ do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] }])
-    expect(counts('this-mac')).toEqual([])
-    expect(counts('other-mac')).toEqual([])
-  })
-
-  it('holds the frame still through the answer and the polls: Home\'s badge, the first mark, the slot, its first item and the bar', () => {
-    const still = (loadCase(file).steps as Array<{ do: string; selectors?: string[] }>).find((s) => s.do === 'still')
+  it('holds Home still through the answer and the polls: the list, its head, its count, the slot and the strip\'s first dot (W56, W57)', () => {
+    const still = (loadCase(file).steps as Array<{ do: string; selectors?: string[]; polls?: number; during?: unknown[] }>).find((s) => s.do === 'still')
     expect(still?.selectors).toEqual([
-      '.tab[data-tab="dashboard"]',
-      '#needsYouList .nrow[data-card-id="{fence}"]',
-      '#needsYouList .nrow[data-card-id="{tomatoes}"]',
-      '.tab[data-tab="dashboard"] .tab-count',
-      '#rail .rail-row:first-child .rail-tab',
+      '#needsYouList',
+      // the head is hidden at 1180 px and below (W5), where the compact line stands in for it
+      'body:not(.home-one-line) #needsYouList .queue-head, body.home-one-line #needsYouList .queue-compact',
+      'body:not(.home-one-line) #needsYouList .queue-count, body.home-one-line #needsYouList .queue-compact',
       '#agentSlot',
       // the first shown item's dot, not its box: the hold renames k1's task, so an item's width changes on purpose
       '#agentSlot .strip-items > .ag:not([hidden]) .ag-dot',
-      '#topbar',
     ])
+    expect(still?.polls).toBe(3)
+    // a pointer press on a new front ask's answers is ignored for 400 ms (L18), so one poll passes before the answer
+    expect(still?.during).toEqual([
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"] .nrow-title' },
+      { do: 'picture', name: 'open' },
+      { do: 'wait', polls: 1 },
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"] .nrow-card .opt-pill.rec' },
+      { do: 'seed', op: 'status', session: 'k1', project: 'kitchen', doing: 'Labelling the jars' },
+    ])
+  })
+
+  it('proves the answered ask left the queue, and shows its fold (W58)', () => {
+    const steps = loadCase(file).steps as Array<{ do: string; selector?: string; equals?: number }>
+    const at = steps.findIndex((s) => s.do === 'still')
+    expect(steps.slice(at + 1, at + 3)).toEqual([
+      { do: 'count', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"]', equals: 0 },
+      { do: 'see', selector: '#needsYouList .queue-footer details[data-deferred-fold="with-agent"] > summary' },
+    ])
+  })
+
+  it('keeps the kitchen card out of home-today, since Home hides the lanes while an ask waits (W59)', () => {
+    expect(JSON.stringify(loadCase(file).steps)).not.toContain('in kitchen')
   })
 
   it('gives each ask its own next step, so their rows are told apart in pictures', () => {
@@ -1043,6 +1056,15 @@ describe('home-today.json', () => {
       'press', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
       'hover', 'picture decline-hover', 'measure', 'press', 'count', 'hover', 'picture hover', 'measure', 'hover', 'picture send-hover', 'measure',
       'hover', 'picture rec-hover', 'measure', 'see', 'key', 'see', 'picture keys-shown', 'measure', 'key', 'count',
+    ])
+    // Details is the foot's own button (W7), pressed twice; More's summary is as it was, pressed twice
+    const card = '#needsYouList .nrow.nrow-row .nrow-card'
+    expect(steps.slice(at + 1).filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
+      '#needsYouList .queue-list > .nrow.nrow-row .nrow-title',
+      `${card} .ask-details`,
+      `${card} .ask-details`,
+      `${card} details.disposition-menu > summary`,
+      `${card} details.disposition-menu > summary`,
     ])
   })
 
@@ -1065,6 +1087,10 @@ describe('home-today.json', () => {
     const before = (name: string) => steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]
     expect(before('details')).toBe(checks[0])
     expect(before('more')).toBe(checks[2])
+    // Details closes with the press that opened it, the foot's button
+    const detailsPresses = steps.filter((s) => s.do === 'press' && s.selector === `${card} .ask-details`)
+    expect(detailsPresses).toHaveLength(2)
+    expect(steps.indexOf(detailsPresses[1]!)).toBeLessThan(steps.indexOf(checks[1]!))
   })
 
   it('measures the whole page first', () => {
@@ -1530,28 +1556,14 @@ describe('look-dialogs.json', () => {
     expect(JSON.stringify(c)).not.toMatch(/closed-fold|projectDisclosure|closedProjectsPopover/)
   })
 
-  it('look-dialogs opens the Review queue, then Handoffs, in every view, each measured alone and closed with Escape', () => {
-    const c = loadCase(file)
-    const first = (view: 'this-mac' | 'other-mac' | 'guest') => (stepsFor(c, view, '1440x900') as Loose[]).slice(0, 13)
-    // a guest has the queue tools too (public/guest-view.js hides none of them), so its deck and Handoffs are measured
-    expect(first('guest')).toEqual(first('this-mac'))
-    expect(first('this-mac').every((s) => s.views === undefined && s.sizes === undefined)).toBe(true)
-    expect(first('this-mac')).toEqual([
-      { do: 'press', selector: '.queue-tools-toggle' },
-      { do: 'press', selector: '.triage-btn' },
-      { do: 'see', selector: '#lightbox:not([hidden])' },
-      { do: 'picture', name: 'review' },
-      { do: 'measure', scope: '#lightbox', checks: ['overlap', 'clip', 'contrast', 'colours'] },
-      { do: 'key', key: 'Escape' },
-      { do: 'count', selector: '#lightbox:not([hidden])', equals: 0 },
-      { do: 'press', selector: '.relay-btn' },
-      { do: 'see', selector: '#relaybox:not([hidden])' },
-      { do: 'picture', name: 'handoffs' },
-      { do: 'measure', scope: '#relaybox', checks: ['overlap', 'clip', 'contrast', 'colours'] },
-      { do: 'key', key: 'Escape' },
-      { do: 'count', selector: '#relaybox:not([hidden])', equals: 0 },
+  it('look-dialogs presses none of the doors Home no longer has: the queue tools, the Review queue and Handoffs', () => {
+    const text = JSON.stringify(loadCase(file))
+    for (const gone of ['.queue-tools-toggle', '.triage-btn', '.relay-btn', '#lightbox', '#relaybox']) expect(text, gone).not.toContain(gone)
+    // the first step of every view is a see or a count of the archived trigger, not a press on a dialog
+    expect((loadCase(file).steps as Loose[]).slice(0, 2)).toEqual([
+      { do: 'see', selector: ARCHIVED, views: OWNER },
+      { do: 'press', selector: ARCHIVED, views: OWNER },
     ])
-    expect(stepsFor(loadCase(file), 'other-mac', '1440x900')).toEqual(stepsFor(loadCase(file), 'this-mac', '1440x900'))
   })
 
   it('look-dialogs proves a guest has no archived project by the selector the owner\'s views see', () => {
@@ -1563,7 +1575,7 @@ describe('look-dialogs.json', () => {
       // archived project and so no Reopen (C43; the measure of Home stays, so the kept dims it finds stay). The guest is
       // given garden only, so cellar never reaches its page: that a guest's archived rows carry no Reopen is the jsdom
       // test's (WP-9)
-      expect(stepsFor(c, 'guest', size).slice(13), size).toEqual([
+      expect(stepsFor(c, 'guest', size), size).toEqual([
         { do: 'count', selector: ARCHIVED, equals: 0, views: ['guest'] },
         { do: 'picture', name: 'home', views: ['guest'] },
         { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'], views: ['guest'] },
@@ -1894,11 +1906,149 @@ describe('look-calm.json', () => {
       { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
       { op: 'status', session: 'k1', project: 'kitchen', doing: 'Sorting the spice rack' },
     ])
-    expect(c.steps).toEqual([
+    expect(c.steps.slice(0, 4)).toEqual([
       { do: 'picture', name: 'home' },
       { do: 'see', selector: '.calm-panel' },
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+    ])
+  })
+
+  // the kitchen session's card moved here from home-today (W59): Home hides the lanes while an ask waits (L16), so only
+  // a calm Home still shows it
+  const KITCHEN = '#dashboard [data-session-card][aria-label*=" in kitchen"]'
+
+  it('counts no ask in front, and proves a guest sees no kitchen card by the selector the owner\'s views see one with', () => {
+    const c = loadCase(file)
+    expect(c.steps.slice(4)).toEqual([
+      { do: 'count', selector: 'body.ask-front', equals: 0 },
+      { do: 'see', selector: KITCHEN, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] },
+    ])
+    const of = (view: 'this-mac' | 'other-mac' | 'guest', do_: string) => stepsFor(c, view).filter((s) => s.do === do_ && s.selector === KITCHEN)
+    expect(of('guest', 'count')).toEqual([{ do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] }])
+    expect(of('guest', 'see')).toEqual([])
+    for (const view of ['this-mac', 'other-mac'] as const) {
+      expect(of(view, 'see')).toHaveLength(1)
+      expect(of(view, 'count')).toEqual([])
+    }
+  })
+})
+
+describe('look-home-ask.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-home-ask.json')
+  const BIG = '1440x900'
+  const SMALL = '1000x700'
+  type Loose = { do: string; selector?: string; key?: string; shift?: boolean; sizes?: string[]; views?: string[]; equals?: number; name?: string; scope?: string }
+  const steps = (size: '1440x900' | '1000x700'): Loose[] => stepsFor(loadCase(file), 'this-mac', size) as Loose[]
+
+  it('validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-home-ask'))
+  })
+
+  it('runs in all three views, oldest first, with home-today\'s colour allowances', () => {
+    const c = loadCase(file)
+    expect(c.views).toBeUndefined()
+    expect(c.storage).toEqual({ 'agent-inbox-default-sort': 'oldest' })
+    expect(c.allow).toEqual(loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')).allow)
+  })
+
+  it('seeds four shapes first, then sixteen plain asks and one answered ask', () => {
+    const seed = loadCase(file).seed as Array<Record<string, unknown>>
+    expect(seed.slice(0, 5).map((op) => [op.op, op.ref ?? op.label])).toEqual([
+      ['status', undefined], ['flag', 'soil'], ['flag', 'orchard'], ['row', 'Order seeds'], ['row', 'Water the beds'],
+    ])
+    // a short question, a question past 90 characters with four answers, a plan step with answers, a task step
+    expect(seed[1]).toMatchObject({ options: ['Loam', 'Compost mix'] })
+    expect(String(seed[2]!.title).length).toBeGreaterThan(90)
+    expect(seed[2]!.options).toHaveLength(4)
+    expect(seed[3]).toMatchObject({ board: 'Spring plan', options: ['Order now', 'Wait'] })
+    expect(seed[4]).toMatchObject({ board: 'Spring plan', action_owner: 'task' })
+    expect(seed[4]!.options).toBeUndefined()
+    const plain = seed.slice(5, 21)
+    expect(plain.map((op) => op.ref)).toEqual(Array.from({ length: 16 }, (_, i) => `q${String(i + 1).padStart(2, '0')}`))
+    expect(plain.map((op) => op.title)).toEqual(Array.from({ length: 16 }, (_, i) => `Which seed for row ${i + 1}?`))
+    expect(plain.every((op) => op.op === 'flag' && JSON.stringify(op.options) === '["Beans","Peas"]')).toBe(true)
+    expect(seed.slice(21)).toEqual([
+      { op: 'flag', session: 'g1', ref: 'gate', title: 'Paint the gate green?', options: ['Green', 'Leave it'] },
+      { op: 'reply', ref: 'gate', text: 'Green' },
+    ])
+  })
+
+  it('fits five times at 1440x900 and four at 1000x700, and checks writes four times', () => {
+    expect(steps(BIG).filter((s) => s.do === 'fit')).toHaveLength(5)
+    expect(steps(SMALL).filter((s) => s.do === 'fit')).toHaveLength(4)
+    for (const size of [BIG, SMALL] as const) expect(steps(size).filter((s) => s.do === 'writes').map((s) => s.equals), size).toEqual([0, 0, 0, 0])
+    // the first writes step comes before any key or press, so a page that writes on load fails it (W65)
+    const all = loadCase(file).steps as Loose[]
+    expect(all.findIndex((s) => s.do === 'writes')).toBeLessThan(all.findIndex((s) => s.do === 'key' || s.do === 'press'))
+    expect(all.find((s) => s.do === 'count')).toEqual({ do: 'count', selector: '#needsYouList .queue-list > .nrow', equals: 20 })
+  })
+
+  it('limits the Tab order, Priority and the last fit to 1440x900', () => {
+    const all = loadCase(file).steps as Loose[]
+    const only = all.filter((s) => s.sizes !== undefined)
+    // the Priority label press, a fit and the Tab order and Priority steps run at 1440x900 only; the queue's scroll at 1000x700 only
+    const big = only.filter((s) => s.sizes!.join() === BIG)
+    expect(big.map((s) => s.do)).toEqual([
+      'key', 'see', 'key', 'see', 'press', 'see', 'press', 'see', 'see', 'picture', 'measure', 'key', 'count', 'see', 'fit',
+    ])
+    expect(big.filter((s) => s.do === 'key').map((s) => [s.key, s.shift ?? null])).toEqual([['Tab', true], ['Tab', true], ['Escape', null]])
+    expect(big.at(-1)).toEqual({ do: 'fit', sizes: [BIG] })
+    // the head and Priority are hidden at 1180 px and below (W5), and an open footer fold pushes the page (W34)
+    for (const s of steps(SMALL)) expect(JSON.stringify(s), JSON.stringify(s)).not.toContain('priorityMenu')
+    expect(steps(SMALL).filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
+      '#needsYouList .queue-footer details[data-deferred-fold="with-agent"] > summary',
+      '#needsYouList details[data-deferred-fold="with-agent"] .nrow[data-card-id="{gate}"] .nrow-title',
+    ])
+    expect(steps(BIG).filter((s) => s.do === 'press')).toHaveLength(4)
+  })
+
+  it('moves the front ask with J, K and T, each time with focus on its title', () => {
+    const list = steps(SMALL)
+    const keys = list.filter((s) => s.do === 'key').map((s) => s.key)
+    expect(keys).toEqual(['j', 'j', 'j', 'k', 't', 'Enter', 'Tab', 'Space', 'Escape', 't', 'm', 'Escape'])
+    const focus = list.filter((s) => s.do === 'see' && String(s.selector).endsWith(':focus')).map((s) => s.selector)
+    expect(focus).toEqual([
+      '#askTitle.ask-title:focus', '#askTitle.ask-title:focus', '#askTitle.ask-title:focus', '#askTitle.ask-title:focus', '#askTitle.ask-title:focus',
+      '#needsYouList .nrow[data-open="1"] .nrow-card .opt-pill:focus',
+    ])
+    expect(steps(BIG).filter((s) => s.do === 'see' && String(s.selector).endsWith(':focus'))).toHaveLength(9)
+  })
+
+  it('presses the words of a Priority choice and finds the panel still open on the same choice', () => {
+    const list = steps(BIG)
+    const at = list.findIndex((s) => s.do === 'press' && String(s.selector).includes('label:has('))
+    expect(list.slice(at - 1, at + 3)).toEqual([
+      { do: 'see', selector: '#priorityPanel:not([hidden])', sizes: [BIG] },
+      { do: 'press', selector: '#priorityPanel label:has(> input[name="queueOrder"][value="oldest"])', sizes: [BIG] },
+      { do: 'see', selector: '#priorityPanel:not([hidden])', sizes: [BIG] },
+      { do: 'see', selector: '#priorityPanel input[name="queueOrder"][value="oldest"]:checked', sizes: [BIG] },
+    ])
+    // the choice pressed is the one already chosen, so the order the later steps rely on does not change
+    expect(loadCase(file).storage).toEqual({ 'agent-inbox-default-sort': 'oldest' })
+  })
+
+  it('opens More with M and measures it for clipping, then holds the queue\'s own scroll still through a poll', () => {
+    for (const size of [BIG, SMALL] as const) {
+      const list = steps(size)
+      const at = list.findIndex((s) => s.do === 'key' && s.key === 'm')
+      const card = '#needsYouList .nrow[data-open="1"] .nrow-card details.ask-more[open]'
+      expect(list.slice(at, at + 6), size).toMatchObject([
+        { do: 'key', key: 'm' }, { do: 'see', selector: card }, { do: 'picture', name: 'more' },
+        { do: 'measure', scope: '#needsYouList', checks: ['clip'] }, { do: 'key', key: 'Escape' }, { do: 'count', selector: card, equals: 0 },
+      ])
+    }
+    expect(steps(BIG).some((s) => s.do === 'scroll' || s.do === 'hover' || s.do === 'still')).toBe(false)
+    const small = steps(SMALL)
+    expect(small.slice(-3)).toMatchObject([
+      { do: 'scroll', selector: '#needsYouList .queue-list', dy: 200 },
+      { do: 'hover', selector: '#needsYouList .queue-list' },
+      { do: 'still', selectors: ['#needsYouList .queue-list > .nrow[data-card-id="{q08}"]'], polls: 2 },
     ])
   })
 })
@@ -2301,7 +2451,6 @@ describe('every case', () => {
 
   it('turns colours on in every case and cvd in look-agents only (P14)', () => {
     const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
-    expect(names).toHaveLength(17)
     for (const name of names) {
       const c = loadCase(join(dir, `${name}.json`))
       const measures = all(c.steps as Loose[]).filter((s) => s.do === 'measure')

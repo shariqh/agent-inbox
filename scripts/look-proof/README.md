@@ -281,6 +281,16 @@ with item 16.
 
 ### home-today
 
+Three asks and one board row wait on Home, with two sessions at work. The case counts four lines in
+the queue (`#needsYouList .queue-list > .nrow`, the board row too), brings the soil ask forward by
+pressing its line, waits one poll, then presses its recommended answer. The wait is for the page's
+guard: a pointer press on a new front ask's answers is ignored for 400 ms (L18), and one poll is the
+tool's only wait. The answered ask leaves the queue for the closed With the agent fold, so the case
+counts no soil line in the queue and sees the fold's summary, not the ask's line. It then brings the
+board row forward and opens its Details with the foot's own button, so each disclosure below is the
+board row's. Since release 6 the kitchen session's card is proved in `look-calm`: Home hides the lanes
+while an ask waits.
+
 The findings below hold in all three views.
 
 Each finding is named with the state it shows in, which is also the picture to find it in: `home`
@@ -300,9 +310,13 @@ alone would pass with both closed, since the card's own text and controls are al
 case sees each one `[open]` before its picture and counts Details closed again before it opens More,
 and More closed again before the hover.
 
-Since release 5 the hold also keeps the strip's first shown item's dot where it was. It holds the
-dot, not the item: the hold renames kitchen's task, so the item's width changes on purpose, while
-its dot, at the item's left edge after a count that stays `2 working`, does not move.
+The hold keeps five boxes still through the answer and three polls, and the list's own box is the
+first: `#needsYouList`; the queue's head above 1180 px or the compact line at or below (the head is
+hidden when Home folds); the queue's count above 1180 px or the compact line at or below; `#agentSlot`;
+and, since release 5, the strip's first shown item's dot. It holds the dot, not the item: the hold
+renames kitchen's task, so the item's width changes on purpose, while its dot, at the item's left
+edge after a count that stays `2 working`, does not move. The Home tab, the rail's first mark and the
+top bar are not held: Home has no tab strip of its own now, and the frame is held by the frame's cases.
 
 - **Contrast, clipping and holding still**: nothing, in every state, including the four the controls
   step added (`decline-hover`, `send-hover`, `rec-hover`, `keys-shown`).
@@ -334,6 +348,38 @@ itself, now that the field is 44 px and the app counts its 2 px of border when i
 fence and tomatoes asks, which moved up by 3.9 px when the soil ask opened and stayed there through
 the three polls, in every combination, now that the board row's `Plan` glyph keeps a line height of
 1 and no longer makes the row taller while it shows.
+
+Lines in `TODAY`: 0.
+
+### look-home-ask
+
+Home with twenty asks waiting and one answered, oldest first (`agent-inbox-default-sort` is stored as
+`oldest`, so the order does not rest on the default sort's tie rules): a short question (soil), a
+question past 90 characters with four answers, a plan step with answers and a task step come first,
+then sixteen plain questions (`q01` to `q16`), then `gate`, answered, which sits in the closed With
+the agent fold. The case counts twenty lines in the queue, sees soil in front and takes `fit`, which
+fails when the page scrolls, with each of the four shapes in front in turn (J moves to the long
+question, the plan step and the task step, K goes back one, T goes to the first, each time with focus
+on the ask's title). `fit` runs five times at 1440x900 and four at 1000x700: the last, after the
+footer fold opens, is 1440x900 only, since an open fold pushes the page down at 1000x700.
+
+`writes` runs four times, each expecting 0: on load, before any key or press (a page that writes by
+itself fails here), after Enter on the card, after Space on an answer, and after a footer line brings
+the answered ask forward. Space on the first answer's focus opens Details and Escape closes it. At
+1440x900 only, Shift-Tab goes back from the answer to the front line and to Priority, Priority opens,
+a press on the words of the Oldest choice (a real press on a label, which the browser blurs the radio
+for) leaves the panel open on the same choice, the panel is measured alone and Escape closes it with
+focus on its button; Priority is hidden at 1180 px and below, so none of this runs at 1000x700.
+
+The footer's With the agent line opens, the answered ask's line is pressed and the ask comes forward
+with no write; the footer is measured for overlap and clipping over the card. Last, T returns to soil,
+M opens More as a menu over the card and measures `#needsYouList` for clipping (the picture `more`
+shows where it rises), and, at 1000x700 only, the queue's own list is scrolled with the wheel, the
+pointer is left on it and the box of one line held still through a seeded poll and two more.
+
+The pinned numbers: 20 queue lines; `fit` five times at 1440x900 and four at 1000x700; `writes` four
+times; presses four at 1440x900 and two at 1000x700; `:focus` sees nine at 1440x900 and six at
+1000x700.
 
 Lines in `TODAY`: 0.
 
@@ -417,7 +463,8 @@ Lines in `TODAY`: 0.
 
 Home and Agents with seven projects at work, one session each, across Claude Code, Copilot and
 OpenCode, in the order the case seeds them. Three done notes landed with an outcome (the agent
-resolved each one), and two asks were answered. The three sessions that wrote the notes are moved
+resolved each one), and two asks were answered; since release 6 those two are in the closed With
+the agent fold on Home, so no step measures them and none of their lines is kept. The three sessions that wrote the notes are moved
 back 25, 20 and 15 minutes after their notes (a later call would set the last call back to now), so
 their cards read `last call 25m ago`, `20m ago` and `15m ago`.
 The case waits one poll, for the history that Just landed and the ribbon read. It counts seven
@@ -451,10 +498,6 @@ Its exceptions, each with its reason in the case file:
 - **Contrast and colours, a kept dim (answered row)**: an answered row's disc
   (`.nrow.answered .project-disc`), drawn at the row's .7 opacity.
 
-- **Contrast, the answered asks** (in cellar and attic, so not a guest's), in `home` only, since Needs
-  you is not on Agents or on a session page: kept dims (answered row), listed in `KEPT_DIMS`. Each ask's muted chip, 3.21 and 3.85 to 1 dark, 2.78 and
-  3.01 to 1 light, and its time, at the same ratios. In `home`, its dismiss button, 4.19 to 1 dark
-  and 3.65 to 1 light.
 - **Contrast, the session page**, in `session`, light theme: the message box's send button,
   disabled while the box is empty, 3.54 to 1. A kept dim (disabled control), listed in `KEPT_DIMS`.
 
@@ -609,15 +652,10 @@ Lines in `TODAY`: 0.
 
 ### look-dialogs
 
-The dialogs over Home and the archived projects, with two asks and a handoff (`Gate hung`, a done
-note with a next step) in garden, and an ask in cellar, which the seed closes last. In every view
-the case opens the queue's tools with `Filter`, presses `Review queue` and sees the deck before the
-`review` picture, closes it with Escape, then presses `Handoffs` and sees it before the `handoffs`
-picture, and closes it with Escape. A guest has both: the guest view hides an ask's `Dismiss`, pin
-and snoozes (`public/guest-view.js`), but not the queue's tools, so the guest's deck is a surface of
-its own and is measured too. Each dialog covers the page with a scrim, so each is measured alone
-(`#lightbox`, `#relaybox`). Then, in this-mac and other-mac, the archived projects (`archived`): at
-both sizes the case sees the rail's Archived trigger (`#closedProjectsTrigger`), presses it and sees
+The archived projects over Home, with two asks and a handoff (`Gate hung`, a done note with a next
+step) in garden, and an ask in cellar, which the seed closes last. Release 6 took the Review queue and
+Handoffs off Home, so the case no longer opens them. In this-mac and other-mac, the archived
+projects (`archived`): at both sizes the case sees the rail's Archived trigger (`#closedProjectsTrigger`), presses it and sees
 the launcher open on its group "Archived projects (1)"; the launcher lies over the page in the top
 layer and is measured alone (`#launcher`). It sees Reopen on cellar's row, then presses Enter, which
 looks at cellar: the launcher closes and the page shows cellar's archived banner. Handoffs and the
@@ -628,12 +666,7 @@ Reopen. The guest is given garden only, so cellar never reaches its page: this s
 no archived project by name, and that a guest's archived rows carry no Reopen is the page's own
 tests' (`test/dom/launcher.test.ts`).
 
-- **Contrast, the Review queue**, in `review`, in every view: its `Back` button, disabled on the
-  first ask, 2.49 to 1 dark and 1.86 to 1 light. A kept dim (disabled control), listed in
-  `KEPT_DIMS`.
-- **Guest**: in the light theme, at both sizes, the queue tools' filter buttons, left open since the
-  Review queue (3.21 to 1, the disabled `Updates` filter): kept dims (disabled control), listed in
-  `KEPT_DIMS`.
+- **Contrast, clipping and colours**: nothing, in every state.
 
 Gone with release 2's frame: in `archived` at 1440x900, light theme, the queue tools' filter buttons
 (3.21 to 1, a kept dim, disabled control), now that the archived projects are measured alone at
@@ -661,12 +694,9 @@ clipped while empty, in `archived` and the guest's `home` at 1440x900 and in the
 1000x700: the empty `Just landed` list fits its 60 px row now that it holds no 110 px floor, so the
 list holds 60 px in 60 and the card 90 in 90.
 
-Gone with the controls step: the deck's reply box in `review`, in every combination, and, at
-1440x900, the reply box of the ask in front (in `archived` and the guest's `home`), whose card is
-open by itself at that size: each field is 44 px now and the app counts its border when it sizes
-it. Changed with it: the deck's disabled `Back` button, now a quiet pill on the quiet fill, reads
-2.49 to 1 dark (from 1.3) and 1.86 to 1 light (from 1.21): the same button, still failing as a kept
-dim (disabled control).
+Gone with the controls step: at 1440x900, the reply box of the ask in front (in `archived` and the
+guest's `home`), whose card is open by itself at that size: the field is 44 px now and the app counts
+its border when it sizes it.
 
 Lines in `TODAY`: 0.
 
@@ -674,7 +704,10 @@ Lines in `TODAY`: 0.
 
 A calm Home: two sessions at work, in garden and kitchen, and nothing that needs the reader. The case
 takes the `home` picture, sees the calm line (`.calm-panel`, "Nothing needs you") and counts no ask
-in Needs you (`#needsYouList .nrow`), then measures the whole page. The three views find the same.
+in Needs you (`#needsYouList .nrow`), then measures the whole page. The three views find the same. It
+also counts no ask in front (`body.ask-front`) and proves the owner sees the kitchen session's card on
+both Macs and a guest, given garden only, does not, which `home-today` proved before release 6 hid the
+lanes while an ask waits.
 
 - **Clipping and contrast**: nothing.
 
@@ -962,14 +995,16 @@ kept line that is gone as it does on a new line, and on any line in neither list
 stops being faint leaves the list in the same change. The six kinds, with how many lines each keeps
 over every combination of every case today:
 
-- **answered row**, 40 lines: An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design's choice, not an inactive control.
-- **disabled control**, 22 lines: A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.
+- **answered row**, no line: An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design's choice, not an inactive control.
+- **disabled control**, 8 lines: A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.
 - **folded section**, no line: The Later, pinned and snoozed folds (.78) and the stale fold (.6) recede on purpose, so open work leads.
 - **staged row**, no line: An answer just sent with one tap is faded while its Undo stands, so it reads as not yet landed.
 - **stale plan group head**, no line: A plan group whose source is out of date is faded, so current plans lead.
 - **stale source chip**, no line: A link to a source that is out of date is faded, so current links lead.
 
-An answered row's disc is not measured at all: `look-agents` lists it by two case exceptions
+No case measures an answered row's text since release 6, which folds the answered asks into With
+the agent; the kind stays for the page's own rows. An answered row's disc is not measured at all:
+`look-agents` lists it by two case exceptions
 (`.nrow.answered .project-disc`, one for contrast and one for colours), each with its reason in the
 case file, and its marks and colour pairs are taken on the discs outside an answered row.
 
@@ -1083,10 +1118,10 @@ what to look at and why the tool cannot.
     the glyph's ink, so an accent above a capital or an italic's overhang can leave a box that
     measures as fitting.
 17. **Each kind of kept dim**: one picture of each kind in both themes, copied by hand from a run's
-    pictures where a case shows it (an answered ask in `look-agents` `home`, `Back` in
-    `look-dialogs` `review`), taken by hand for the rest: on Home, the Later section and the
-    pinned, snoozed and stale folds, opened, and an answer sent with one tap while its Undo stands
-    (a staged row); on Plans, a plan group whose source is out of date (a stale plan group head)
+    pictures where a case shows it (the disabled send button in `look-agents` `session`), taken by
+    hand for the rest: on Home, an answered ask in the opened With the agent fold (an answered row),
+    the Later section and the pinned, snoozed and stale folds, opened, and an answer sent with one tap
+    while its Undo stands (a staged row); on Plans, a plan group whose source is out of date (a stale plan group head)
     and a source chip whose source is out of date (a stale source chip). Why not the tool: whether a dim reads as
     receding on purpose, and not as broken, is a judgement of the picture, and a kind that no case
     shows has nothing to measure.

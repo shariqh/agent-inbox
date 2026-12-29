@@ -40,8 +40,9 @@ describe('a mark on the now line (C106 item 3)', () => {
   })
 
   it('places a mark in the plot column of its row, so the track holds only what the readbacks measure', () => {
-    expectRule('.tl-mark', ['position: absolute;', 'grid-column: 2;', 'grid-row: 1;'])
-    expectRule('.tl-mark-words', ['position: absolute;', 'grid-column: 2;', 'grid-row: 1;'])
+    // both lines named: an absolute box's auto end line is its grid's padding edge, past the room
+    expectRule('.tl-mark', ['position: absolute;', 'grid-column: 2 / 3;', 'grid-row: 1 / 2;'])
+    expectRule('.tl-mark-words', ['position: absolute;', 'grid-column: 2 / 3;', 'grid-row: 1 / 2;'])
     expect(css).not.toMatch(/\.tl-track:has\(\.tl-mark/)
   })
 })

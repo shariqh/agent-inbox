@@ -528,6 +528,30 @@ describe('row 1’s height (L2, L3) and the fold class (L4)', () => {
     Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true })
   })
 
+  it('is measured when calm Home gains an ask and on coming back to Home, never on a poll alone', async () => {
+    db = freshDb()
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+    const first = ask(db, 'Water the garden today?')
+    sizes({ 'Water the garden today?': 200 })
+    await home(db)
+    expect(height()).toBe('200px')
+    // Home goes calm, then gains an ask: a poll measures then, and only then
+    resolveItem(db, first)
+    await pollTick(); await settle()
+    expect(frontId()).toBeNull()
+    sizes({ 'Pick the orchard path': 250 })
+    ask(db, 'Pick the orchard path')
+    await pollTick(); await settle()
+    expect(height()).toBe('250px')
+    sizes({ 'Pick the orchard path': 350 })
+    await pollTick(); await settle()
+    expect(height()).toBe('250px')
+    click(document.querySelector('.tab[data-tab="boards"]')); await settle()
+    await showInbox()
+    expect(height()).toBe('350px')
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true })
+  })
+
   it('sets body.home-one-line at 1180 and below, and not at 1181', async () => {
     db = freshDb()
     ask(db, 'Pick the orchard path')

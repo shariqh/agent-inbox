@@ -707,7 +707,7 @@ function capitalise(text) {
 }
 
 // The picture's fixed parts: the grid lines and the axis (spec 4.1, 4.4).
-function buildFrame(doc, view, onQuiet) {
+function buildFrame(doc, view, quietOutside) {
   const tl = make(doc, 'div', { class: 'tl', 'data-view': view, 'data-win': String(WINDOW_MS), role: 'img' })
   const grid = make(doc, 'div', { class: 'tl-grid', 'aria-hidden': 'true' }, tl)
   for (let i = 1; i <= 5; i += 1) {
@@ -715,10 +715,10 @@ function buildFrame(doc, view, onQuiet) {
     line.style.left = pct((i / 6) * 100)
   }
   const axis = make(doc, 'div', { class: 'tl-axis', 'aria-hidden': 'true' })
-  // release 6 (H9): Home's quiet words are a button to Agents; everywhere else a span
-  const quiet = view === 'session' ? null : onQuiet ? make(doc, 'button', { class: 'tl-quiet', type: 'button' }, axis) : make(doc, 'span', { class: 'tl-quiet' }, axis)
+  // release 6 (H9): Home's quiet words are a button to Agents, built outside the picture by buildHost (the picture is
+  // role="img" and its axis aria-hidden, so a control in them has no name for a reader); everywhere else a span
+  const quiet = view === 'session' || quietOutside ? null : make(doc, 'span', { class: 'tl-quiet' }, axis)
   if (quiet) quiet.hidden = true
-  if (quiet && onQuiet) quiet.addEventListener('click', () => onQuiet())
   const ticks = make(doc, 'div', { class: 'tl-ticks' }, axis)
   // the sketch's last word: "now" in bold under the now line, its right edge on the line (the ticks' right edge)
   for (const [left, word] of [[0, '30m ago'], [100 / 3, '20m'], [200 / 3, '10m'], [100, 'now']]) {
@@ -753,8 +753,14 @@ function buildHost(host, view, deps) {
     parts.laneHeadGap = make(doc, 'span', { class: 'visually-hidden' }, parts.laneHead)
     parts.laneHeadTurn = make(doc, 'span', { class: 'sp-turn' }, parts.laneHead)
   }
-  Object.assign(parts, buildFrame(doc, view, deps.onQuiet))
+  Object.assign(parts, buildFrame(doc, view, Boolean(deps.onQuiet)))
   host.appendChild(parts.tl)
+  if (view !== 'session' && deps.onQuiet) {
+    // H9: the button follows the picture in the host, so it is a real control; the CSS puts it in the axis row's name column
+    parts.quiet = make(doc, 'button', { class: 'tl-quiet', type: 'button' }, host)
+    parts.quiet.hidden = true
+    parts.quiet.addEventListener('click', () => deps.onQuiet())
+  }
   if (view === 'session') {
     // Part 3: the log sits outside `.tl`, so the picture keeps no tab stop (K6) while Tab reaches the log.
     parts.log = make(doc, 'ol', { class: 'tl-log', tabindex: '0', 'aria-label': 'Last 30 minutes' }, host)
@@ -1102,7 +1108,8 @@ export function paintTimeline(host, model, deps) {
   setHidden(parts.empty, !blank)
   if (parts.quiet) {
     setText(parts.quiet, model.quietWord)
-    setHidden(parts.quiet, !model.quietWord)
+    // a button outside the picture stays shown while the picture is hidden, so it hides with it
+    setHidden(parts.quiet, !model.quietWord || blank)
   }
 
   const lanes = model.lanes

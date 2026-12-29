@@ -112,7 +112,7 @@ const SMALL_TYPE: Record<string, SmallKind> = {
   '.tl-hover-line': 'picture line',
   '.tl-hover-meta': 'picture line',
   // release 6: Home's timeline under the ask (LP: the quiet button, the folded lanes and the band at 12 px, the band's axis at 11.5)
-  '.tl[data-view="home"] .tl-quiet': 'picture line',
+  '.home-timeline .tl-quiet': 'picture line',
   '.ht-fold': 'picture line',
   '.hb-cap': 'picture line',
   '.hb-axis': 'picture axis',

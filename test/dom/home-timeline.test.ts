@@ -245,9 +245,12 @@ describe('the axis', () => {
 describe('the quiet line (H9)', () => {
   it('is a button that opens Agents', async () => {
     await homeWithWork()
-    const quiet = section().querySelector<HTMLButtonElement>('.tl-axis .tl-quiet')!
+    const quiet = section().querySelector<HTMLButtonElement>('.ht-full > .tl-quiet')!
     expect(quiet.tagName).toBe('BUTTON')
     expect(quiet.getAttribute('type')).toBe('button')
+    // a control inside the picture (role="img") or its aria-hidden axis has no name for a reader (WCAG 4.1.2)
+    expect(quiet.closest('[aria-hidden="true"], [role="img"]')).toBeNull()
+    expect(section().querySelector('.tl .tl-quiet')).toBeNull()
     // cellar is the one quiet session with no lane, and orchard's lane is quiet
     expect(quiet.textContent).toBe('1 more quiet')
     click(quiet)

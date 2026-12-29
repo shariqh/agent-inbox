@@ -60,6 +60,7 @@ async function openFromFold(id: string) {
 
 describe('a press reason is dropped once its ask moves (#669, F1)', () => {
   it('(A) a held option whose write landed but never answered: no reason beside the answered question', async () => {
+    expectConsoleError(/\/reply failed/)
     db = freshDb()
     const id = question(db)
     await open(db, id)
@@ -106,6 +107,7 @@ describe('a press reason is dropped once its ask moves (#669, F1)', () => {
   })
 
   it('(C) a held “I’ve done my part” whose mark landed but never answered: no reason beside “Not done after all”', async () => {
+    expectConsoleError(/\/handled failed/)
     db = freshDb()
     upsertBoard(db, {
       ...AGENT, title: 'Release 1.4', rows: [{

@@ -1643,7 +1643,9 @@ async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {
   const heldFirst = heldIdOfWrite(url)
   if (heldFirst !== null) askHolds.flushId(heldFirst)
   pendingWrites += 1
-  const limit = forPress === null ? null : new AbortController()
+  // a write for an ask whose hold is let go at PRESS_LIMIT_MS is given that time too (U2), or it would still be out after
+  // the ask came back and a second press of it would apply twice
+  const limit = forPress === null && heldFirst === null ? null : new AbortController()
   const timer = limit ? setTimeout(() => limit.abort(), PRESS_LIMIT_MS) : null
   // what the press is told: 'ok', 'refused' (an answer with ok: false), 'failed' or 'timeout'
   let outcome = 'failed'
@@ -1877,7 +1879,9 @@ function pressBtn(label, scope, control, onClick, shortcut = null) {
 // words (fix round 3, S1). Holding it lost them: that control's success cleared the draft and the
 // repaint erased the editor. A Send behind its own press, or with nothing typed, is held as any.
 function pressTypedSend(scope, typed, send) {
-  if (!typed.trim() || presses.look(scope, 'send') !== 'held') return press(scope, 'send', send)
+  // a held write of the ask still out is another control's press that draws no look (heldPress)
+  const heldOut = presses.live(scope) && heldTokens.has(pressAskStates.get(scope)?.token)
+  if (!typed.trim() || (presses.look(scope, 'send') !== 'held' && !heldOut)) return press(scope, 'send', send)
   const outer = pressing
   pressing = null // its write is no press's: no time limit, and it reports to none
   try {
@@ -9678,7 +9682,7 @@ function holdAsk(id, how, { label = '', text = '', title = '', more = '' }, run)
   const same = JSON.stringify([how, label, text, more])
   const record = lastData ? heldRecord(id)?.entity : null
   if (record) heldAtPress.set(id, record)
-  askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => settling(() => unpressed(run)), same })
+  askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => settling(() => heldPress(id, how, run)), same })
 }
 
 // counts a held write from its start to its answer (settlingRuns)
@@ -9700,17 +9704,45 @@ function settling(start) {
 // 5 s after the press, when the person is somewhere else: it opens no page or card and takes no focus.
 // Read at the write's start, before its first await.
 function settlingHold(id) {
-  return pressing === null && askHolds.ids().includes(id)
+  return (pressing === null || heldTokens.has(pressing)) && askHolds.ids().includes(id)
 }
 
-function unpressed(run) {
+// `run` with `token` as the press it is made for (none by default: a flush may run inside another press)
+function unpressed(run, token = null) {
   const outer = pressing
-  pressing = null
+  pressing = token
   try {
     return run()
   } finally {
     pressing = outer
   }
+}
+
+// U6: a held write is a press of its ask that draws no look (the ask is in no list). Its write is given
+// PRESS_LIMIT_MS, and a write that fails, times out or is refused with no sentence of its own leaves the
+// reason beside the ask, as a press's does; it ends when the write's handler has finished. An ask with a
+// press live (a press of it on Plans, or an earlier held write still out) sends as it is.
+const heldTokens = new Set()
+function heldPress(scope, control, run) {
+  const token = presses.start(scope, control, true)
+  if (token === null) return unpressed(run)
+  heldTokens.add(token)
+  showWriteError(scope, '')
+  pressAskStates.set(scope, { token, state: askPressState(scope) })
+  let work
+  try {
+    work = unpressed(run, token)
+  } catch (err) {
+    work = Promise.reject(err)
+  }
+  const end = () => {
+    heldTokens.delete(token)
+    presses.end(token)
+    if (pressAskStates.get(scope)?.token === token) pressAskStates.delete(scope)
+    paintPresses(scope)
+  }
+  Promise.resolve(work).then(end, end)
+  return work
 }
 
 // UA-1: held row writes on one plan are sent one after another, each with its row's and plan's
@@ -9731,6 +9763,7 @@ const rowHoldChains = new Map() // plan id → the last held row write started f
 // its action_version moves
 const rowHoldSeen = new Map()
 function rowHold(b, r, send) {
+  const held = pressing // the held write's press, kept for the write after the chain's wait
   const before = rowHoldChains.get(b.id) ?? null
   // C71 item 2: the hold that fired this write is let go PRESS_LIMIT_MS after firing (createHolds);
   // this timer starts in the same turn, so it ends at the same tick
@@ -9751,7 +9784,7 @@ function rowHold(b, r, send) {
       && rowAskSignature(now.row) === rowAskSignature(r)
       && rowResponseSignature(now.row) === left
     const current = closed && now.row.revision === r.revision && now.board.revision === b.revision
-    const landed = await unpressed(() => send(same ? now : { board: b, row: r, closed: current }))
+    const landed = await unpressed(() => send(same ? now : { board: b, row: r, closed: current }), held)
     const after = landed === true ? currentRow(r.id) : null
     if (after) {
       rowHoldSeen.set(r.id, { actionVersion: after.row.action_version ?? null, revision: after.row.revision, response: rowResponseSignature(after.row) })

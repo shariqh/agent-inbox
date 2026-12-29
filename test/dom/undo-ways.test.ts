@@ -214,34 +214,35 @@ describe('every way waits 5 s under the Undo line (U3)', () => {
     expect(planRows(page).map((r) => r.annotation ?? null)).toEqual(['Wait'])
   })
 
-  it('a held step waiting behind a write that never answers is never sent, and is back after 30 s (C71 item 2)', async () => {
+  it('a held step waiting behind a write that never answers goes once that write is given up at 30 s, and neither is sent twice (C71 item 2, U2)', async () => {
     const page = await bootWith(twoRows)
     const second = planRows(page).find((r) => r.label === 'Water the beds')!.id
     const release = holdPost('/handled')
+    expectConsoleError(/\/handled failed/)
     click(card().querySelector('[data-press-control="handled"]'))
     await settle()
     more('Not now · 4h')
     await settle()
     try {
       await holdPast()
-      // the handled write waits at the gate (no press, so no time limit, H4); the snooze waits behind it in rowHold
+      // the handled write waits at the gate; the snooze waits behind it in rowHold
       expect(rowWrites(page)).toEqual([])
       expect(queueIds()).not.toContain(second)
       await vi.advanceTimersByTimeAsync(30_000)
       await settle()
-      // both holds were let go 30 s after firing (U2): the steps wait again, and the queued snooze was dropped
-      expect(rowWrites(page)).toEqual([])
-      expect(queueIds()).toContain(second)
+      // the handled write is given up at its 30 s limit, and the snooze behind it goes while its own hold is still out
+      expect(rowWrites(page)).toEqual(['snooze'])
     } finally {
       release()
       await settle()
     }
     await settle()
-    // the handled write lands once its gate opens; the dropped snooze is never sent
-    expect(rowWrites(page)).toEqual(['handled'])
+    // the given-up write reaches the server once its gate opens, with the revisions of its press: the snooze moved
+    // the plan meanwhile, so the server refuses it. Each is sent once, and none lands on something that changed
+    expect(rowWrites(page).sort()).toEqual(['handled', 'snooze'])
     const rows = planRows(page)
-    expect(rows.filter((r) => r.handled_at).length).toBe(1)
-    expect(rows.filter((r) => r.snoozed_until).length).toBe(0)
+    expect(rows.filter((r) => r.handled_at).length).toBe(0)
+    expect(rows.filter((r) => r.snoozed_until).length).toBe(1)
   })
 
   it('when the first of two held steps fails, the second still lands (C71 item 4)', async () => {

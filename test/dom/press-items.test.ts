@@ -134,6 +134,7 @@ describe('an option pill of a question (#669)', () => {
   })
 
   it('held, then no answer: its hold is let go 30 s after its write went, the ask is back with a reason, and pressable again', async () => {
+    expectConsoleError(/\/reply failed/)
     db = freshDb()
     const id = question(db)
     otherAsk(db)
@@ -148,10 +149,10 @@ describe('an option pill of a question (#669)', () => {
     expect(pressedControls()).toEqual([])
     expect.soft(slotText(id), 'U6: today’s reason beside the ask').toBe(PRESS_TIMED_OUT)
 
+    // the timed-out write may have landed: the same option again replays its intent at once (F2), under no Undo line
     click(pill(id, 'Hold'))
     await settle()
-    expect(undoWords()).toBe('Answered “Hold” · Ship 1.4?')
-    await holdPast()
+    expect(undoWords()).toBeNull()
     expect(posts(bridge, '/reply')).toBe(2)
     link.post('/reply').pass()
     await settle()
@@ -458,6 +459,7 @@ describe('“Try again” after the limit applies an answer once (#669, review F
     const { bridge, link } = await openAsk(db, id)
 
     expectConsoleError(/No bytes for 30 s/)
+    expectConsoleError(/\/reply failed/)
     await heldThenBack(id, link, () => click(pill(id, 'Hold')), 'Answered “Hold” · Ship 1.4?', async () => {
       link.holdReads()
       await vi.advanceTimersByTimeAsync(30_000)
@@ -488,6 +490,7 @@ describe('“Try again” after the limit applies an answer once (#669, review F
     otherAsk(db)
     const { bridge, link } = await openAsk(db, id)
 
+    expectConsoleError(/\/reply failed/)
     await heldThenBack(id, link, () => click(pill(id, 'Hold')), 'Answered “Hold” · Ship 1.4?', async () => {
       await vi.advanceTimersByTimeAsync(30_000)
     })

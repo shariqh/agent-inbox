@@ -264,6 +264,7 @@ describe('the menus of a plan step (#669)', () => {
 
 describe('the resend after a refused save is the same press (#669, #636)', () => {
   it('a held Send’s resend that never answers: after 30 s the text is in the editor with the step’s own sentence', async () => {
+    expectConsoleError(/\/annotate failed/)
     const { d, rowId } = seed(false)
     otherAsk(d)
     const link = slowLink()
@@ -332,6 +333,7 @@ describe('a refusal ends the press at once (#669, review P2)', () => {
 
 describe('“Try again” after the limit applies a step’s choice once (#669, review F2)', () => {
   it('a held option whose write landed after its hold was let go is read as answered: no “press Send to retry”', async () => {
+    expectConsoleError(/\/annotate failed/)
     const { d, rowId } = seed(true)
     otherAsk(d)
     const { bridge, link } = await openStep(d, rowId)

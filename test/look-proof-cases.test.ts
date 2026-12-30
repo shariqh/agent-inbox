@@ -2552,7 +2552,7 @@ describe('the rail and keys cases (release 2)', () => {
   const R15 = /^The archive cross \(R15\) sits at the selected mark's top right/
   const FIFTEEN = ['garden', 'kitchen', 'orchard', 'cellar', 'porch', 'workshop', 'cottage', 'barn', 'dairy', 'field', 'hall', 'larder', 'meadow', 'shed', 'terrace']
 
-  it.each(['look-rail-few', 'look-rail-many', 'look-keys', 'look-strip'])('%s validates', (name) => {
+  it.each(['look-rail-few', 'look-rail-many', 'look-rail-open', 'look-keys', 'look-strip'])('%s validates', (name) => {
     expect(validateCase(at(name))).toEqual([])
   })
 
@@ -2591,7 +2591,7 @@ describe('the rail and keys cases (release 2)', () => {
   })
 
   it('the cases that choose a mark list the archive cross as an overlap, with R15\'s reason', () => {
-    for (const name of ['look-rail-few', 'look-rail-many']) {
+    for (const name of ['look-rail-few', 'look-rail-many', 'look-rail-open']) {
       const overlap = at(name).exceptions?.overlap ?? []
       expect(overlap.map((e) => e.selector), name).toEqual(['.rail-close'])
       expect(overlap[0]!.reason, name).toMatch(R15)
@@ -2609,7 +2609,36 @@ describe('the rail and keys cases (release 2)', () => {
       'hover #rail .rail-tab[data-project="garden"]', 'see #railTip:not([hidden])', 'picture',
       'press #rail .rail-tab[data-project="garden"]', 'see #projectChip:not([hidden])', 'picture', 'measure',
       'press .project-chip-clear', 'gone #projectChip:not([hidden])', 'picture', 'measure',
+      // release 7: Show names opens the rail, garden's name drawn, and Hide names closes it
+      'press #railNames', 'see html[data-rail="open"]', 'see #rail .rail-tab[data-project="garden"] .rail-name', 'picture', 'measure',
+      'press #railNames', 'see html[data-rail="closed"]',
     ])
+  })
+
+  it('look-rail-open runs look-rail-many\'s seed in every view at three sizes, names chosen before the page loads', () => {
+    const c = at('look-rail-open')
+    expect(c.seed).toEqual(at('look-rail-many').seed)
+    expect(c.storage).toEqual({ 'agent-inbox-rail-open': 'true' })
+    expect(expandCase(c).map((x) => x.id)).toEqual(['this-mac', 'other-mac', 'guest'].flatMap((view) => ['dark', 'light'].flatMap((theme) =>
+      ['1440x900', '1280x800', '1000x700'].map((size) => `look-rail-open-${view}-${theme}-${size}`))))
+    const flow = (view: 'this-mac' | 'other-mac' | 'guest', size: '1440x900' | '1280x800' | '1000x700') =>
+      (stepsFor(c, view, size) as Loose[]).map((s) => `${s.do} ${(s as { key?: string }).key ?? s.selector ?? (s as { scope?: string }).scope ?? ''}`.trim())
+    // open from the first paint, each name drawn, measured over the page; a chosen mark; F; then closed, and kept closed by a reload
+    expect(flow('this-mac', '1440x900').slice(0, 2)).toEqual(['see html[data-rail="open"]', 'see #railNames[aria-expanded="true"]'])
+    for (const view of ['this-mac', 'other-mac', 'guest'] as const) {
+      expect(flow(view, '1000x700').slice(-7), view).toEqual([
+        'press #railNames', 'see html[data-rail="closed"]', 'see #railNames[aria-expanded="false"]',
+        'reload', 'see html[data-rail="closed"]', 'see #railNames[aria-expanded="false"]', 'picture',
+      ])
+    }
+    // Settings and General's guide sheet beside the open rail, at 1280x800 on this Mac only
+    const sheet = ['press #gear', 'see #setup:not([hidden])', 'press #settings-section-general .settings-head [data-guide]', 'see #guideSheet:not([hidden])', 'picture', 'measure #topbar, #setup, #guideSheet']
+    expect(flow('this-mac', '1280x800').join('|')).toContain(sheet.join('|'))
+    for (const [view, size] of [['this-mac', '1440x900'], ['other-mac', '1280x800'], ['guest', '1280x800']] as const) {
+      expect(flow(view, size).join('|'), `${view} ${size}`).not.toContain('#guideSheet')
+    }
+    expect((stepsFor(c, 'guest', '1440x900') as Loose[]).filter((s) => s.do === 'count').map((s) => s.equals)).toEqual([1])
+    expect((stepsFor(c, 'other-mac', '1440x900') as Loose[]).filter((s) => s.do === 'count').map((s) => s.equals)).toEqual([15])
   })
 
   it('look-rail-many seeds FIFTEEN, an ask in cellar and an archived attic, and scrolls the rail before the hold', () => {
@@ -2646,8 +2675,9 @@ describe('the rail and keys cases (release 2)', () => {
   it('look-keys presses each G key, M and S on this Mac only, then F, Escape and ?', () => {
     const c = at('look-keys')
     const keys = (view: 'this-mac' | 'other-mac' | 'guest') => (stepsFor(c, view) as Array<Loose & { key?: string }>).filter((s) => s.do === 'key').map((s) => s.key).join(' ')
-    expect(keys('this-mac')).toBe('g d g i g p g f Escape g n g h g c Escape g m g s g a g o g l f Escape ?')
-    expect(keys('other-mac')).toBe('g d g i g p g f Escape g n g h g c Escape g a g o g l f Escape ?')
+    // release 7: [ opens the rail's names and closes them, before F
+    expect(keys('this-mac')).toBe('g d g i g p g f Escape g n g h g c Escape g m g s g a g o g l [ [ f Escape ?')
+    expect(keys('other-mac')).toBe('g d g i g p g f Escape g n g h g c Escape g a g o g l [ [ f Escape ?')
     expect(keys('guest')).toBe(keys('other-mac'))
     expect(c.seed[0]).toEqual({ op: 'mesh' })
   })

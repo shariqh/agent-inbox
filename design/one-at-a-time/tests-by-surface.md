@@ -189,6 +189,7 @@ DOM tests (`test/dom`):
 - `test/dom/queue-existence.test.ts`: `#tabs`
 - `test/dom/queue-hidden-target.test.ts`: `#tabs`
 - `test/dom/queue-roving.test.ts`: `#tabs`, `showInbox(`
+- `test/dom/rail-open.test.ts`: `#tabs`, `showInbox(`
 - `test/dom/rail-tip.test.ts`: `#railTip`
 - `test/dom/recovery-mission-visibility.test.ts`: `.tab[data-tab=`
 - `test/dom/recovery-plans-visibility.test.ts`: `.tab[data-tab=`
@@ -786,6 +787,7 @@ DOM tests (`test/dom`):
 - `test/dom/launcher.test.ts`: `#guideSheet`, `.guide-close`
 - `test/dom/motion.test.ts`: `#setup`
 - `test/dom/plan-grouping.test.ts`: `#setup`
+- `test/dom/rail-open.test.ts`: `#setup`, `settings-group-`
 - `test/dom/runtimes-setup.test.ts`: `data-guide`
 - `test/dom/settings-connect.test.ts`: `#setup`
 - `test/dom/settings-fold.test.ts`: `settings-group-`
@@ -974,6 +976,7 @@ DOM tests (`test/dom`):
 - `test/dom/dashboard-focus.test.ts`: `#keyboardbox`
 - `test/dom/keyboard-first.test.ts`: `keys-shown`, `.key-hints-layer`
 - `test/dom/launcher-actions.test.ts`: `keys-shown`
+- `test/dom/rail-open.test.ts`: `#keyboardbox`, `keys-shown`
 - `test/dom/search-shortcut.test.ts`: `data-go-prefix`, `keys-shown`
 - `test/dom/ux-ask-keys.test.ts`: `keys-shown`
 - `test/dom/ux-ask.test.ts`: `keys-shown`

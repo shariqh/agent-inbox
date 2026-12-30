@@ -894,17 +894,18 @@ only, and no mark of two characters, since no two of the three share a first let
 pointer onto garden's mark and sees the name tip read `garden · 1 waiting` (`tip`), presses the mark
 and sees the chip beside the title name garden (`filtered`, measured over the whole page), then
 presses the chip's cross and counts the chip gone (`every`, measured over the whole page again).
-Its one exception, with its reason in the case file, is an `overlap` one: the archive cross
+Since release 7 it then presses Show names, sees the rail open with garden's name drawn (`names`,
+measured over the whole page) and presses Hide names. Its one exception, with its reason in the case file, is an `overlap` one: the archive cross
 (`.rail-close`) sits inside the selected mark's row at its top right and shows only while that mark
 is hovered or focused, by design (R15).
 
-- **Clipping, Home's queue as designed**: in `filtered` and `every` at 1440x900, in every view, the
+- **Clipping, Home's queue as designed**: in `filtered`, `every` and `names` at 1440x900, in every view, the
   page is measured with garden's ask waiting, so it finds the queue's figure as designed (see
   home-today), its first two lines: `clip` on `h2#needsYouTitle.queue-figure` and on its
   `b.queue-count`. The queue lines' titles fit, so the third line is not found.
 - **Contrast, clipping and overlaps**: nothing else, in every view and state.
 
-Lines in `TODAY`: 24.
+Lines in `TODAY`: 36.
 
 ### look-rail-many
 
@@ -932,6 +933,30 @@ cross as an overlap exception, as look-rail-few does.
 
 Lines in `TODAY`: 16.
 
+### look-rail-open
+
+The rail open, showing names (release 7), in all three views and at 1440x900, 1280x800 and
+1000x700: look-rail-many's seed, with names chosen in the page's storage before it loads. The case
+sees the rail drawn open from the first paint with Hide names at its foot, counts fifteen marks (one
+for a guest, given garden only), sees workshop's and garden's names, Find's name and, in the owner's
+views, Archived with its count (`open`, measured over the whole page). It presses cellar's mark
+(garden's for a guest), so the chosen mark has focus and its archive cross takes its count's place
+(`chosen`, measured over the whole page), shows the keys with `F` (`keys`, the rail measured alone,
+each code at its row's bottom left, clear of the name) and leaves them with Escape. At 1280x800 on
+this Mac it opens Settings and General's guide sheet beside them (`settings-guide`, measured over the
+bar, Settings and the sheet, since Settings dims the rail by design), the narrowest page the open rail
+and the sheet leave together, then closes both. Last,
+it presses Hide names, sees the rail closed, reloads the page and sees it still closed (`closed`). Its
+one exception is look-rail-few's: the archive cross (R15).
+
+- **Clipping, Home's queue as designed**: in `open` and `chosen` at 1440x900, in the owner's two
+  views, the page beside the open rail is 1284 px, so Home keeps its queue beside the ask and cellar's
+  ask waits there: the queue's figure as designed, its first two lines (see look-rail-few). At
+  1280x800 the page is 1124 px and Home folds to one line, so there is no queue figure.
+- **Contrast, clipping and overlaps**: nothing else, in every view and state.
+
+Lines in `TODAY`: 16.
+
 ### look-keys
 
 The keys in the new frame, in all three views, with the mesh on and an ask in garden. The case
@@ -942,7 +967,8 @@ focused, `P` Plans, `F` Find's field, focused (Escape leaves it), `N`, `H` and `
 Notes, All or Chats chip pressed (a guest has no chats, so `C` leaves a guest on All, with no Chats
 chip), and after `C` Find's field focused in every view, `M` Agent cards and `S` Settings in this-mac only, `A` the agent
 menu, focused (the case then blurs it), `O` a project mark, focused, and `L` Agents' heading,
-focused; at 1000x700 it takes the `landed` picture there. Then `F` shows the keys (`keys`,
+focused; at 1000x700 it takes the `landed` picture there. Since release 7 `[` then opens the rail's
+names and `[` again closes them. Then `F` shows the keys (`keys`,
 the rail measured alone with every key tile drawn), Escape leaves them, since while they show any key
 other than a letter goes to their codes, and `?` opens the keyboard sheet (`sheet`).
 

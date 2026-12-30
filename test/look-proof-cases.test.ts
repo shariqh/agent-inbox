@@ -2047,7 +2047,8 @@ describe('look-home-ask.json', () => {
       ['status', undefined], ['flag', 'soil'], ['flag', 'orchard'], ['row', 'Order seeds'], ['row', 'Water the beds'],
     ])
     // a short question, a question past 90 characters with four answers, a plan step with answers, a task step
-    expect(seed[1]).toMatchObject({ options: ['Loam', 'Compost mix'] })
+    // its first answer has a detail and its second none, so the pictures show two tiles of one height beside a detail
+    expect(seed[1]).toMatchObject({ options: [{ label: 'Loam', detail: 'Drains well and holds nutrients. It costs more per bag than the compost mix.' }, 'Compost mix'] })
     // the headline an open question shows is its next step, not its title (actionPresentation), so the next step is the
     // one past 90 characters, which draws `.ask-title.long`
     expect(String(seed[2]!.next_step).length).toBeGreaterThan(90)

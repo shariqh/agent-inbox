@@ -228,6 +228,15 @@ describe('the ask in front (L13, L18)', () => {
     expect([...c.children].map((el) => el.className.split(' ')[0])).toEqual(['ask-meta', 'ask-title', 'nrow-card-scroll', 'nrow-card-compose', 'ask-foot'])
   })
 
+  it('names the agent in its top line as the strip and Agents do, "Claude Code" for claude-code (sketches 01, 22)', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path', { agent: 'claude-code' })
+    await home(db)
+    const meta = card()!.querySelector(':scope > .ask-meta')!.textContent!
+    expect(meta).toContain('Claude Code · Asked')
+    expect(meta).not.toContain('claude-code')
+  })
+
   it('keeps the same ask in front through three polls that each bring a newer ask, under Newest (L9)', async () => {
     localStorage.setItem('agent-inbox-default-sort', 'newest')
     db = freshDb()

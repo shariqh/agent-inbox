@@ -387,7 +387,7 @@ describe('the inspector head (UX ask, point 6)', () => {
     // release 6 (L6, L13): the line names no agent; the card's meta names the project, then the agent and the age
     expect(row(id)!.querySelector('.nrow-agent')).toBeNull()
     expect(row(id)!.querySelector('.nrow-card > .ask-meta')?.textContent).toContain('alpha')
-    expect(row(id)!.querySelector('.nrow-card > .ask-meta')?.textContent).toContain('copilot · Asked')
+    expect(row(id)!.querySelector('.nrow-card > .ask-meta')?.textContent).toContain('Copilot · Asked')
     expect(row(id)!.querySelector('.card-context .card-meta')?.textContent).toContain('copilot')
   })
 })

@@ -4,7 +4,7 @@ import {
   RESULT_LIMIT, emptyState, goToEntries, launcherGroups, readRecent, rememberRecent, tilePictures,
 } from '/launcher.js'
 import { createLauncherPanel } from '/launcher-panel.js'
-import { cardForAsk, cardForKey, laneOf, sessionCards, stripModel } from '/sessions.js'
+import { cardForAsk, cardForKey, hostLabel as agentKindLabel, laneOf, sessionCards, stripModel } from '/sessions.js'
 import { HOME_GAP, buildTimeline, fitLabel, homeTimelineRoom, hourBand, installHomeTimeline, installTimelineHover, paintTimeline } from '/timeline.js'
 import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
@@ -10450,7 +10450,8 @@ function rowCardBodyEl(entry, m, nowMs, { place = null, fold = null, measure = f
   const shownProject = (entry.kind === 'row' ? displayProject(m.project) : itemProjectLabel(entry.item)) ?? ''
   const agent = entry.kind === 'row' ? entry.row.action_agent ?? entry.board.agent : entry.item.agent
   const asked = askTimeModel(m.askedAt, nowMs)
-  const when = [agent, asked?.text].filter(Boolean).join(' · ')
+  // the agent as the strip and Agents name it ("Claude Code"); a name the app does not know stays as reported
+  const when = [agent ? agentKindLabel(agent) : agent, asked?.text].filter(Boolean).join(' · ')
   meta.innerHTML = `${discHtml(m.project, 'pdot', shownProject)}<span>${esc(shownProject)}</span>${macChipHtml(m.mac)}${when ? `<span>${esc(when)}</span>` : ''}`
   const pos = document.createElement('span')
   pos.className = 'ask-pos'

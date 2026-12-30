@@ -911,7 +911,7 @@ session opens its dialog there.
    Settings' index naming Later section's group, Inbox, a poll later. It lists an Updates setting
    only on this Mac. It brings Pick pear 1 forward with a press on its row in the launcher, which
    works at both sizes (at 1000x700 Home draws the queue as one line, with no line to press), and
-   sees its title focused. It offers Dismiss on that ask only to the owner, while a guest gets an
+   sees it in front with its title focused. It offers Dismiss on that ask only to the owner, while a guest gets an
    option answer and Note on the same ask (`launcher-action`). Each 0 is counted with the launcher
    seen open, and each action row names the ask, Pick pear 1.
 

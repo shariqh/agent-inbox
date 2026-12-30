@@ -1845,6 +1845,8 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
     const NOTE = '#searchResults [data-entry="action:act-03"]'
     const OPTION = '#searchResults [data-entry="action:act-15:0"]'
     const PEAR = '#searchResults [data-entry="item:{pear1}"]'
+    // the ask in front is Pick pear 1, with focus on its title (the title draws the ask's headline, not its name)
+    const PEAR_FRONT = '#needsYouList .nrow[data-open="1"][data-card-id="{pear1}"] #askTitle:focus'
     const ROW = '.settings-row:has(:focus)'
     const OPEN = 'see #launcher:modal'
     const CHOSEN = '#setup .settings-tab[aria-current="true"]'
@@ -1860,7 +1862,7 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
       ...(view === 'this-mac' ? [`see ${UPDATES}`] : [OPEN, `count ${UPDATES}`]),
       // the ask is brought forward from the launcher, as a person does at either size: at 1000x700 Home draws the
       // queue as one line, with no line to press
-      'key Escape', 'key meta k', 'type Pick pear 1', 'wait', `press ${PEAR}`, 'see #askTitle:focus',
+      'key Escape', 'key meta k', 'type Pick pear 1', 'wait', `press ${PEAR}`, `see ${PEAR_FRONT}`,
       'key meta k', 'type Dismiss', 'wait', ...(view === 'guest' ? [OPEN, `count ${DISMISS}`] : [`see ${DISMISS}`]), 'key Escape',
       // the guest's control for that 0: an option answer, which like Dismiss is listed only on an ask that is an item
       ...(view === 'guest' ? ['key meta k', 'type Answer with an option: Now', 'wait', `see ${OPTION}`, 'key Escape'] : []),
@@ -1897,8 +1899,7 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
       ])
       // the press aims at the ask's row in the launcher, never a plan row's, and the ask comes forward with focus on its title
       expect(tail.filter((s) => s.do === 'press').map((s) => s.selector), view).toEqual(['#tabs [data-tab="dashboard"]', PEAR])
-      expect(tail[tail.findIndex((s) => s.do === 'press' && s.selector === PEAR) + 1], view)
-        .toEqual({ do: 'see', selector: '#askTitle:focus', text: 'Pick pear 1', exact: true })
+      expect(tail[tail.findIndex((s) => s.do === 'press' && s.selector === PEAR) + 1], view).toEqual({ do: 'see', selector: PEAR_FRONT })
       expect(loadCase(file).seed.some((s) => (s as { ref?: string }).ref === 'pear1')).toBe(true)
       // the pictures sit right after the rows they show
       expect(tail[tail.findIndex((s) => s.do === 'see' && s.selector === LATER) + 1], view).toEqual({ do: 'picture', name: 'launcher-setting' })

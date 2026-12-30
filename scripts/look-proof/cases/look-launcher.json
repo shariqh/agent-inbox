@@ -245,7 +245,7 @@
     { "do": "type", "text": "Pick pear 1" },
     { "do": "wait", "polls": 1 },
     { "do": "press", "selector": "#searchResults [data-entry=\"item:{pear1}\"]" },
-    { "do": "see", "selector": "#askTitle:focus", "text": "Pick pear 1", "exact": true },
+    { "do": "see", "selector": "#needsYouList .nrow[data-open=\"1\"][data-card-id=\"{pear1}\"] #askTitle:focus" },
     { "do": "key", "key": "k", "meta": true },
     { "do": "type", "text": "Dismiss" },
     { "do": "wait", "polls": 1 },

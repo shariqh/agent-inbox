@@ -8,7 +8,8 @@ const body = (selector: string): string => allRules(css).filter((r) => r.selecto
 
 describe('row 1 and the ask in front (L1, L2, L3)', () => {
   it('declares Home’s sizes once, in :root', () => {
-    for (const [name, value] of [['--ask-w', '720px'], ['--queue-w', '280px'], ['--home-gap', '48px'], ['--undo-room', '60px'], ['--q-compact-h', '32px'], ['--q-foot-h', '28px']]) {
+    // --q-foot-h is 32, not 28: the one-line footer's fold summary and lines are 32 high, and an answer draws one there
+    for (const [name, value] of [['--ask-w', '720px'], ['--queue-w', '280px'], ['--home-gap', '48px'], ['--undo-room', '60px'], ['--q-compact-h', '32px'], ['--q-foot-h', '32px']]) {
       expect(css).toMatch(new RegExp(`${name}: ${value};`))
     }
     expect(css).not.toMatch(/--inspector-width/)
@@ -168,6 +169,15 @@ describe('the 1180 fold (L4, L5, W4)', () => {
     expect(body('body.ask-front.home-one-line .queue-footer > details')).toMatch(/margin-top: 0/)
     // calm Home draws the same footer and keeps its folds' margin at every width
     expect(body('body.home-one-line .queue-footer > details')).toBe('')
+  })
+  it('reserves the footer row as tall as the line an answer draws there, so the timeline under it never moves (L2, H3)', () => {
+    // an answer puts its first fold ("With the agent · 1") in the one-line footer: the room and the list's min-height
+    // count --q-foot-h, so a fold summary or footer line taller than it pushes everything under the list down
+    const token = Number(/--q-foot-h: (\d+)px;/.exec(css)?.[1])
+    const summary = Number(/min-height: (\d+)px/.exec(body('.queue-footer > details > summary'))?.[1])
+    const line = Number(/height: (\d+)px/.exec(body('.queue-footer .nrow > .nrow-l1'))?.[1])
+    expect([token, line]).toEqual([summary, summary])
+    expect(body('body.home-one-line .queue-footer')).toMatch(/min-height: var\(--q-foot-h\)/)
   })
   it('puts the offline line under the footer lines, below the card, and lines it up with the queue’s lines', () => {
     expect(body('.queue > .mac-gone')).toMatch(/padding: 0 var\(--sp-3\)/)

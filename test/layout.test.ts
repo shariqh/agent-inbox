@@ -50,7 +50,8 @@ describe('homeNarrow (L4)', () => {
 describe('homeAskRoom (L3)', () => {
   it('is the window less what sits above and below the card', () => {
     expect(homeAskRoom(700, { listTop: 96, slot: 48, undo: 60, compact: 0, foot: 0, endPad: 40 })).toBe(456)
-    expect(homeAskRoom(700, { listTop: 78, slot: 48, undo: 60, compact: 32, foot: 28, endPad: 24 })).toBe(430)
+    // the one-line parts as the CSS gives them: --q-foot-h is 32, the footer line an answer draws
+    expect(homeAskRoom(700, { listTop: 78, slot: 48, undo: 60, compact: 32, foot: 32, endPad: 24 })).toBe(426)
   })
   it('is never negative', () => {
     expect(homeAskRoom(200, { listTop: 96, slot: 48, undo: 60, compact: 0, foot: 0, endPad: 40 })).toBe(0)

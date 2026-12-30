@@ -76,7 +76,8 @@ if (shared.state() !== 'unavailable') {
 // The shared location's status and setup routes take the pairing as their key there (the owner's
 // decision, 2026-11-30): a paired Mac runs the one setup of this Inbox; the remote app has no gate secret.
 const update = createRemoteUpdate({ version: AGENT_INBOX_VERSION })
-const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions })
+// The pictures' search too: another Mac's icons read queues a search for a folder first recorded, as this Mac's does
+const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions, projectIcons })
 remoteApp.get('/*', staticFiles('./public'))
 // #701: a guest's requests are answered by a viewer scoped to its projects, with no owner token, mesh or
 // shared location: none of its routes reads them (src/viewer-remote.ts GUEST_ROUTES)

@@ -396,7 +396,7 @@ describe('the remote app', () => {
   it('is built in src/viewer-server.ts with no owner token, one static route, then the entry, and nothing after', () => {
     const server = readFileSync(join(REPO, 'src/viewer-server.ts'), 'utf8')
     expect(server).toContain([
-      'const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions })',
+      'const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions, projectIcons })',
       "remoteApp.get('/*', staticFiles('./public'))",
       '// #701: a guest\'s requests are answered by a viewer scoped to its projects, with no owner token, mesh or',
       '// shared location: none of its routes reads them (src/viewer-remote.ts GUEST_ROUTES)',

@@ -140,6 +140,19 @@ describe('DESIGN.md rules of the new look', () => {
     expect(dev).toContain('| `Enter` / `Shift Enter` | On Home: send the ask’s answer / make a new line. Elsewhere `Cmd/Ctrl Enter` sends and plain Enter adds a line |')
     expect(dev).not.toMatch(/Open the review queue|undo window for dismiss|desktop inspector|Move through the queue and expand/)
   })
+
+  it('describes the hold under the Undo line (release 6)', () => {
+    const home = section(design, 'Home')
+    expect(home).toMatch(/\*\*Undo\.\*\* Every way of handling an ask waits 5 seconds/)
+    expect(home).toMatch(/Z or ⌘Z/)
+    expect(home).toMatch(/The Dock badge still counts a held ask/)
+    expect(home).toMatch(/Once it is sent, the answered ask shows in its fold/)
+  })
+
+  it('gives the developer guide Z (release 6)', () => {
+    const dev = readFileSync(join(process.cwd(), 'docs/dev/README.md'), 'utf8')
+    expect(dev).toContain('| `Z` / `Cmd/Ctrl Z` | Undo the newest held action under the Undo line |')
+  })
 })
 
 describe('the Guide pages', () => {

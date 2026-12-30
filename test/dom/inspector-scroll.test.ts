@@ -2,7 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
-import { answerInput, bootApp, buttonLabelled, click, freshDb, openMore, pollTick, row, sendButton, settle, showInbox, T0, type, useDomTest } from './harness.js'
+import {
+  answerInput, bootApp, buttonLabelled, click, freshDb, holdPast, openMore, pollTick, row, sendButton, settle, showInbox, T0, type, useDomTest,
+} from './harness.js'
 
 useDomTest()
 
@@ -177,16 +179,19 @@ describe('item inspector scroll', () => {
     scrollBy.mockRestore()
   })
 
-  it('holds Home still when an answer moves the front ask’s line to With the agent: the card, not its line, keeps its place', async () => {
+  // U6, L8: at the press the next ask comes forward and nothing else on Home moves: the window does not
+  // scroll, and the queue's head and count change only by the one ask leaving. When the held answer
+  // lands 5 s later, nothing on Home moves at all: the answered ask's line waits in With the agent.
+  it('holds Home still when an answer is held and when it lands: the next ask comes forward at the press, and the landing moves nothing', async () => {
     const d = freshDb()
     db = d
     const id = insertItem(d, { project: 'garden', stream: 'main', agent: 'copilot', kind: 'question', title: 'Which soil for the raised beds?' })
-    insertItem(d, { project: 'garden', stream: 'main', agent: 'copilot', kind: 'question', title: 'How tall should the fence be?' })
+    const next = insertItem(d, { project: 'garden', stream: 'main', agent: 'copilot', kind: 'question', title: 'How tall should the fence be?' })
     await bootApp(d)
     click(row(id))
     await settle()
     expect(row(id)!.closest('.queue-list')).not.toBeNull()
-    // the card is placed in row 1 wherever its line is; the line drops from the queue to the footer when answered
+    // the card is placed in row 1 wherever its line is; an answered ask's line is in the footer
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
         const top = this.classList.contains('nrow-card') ? 110
@@ -196,12 +201,32 @@ describe('item inspector scroll', () => {
       })
     const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const head = () => document.querySelector('#needsYouList .queue-head')?.textContent ?? ''
+    const count = () => Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
+    const headBefore = head()
+    expect(count()).toBe(2)
     type(answerInput(id), 'Loam')
     click(sendButton(id))
     await settle()
+
+    // the press: the next ask is in front, the answered one has left every list, and only the count moved
+    const front = () => document.querySelector<HTMLElement>('#needsYouList .nrow[data-open="1"]')?.dataset.cardId ?? null
+    expect(front()).toBe(next)
+    expect(row(id)).toBeNull()
+    expect(count()).toBe(1)
+    expect(head().replace(/\d+/g, '#')).toBe(headBefore.replace(/\d+/g, '#'))
+    expect(scrollBy).not.toHaveBeenCalled()
+    expect(scrollTo).not.toHaveBeenCalled()
+    const headAtPress = head()
+
+    // the landing, 5 s later, and the poll after it: nothing on Home moves
+    await holdPast()
     await pollTick()
     expect(row(id)!.closest('.queue-footer [data-deferred-fold="with-agent"]')).not.toBeNull()
-    expect(row(id)!.dataset.open).toBe('1')
+    expect(row(id)!.dataset.open).not.toBe('1')
+    expect(front()).toBe(next)
+    expect(count()).toBe(1)
+    expect(head()).toBe(headAtPress)
     expect(scrollBy).not.toHaveBeenCalled()
     expect(scrollTo).not.toHaveBeenCalled()
     rect.mockRestore()

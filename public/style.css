@@ -1555,9 +1555,12 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 .opt-enter::before { content: "↵"; }
 .ask-foot { display: flex; flex: none; align-items: center; gap: var(--sp-2); margin-top: var(--sp-14px); padding-top: var(--sp-3); border-top: 1px solid var(--app-border); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .ask-foot > .ask-more { margin: 0 0 0 auto; }
-/* More (L14, W10) opens as a menu over the card, never as rows inside its foot */
+/* More (L14, W10) opens as a menu over the card, never as rows inside its foot. Its list rises from the button and
+   stays on the card: it is at most row 1 less the card's foot (its bottom padding, the 30 px button and the gap), so its
+   top never passes the card's and never goes under the top bar, and what does not fit scrolls inside it. Row 1 can be
+   shorter than the list: a calm Home that gains a short ask measures row 1 again (homeAskHeight). */
 .ask-more { position: relative; }
-.ask-more > .disposition-actions { position: absolute; right: 0; bottom: calc(100% + var(--sp-1)); z-index: 3; display: grid; width: max-content; margin: 0; padding: var(--sp-2); border-radius: var(--radius-menu); background: var(--app-surface); box-shadow: var(--app-float-sm); }
+.ask-more > .disposition-actions { position: absolute; right: 0; bottom: calc(100% + var(--sp-1)); z-index: 3; display: grid; width: max-content; max-height: calc(var(--home-ask-h) - var(--sp-4) - 30px - var(--sp-1)); margin: 0; padding: var(--sp-2); overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius-menu); background: var(--app-surface); box-shadow: var(--app-float-sm); }
 .ask-foot > .ask-more > summary { display: inline-flex; align-items: center; min-height: 30px; padding: 0 var(--sp-2); border-radius: var(--radius-control); color: var(--app-text-soft); font-weight: inherit; list-style: none; }
 .ask-details { display: inline-flex; align-items: center; gap: var(--sp-6px); min-height: 30px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-text-soft); font: inherit; cursor: pointer; }
 .ask-details:hover, .ask-more > summary:hover { background: var(--app-hover); color: var(--app-text); }
@@ -3853,3 +3856,54 @@ body.hub-reconnecting #status { display: none; }
 .mac-approval-show { padding: var(--sp-1) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 600; cursor: pointer; }
 .file-elsewhere { color: var(--app-text-soft); }
 .dash-focus-place-text { color: var(--app-text-soft); }
+
+/* release 6: the Undo line (U8). The newest hold's words and Undo, centred 16 px above the slot:
+   over the ask's card (25), the rail, the slot and the wide guide sheet (30), under the rail's
+   tip (40). The narrow guide sheet (90) covers it; Z still works. The mockup's toast, in the
+   look's tokens. */
+#undoLine {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--slot-h) + var(--sp-4));
+  z-index: 35;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  max-width: min(640px, calc(100vw - 120px));
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-14px);
+  padding: var(--sp-6px) var(--sp-6px) var(--sp-6px) var(--sp-18px);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--app-primary);
+  color: var(--app-on-primary);
+  box-shadow: var(--app-float-sm), var(--app-rim);
+  font-size: var(--fs-body);
+  animation: undo-rise var(--motion-base) var(--motion-ease-out);
+}
+#undoLine[hidden] { display: none; }
+@keyframes undo-rise { from { opacity: 0; transform: translate(-50%, var(--sp-6px)); } to { opacity: 1; transform: translateX(-50%); } }
+.undo-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo-line-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6px);
+  height: 32px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--app-on-primary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.undo-line-btn:hover { text-decoration: underline; }
+.undo-line-btn:focus-visible { outline: 2px solid var(--app-on-primary); outline-offset: 2px; }
+.undo-line-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.undo-line-btn kbd { font: inherit; font-size: var(--fs-meta); font-weight: 500; }
+/* U9: calm Home (the lanes, shown only when nothing waits) keeps the Undo line's room at its foot,
+   so the line never covers its last row */
+#dashboard { padding-bottom: calc(var(--lane-gap) + var(--undo-room)); }

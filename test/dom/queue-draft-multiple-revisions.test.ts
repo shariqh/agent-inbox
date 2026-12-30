@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { advanceBoardRow, getBoard, upsertBoard } from '../../src/store.js'
 import {
-  answerInput, bootApp, buttonLabelled, click, freshDb, pollTick, repaint, sendButton,
+  answerInput, bootApp, buttonLabelled, click, freshDb, holdPast, pollTick, repaint, sendButton,
   settle, type, useDomTest,
 } from './harness.js'
 
@@ -68,6 +68,7 @@ describe('version-keyed row draft recovery', () => {
     type(answerInput(rowId), 'Revision two succeeds')
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(recoveryLines()).toHaveLength(1)
     expect(recoveryLines()[0]?.textContent).toContain('Revision one recovery')
 
@@ -102,6 +103,7 @@ describe('version-keyed row draft recovery', () => {
     }).ok).toBe(true)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(recoveryLines()).toHaveLength(2)
     expect(recoveryLines().map((line) => line.textContent)).toEqual(expect.arrayContaining([

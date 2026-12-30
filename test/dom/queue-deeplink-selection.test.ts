@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listItems, snoozeItem } from '../../src/store.js'
 import {
-  advanceClock, bootApp, click, freshDb, frontId, navigateToHash, pollTick, row, settle, showInbox, useDomTest,
+  advanceClock, bootApp, click, freshDb, frontId, holdPast, navigateToHash, pollTick, row, settle, showInbox, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -46,6 +46,7 @@ describe('Needs-you deep-link selection ownership', () => {
     expect(row(linked)!.contains(document.activeElement)).toBe(true)
     press('e')
     await settle()
+    await holdPast()
     expect(listItems(db).find((item) => item.id === linked)?.status).toBe('resolved')
     expect(listItems(db).find((item) => item.id === first)?.status).toBe('open')
 

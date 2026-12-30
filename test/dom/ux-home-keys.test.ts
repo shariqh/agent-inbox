@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
-import { bootApp, freshDb, frontId, pollTick, queueLines, settle, setViewport, showInbox, useDomTest } from './harness.js'
+import { bootApp, freshDb, frontId, holdPast, pollTick, queueLines, settle, setViewport, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -31,7 +31,7 @@ const key = (target: Element, k: string, init: KeyboardEventInit = {}) => {
 }
 
 describe('E on the ask in front (L9, K1)', () => {
-  it('resolves it at once, brings the next ask forward and puts focus on its title', async () => {
+  it('resolves it after its 5 s hold, brings the next ask forward at once and puts focus on its title', async () => {
     db = freshDb()
     ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?')
     const bridge = await home(db)
@@ -41,6 +41,11 @@ describe('E on the ask in front (L9, K1)', () => {
     title()!.focus()
     key(title()!, 'e')
     await settle()
+    // release 6 (U3): the resolve waits 5 s under the Undo line; the next ask is already in front
+    expect(bridge.posts.filter((p) => p.url === `/api/items/${first}/resolve`)).toEqual([])
+    expect(frontId()).toBe(second)
+    expect(document.activeElement).toBe(title())
+    await holdPast()
     expect(bridge.posts.filter((p) => p.url === `/api/items/${first}/resolve`)).toHaveLength(1)
     await pollTick(); await settle()
     expect(frontId()).toBe(second)

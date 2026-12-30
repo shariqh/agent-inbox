@@ -292,7 +292,8 @@ stays in front, so the case counts no soil line in the queue and sees the fold's
 ask's line. It then brings the board row forward and opens its Details with the foot's own button, so
 each disclosure below is the board row's: at 1440x900 by pressing its line, at 1000x700 by T. T is
 pressed with focus still on the answered ask's card, where the answer left it. Since release 6 the kitchen session's card is proved in `look-calm`: Home hides the lanes
-while an ask waits.
+while an ask waits. Its answer waits under the Undo line, seen inside the still, and one write lands after it:
+the three polls outlast the 5 s hold, so the case then sees the line gone and counts one write.
 
 The findings below hold in all three views.
 
@@ -405,6 +406,53 @@ At 1440x900, in every view, the three states measured over the queue (`queue`, `
 designed (see home-today): three lines each, nine in each of those six combinations.
 
 Lines in `TODAY`: 54.
+
+### look-undo
+
+Every way of handling an ask waits 5 seconds under the Undo line, on this Mac, as the owner sees studio's from another
+Mac, and as a guest. Five questions and four steps of one plan (`Spring plan`, the second a task) wait, oldest first.
+The recommended answer of the first is pressed, then the title of the ask that comes forward, and only then is the
+line measured: it rises from transparent in 150 ms (calm motion keeps one-shots). Its words are seen after the
+measure, so the measure ran inside the hold. Then each ask that comes forward is handled another way, and the line's
+words are seen after each: for the owner Resolve, Dismiss, `Not now · 4h` and Pin from More, a step's typed answer,
+its "I've done my part", and More's snooze and Pin on the last two steps (nine writes); for a guest, whose snoozes and
+pins are inert, Needs clarification and Decline from More, two typed answers, a step's typed answer and its "I've done
+my part" (seven).
+
+The let-throughs come in three spans of two or three ways, each pressed in less than the 5 s hold: a held write that
+lands loads the page and draws the card again, and a card drawn again between a press's button-down and button-up
+takes the click with it. Each span is counted after a wait of four polls, because each held write that lands loads the
+page once and the tool counts that load as a poll: two of the page's own polls in 5 s, plus one for each other hold of
+the span, is the most that can come before the span's last hold has sent. The spans count 3, then 3 and 3 for the
+owner or 2 and 2 for a guest, each write between 4,900 and 6,500 ms after the press that started its hold.
+
+Two questions and a task step of another plan (`Autumn plan`) are seeded, and the first, `c1`, is brought forward: by
+its line at 1440x900, and at 1000x700, where the queue's list is drawn 0 high and hidden (L12), by T, then J twice for
+a guest, whose two older steps still wait. A guest's M opens More with Needs clarification and Escape closes it,
+leaving focus on More's summary; N, pressed there (a closed summary keeps only Enter and Space as its own), opens a
+note's editor, closed again with its Cancel. Then every way is undone, in turn, by the line's Undo button,
+Z or ⌘Z: the rail's count for garden drops by one while each hold waits and comes back with Undo, focus comes back to the
+ask's title, and More, left open when one of its items is undone, stays open over the ask that comes back, so its
+summary is pressed only the first time. Tomorrow is pressed by the pointer on `c1`, whose card is shorter than the
+first asks': the emptied Home measured row 1 again when the cancels' asks came, and More's list is taller than that card.
+The list stays on the card and scrolls what does not fit, so before the press the case measures the open list with the
+top bar (overlap and clip): a list that rose under the top bar would cross its field there, and the pointer's press
+would find Tomorrow covered. The picture `more-open` shows More there. After two polls the cancels count no write. Home then holds
+still through one more hold, with home-today's selectors and three polls: Send alone sends the draft typed and undone
+earlier, which Undo kept, and the still's span counts one write. Last, for the owner, the launcher's Dismiss holds the
+ask now in front, `c2`, and its span counts one write, with no press to time it from.
+
+A pointer press on an answer or a pressed control of an ask that has just come forward is ignored for 400 ms (L18). A
+press step waits 150 ms after its click and a key step none, so the case puts three presses, or a poll, between each
+step that may bring another ask forward and the next press on its controls; the spare presses are on the title of the
+ask in front, which proves that ask is the one in front.
+
+The spans: the let-throughs (3, 3 and 3 for the owner; 3, 2 and 2 for a guest), the cancels (0), the still (1), the
+launcher (1, the owner's views) and, two polls after the case's last write and before the last picture, a last count
+(0), so a late second send is counted too. The live test checks each let-through and the still's write against the band
+of 4,900 to 6,500 ms, each let-through's route by its press, and that every press landed by real input.
+
+Lines in `TODAY`: 0.
 
 ### look-plans
 

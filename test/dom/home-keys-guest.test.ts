@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, upsertActivity } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
-import { bootApp, freshDb, frontId, pollTick, settle, useDomTest } from './harness.js'
+import { bootApp, freshDb, frontId, holdPast, pollTick, settle, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
 
 useDomTest()
@@ -89,6 +89,8 @@ describe('a guest’s keys on Home (K8)', () => {
     expect(more.open).toBe(false)
     title()!.focus()
     key(title()!, '1'); await settle()
+    expect(posts()).toEqual([]) // a guest's reply waits 5 s under the Undo line too (U3)
+    await holdPast()
     expect(posts().map((r) => r.url)).toEqual([`/api/items/${front}/reply`])
   })
 })

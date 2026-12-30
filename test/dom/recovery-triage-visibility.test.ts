@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, insertItem, snoozeBoardRow, updateBoardRow, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, freshDb, repaint, row,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, freshDb, holdPast, repaint, row,
   sendButton, settle, type, useDomTest,
 } from './harness.js'
 
@@ -74,6 +74,7 @@ describe('draft recovery visibility on Home', () => {
     })
     click(sendButton(removed.rows[0]!.id))
     await settle()
+    await holdPast()
     expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('Unrelated removed recovery')
 
     click(row(questionIds[0]!))
@@ -99,6 +100,7 @@ describe('draft recovery visibility on Home', () => {
     await repaint()
     staleSend.click()
     await settle()
+    await holdPast()
 
     // the ask did not change, so the page sent it at the current revision
     expect(getBoard(db, 'alpha', 'Shared launch')!.rows[0]!.annotation).toBe('Retry this exact action')
@@ -150,6 +152,7 @@ describe('draft recovery visibility on Home', () => {
     fold.dispatchEvent(new Event('toggle'))
     staleSend.click()
     await settle()
+    await holdPast()
 
     expect(getBoard(db, 'alpha', 'Deferred launch')!.rows[0]!.annotation).toBe('Retry from the deferred row')
     expect(document.querySelector('.stale-drafts-fold')).toBeNull()

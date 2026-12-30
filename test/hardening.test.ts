@@ -85,11 +85,15 @@ describe('every write-path fetch has a catch with a visible signal (fix 3)', () 
       expect(match, `${name}() not found`).toBeTruthy()
       return match![0]
     }
-    expect(functionBody('sendReply')).toMatch(/withPendingResponse\(\(\) => submitItemReply\(\.\.\.args\)\)/)
+    // release 6: sendReply holds an answer under the Undo line; sendReplyNow makes the write
+    expect(functionBody('sendReply')).toMatch(/return sendReplyNow\(it, args\)/)
+    expect(functionBody('sendReplyNow')).toMatch(/withPendingResponse\(\(\) => submitItemReply\(\.\.\.args\)\)/)
     expect(functionBody('submitItemReply')).toMatch(/await postItemReply\(/)
     expect(functionBody('changeAnswer')).toMatch(/await postItemReply\(/)
     expect(functionBody('postItemReply')).toMatch(/return postJSON\(/)
-    expect(functionBody('act')).toMatch(/await postJSON\(/)
+    // release 6: act holds E, X and "I've done my part" under the Undo line; actNow makes the write
+    expect(functionBody('act')).toMatch(/return actNow\(id, action\)/)
+    expect(functionBody('actNow')).toMatch(/await postJSON\(/)
     // board row note (shared by the matrix and Home's card),
     // the archived-board Un-archive handler, and the Archive-confirm button —
     // a per-function existence check rather than a whole-file occurrence count:
@@ -99,7 +103,9 @@ describe('every write-path fetch has a catch with a visible signal (fix 3)', () 
 
     const rowAnswerEl = js.match(/function rowAnswerEl\([\s\S]*?\n\}/)
     expect(rowAnswerEl, 'rowAnswerEl is missing').toBeTruthy()
-    expect(rowAnswerEl![0]).toMatch(/const save = \(choice = null\) => withPendingResponse\(async \(\) => \{/)
+    // release 6: save holds a waiting row's answer under the Undo line; saveNow makes the write
+    expect(rowAnswerEl![0]).toMatch(/return saveNow\(choice, typed\)/)
+    expect(rowAnswerEl![0]).toMatch(/const saveNow = \(choice = null, typed = choice \? choice\.text : input\.value, pins = \{ board: b, row: r \}\) => withPendingResponse\(async \(\) => \{/)
     expect(rowAnswerEl![0], 'rowAnswerEl does not call postJSON(').toMatch(boardsApiPattern)
 
     const unarchiveHandler = js.match(/btn\('Un-archive',[\s\S]*?\}\)\)/)

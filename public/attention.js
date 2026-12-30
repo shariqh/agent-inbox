@@ -87,6 +87,7 @@ function countsFor(viewer, ask, project) {
 // (hand-built fixtures, legacy rows) is treated as open.
 function isUnansweredQuestion(item) {
   if (!item || item.kind !== 'question' || item.reply || item.reply_kind) return false
+  if (item.onHold) return false
   return item.status === undefined || item.status === null || item.status === 'open'
 }
 
@@ -96,6 +97,7 @@ function isUnansweredQuestion(item) {
 // exists to wait for, so only an open status ends it.
 export function isOpenHandoff(item) {
   if (!item || item.kind !== 'done' || !item.handoff) return false
+  if (item.onHold) return false
   return item.status === undefined || item.status === null || item.status === 'open'
 }
 
@@ -140,7 +142,17 @@ export function humanActedOnRow(row) {
 }
 
 function isUnansweredBlockedRow(row) {
-  return row.status === 'blocked' && !humanActedOnRow(row)
+  return row.status === 'blocked' && !row.onHold && !humanActedOnRow(row)
+}
+
+// U1: whether a record still waits on the person, whatever its hold or Later state says. The hold
+// starts only on a waiting ask, and a held one that stops waiting (answered from elsewhere) is sent
+// at once (app.js applyHeldAsks).
+export function isWaitingAsk(entity, kind) {
+  if (!entity) return false
+  const record = entity.onHold ? { ...entity, onHold: false } : entity
+  if (kind === 'row') return isUnansweredBlockedRow(record)
+  return isUnansweredQuestion(record) || isOpenHandoff(record)
 }
 
 // A blocked row stops asking the moment the HUMAN answers it — in words, or by

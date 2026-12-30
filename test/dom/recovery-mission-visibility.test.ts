@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { advanceBoardRow, getBoard, upsertBoard } from '../../src/store.js'
 import {
-  bootApp, buttonLabelled, click, freshDb, settle, type, useDomTest, reach,
+  bootApp, buttonLabelled, click, freshDb, holdPast, settle, type, useDomTest, reach,
 } from './harness.js'
 
 useDomTest()
@@ -14,7 +14,7 @@ afterEach(() => { db?.close(); db = null })
 const AGENT = { project: 'alpha', stream: 'main', agent: 'copilot' } as const
 
 describe('draft recovery visibility from Plan flow', () => {
-  it('closes the mission overlay and focuses recovery after a row revision refusal', async () => {
+  it('keeps the mission overlay and the keyboard when a held Send is refused, and keeps the text beside the step', async () => {
     db = freshDb()
     upsertBoard(db, {
       ...AGENT,
@@ -53,17 +53,27 @@ describe('draft recovery visibility from Plan flow', () => {
       context: 'Replacement mission context',
     }).ok).toBe(true)
 
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     click(buttonLabelled('Send', detail))
     await settle()
+    const focused = document.activeElement
+    await holdPast()
+
+    // U6: the refusal comes 5 s after the press, when the person may be elsewhere: it closes nothing,
+    // switches no page and takes no focus
+    expect(mission.hidden).toBe(false)
+    expect(document.getElementById('needsYou')?.hidden).toBe(true)
+    expect(document.activeElement).toBe(focused)
 
     // #636: the row asks again, so the text is kept beside it in the Inbox
+    click(mission.querySelector('.mission-close'))
+    await settle()
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
     const kept = document.querySelector<HTMLElement>('#needsYouList .row-recovery')!
-    expect(mission.hidden).toBe(true)
-    expect(document.getElementById('needsYou')?.hidden).toBe(false)
     expect(kept?.textContent).toContain('Preserve mission response')
     expect(kept?.textContent).toContain('The ask changed before your text was sent.')
     expect(document.querySelector('.stale-drafts-fold')).toBeNull()
-    expect(document.activeElement).toBe(kept)
     click(buttonLabelled('Discard', kept))
     await settle()
     expect(document.querySelector('#needsYouList .row-recovery')).toBeNull()

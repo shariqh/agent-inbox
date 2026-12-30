@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listItems } from '../../src/store.js'
-import { advanceClock, bootApp, freshDb, row, settle, showInbox, useDomTest } from './harness.js'
+import { advanceClock, bootApp, freshDb, holdPast, row, settle, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -17,7 +17,7 @@ let db: Database.Database | null = null
 afterEach(() => { db?.close(); db = null })
 
 describe('dismissing a hand-off from its row', () => {
-  it('x dismisses the hand-off in front at once, with no outcome (U10)', async () => {
+  it('x dismisses the hand-off in front after its 5 s hold, with no outcome (U10)', async () => {
     const d = freshDb()
     db = d
     advanceClock()
@@ -27,8 +27,12 @@ describe('dismissing a hand-off from its row', () => {
     expect(row(id)!.classList.contains('selected')).toBe(true)
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }))
     await settle()
-    // release 6 (U10): sent at once; pull request 4 brings its Undo back
+    // release 6: no staged row; the dismiss waits 5 s under the Undo line (U3), the ask already gone
     expect(document.querySelector('.staged')).toBeNull()
+    expect(document.getElementById('undoLine')!.hidden).toBe(false)
+    expect(row(id)).toBeNull()
+    expect(listItems(d).find((item) => item.id === id)).toMatchObject({ status: 'open' })
+    await holdPast()
     expect(listItems(d).find((item) => item.id === id)).toMatchObject({ status: 'dismissed', outcome: '' })
     expect(row(id)).toBeNull()
   })

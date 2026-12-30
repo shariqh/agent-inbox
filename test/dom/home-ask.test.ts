@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, pinItem, replyItem, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, click, freshDb, frontId, navigateToHash, pollTick, queueLines, row, settle,
+  advanceClock, bootApp, buttonLabelled, click, freshDb, frontId, holdPast, navigateToHash, pollTick, queueLines, row, settle,
   setViewport, showInbox, type, useDomTest,
 } from './harness.js'
 
@@ -307,11 +307,39 @@ describe('the ask in front (L13, L18)', () => {
     const pill = () => buttonLabelled('Canary', card()!)!
     pill().dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
     await settle()
+    // ignored: no hold started under the Undo line (release 6, U3), and nothing sent
+    expect(document.getElementById('undoLine')!.hidden).toBe(true)
     expect(bridge.posts.filter((p) => p.url.includes(`/api/items/${id}/reply`))).toHaveLength(0)
     advanceClock(400)
     pill().dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
     await settle()
+    expect(document.getElementById('undoLine')!.hidden).toBe(false)
+    await holdPast()
     expect(bridge.posts.filter((p) => p.url.includes(`/api/items/${id}/reply`))).toHaveLength(1)
+  })
+
+  it('a double-click on "I’ve done my part" marks only the first of two task steps (L18)', async () => {
+    db = freshDb()
+    upsertBoard(db, { ...AGENT, title: 'Spring plan', rows: [
+      { label: 'Order seeds', status: 'blocked', next_step: 'Order the seeds.', action_owner: 'task' },
+      { label: 'Water the beds', status: 'blocked', next_step: 'Water them at dawn.', action_owner: 'task' },
+    ] })
+    await home(db)
+    const first = frontId()!
+    const done = () => card()!.querySelector<HTMLElement>('[data-press-control="handled"]')!
+    advanceClock(400)
+    done().dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+    await settle()
+    expect(frontId(), 'the next step came forward').not.toBe(first)
+    const marked = document.querySelector('#undoLine .undo-words')!.textContent
+    expect(marked).toMatch(/^Marked done · /)
+    // the second click of the double-click lands on the next step's own button, inside the guard
+    done().dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }))
+    await settle()
+    expect(document.querySelector('#undoLine .undo-words')!.textContent, 'the line still names the first step').toBe(marked)
+    expect(queueLines()).toHaveLength(1)
+    await holdPast()
+    expect(listBoards(db)[0]!.rows.filter((r) => r.handled_at !== null)).toHaveLength(1)
   })
 
   it('keeps the control that takes keyboard focus in view inside the answer area when the context editor comes in (L2, L3)', async () => {
@@ -458,12 +486,15 @@ describe('More (L14)', () => {
     expect(buttonLabelled('Snooze or pin', card()!)).toBeNull()
   })
 
-  it('sends Dismiss at once, with no undo window (U10)', async () => {
+  it('sends Dismiss after its 5 s hold under the Undo line (U10, U3)', async () => {
     db = freshDb()
     const id = ask(db, 'Pick the orchard path')
     const bridge = await home(db)
     click(more().querySelector(':scope > summary')); await settle()
     click(buttonLabelled('Dismiss', more())); await settle()
+    expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/dismiss`)).toHaveLength(0)
+    expect(document.getElementById('undoLine')!.hidden).toBe(false)
+    await holdPast()
     expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/dismiss`)).toHaveLength(1)
     expect(document.querySelector('.staged, .nrow-star')).toBeNull()
   })
@@ -491,6 +522,7 @@ describe('Enter sends in Home’s reply field (K2)', () => {
     expect(replies(bridge, id)).toBe(0)
     key(field(), 'Enter')
     await settle()
+    await holdPast()
     expect(replies(bridge, id)).toBe(1)
   })
 
@@ -503,6 +535,7 @@ describe('Enter sends in Home’s reply field (K2)', () => {
     type(field(), 'Call it Orchard')
     key(field(), 'Enter', { metaKey: true })
     await settle()
+    await holdPast()
     expect(replies(bridge, id)).toBe(1)
   })
 
@@ -533,6 +566,7 @@ describe('Enter outside Home (K2)', () => {
     expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/reply`)).toHaveLength(0)
     key(field()!, 'Enter', { ctrlKey: true })
     await settle()
+    await holdPast()
     expect(bridge.posts.filter((p) => p.url === `/api/items/${id}/reply`)).toHaveLength(1)
   })
 
@@ -549,6 +583,7 @@ describe('Enter outside Home (K2)', () => {
     type(field!, 'The north region')
     key(field!, 'Enter', { ctrlKey: true })
     await settle()
+    await holdPast()
     expect(bridge.posts.filter((p) => p.url.endsWith('/annotate'))).toHaveLength(1)
   })
 })

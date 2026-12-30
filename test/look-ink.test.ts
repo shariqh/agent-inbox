@@ -158,7 +158,9 @@ describe('chosen states and links in ink (K11, S16)', () => {
 describe('focus and links (S15, S16)', () => {
   const focusRules = () => allRules(css).filter((r) => /:focus/.test(r.selector.replace(/:not\(:focus(?:-visible)?\)/g, '')))
   it('draws every focus outline as the 2 px ink ring', () => {
-    const odd = focusRules().filter((r) => /(?:^|[;\s])outline:/.test(r.body) && !/outline:\s*(?:none|0)\s*;/.test(r.body) && !/outline:\s*2px solid var\(--app-focus\);/.test(r.body))
+    // The Undo line's button sits on the ink pill, where an ink ring would not show: it rings in the pill's own text colour.
+    const onInkPill = (r: { selector: string; body: string }) => r.selector === '.undo-line-btn:focus-visible' && /outline:\s*2px solid var\(--app-on-primary\);/.test(r.body)
+    const odd = focusRules().filter((r) => /(?:^|[;\s])outline:/.test(r.body) && !/outline:\s*(?:none|0)\s*;/.test(r.body) && !/outline:\s*2px solid var\(--app-focus\);/.test(r.body) && !onInkPill(r))
     expect(odd.map((r) => r.selector)).toEqual([])
   })
   it('changes no border colour to show focus', () => {

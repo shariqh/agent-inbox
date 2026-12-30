@@ -27,6 +27,8 @@ export interface AttentionItem {
   updated_at?: string
   /** #701: the person whose agent asked; null or absent is the owner. */
   person?: string | null
+  /** U1: set by the page while the ask is held under the Undo line; never from the server */
+  onHold?: boolean
 }
 
 export interface AttentionRow {
@@ -58,6 +60,8 @@ export interface AttentionRow {
   revision?: number
   /** #701: the person whose step it is; null or absent is the owner. */
   person?: string | null
+  /** U1: set by the page while the ask is held under the Undo line; never from the server */
+  onHold?: boolean
 }
 
 export interface AttentionBoard {
@@ -116,6 +120,7 @@ export function classifyLiveness(item: AttentionItem, nowMs: number, liveSession
 export function isAskingQuestion(item: AttentionItem, nowMs?: number): boolean
 /** issue #612 — an open `done` item stored as a hand-off: an ask until acknowledged. */
 export function isOpenHandoff(item: AttentionItem): boolean
+export function isWaitingAsk(entity: AttentionItem | AttentionRow, kind: 'item' | 'row'): boolean
 /** An open unanswered question or an open hand-off, not deferred: still asking. */
 export function isAskingItem(item: AttentionItem, nowMs?: number): boolean
 export function isBlockedRowAttention(row: AttentionRow, nowMs?: number): boolean

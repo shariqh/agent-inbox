@@ -2,7 +2,7 @@
 import { afterEach, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem } from '../../src/store.js'
-import { bootApp, click, freshDb, frontId, row, setViewport, settle, showInbox, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, frontId, holdPast, row, setViewport, settle, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -38,7 +38,9 @@ it('keeps E/X at a phone width on the ask in front without reaching other lines'
     expect(document.activeElement).toBe(document.getElementById('askTitle'))
     press(key)
     await settle()
-    // release 6 (U10): X sends at once, as E does
+    // release 6 (U3): E and X each wait 5 s under the Undo line, then send
+    expect(getItem(db, id)?.status).toBe('open')
+    await holdPast()
     expect(getItem(db, id)?.status).toBe(status)
     expect(getItem(db, backgroundId)?.status).toBe('open')
   }

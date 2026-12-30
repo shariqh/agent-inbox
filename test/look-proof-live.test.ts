@@ -58,7 +58,7 @@ const MIN_IDLE_MS = 2000
 
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
-  'home-today', 'look-home-ask', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
+  'home-today', 'look-home-ask', 'look-undo', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
   'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
@@ -112,6 +112,8 @@ const HOME: Record<string, string[]> = { 'dark-1440x900': HOME_QUEUE, 'dark-1000
 // look-home-ask: twenty asks, four shapes in front in turn (queue, long, step, task), an answer focused by Tab with the context editor in (answer), Details open by Space (details), Priority measured alone (priority, 1440x900 only), a footer line's ask in front (fold) and More open as a menu (more); at 1440x900 the three states measured over the queue (queue, fold, more) find the queue as designed (QUEUE_AS_DESIGNED), and nothing else is found
 const HOME_ASK_QUEUE = inStates(['queue', 'fold', 'more'], ...QUEUE_AS_DESIGNED)
 const HOME_ASK: Record<string, string[]> = { 'dark-1440x900': HOME_ASK_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_ASK_QUEUE, 'light-1000x700': [] }
+// look-undo: the only measure is of the Undo line inside its first hold, over the ask that came forward, and it finds nothing
+const UNDO: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 /** One case's lists in every view it runs: `byLook` gives a view's lists by `<theme>-<size>`. */
 const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>): Record<string, string[]> => Object.fromEntries(
@@ -234,6 +236,7 @@ const AGENT_TIME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x7
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', () => HOME),
   ...listsOf('look-home-ask', () => HOME_ASK),
+  ...listsOf('look-undo', () => UNDO),
   ...listsOf('look-plans', () => PLANS),
   ...listsOf('look-find', () => FIND),
   ...listsOf('look-agents', () => AGENTS_TODAY),
@@ -371,6 +374,12 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     // each measure of the whole card found its text; More and the reply row, measured alone, hold fewer words, and the
     // tool fails a contrast check that found none
     for (const measure of combo.steps.filter((s) => s.do === 'measure' && s.scope === HOME_CARD)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
+    // the answer waited under the Undo line and was sent once, about 5 s after the press on it
+    const [w] = (combo.steps.find((s) => s.do === 'writes') as unknown as { writes: Array<{ path: string; from: string | null; afterMs: number }> }).writes
+    expect(w!.from, combo.id).toBe('option:Loam')
+    expect(w!.path, combo.id).toMatch(/\/reply$/)
+    expect(w!.afterMs, combo.id).toBeGreaterThanOrEqual(4_900)
+    expect(w!.afterMs, combo.id).toBeLessThanOrEqual(6_500)
   },
   'look-calm': (combo, view) => {
     const sees = combo.steps.filter((s) => s.do === 'see' && s.selector === KITCHEN.selector)
@@ -393,6 +402,32 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     const held = combo.steps.filter((s) => s.do === 'scroll' || s.do === 'hover' || s.do === 'still')
     expect(held.map((s) => [s.do, s.ok]), combo.id).toEqual(big ? [['scroll', true], ['hover', true], ['still', true]] : [])
     if (big) expect(combo.steps.find((s) => s.do === 'still')!.boxes, combo.id).toHaveLength(4)
+  },
+  'look-undo': (combo, view) => {
+    type Timed = { path: string; from: string | null; afterMs: number | null }
+    const writes = combo.steps.filter((s) => s.do === 'writes') as unknown as Array<{ ok: boolean; count: number; writes: Timed[] }>
+    expect(writes.map((s) => s.ok), combo.id).toEqual(Array(view === 'guest' ? 5 : 6).fill(true))
+    // the let-throughs come in three spans; each write is timed from the press that started its hold, in order (the
+    // k-th write of a span from its k-th press)
+    const [cancels, still, launcher] = writes.slice(3)
+    const lets = writes.slice(0, 3).flatMap((s) => s.writes)
+    const OWNER = ['option:Loam', 'resolve', 'dismiss', 'snooze:Not now · 4h', 'pin', 'send', 'handled', 'snooze:Not now · 4h', 'pin']
+    const GUEST = ['option:Loam', 'clarify', 'decline', 'send', 'send', 'send', 'handled']
+    expect(lets.map((w) => w.from), combo.id).toEqual(view === 'guest' ? GUEST : OWNER)
+    for (const w of [...lets, ...still!.writes]) {
+      expect(w.afterMs, `${combo.id} ${w.path}`).toBeGreaterThanOrEqual(4_900)
+      expect(w.afterMs, `${combo.id} ${w.path}`).toBeLessThanOrEqual(6_500)
+    }
+    expect(cancels!.count, combo.id).toBe(0)
+    expect(still!.writes.map((w) => [w.from, /\/reply$/.test(w.path)]), combo.id).toEqual([['send', true]])
+    // the launcher's Dismiss is no press on a control of the card, so its write has no press to be timed from
+    if (view !== 'guest') expect(launcher!.writes.map((w) => [w.from, /\/dismiss$/.test(w.path)]), combo.id).toEqual([[null, true]])
+    const presses = combo.steps.flatMap((s) => [s, ...(s.during ?? [])]).filter((s) => s.do === 'press')
+    expect(presses.every((p) => p.landed && p.trusted), combo.id).toBe(true)
+    const line = combo.steps.find((s) => s.do === 'measure' && s.scope === '#undoLine')!
+    expect(line.ok, combo.id).toBe(true)
+    // the words and the button's Undo, at least
+    expect(line.texts, combo.id).toBeGreaterThanOrEqual(2)
   },
   'look-sheets': (combo, view) => {
     const steps = combo.steps.slice(0, combo.steps.findIndex((s) => s.do === 'press' && s.selector === '#keyboardHelp'))

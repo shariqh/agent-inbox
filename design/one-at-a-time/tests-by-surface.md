@@ -437,91 +437,103 @@ Other tests:
 
 Releases: 6
 
-Selectors: `.opt-pill`, `.opt-detail`, `.compare-toggle`, `.reply-input`, `.reply-row`, `data-press-control`, `.write-error`
+Selectors: `.opt-pill`, `.opt-detail`, `.compare-toggle`, `.reply-input`, `.reply-row`, `data-press-control`, `.write-error`, `#undoLine`
 
-Helpers: `answerInput`, `sendButton`
+Helpers: `answerInput`, `sendButton`, `holdPast`
 
 DOM tests (`test/dom`):
 
-- `test/dom/action-dispositions.test.ts`: `.write-error`, `answerInput(`, `sendButton(`
+- `test/dom/action-dispositions.test.ts`: `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
 - `test/dom/action-lifecycle-view.test.ts`: `.opt-pill`
-- `test/dom/actionability.test.ts`: `.opt-pill`
-- `test/dom/advanced-row-repaint.test.ts`: `.reply-input`, `answerInput(`, `sendButton(`
-- `test/dom/agents-asks.test.ts`: `.opt-pill`, `.opt-detail`, `.reply-input`, `answerInput(`, `sendButton(`
+- `test/dom/actionability.test.ts`: `.opt-pill`, `holdPast(`
+- `test/dom/advanced-row-repaint.test.ts`: `.reply-input`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/agents-asks.test.ts`: `.opt-pill`, `.opt-detail`, `.reply-input`, `answerInput(`, `sendButton(`, `holdPast(`
 - `test/dom/agents-home.test.ts`: `.opt-pill`
 - `test/dom/all-hub-only.test.ts`: `.opt-pill`, `.write-error`
 - `test/dom/all-offline.test.ts`: `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/all-writes.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/annotation-pickup.test.ts`: `answerInput(`, `sendButton(`
+- `test/dom/all-writes.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `#undoLine`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/annotation-pickup.test.ts`: `answerInput(`, `sendButton(`, `holdPast(`
 - `test/dom/ask-sort.test.ts`: `answerInput(`
-- `test/dom/async-draft-ownership.test.ts`: `.reply-input`, `.write-error`, `answerInput(`
+- `test/dom/async-draft-ownership.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `holdPast(`
 - `test/dom/card-links.test.ts`: `.opt-detail`
 - `test/dom/closed-history.test.ts`: `answerInput(`
 - `test/dom/conditional-poll.test.ts`: `answerInput(`
 - `test/dom/copy-on-select.test.ts`: `answerInput(`
+- `test/dom/css-cascade.test.ts`: `holdPast(`
 - `test/dom/dashboard-cards.test.ts`: `.reply-input`
 - `test/dom/dashboard-focus.test.ts`: `.opt-pill`, `.reply-input`
 - `test/dom/dashboard-hours-tokens.test.ts`: `answerInput(`
 - `test/dom/dashboard.test.ts`: `answerInput(`
-- `test/dom/driven-sessions.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`
-- `test/dom/durable-drafts.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/guest-controls.test.ts`: `.opt-pill`, `.reply-input`, `data-press-control`
-- `test/dom/guest-hub.test.ts`: `data-press-control`, `answerInput(`, `sendButton(`
-- `test/dom/home-ask.test.ts`: `.opt-pill`, `.opt-detail`, `.reply-input`, `.reply-row`, `data-press-control`
-- `test/dom/home-fold-keys.test.ts`: `.opt-pill`
-- `test/dom/home-keys-actions.test.ts`: `data-press-control`
+- `test/dom/driven-sessions.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `#undoLine`, `holdPast(`
+- `test/dom/durable-drafts.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/guest-controls.test.ts`: `.opt-pill`, `.reply-input`, `data-press-control`, `holdPast(`
+- `test/dom/guest-hub.test.ts`: `data-press-control`, `#undoLine`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/handoff-dismiss.test.ts`: `holdPast(`
+- `test/dom/home-ask.test.ts`: `.opt-pill`, `.opt-detail`, `.reply-input`, `.reply-row`, `data-press-control`, `#undoLine`, `holdPast(`
+- `test/dom/home-fold-keys.test.ts`: `.opt-pill`, `holdPast(`
+- `test/dom/home-keys-actions.test.ts`: `data-press-control`, `holdPast(`
+- `test/dom/home-keys-guest.test.ts`: `holdPast(`
 - `test/dom/home-keys-space.test.ts`: `.opt-pill`
-- `test/dom/idle-frame.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`
-- `test/dom/inspector-scroll.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`
+- `test/dom/home-launcher-dismiss.test.ts`: `holdPast(`
+- `test/dom/home-x-key.test.ts`: `holdPast(`
+- `test/dom/hub-strip-keys.test.ts`: `holdPast(`
+- `test/dom/idle-frame.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/inspector-scroll.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`, `holdPast(`
 - `test/dom/issue-31.test.ts`: `answerInput(`
 - `test/dom/issue-34.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/issue-relations.test.ts`: `answerInput(`
-- `test/dom/keyboard-first.test.ts`: `.opt-pill`, `answerInput(`
-- `test/dom/later-section.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/launch-ask-refusal.test.ts`: `.write-error`, `answerInput(`
-- `test/dom/launcher-actions.test.ts`: `data-press-control`, `answerInput(`
+- `test/dom/keyboard-first.test.ts`: `.opt-pill`, `answerInput(`, `holdPast(`
+- `test/dom/later-section.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/launch-ask-refusal.test.ts`: `.write-error`, `answerInput(`, `holdPast(`
+- `test/dom/launcher-actions.test.ts`: `data-press-control`, `answerInput(`, `holdPast(`
 - `test/dom/mission-focus.test.ts`: `.reply-input`
 - `test/dom/mobile-card-hierarchy.test.ts`: `.opt-detail`, `.compare-toggle`
 - `test/dom/motion.test.ts`: `answerInput(`
-- `test/dom/multiline-responses.test.ts`: `answerInput(`
+- `test/dom/multiline-responses.test.ts`: `answerInput(`, `holdPast(`
 - `test/dom/option-details.test.ts`: `.opt-detail`, `.compare-toggle`, `.reply-row`
-- `test/dom/pin-for-later.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
+- `test/dom/phone-keyboard.test.ts`: `holdPast(`
+- `test/dom/pin-for-later.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
 - `test/dom/plan-grouping.test.ts`: `answerInput(`
 - `test/dom/poll-concurrency.test.ts`: `answerInput(`
 - `test/dom/pr-preview.test.ts`: `answerInput(`
-- `test/dom/press-items.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/press-panel.test.ts`: `.write-error`
-- `test/dom/press-reason-state.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`
-- `test/dom/press-rows.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/queue-actions.test.ts`: `.opt-pill`, `.reply-input`, `.reply-row`, `answerInput(`, `sendButton(`
-- `test/dom/queue-draft-multiple-revisions.test.ts`: `answerInput(`, `sendButton(`
-- `test/dom/queue-draft-removal.test.ts`: `.write-error`, `answerInput(`, `sendButton(`
+- `test/dom/press-items.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/press-panel.test.ts`: `.write-error`, `holdPast(`
+- `test/dom/press-reason-state.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `holdPast(`
+- `test/dom/press-rows.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/queue-actions.test.ts`: `.opt-pill`, `.reply-input`, `.reply-row`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/queue-deeplink-selection.test.ts`: `holdPast(`
+- `test/dom/queue-draft-multiple-revisions.test.ts`: `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/queue-draft-removal.test.ts`: `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
 - `test/dom/queue-draft-revision.test.ts`: `answerInput(`, `sendButton(`
-- `test/dom/recovery-mission-visibility.test.ts`: `.reply-input`
+- `test/dom/recovery-mission-visibility.test.ts`: `.reply-input`, `holdPast(`
 - `test/dom/recovery-plans-visibility.test.ts`: `answerInput(`
-- `test/dom/recovery-triage-visibility.test.ts`: `answerInput(`, `sendButton(`
+- `test/dom/recovery-triage-visibility.test.ts`: `answerInput(`, `sendButton(`, `holdPast(`
 - `test/dom/restart-keeps-open-ask.test.ts`: `answerInput(`
-- `test/dom/row-handled.test.ts`: `.reply-input`, `.write-error`
+- `test/dom/row-dismiss.test.ts`: `holdPast(`
+- `test/dom/row-handled.test.ts`: `.reply-input`, `.write-error`, `holdPast(`
 - `test/dom/search-index.test.ts`: `.opt-detail`, `.compare-toggle`
 - `test/dom/search-shortcut.test.ts`: `answerInput(`
 - `test/dom/session-messages.test.ts`: `.reply-input`
-- `test/dom/set-aside-draft.test.ts`: `answerInput(`, `sendButton(`
-- `test/dom/silent-send.test.ts`: `.reply-input`, `answerInput(`, `sendButton(`
-- `test/dom/stranded-answers.test.ts`: `.opt-pill`, `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
+- `test/dom/set-aside-draft.test.ts`: `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/silent-send.test.ts`: `.reply-input`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/stranded-answers.test.ts`: `.opt-pill`, `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
 - `test/dom/text-selection.test.ts`: `answerInput(`
 - `test/dom/theme.test.ts`: `answerInput(`
-- `test/dom/toggle-row.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/undo-guest.test.ts`: `.opt-pill`, `data-press-control`
-- `test/dom/undo-held-elsewhere.test.ts`: `.opt-pill`, `data-press-control`, `answerInput(`, `sendButton(`
-- `test/dom/undo-hold.test.ts`: `.opt-pill`, `.reply-input`, `answerInput(`
-- `test/dom/undo-keys.test.ts`: `answerInput(`, `sendButton(`
-- `test/dom/undo-ways.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/ux-ask-keys.test.ts`: `answerInput(`
-- `test/dom/ux-ask.test.ts`: `.opt-pill`, `.opt-detail`, `.compare-toggle`, `.reply-input`, `.reply-row`, `data-press-control`, `answerInput(`
-- `test/dom/ux-home.test.ts`: `answerInput(`, `sendButton(`
+- `test/dom/toggle-row-2.test.ts`: `holdPast(`
+- `test/dom/toggle-row.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/undo-guest.test.ts`: `.opt-pill`, `data-press-control`, `holdPast(`
+- `test/dom/undo-held-elsewhere.test.ts`: `.opt-pill`, `data-press-control`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/undo-hold.test.ts`: `.opt-pill`, `.reply-input`, `answerInput(`, `holdPast(`
+- `test/dom/undo-keys.test.ts`: `#undoLine`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/undo-ways.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `#undoLine`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/ux-ask-keys.test.ts`: `answerInput(`, `holdPast(`
+- `test/dom/ux-ask.test.ts`: `.opt-pill`, `.opt-detail`, `.compare-toggle`, `.reply-input`, `.reply-row`, `data-press-control`, `answerInput(`, `holdPast(`
+- `test/dom/ux-home-keys.test.ts`: `holdPast(`
+- `test/dom/ux-home-panel-keys.test.ts`: `holdPast(`
+- `test/dom/ux-home.test.ts`: `answerInput(`, `sendButton(`, `holdPast(`
 - `test/dom/ux-plans-followups.test.ts`: `.reply-input`
-- `test/dom/ux-plans.test.ts`: `.opt-pill`, `.reply-input`, `data-press-control`
-- `test/dom/viewer-restart.test.ts`: `.opt-pill`, `.write-error`, `answerInput(`, `sendButton(`
+- `test/dom/ux-plans.test.ts`: `.opt-pill`, `.reply-input`, `data-press-control`, `holdPast(`
+- `test/dom/viewer-restart.test.ts`: `.opt-pill`, `.write-error`, `#undoLine`, `answerInput(`, `sendButton(`, `holdPast(`
 
 Other tests:
 
@@ -533,6 +545,7 @@ Other tests:
 - `test/look-ink.test.ts`: `.opt-pill`
 - `test/look-shape.test.ts`: `.opt-pill`
 - `test/press-style.test.ts`: `.opt-pill`
+- `test/undo-line.test.ts`: `#undoLine`
 
 ## Plans
 

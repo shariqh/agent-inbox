@@ -203,11 +203,10 @@ const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700'
 // (each G key, F and ?) find nothing of the frame's. A finding the frame causes is fixed in the frame, never listed here.
 // Since release 6 Home draws its queue beside the ask in front at 1440x900, so a state measured over the whole page
 // while an ask waits there finds the queue's figure as designed (QUEUE_FIGURE): look-rail-few's filtered (garden, which
-// holds the ask) and every, in every view, and look-rail-many's rail (cellar's ask); its last mark's project holds no
-// ask, so its queue head is hidden
+// holds the ask) and every, in every view, and look-rail-many's rail and last (the last mark's project holds an ask too)
 const RAIL_FEW_QUEUE = inStates(['filtered', 'every'], ...QUEUE_FIGURE)
 const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': RAIL_FEW_QUEUE, 'dark-1000x700': [], 'light-1440x900': RAIL_FEW_QUEUE, 'light-1000x700': [] }
-const RAIL_MANY_QUEUE = inStates(['rail'], ...QUEUE_FIGURE)
+const RAIL_MANY_QUEUE = inStates(['rail', 'last'], ...QUEUE_FIGURE)
 const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': RAIL_MANY_QUEUE, 'dark-1000x700': [], 'light-1440x900': RAIL_MANY_QUEUE, 'light-1000x700': [] }
 const KEYS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // release 4: look-launcher (the launcher empty, with the second tile chosen, with results, over the archived projects
@@ -1389,7 +1388,7 @@ describe('TODAY', () => {
     expect(timeline).toHaveLength(8)
     // Home's queue at 1440x900 as the design draws it: home-today and the guest's look-dialogs in home, look-home-ask
     // in the three states measured over the queue; the queue's figure alone (its first two lines) in look-rail-few's
-    // filtered and every, look-rail-many's rail and the owner's look-strip in strip, whose queue lines' titles fit
+    // filtered and every, look-rail-many's rail and last, and the owner's look-strip in strip, whose queue lines' titles fit
     const figure = (states: string[]) => states.flatMap((state) => [
       `${state}: clip div#needsYouList.rows > div.queue > div.queue-head > h2#needsYouTitle.queue-figure`,
       `${state}: clip div.queue > div.queue-head > h2#needsYouTitle.queue-figure > b.queue-count`,
@@ -1409,7 +1408,7 @@ describe('TODAY', () => {
       ...Object.fromEntries(wide('look-home-ask').map((x) => [x.id, queue(['queue', 'fold', 'more'])])),
       ...Object.fromEntries(wide('look-dialogs', ['guest']).map((x) => [x.id, queue(['home'])])),
       ...Object.fromEntries(wide('look-rail-few').map((x) => [x.id, figure(['filtered', 'every'])])),
-      ...Object.fromEntries(wide('look-rail-many').map((x) => [x.id, figure(['rail'])])),
+      ...Object.fromEntries(wide('look-rail-many').map((x) => [x.id, figure(['rail', 'last'])])),
       ...Object.fromEntries(owners.map((id) => [id, id.endsWith('1440x900') ? [...quiet('strip'), ...figure(['strip'])] : quiet('strip')])),
       ...Object.fromEntries(timeline.map((x) => [x.id, x.view === 'other-mac' && x.width === 1440
         ? quiet('agents').filter((line) => !line.endsWith('span.sc-place'))

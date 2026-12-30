@@ -829,12 +829,12 @@ Archived trigger and sees the launcher open on "Archived projects (1)", attic's 
 the launcher measured alone). It lists the archive
 cross as an overlap exception, as look-rail-few does.
 
-- **Clipping, Home's queue as designed**: in `rail` at 1440x900, in either view, the page is measured
-  with cellar's ask waiting, so it finds the queue's figure as designed (see home-today and
-  look-rail-few): two lines. In `last` the chosen project holds no ask, so Home draws no queue head.
+- **Clipping, Home's queue as designed**: in `rail` and `last` at 1440x900, in either view, the page
+  is measured with an ask waiting in what it shows (every project, then the last mark's), so it finds
+  the queue's figure as designed (see home-today and look-rail-few): two lines in each.
 - **Contrast, clipping and overlaps**: nothing else, in either view.
 
-Lines in `TODAY`: 8.
+Lines in `TODAY`: 16.
 
 ### look-keys
 

@@ -15,7 +15,8 @@
     { "op": "flag", "session": "g1", "ref": "tomatoes", "title": "Plant the tomatoes this week?", "options": ["Yes", "Wait a week"], "next_step": "Say when to plant the tomatoes." },
     { "op": "flag", "session": "g1", "ref": "fence", "title": "How tall should the fence be?", "options": ["Four feet", "Six feet"], "next_step": "Choose a height for the fence." },
     { "op": "row", "session": "g1", "board": "Spring plan", "label": "Order seeds", "options": ["Order now", "Wait"] },
-    { "op": "status", "session": "k1", "project": "kitchen", "doing": "Sorting the spice rack" }
+    { "op": "status", "session": "k1", "project": "kitchen", "doing": "Sorting the spice rack" },
+    { "op": "age", "session": "k1", "minutes": 2 }
   ],
   "steps": [
     { "do": "picture", "name": "home" },

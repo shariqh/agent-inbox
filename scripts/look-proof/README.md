@@ -292,7 +292,9 @@ stays in front, so the case counts no soil line in the queue and sees the fold's
 ask's line. It then brings the board row forward and opens its Details with the foot's own button, so
 each disclosure below is the board row's: at 1440x900 by pressing its line, at 1000x700 by T. T is
 pressed with focus still on the answered ask's card, where the answer left it. Since release 6 the kitchen session's card is proved in `look-calm`: Home hides the lanes
-while an ask waits. Its answer waits under the Undo line, seen inside the still, and one write lands after it:
+while an ask waits. The kitchen session is moved back 2 minutes as it is seeded, so its lane on Home's timeline is
+drawn from the first paint: the timeline's clock is the minute, and a fresh session's lane would join when the minute
+rolls, which could fall inside the still. The soil answer waits under the Undo line, seen inside the still, and one write lands after it:
 the three polls outlast the 5 s hold, so the case then sees the line gone and counts one write.
 
 The findings below hold in all three views.

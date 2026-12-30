@@ -1063,6 +1063,15 @@ describe('home-today.json', () => {
     ])
   })
 
+  it('moves the kitchen session back as it is seeded, so its lane is drawn before the still and no minute roll adds it', () => {
+    const seed = loadCase(file).seed as Array<Record<string, unknown>>
+    const at = seed.findIndex((op) => op.op === 'status' && op.session === 'k1')
+    expect(seed.slice(at)).toEqual([
+      { op: 'status', session: 'k1', project: 'kitchen', doing: 'Sorting the spice rack' },
+      { op: 'age', session: 'k1', minutes: 2 },
+    ])
+  })
+
   it('keeps the kitchen card out of home-today, since Home hides the lanes while an ask waits (W59)', () => {
     expect(JSON.stringify(loadCase(file).steps)).not.toContain('in kitchen')
   })

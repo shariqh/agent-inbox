@@ -428,9 +428,9 @@ owner or 2 and 2 for a guest, each write between 4,900 and 6,500 ms after the pr
 
 Two questions and a task step of another plan (`Autumn plan`) are seeded, and the first, `c1`, is brought forward: by
 its line at 1440x900, and at 1000x700, where the queue's list is drawn 0 high and hidden (L12), by T, then J twice for
-a guest, whose two older steps still wait. A guest's M opens More with Needs clarification and Escape closes it; N,
-pressed with focus back on the ask's title (Escape leaves it on More's summary, which keeps every key but Escape as its
-own), opens a note's editor, closed again with its Cancel. Then every way is undone, in turn, by the line's Undo button,
+a guest, whose two older steps still wait. A guest's M opens More with Needs clarification and Escape closes it,
+leaving focus on More's summary; N, pressed there (a closed summary keeps only Enter and Space as its own), opens a
+note's editor, closed again with its Cancel. Then every way is undone, in turn, by the line's Undo button,
 Z or ⌘Z: the rail's count for garden drops by one while each hold waits and comes back with Undo, focus comes back to the
 ask's title, and More, left open when one of its items is undone, stays open over the ask that comes back, so its
 summary is pressed only the first time. Tomorrow is pressed by the pointer on `c1`, whose card is shorter than the

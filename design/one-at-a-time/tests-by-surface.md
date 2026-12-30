@@ -138,6 +138,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-settings.test.ts`: `showInbox(`
 - `test/dom/home-keys-shift-space.test.ts`: `showInbox(`
 - `test/dom/home-keys-space.test.ts`: `showInbox(`
+- `test/dom/home-keys-summary.test.ts`: `showInbox(`
 - `test/dom/home-landing.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/home-launcher-dismiss.test.ts`: `showInbox(`
 - `test/dom/home-launcher-row.test.ts`: `showInbox(`
@@ -321,6 +322,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-panels.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-list`, `frontId(`
 - `test/dom/home-keys-shift-space.test.ts`: `frontId(`
 - `test/dom/home-keys-space.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
+- `test/dom/home-keys-summary.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `frontId(`
 - `test/dom/home-landing.test.ts`: `frontId(`
 - `test/dom/home-launcher-row.test.ts`: `#needsYouList`, `.nrow`
 - `test/dom/hub-strip-keys.test.ts`: `row(`
@@ -474,6 +476,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-actions.test.ts`: `data-press-control`, `holdPast(`
 - `test/dom/home-keys-guest.test.ts`: `holdPast(`
 - `test/dom/home-keys-space.test.ts`: `.opt-pill`
+- `test/dom/home-keys-summary.test.ts`: `#undoLine`
 - `test/dom/home-launcher-dismiss.test.ts`: `holdPast(`
 - `test/dom/home-x-key.test.ts`: `holdPast(`
 - `test/dom/hub-strip-keys.test.ts`: `holdPast(`

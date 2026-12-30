@@ -2240,6 +2240,18 @@ describe('look-undo.json', () => {
     ])
   })
 
+  it('presses a guest\'s N where Esc leaves focus, on More\'s closed summary, with no press to move focus first', () => {
+    const all = top()
+    const at = all.findIndex((s) => s.do === 'key' && s.key === 'n')
+    expect(all.slice(at - 3, at + 2)).toEqual([
+      { do: 'key', key: 'Escape', views: ['guest'] },
+      { do: 'count', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card details.ask-more[open]', equals: 0, views: ['guest'] },
+      { do: 'see', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card details.ask-more:not([open]) > summary:focus', views: ['guest'] },
+      { do: 'key', key: 'n', views: ['guest'] },
+      { do: 'see', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card .note-editor textarea', views: ['guest'] },
+    ])
+  })
+
   it('takes no fit step', () => {
     expect(flat(top()).filter((s) => s.do === 'fit')).toEqual([])
   })

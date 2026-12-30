@@ -21,7 +21,7 @@ function sortBy(value: 'newest' | 'oldest'): void {
   radio.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
-describe('draft recovery visibility from Review queue', () => {
+describe('draft recovery visibility on Home', () => {
 
   it('sends again by itself after an unrelated board-version race (#636)', async () => {
     db = freshDb()

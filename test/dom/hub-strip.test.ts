@@ -496,8 +496,8 @@ describe('the strip that says whose Inbox is on screen', () => {
       document.body.dispatchEvent(tab)
       expect(tab.defaultPrevented).toBe(true)
       expect(document.activeElement).toBe(back())
-      // a key aimed at the strip's own button reaches no page handler either (with the triage deck open
-      // the page acts on a digit whatever has focus), but keeps the browser's action: Enter presses it
+      // a key aimed at the strip's own button reaches no page handler either (the page may act on a digit
+      // whatever has focus), but keeps the browser's action: Enter presses it
       for (const key of ['Enter', ' ', '1', 'j']) {
         const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
         back()!.dispatchEvent(event)

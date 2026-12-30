@@ -370,12 +370,9 @@ describe('Pin for later (#247)', () => {
 
 // #247 review: deferring an ask moves it into Later, which starts closed. A
 // draft it holds still pauses the list (by design), so the draft must stay on
-// screen: Later opens and the ask keeps the open card, from the list or the
-// Review queue, for a pin or a snooze.
+// screen: Later opens and the ask keeps the open card, for a pin or a snooze.
 describe('a draft on a deferred ask stays in view (#247)', () => {
   const PAUSED = 'paused — updating when you\'re done'
-  const lightbox = () => document.getElementById('lightbox')!
-  const deckInput = () => lightbox().querySelector<HTMLTextAreaElement>('.reply-input:not(.reply-context-input)')
 
   function expectDraftInView(id: string, name: 'pinned' | 'snoozed', text: string) {
     expect(later()?.open, `Later is open for a ${name} ask`).toBe(true)

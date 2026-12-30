@@ -198,7 +198,7 @@ describe('an ask in front from a footer fold takes Home’s keys from its card (
       expect(frontId()).toBe(front)
       key(moreItems()[0]!, 'Escape'); await settle()
       expect(more().open).toBe(false)
-      // Esc leaves focus on More's own summary, whose keys are its own: the next answer starts from the title
+      // Esc leaves focus on More's own summary; the next answer starts from the title
       key(title()!, 't'); await settle()
     }
     // a poll's repaint keeps the rule while the answered ask is in front

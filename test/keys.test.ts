@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { keyAction, rovingIndex, deckEntryAt, KEYBOARD_COMMANDS } from '../public/keys.js'
+import { keyAction, rovingIndex, KEYBOARD_COMMANDS } from '../public/keys.js'
+import * as keys from '../public/keys.js'
 
 describe('keyAction — list keys', () => {
   it('j/ArrowDown move down, k/ArrowUp move up', () => {
@@ -48,17 +49,13 @@ describe("keyAction: 't' goes to the first ask (K4)", () => {
   it('is the first intent', () => {
     expect(keyAction('t', {})).toEqual({ type: 'first' })
   })
-  it('is inert while the deck is open, as every Home key is', () => {
-    for (const key of ['t', 's', 'p', ' ', 'm', 'n']) expect(keyAction(key, { deckOpen: true })).toBeNull()
-  })
 })
 
 describe('keyAction: the Escape ladder (K7)', () => {
-  it('closes the deck, then Priority, then More, then Details, then an archived peek, then clears the selection', () => {
-    const all = { deckOpen: true, priorityOpen: true, moreOpen: true, detailsOpen: true, peeking: true }
+  it('closes Priority, then More, then Details, then an archived peek, then clears the selection', () => {
+    const all = { priorityOpen: true, moreOpen: true, detailsOpen: true, peeking: true }
     expect(keyAction('Escape', { ...all, typing: true })).toEqual({ type: 'blur' })
-    expect(keyAction('Escape', all)).toEqual({ type: 'closeDeck' })
-    expect(keyAction('Escape', { ...all, deckOpen: false })).toEqual({ type: 'closePriority' })
+    expect(keyAction('Escape', all)).toEqual({ type: 'closePriority' })
     expect(keyAction('Escape', { moreOpen: true, detailsOpen: true, peeking: true })).toEqual({ type: 'closeMore' })
     expect(keyAction('Escape', { detailsOpen: true, peeking: true })).toEqual({ type: 'closeDetails' })
     expect(keyAction('Escape', { peeking: true })).toEqual({ type: 'exitPeek' })
@@ -66,18 +63,6 @@ describe('keyAction: the Escape ladder (K7)', () => {
   })
   it('never closes the ask in front: no collapse intent is left', () => {
     expect(keyAction('Escape', { expanded: true } as never)).toEqual({ type: 'clearSelection' })
-  })
-})
-
-describe('keyAction — the triage deck keeps the same keys as the list', () => {
-  it('maps j/k and the arrows onto deck navigation', () => {
-    expect(keyAction('j', { deckOpen: true })).toEqual({ type: 'deckNext' })
-    expect(keyAction('ArrowRight', { deckOpen: true })).toEqual({ type: 'deckNext' })
-    expect(keyAction('k', { deckOpen: true })).toEqual({ type: 'deckPrev' })
-    expect(keyAction('ArrowLeft', { deckOpen: true })).toEqual({ type: 'deckPrev' })
-  })
-  it('still accepts an option by number inside the deck', () => {
-    expect(keyAction('2', { deckOpen: true, optionCount: 2 })).toEqual({ type: 'option', index: 1 })
   })
 })
 
@@ -99,45 +84,10 @@ describe('rovingIndex — tablist roving focus', () => {
   })
 })
 
-// fix round 1: `keyTargetItem`'s deck-index lookup used to be a raw
-// `triageDeck.entries[triageDeck.index]`, pinned only by a source-string test
-// that also matched the brief's original UNSAFE reference (it never asserted
-// the out-of-range/empty-deck guard, so reintroducing the crash would have
-// passed it). Extracted into a pure, unit-tested helper instead — this is the
-// executable guarantee; the empty/out-of-range cases are real test cases
-// below, not just a source-string pin.
-describe('deckEntryAt — the triage deck index is not always in range', () => {
-  it('returns the entry at a valid index', () => {
-    expect(deckEntryAt(['a', 'b', 'c'], 1)).toBe('b')
-  })
-  it('returns null on an empty deck (the "all clear" state) — this used to throw downstream', () => {
-    expect(deckEntryAt([], 0)).toBeNull()
-  })
-  it('returns null for an out-of-range index', () => {
-    expect(deckEntryAt(['a'], 3)).toBeNull()
-    expect(deckEntryAt(['a'], -1)).toBeNull()
-  })
-  it('is safe with no entries array at all', () => {
-    expect(deckEntryAt(undefined, 0)).toBeNull()
-    expect(deckEntryAt(null, 0)).toBeNull()
-  })
-})
-
-// spec §13 regression: keyboard '1'-'4' must answer whatever the triage deck is
-// SHOWING, not whatever the list still has selected underneath it. app.js has no
+// spec §13 regression: keyboard '1'-'4' must answer the keyboard's reply target. app.js has no
 // DOM test harness in this repo (see test/shell.test.ts), so this is source-level.
-describe('app.js wiring — deck-open keyboard options target the deck entry, not the list selection', () => {
+describe('app.js wiring — keyboard options target keyTargetItem(), not the list selection', () => {
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
-
-  it('defines keyTargetItem, deriving from the deck entry (via deckEntryAt) while triageDeck is open', () => {
-    const start = js.indexOf('function keyTargetItem')
-    expect(start, 'keyTargetItem is missing').toBeGreaterThan(-1)
-    const fn = js.slice(start, start + 500)
-    expect(fn).toContain('triageDeck')
-    expect(fn).toContain('deckEntryAt(triageDeck.entries, triageDeck.index)')
-    expect(fn).toContain('findEntryData(')
-    expect(fn).toMatch(/entry\s*\?/) // explicit null-guard around findEntryData — belt-and-suspenders with deckEntryAt itself
-  })
 
   it('runIntent resolves its target through keyTargetItem(), not a bare selectedItem()', () => {
     const start = js.indexOf('function runIntent')
@@ -168,7 +118,7 @@ describe('app.js wiring — deck-open keyboard options target the deck entry, no
     }
   })
 
-  it('T brings the first queue ask forward on Home and never opens the deck (K4)', () => {
+  it('T brings the first queue ask forward on Home (K4)', () => {
     const body = js.slice(js.indexOf('function runIntent'), js.indexOf('function initKeys'))
     const first = body.slice(body.indexOf("case 'first'"), body.indexOf('case', body.indexOf("case 'first'") + 5))
     expect(first).toContain('queueIds()[0]')
@@ -328,7 +278,20 @@ describe('KEYBOARD_COMMANDS: release 5', () => {
     expect(KEYBOARD_COMMANDS.filter((c) => c.group === 'Home')).toEqual([])
   })
   it('hangs Esc on the session page’s back button', () => {
-    expect(by('escape').selector).toBe('.keyboard-close, .lb-close, .relay-close, .mission-close, .mission-detail-close, .sp-back')
+    expect(by('escape').selector).toBe('.keyboard-close, .mission-close, .mission-detail-close, .sp-back')
+  })
+})
+
+describe('keyAction — no deck (D1, K10)', () => {
+  it('has no deck: a stale deckOpen is ignored, and no deck intent or helper is left', () => {
+    const stale = { deckOpen: true } as unknown as Parameters<typeof keyAction>[1]
+    expect(keyAction('Escape', stale)).toEqual({ type: 'clearSelection' })
+    expect(keyAction('j', stale)).toEqual({ type: 'move', delta: 1 })
+    expect(keyAction('k', stale)).toEqual({ type: 'move', delta: -1 })
+    expect(keyAction('t', stale)).toEqual({ type: 'first' })
+    expect(keyAction('ArrowRight', stale)).toBeNull()
+    expect(Object.keys(keys)).not.toContain('deckEntryAt')
+    expect(KEYBOARD_COMMANDS.find((c) => c.id === 'escape')?.selector).toBe('.keyboard-close, .mission-close, .mission-detail-close, .sp-back')
   })
 })
 

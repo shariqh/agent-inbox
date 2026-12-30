@@ -578,7 +578,7 @@ describe('staleFoldLabel', () => {
 // renderNeedsYou actually runs its entries through it (release 6: every ask is a line, nothing pages). This is
 // wiring inside app.js, which — like the rest of the shell — has no DOM test
 // harness in this repo (see test/shell.test.ts), so the check is source-level:
-// the same pattern already used to pin renderNeedsYou/jumpToCard/openTriage wiring.
+// the same pattern already used to pin renderNeedsYou wiring.
 describe('renderNeedsYou reorders through the poll-suspension pin (spec §10)', () => {
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
   const start = js.indexOf('function renderNeedsYou')

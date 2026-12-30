@@ -32,6 +32,8 @@ const ROWS = [
   ['act-19', 'Retry', 'ask', '', false, 'unsent', press('button', 'Retry')],
   ['act-20', 'Use this text', 'ask', '', false, 'unsent', press('button', 'Use this text')],
   ['act-21', 'Discard', 'ask', '', false, 'unsent', press('button', 'Discard')],
+  ['act-23', 'With the agent', 'ask', '', true, null, { type: 'queue', what: 'with-agent' }, null],
+  ['act-24', 'Priority', 'ask', '', true, null, { type: 'queue', what: 'priority' }, null],
   ['act-25', 'Answer', 'plan', '', false, 'plan', press('tr.board-row.needs-answer')],
   ['act-26', 'Open plan', 'plan', '', true, null, fold('Plan')],
   ['act-27', 'Plan flow', 'plan', '', false, 'plan', press('.plan-flow-open')],
@@ -112,14 +114,13 @@ export const ACTIONS = freeze(ROWS.map(([id, name, kind, key, guest, target, run
 
 /** The actions not built, and why: each waits for the release that changes its control. */
 export const NOT_BUILT = freeze([
-  { id: 'act-22', why: 'Review queue: release 6b removes the dialog' },
-  { id: 'act-23', why: 'Handoffs: release 6b removes the dialog' },
-  { id: 'act-24', why: 'Filter: release 6 turns it into the Priority menu' },
+  { id: 'act-22', why: 'Review queue: Home is the review queue since release 6' },
   { id: 'act-68', why: 'Collapse sidebar: release 2 removed the control' },
 ])
 
-// The runs the page looks for a control of before it lists the row (`ctx.drawn`).
-const PROBED = new Set(['press', 'focus', 'pref', 'setting', 'updates'])
+// The runs the page looks for a control of before it lists the row (`ctx.drawn`). queue: Home's With the agent
+// fold or Priority menu (D3).
+const PROBED = new Set(['press', 'focus', 'pref', 'setting', 'updates', 'queue'])
 // Targets the context holds as one object (an ask, a plan, the visible page...).
 const ONE_TARGET = new Set(['ask', 'unsent', 'plan', 'page', 'session', 'chat', 'card'])
 const MAC_VIEWS = new Set(['this-mac', 'all'])
@@ -182,6 +183,8 @@ function rowEntries(row, ctx) {
         action: { type: 'mac', to: choice.to },
       })]
     }
+    case 'act-23': return [entry(row, ctx, { keywords: ['Handoffs'] })]
+    case 'act-24': return [entry(row, ctx, { keywords: ['Filter', 'Sort'] })]
     case 'act-69': return [entry(row, ctx, { sub: 'Help' })]
     case 'act-84': {
       const hub = hubChoice(ctx)

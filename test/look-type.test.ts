@@ -23,7 +23,7 @@ describe('the type scale applied (K14, K15, K19)', () => {
     expect(readLookFile().type).not.toHaveProperty('tag')
     expect(readLookFile().type.leaving ?? {}).not.toHaveProperty('tag')
   })
-  it.each(['.chip', '.dash-ribbon-mark', '.mac-chip, .project-label-chip', '.lb-shortcuts', '.rec-tag'])('%s is meta', (selector) => {
+  it.each(['.chip', '.dash-ribbon-mark', '.mac-chip, .project-label-chip', '.rec-tag'])('%s is meta', (selector) => {
     expect(rule(flat, selector)).toMatch(/font-size: var\(--fs-meta\);/)
   })
   it('gives the boxes sized for 11px text the room 13px needs', () => {
@@ -34,7 +34,7 @@ describe('the type scale applied (K14, K15, K19)', () => {
 
 describe('the page sizes sorted (K16, S44, C14)', () => {
   it('draws the open card title at the ask title size', () => {
-    expect(rule(flat, ':where(.lb-card > .card, .lb-row-card, .row-panel) > .card-title')).toBe('font-size: var(--fs-ask-title); font-weight: 700; line-height: 1.2;')
+    expect(rule(flat, ':where(.lb-row-card, .row-panel) > .card-title')).toBe('font-size: var(--fs-ask-title); font-weight: 700; line-height: 1.2;')
   })
   it("sets Find's query at the field size", () => {
     expect(rule(flat, '.find-query')).toMatch(/font-size: var\(--fs-field\);/)

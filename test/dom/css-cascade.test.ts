@@ -137,8 +137,7 @@ describe('workspace search layering', () => {
     expect(layer('.sidebar-shell')).toBe(31)
     expect(layer('#agentSlot')).toBe(30)
     expect(layer('#topbar')).toBe(20)
-    expect(layer('#railTip')).toBeLessThan(layer('#relaybox'))
-    expect(layer('#railTip')).toBeLessThan(layer('#lightbox'))
+    expect(layer('#railTip')).toBeLessThan(layer('#missionbox'))
   })
 
   it('lets the tip’s 40 count against the slot’s 30: no ancestor of either makes its own stacking layer', async () => {

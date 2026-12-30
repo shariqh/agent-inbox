@@ -405,9 +405,9 @@ separate Inbox page.
 - **Needs you** lists the requests waiting on you, the same set the badge counts,
   with the number still waiting beside the heading. Answered requests stay at the
   foot, dimmed, until the agent picks the answer up; set-aside ones wait in
-  **Later** below. **Filter** shows the filters (All, Decisions, To do, Updates),
-  the sort order, **Handoffs** and the **Review queue**; they stay shown while a
-  filter or a sort other than your default is on. `G I` goes straight to the list.
+  **Later** below. **Priority**, at the right of the heading, opens the order (Priority,
+  Newest, Oldest) and what to show (All, Decisions, To do, Updates); the button
+  names the order and any kind shown. `G I` goes straight to the list.
 - **The request in front.** In a window 1280 pixels wide or more, the first request
   waiting on you opens by itself beside the list, with its question and its answers,
   and nothing moves your focus or the page. Click any other request to put it in
@@ -652,11 +652,8 @@ with a new ask), or whose project you closed, is kept with the reason: beside th
 plan step while its card is open, otherwise under **unsent responses**. **Retry**
 sends a question's reply again, **Use this text** puts a step's text in its editor,
 **Copy** copies it, and **Discard** removes an entry for good.
-While one of these is for a question or plan step the Review queue would show, the
-queue waits and the Needs you list says "Finish or discard the 1 unsent response first", with
-a **Show it** button; one for a question or step that has since closed or moved on
-never holds the queue. If you had already sent it and no answer came back,
-it says the send was not confirmed rather than that it was never sent. When you
+If you had already sent one of these and no answer came back,
+the entry says the send was not confirmed rather than that it was never sent. When you
 send or retry such a response, the question is checked first: if it already holds
 exactly your answer, nothing is sent again; if its answer changed since, yours is
 sent as a new answer. If your earlier send turns out to have gone through but a

@@ -651,7 +651,7 @@ describe('a plan row linked to another repository (issue #588)', () => {
       'https://github.com/octo/other/issues/586',
     ])
   })
-  // The heading and outcome of the triage card, and the other row call sites,
+  // The heading and outcome of Home's card, and the other row call sites,
   // are not all reachable from one card: pin that none reads a row without it.
   it('never builds a row’s text context from the plan alone', () => {
     const app = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../public/app.js'), 'utf8')

@@ -299,7 +299,7 @@
 body { font: var(--fs-body)/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif; margin: 0; padding: 0 0 calc(var(--slot-h) + var(--body-end)); max-width: none; min-height: 100vh; background: var(--app-bg); color: var(--app-text); }
 /* F1: what focus or scrollIntoView brings into view stops clear of the bar and the slot, its focus ring too */
 html { scroll-padding-top: calc(var(--top-h) + var(--top-second-row) + var(--hub-strip-h, 0px) + var(--sp-1)); scroll-padding-bottom: calc(var(--slot-h) + var(--sp-1)); }
-.nrow-card, .lb-card, .relay-body, .mission-paths, .mission-detail-body, .setup-body pre { overscroll-behavior: contain; }
+.nrow-card, .mission-paths, .mission-detail-body, .setup-body pre { overscroll-behavior: contain; }
 header { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-4) 0; position: sticky; top: 0; background: var(--app-surface); z-index: 1; }
 #status { color: var(--app-danger); font-size: var(--fs-body); }
 main { flex: 1; min-width: 0; }
@@ -373,68 +373,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .dash-focus-message h3 { margin: 0; color: var(--app-muted); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .dash-focus-message .msg-composer { margin: 0; }
 /* #197: the build a session runs is quiet metadata; an older one is a gentle note, never an alarm */
-#lightbox { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; }
-#lightbox[hidden] { display: none; } /* our display:flex would otherwise beat the UA's [hidden] rule */
-.lb-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
-.lb-panel { position: relative; width: min(760px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-5) var(--sp-3); }
-.lb-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
-.lb-run { display: flex; flex-direction: column; }
-.lb-kicker { color: var(--app-muted); font-size: var(--fs-meta); font-weight: 700; text-transform: uppercase; letter-spacing: .11em; }
-.lb-count { font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: .05em; color: var(--app-text-soft); }
-.lb-owner { margin-left: auto; padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-muted); font-size: var(--fs-meta); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-.lb-close { border: none; border-radius: var(--radius-control); background: transparent; cursor: pointer; font-size: var(--fs-lead); color: var(--app-muted); }
-.lb-close:hover { background: var(--app-inset); color: var(--app-text); }
-.lb-progress { height: 6px; overflow: hidden; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 9%, transparent); }
-.lb-progress-fill { display: block; width: 100%; height: 100%; border-radius: var(--radius-pill); background: var(--app-text); transform: scaleX(0); transform-origin: left center; transition: transform var(--motion-moderate) var(--motion-ease-out); }
-.lb-mix { margin: var(--sp-2) 1px var(--sp-3); color: var(--app-text-soft); font-size: var(--fs-meta); }
-.lb-card { overflow-y: auto; padding: var(--sp-1) 1px; }
-.lb-card details.item { margin-bottom: 0; }
-.lb-row-card .lb-context { color: var(--app-muted); border: 1px solid color-mix(in srgb, var(--app-text) 15%, transparent); border-radius: var(--radius-tile); padding: var(--sp-2) var(--sp-2); margin-top: var(--sp-1); }
 .lb-row-card .reply-row { margin-top: var(--sp-3); }
-.lb-clear { text-align: center; padding: var(--sp-6) 0; font-size: var(--fs-lead); color: var(--app-text); }
-.lb-shortcuts { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--app-text) 9%, transparent); color: var(--app-text-soft); font-size: var(--fs-meta); text-align: center; }
-.lb-shortcuts kbd { padding: 1px var(--sp-1); border: 1px solid transparent; border-radius: var(--radius-hint); background: var(--app-hint); box-shadow: var(--app-hint-shadow); color: var(--app-hint-ink); font: inherit; font-size: var(--fs-small); font-weight: 500; }
-.lb-nav { display: flex; justify-content: space-between; margin-top: var(--sp-2); }
-.lb-nav button { font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-pill); border: 1px solid transparent; background: var(--app-quiet); color: var(--app-text); cursor: pointer; }
-.lb-nav button:disabled { opacity: .3; cursor: default; }
-.lb-panel .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
-.lb-panel .option { width: 100%; padding: 0; border: 0; }
-.lb-panel .opt-pill { width: 100%; text-align: left; }
-.lb-panel .opt-detail { padding: 0 var(--sp-1); }
-#relaybox { position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center; }
-#relaybox[hidden] { display: none; }
-.relay-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
-.relay-panel { position: relative; width: min(1120px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); }
-.relay-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); }
-.relay-head h2 { margin: var(--sp-1) 0 0; font-size: var(--fs-title); letter-spacing: -.02em; }
-.relay-kicker { color: var(--app-muted); font-size: var(--fs-meta); font-weight: 700; text-transform: uppercase; letter-spacing: .11em; }
-.relay-summary { margin-left: auto; color: var(--app-text-soft); font-size: var(--fs-meta); }
-.relay-close { border: none; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); cursor: pointer; font-size: var(--fs-lead); }
-.relay-close:hover { background: var(--app-inset); color: var(--app-text); }
-.relay-lanes { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
-.relay-lane { min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid transparent; border-radius: var(--radius-panel); background: transparent; }
-.relay-lane > header { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3); border-bottom: 1px solid color-mix(in srgb, var(--app-text) 10%, transparent); }
-.relay-lane > header strong { font-size: var(--fs-meta); text-transform: uppercase; letter-spacing: .06em; }
-.relay-count { margin-left: auto; min-width: 20px; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 8%, transparent); text-align: center; font-size: var(--fs-small); }
-.relay-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--app-text-soft); }
-.relay-dot.outcome { background: var(--app-success); }
-.relay-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2); }
-.relay-card { margin-bottom: var(--sp-2); padding: var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-tile); }
-.relay-card.overdue { border-color: var(--app-edge); }
-.relay-meta { display: flex; align-items: center; gap: var(--sp-1); margin-bottom: var(--sp-1); color: var(--app-text-soft); font-size: var(--fs-meta); }
-.relay-owner { padding: 1px var(--sp-1); border-radius: var(--radius-pill); color: var(--app-muted); background: var(--app-raise); }
-.relay-card h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-body); }
-.relay-summary-text { color: var(--app-muted); font-size: var(--fs-meta); }
-.relay-result { margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); color: var(--app-text); background: var(--app-inset); font-size: var(--fs-meta); }
-.relay-state { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); }
-.relay-baton { width: 17px; height: 5px; border-radius: var(--radius-pill); background: var(--app-text-soft); }
-.relay-chip { font-size: var(--fs-meta); color: var(--app-muted); }
-.relay-chip.warm, .relay-chip.hot { color: var(--app-text); }
-.relay-chip.outcome { color: var(--app-text); }
-.relay-open { width: 100%; margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-pill); color: var(--app-text); background: var(--app-quiet); cursor: pointer; font-size: var(--fs-meta); }
-.relay-open:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
-.relay-empty { display: grid; place-items: center; min-height: 90px; border: 1px dashed color-mix(in srgb, var(--app-text) 13%, transparent); border-radius: var(--radius-tile); color: var(--app-text-soft); font-size: var(--fs-meta); }
-.relay-foot { padding-top: var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); text-align: center; }
 #missionbox { position: fixed; inset: 0; z-index: 96; display: flex; align-items: center; justify-content: center; }
 #missionbox[hidden] { display: none; }
 .mission-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
@@ -890,17 +829,11 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .notes-chip:hover { color: var(--app-text); }
 
 
-/* ── tab headers: shared by Needs-you's Triage button and the Boards hide-completed
-   toggle (Task 13 is the sole owner — reconciled here, not duplicated with Task 14's
-   incident-fix placeholder, which is deleted). ── */
+/* ── tab headers: the Boards hide-completed toggle's row ── */
 .tab-header { display: flex; justify-content: flex-end; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
 .header-toggle { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-pill); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; opacity: .6; }
 .header-toggle:hover { opacity: 1; }
 .header-toggle.active { opacity: 1; border-color: var(--app-link); color: var(--app-text); }
-.triage-btn { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; opacity: .75; }
-.triage-btn:hover { opacity: 1; }
-.relay-btn { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); border: 1px solid transparent; color: inherit; cursor: pointer; opacity: .78; }
-.relay-btn:hover { opacity: 1; }
 
 /* ── Boards tab: the matrix (spec §9) ── */
 .prog-primary { font-variant-numeric: tabular-nums; }
@@ -1622,9 +1555,12 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 .opt-enter::before { content: "↵"; }
 .ask-foot { display: flex; flex: none; align-items: center; gap: var(--sp-2); margin-top: var(--sp-14px); padding-top: var(--sp-3); border-top: 1px solid var(--app-border); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .ask-foot > .ask-more { margin: 0 0 0 auto; }
-/* More (L14, W10) opens as a menu over the card, never as rows inside its foot */
+/* More (L14, W10) opens as a menu over the card, never as rows inside its foot. Its list rises from the button and
+   stays on the card: it is at most row 1 less the card's foot (its bottom padding, the 30 px button and the gap), so its
+   top never passes the card's and never goes under the top bar, and what does not fit scrolls inside it. Row 1 can be
+   shorter than the list: a calm Home that gains a short ask measures row 1 again (homeAskHeight). */
 .ask-more { position: relative; }
-.ask-more > .disposition-actions { position: absolute; right: 0; bottom: calc(100% + var(--sp-1)); z-index: 3; display: grid; width: max-content; margin: 0; padding: var(--sp-2); border-radius: var(--radius-menu); background: var(--app-surface); box-shadow: var(--app-float-sm); }
+.ask-more > .disposition-actions { position: absolute; right: 0; bottom: calc(100% + var(--sp-1)); z-index: 3; display: grid; width: max-content; max-height: calc(var(--home-ask-h) - var(--sp-4) - 30px - var(--sp-1)); margin: 0; padding: var(--sp-2); overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius-menu); background: var(--app-surface); box-shadow: var(--app-float-sm); }
 .ask-foot > .ask-more > summary { display: inline-flex; align-items: center; min-height: 30px; padding: 0 var(--sp-2); border-radius: var(--radius-control); color: var(--app-text-soft); font-weight: inherit; list-style: none; }
 .ask-details { display: inline-flex; align-items: center; gap: var(--sp-6px); min-height: 30px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-text-soft); font: inherit; cursor: pointer; }
 .ask-details:hover, .ask-more > summary:hover { background: var(--app-hover); color: var(--app-text); }
@@ -1659,12 +1595,7 @@ body.ask-front.home-one-line .queue-footer > details { margin-top: 0; }
 body.home-one-line .ask-title { margin-top: var(--sp-2); font-size: var(--fs-field); }
 body.home-one-line .ask-title.long { font-size: var(--fs-unit); }
 .tab-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--app-border); }
-/* #407: why the Review queue did not open. Out of sight but still in the
-   accessibility tree while empty, so its live region announces a new message. */
-.triage-hold { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--app-text); }
-.triage-hold:not(.active) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.triage-hold-show { padding: var(--sp-1) var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
-.header-toggle, .triage-btn, .relay-btn {
+.header-toggle {
   padding: var(--sp-1) var(--sp-2);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
@@ -1674,11 +1605,8 @@ body.home-one-line .ask-title.long { font-size: var(--fs-unit); }
   opacity: 1;
   white-space: nowrap;
 }
-.header-toggle:hover, .relay-btn:hover { background: var(--app-inset); color: var(--app-text); }
+.header-toggle:hover { background: var(--app-inset); color: var(--app-text); }
 .header-toggle.active { border-color: var(--app-edge); background: var(--app-inset); color: var(--app-text); }
-.relay-btn { margin-left: 0; }
-.triage-btn { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); opacity: 1; }
-.triage-btn:hover { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 .rows { gap: var(--sp-2); }
 .nrow.answered { opacity: .7; }
 .nrow-owner {
@@ -1769,7 +1697,6 @@ a.link-file-action { text-decoration: none; }
 .reply-row button:hover, .compare-toggle:hover, .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
 .msg-withdraw:hover:not(:disabled, [aria-disabled="true"]),
 .msg-lost-actions button:hover:not(:disabled, [aria-disabled="true"]),
-.lb-nav button:hover:not(:disabled, [aria-disabled="true"]),
 .copy-btn:hover:not(:disabled, [aria-disabled="true"]),
 .secondary-btn:hover:not(:disabled, [aria-disabled="true"]),
 .closed-reopen:hover:not(:disabled, [aria-disabled="true"]),
@@ -1958,7 +1885,7 @@ a.link-file-action { text-decoration: none; }
   /* Forced colours: each surface that lost its border gets a 1 px edge; nothing moves (issue 830). */
   :where(.settings-list, .item, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc, .stalled-fold, .card-context,
     .connect-confirm, .ma-json-text, .mac-approval, .rs-confirm, .rs-made, .sp-appr, .sp-ask, .sp-transcript-box, .structured-code, .launch-dialog,
-    .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel, .launcher, .dash-ribbon-tip, .keyboard-status, .selection-copy-status,
+    .mission-panel, .mission-detail-panel, .launcher, .dash-ribbon-tip, .keyboard-status, .selection-copy-status,
     .link-open-status, .guide-sheet, .rail-tip):not(:focus-visible) {
     outline: 1px solid CanvasText !important; outline-offset: -1px !important;
   }
@@ -2107,26 +2034,21 @@ a.link-file-action { text-decoration: none; }
   line-height: 1.45;
 }
 button:disabled { cursor: not-allowed; opacity: .5; }
-.lb-panel, .relay-panel, .mission-panel, .mission-detail-panel {
+.mission-panel, .mission-detail-panel {
   border: 0;
   border-radius: var(--radius-panel);
   background: var(--app-surface);
   box-shadow: var(--app-float), var(--app-rim);
 }
-.lb-kicker, .relay-kicker, .mission-kicker, .mission-node-meta, .mission-root-project { color: var(--app-muted); }
-.lb-owner, .relay-owner { border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-muted); text-transform: none; }
-.relay-card, .mission-node, .mission-root-card { border-color: transparent; background: var(--app-inset); box-shadow: none; }
-/* An inset inside an inset takes the card fill, so its shape shows: a fenced code block in a Handoffs card or a
-   Plan flow node, and the owner chip in a Handoffs card or a session ask (the pink decision chip keeps its own fill). */
-:is(.relay-card, .mission-node) .structured-code { background: var(--app-surface); }
+.mission-kicker, .mission-node-meta, .mission-root-project { color: var(--app-muted); }
+.mission-node, .mission-root-card { border-color: transparent; background: var(--app-inset); box-shadow: none; }
+/* An inset inside an inset takes the card fill, so its shape shows: a fenced code block in a Plan flow node, and the
+   owner chip in a session ask (the pink decision chip keeps its own fill). */
+.mission-node .structured-code { background: var(--app-surface); }
 /* its Copy, on the card fill there, takes the quiet fill */
-:is(.relay-card, .mission-node) .structured-code-copy { background: var(--app-quiet); }
-:is(.relay-card, .mission-node) .structured-code-copy:hover { background: var(--app-quiet-hover); }
-.relay-card .relay-owner, .sp-ask .nrow-owner:not(.owner-decision) { background: var(--app-surface); }
-.relay-baton { background: var(--app-text-soft); box-shadow: none; }
-.relay-dot { background: var(--app-text-soft); }
-.relay-dot.agent { background: var(--app-text-soft); }
-.relay-dot.outcome { background: var(--app-success); }
+.mission-node .structured-code-copy { background: var(--app-quiet); }
+.mission-node .structured-code-copy:hover { background: var(--app-quiet-hover); }
+.sp-ask .nrow-owner:not(.owner-decision) { background: var(--app-surface); }
 .mission-root-column::after, .mission-path::before { background: var(--app-edge); }
 .mission-arrow { color: var(--app-text-soft); }
 body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #keyboardTools) { opacity: .32; }
@@ -3083,8 +3005,6 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill[data-shortcut]::after { box-sizing: border-box; width: 34px; height: 34px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-key); font-size: var(--fs-title); font-weight: 700; grid-row: 1 / span 2; align-self: center; }
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose, .sp-ask) .opt-pill[data-shortcut]::after { background: var(--app-key); box-shadow: var(--app-key-shadow); color: var(--app-text); }
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose, .sp-ask) .opt-pill.rec[data-shortcut]::after { background: var(--app-key-rec); box-shadow: var(--app-key-rec-shadow); color: var(--app-key-rec-ink); }
-/* the one ink button that carries a hint cap: an opaque base under the translucent hint */
-.triage-btn[data-shortcut]::after { background: var(--app-hint), var(--app-inset); }
 .opt-pill[data-shortcut] .rec-tag { grid-column: 1; grid-row: 2; justify-self: start; margin: 0; }
 .reply-row[data-shortcut] { position: relative; padding-inline-start: var(--sp-5); }
 .reply-row[data-shortcut]::after { position: absolute; top: 10px; left: 0; margin: 0; }
@@ -3354,8 +3274,8 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 body:has(#guideSheet:not([hidden])) main { padding-right: calc(var(--guide-width) + var(--sp-5) + var(--sp-6)); }
 /* A quiet pill on an inset takes the card fill (in dark the quiet fill equals the inset), and steps to the quiet
    hover fill; a destructive one keeps the card fill on hover and changes only its edge. */
-.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show { background: var(--app-surface); }
-.relay-card .relay-open:hover, .mission-node .mission-node-open:hover, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle):hover, .sp-ask-actions button:hover, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec):hover, .sp-actions .launch-action:not(.danger):hover, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary, .connect-danger):hover, .ms-review .ms-card :is(.ms-btn, .ms-primary):hover, .sp-ask .disposition-btn:not(.decline):hover { background: var(--app-quiet-hover); }
+.mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show { background: var(--app-surface); }
+.mission-node .mission-node-open:hover, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle):hover, .sp-ask-actions button:hover, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec):hover, .sp-actions .launch-action:not(.danger):hover, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary, .connect-danger):hover, .ms-review .ms-card :is(.ms-btn, .ms-primary):hover, .sp-ask .disposition-btn:not(.decline):hover { background: var(--app-quiet-hover); }
 
 /* R15: a touch screen has no hover to reveal the selected mark's archive cross, so it always shows there. */
 @media (hover: none), (pointer: coarse), (any-pointer: coarse) {
@@ -3399,10 +3319,6 @@ body:has(#guideSheet:not([hidden])) main { padding-right: calc(var(--guide-width
   .board-table.matrix:has(.row-note.has-who) col.col-4 { width: 12em; }
   .board-table.matrix:has(.row-note.has-who) col.col-5 { width: 72px; }
 
-  /* triage lightbox: use the narrow viewport instead of a fixed 660px panel */
-  .lb-panel { width: 96vw; max-height: 92vh; }
-  .relay-panel { width: 96vw; height: 92vh; }
-  .relay-lanes { grid-template-columns: repeat(3, minmax(260px, 1fr)); overflow-x: auto; }
   .mission-panel { width: 96vw; height: 92vh; }
   .mission-graph { grid-template-columns: 180px minmax(620px, 1fr); overflow-x: auto; }
 
@@ -3576,14 +3492,14 @@ body.hub-reconnecting #status { display: none; }
 .reply-row > .handled-btn:not(.undo-btn) { min-height: 44px; padding: 0 var(--sp-22px); font-weight: 600; border-radius: var(--radius-pill); border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 .reply-row > .handled-btn:not(.undo-btn):hover { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 /* Resolve, Dismiss, Note and Change answer stay, quieter. A hand-off's Acknowledge (beside its menu) keeps its weight. */
-:is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm) { border-color: transparent; background: transparent; color: var(--app-muted); }
-:is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button { border-color: transparent; background: var(--app-quiet); color: var(--app-text); }
-:is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-inset); color: var(--app-text); }
-:is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
+.nrow-card-compose > .actions button:not(.confirm) { border-color: transparent; background: transparent; color: var(--app-muted); }
+.nrow-card-compose > .actions:has(> .disposition-menu) button { border-color: transparent; background: var(--app-quiet); color: var(--app-text); }
+.nrow-card-compose > .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-inset); color: var(--app-text); }
+.nrow-card-compose > .actions:has(> .disposition-menu) button:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
 /* A card's title leads its head. */
 /* :where() keeps these at one class. */
-:where(.lb-card > .card, .lb-row-card, .row-panel) > .card-title { font-size: var(--fs-ask-title); font-weight: 700; line-height: 1.2; }
-:where(.nrow-card-scroll, .lb-card, .row-panel) .card-tldr-body { color: var(--app-text-soft); font-size: var(--fs-lead); line-height: 1.45; }
+:where(.lb-row-card, .row-panel) > .card-title { font-size: var(--fs-ask-title); font-weight: 700; line-height: 1.2; }
+:where(.nrow-card-scroll, .row-panel) .card-tldr-body { color: var(--app-text-soft); font-size: var(--fs-lead); line-height: 1.45; }
 /* Shortcut tiles are drawn only while Show keys is on (keyboard-ui.js sets .keys-shown on the root);
    every shortcut works either way, and the Keyboard help panel's own keys are unchanged. */
 :root:not(.keys-shown) [data-shortcut]:not(.opt-pill)::after { display: none; }
@@ -3600,7 +3516,7 @@ body.hub-reconnecting #status { display: none; }
    More. app.js builds them in that order, so Tab follows what is drawn. */
 :is(.nrow-card-compose, .lb-row-card, .row-panel) > .row-answer { display: flex; flex-direction: column; }
 /* The recommended answer is the filled one wherever an ask is answered, not only in the Inbox. */
-:is(.nrow-card-compose, .lb-card, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag { color: var(--app-muted); }
+:is(.nrow-card-compose, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag { color: var(--app-muted); }
 /* In Plans the row above the panel already carries the headline, so the panel's own title stays smaller. */
 .row-panel > .card-title { font-size: var(--fs-title); }
 

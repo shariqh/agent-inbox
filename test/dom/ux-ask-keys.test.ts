@@ -87,7 +87,6 @@ describe('shortcut tiles (UX ask, point 7)', () => {
     // release 6 (K4, W18): T brings the queue's first ask forward; there is no Review queue
     expect(frontId()).toBe(queueLines()[0]!.dataset.cardId)
     expect(document.activeElement).toBe(document.getElementById('askTitle'))
-    expect(document.getElementById('lightbox')?.hidden).toBe(true)
     expect(keysShown()).toBe(false)
   })
 })

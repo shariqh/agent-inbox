@@ -75,7 +75,7 @@ describe('row 1 and the ask in front (L1, L2, L3)', () => {
     expect(body(open)).toMatch(/min-height: calc-size\(max-content, min\(size, calc\(3 \* 1\.45 \* var\(--fs-lead\)\)\)\)/)
     // the floor counts lines of the detail as it is drawn: 15 px type on a 1.45 line
     expect(body('.nrow-card-scroll .card-tldr-body')).toMatch(/font-size: var\(--fs-lead\)/)
-    expect(body(':where(.nrow-card-scroll, .lb-card, .row-panel) .card-tldr-body')).toMatch(/line-height: 1\.45/)
+    expect(body(':where(.nrow-card-scroll, .row-panel) .card-tldr-body')).toMatch(/line-height: 1\.45/)
     // at rest the card is drawn as before: the detail area has no floor of its own, and nothing else sets one
     expect(body('.nrow-card-scroll')).toMatch(/min-height: 0/)
     const floors = allRules(css).filter((r) => /\.nrow-card-scroll(?![\w-])/.test(r.selector) && /min-height/.test(r.body))
@@ -209,6 +209,12 @@ describe('the card’s parts (L13, L14, L17) and the lanes (L16)', () => {
     expect(menu).toMatch(/position: absolute/)
     expect(menu).toMatch(/bottom: calc\(100% \+ var\(--sp-1\)\)/)
     expect(menu).toMatch(/background: var\(--app-surface\)/)
+    // the list rises from More's button and stays on the card: never above the card's top, so never under the top bar,
+    // whatever row 1's height (a calm Home that gains a short ask measures row 1 again, shorter than More's list); what
+    // does not fit scrolls inside the list
+    expect(menu).toMatch(/max-height: calc\(var\(--home-ask-h\) - var\(--sp-4\) - 30px - var\(--sp-1\)\)/)
+    expect(menu).toMatch(/overflow-y: auto/)
+    expect(menu).toMatch(/overscroll-behavior: contain/)
     expect(body('.nrow-card')).not.toMatch(/overflow: hidden/)
     expect(body('.nrow-card-compose')).toMatch(/min-height: 0/)
     expect(body('.nrow-card-compose')).toMatch(/overflow-y: auto/)

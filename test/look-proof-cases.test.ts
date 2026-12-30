@@ -2648,13 +2648,14 @@ describe('the live picture cases (release 5, P1, P2, P7)', () => {
     expect(words).toBeLessThan(steps.findIndex((s) => s.do === 'picture' && s.name === 'agents'))
   })
 
-  it('look-timeline proves the `1` key answered kitchen\'s ask, by no rail left on the session page (PP-2)', () => {
+  it('look-timeline proves the `1` key answered kitchen\'s ask, by no rail left on the session page once its hold has sent it (PP-2)', () => {
     const steps = at('look-timeline').steps as Loose[]
     const key = steps.findIndex((s) => s.do === 'key' && s.key === '1')
     expect(key).toBeGreaterThan(0)
+    // the answer waits 5 seconds under the Undo line; four polls let it reach the server before the rails are read back
     expect(steps.slice(key, key + 4)).toEqual([
       { do: 'key', key: '1', views: ['this-mac', 'other-mac'] },
-      { do: 'wait', polls: 1 },
+      { do: 'wait', polls: 4 },
       { do: 'count', selector: '#dashFocus .tl-rail', equals: 0, views: ['this-mac', 'other-mac'] },
       { do: 'readback', mode: 'rails', selector: '#dashFocus .sp-lane', views: ['this-mac', 'other-mac'] },
     ])

@@ -263,8 +263,8 @@ finding, and on any line in neither list. When a release fixes one, take it off 
 loosened for them. A case may list an exception only for a pair of colours the owner approved, or a
 kept dim (see "Dims kept on purpose"); each has its reason in the case file. No pull request may add
 a line to `TODAY` for a surface it builds: every `TODAY` list is empty since the step that named the
-kept dims, but look-strip's, which hold Home's Quiet rows as the app draws them today (see its part),
-and a test holds it.
+kept dims, but look-timeline's, which hold the Quiet rows as the app draws them today (see its part),
+and those that hold Home's queue as designed, and a test holds it.
 
 Each case has its part below, ending with the number of lines it has in `TODAY`: over every
 combination of the case, in every view, the number of different findings in each list. The live
@@ -579,13 +579,9 @@ The dots of working items are marks, measured at 3 to 1 on their ground
 (`.ag[data-working="true"] .ag-dot`). A quiet item's dot is a ring drawn by a box shadow, which
 has no fill the tool can measure, so a person checks it in the pictures.
 
-- **Clipping, Home's Quiet rows**, in `strip`, in the owner's views, both themes and both sizes:
-  in each quiet row, the last caption (`span.sc-doing.was`), the place beside it (`span.sc-place`)
-  and the time since (`span.sc-when`). These are Home's Quiet rows as the app draws them today,
-  older than this release (issue 856, item 6, tracks the cut place). look-strip is the first case
-  with quiet sessions, so it is the first to measure them; `strip` is measured over the whole page.
-  When the rows are fixed these lines go. A guest is given garden's session alone and has no Quiet
-  row.
+- **No Quiet row on Home**: in `strip` the owner has kitchen's and attic's asks waiting, so Home
+  hides its lanes, Quiet rows included, and the page's measure finds none of their cuts (look-timeline
+  finds them on Agents). A guest is given garden's session alone and has no Quiet row.
 - **Contrast, the session page**, in `session`, light theme, in the owner's views: the message box's
   send button, disabled while the box is empty, 3.54 to 1. A kept dim (disabled control), listed in
   `KEPT_DIMS`, as in `look-agents`. A guest's page has no message box.
@@ -594,7 +590,7 @@ has no fill the tool can measure, so a person checks it in the pictures.
   home-today and look-rail-few): two lines. A guest has no ask, so no queue head.
 - **Contrast, clipping and overlaps**: nothing else, in every view.
 
-Lines in `TODAY`: 32.
+Lines in `TODAY`: 8.
 
 ### look-cards
 
@@ -991,7 +987,7 @@ The case has no contrast exception: a run with no exception for the pills found 
 the floor, and the quiet tail's hatch holds no text, so an exception for it excepted nothing.
 
 - **Clipping, Home's Quiet rows**, in `agents`, in the owner's views: the case needs an ended session
-  (cellar's), so Agents shows a Quiet row, cut as `look-strip` finds it on Home (issue 856, item 6):
+  (cellar's), so Agents shows a Quiet row, cut as the app draws it today (issue 856, item 6):
   the last caption (`span.sc-doing.was`), the place beside it (`span.sc-place`, not on another Mac at
   1440x900, where it fits) and the time since (`span.sc-when`). When the rows are fixed these lines
   go. A guest is given garden alone and has no Quiet row.

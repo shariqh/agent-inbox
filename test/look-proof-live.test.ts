@@ -13,7 +13,8 @@
 //
 // TODAY lists, by combination, each finding today's app still has, with the state it shows in (the picture taken
 // before its measure step). Every list is empty since the proof tool's step that named the kept dims (release 1 fixed
-// the rest), but look-strip's, which hold Home's Quiet rows as the app draws them today. KEPT_DIMS lists, by kind and with a reason for each, what stays faint on purpose (an answered row, a
+// the rest), but look-timeline's, which hold the Quiet rows as the app draws them today, and those that hold Home's
+// queue as designed. KEPT_DIMS lists, by kind and with a reason for each, what stays faint on purpose (an answered row, a
 // disabled control): text that measures under the floor, which the tool still reports. A combination must find its
 // TODAY list and its kept dims exactly, so this test passes on today's app and fails on any new, changed or fixed
 // finding, and on any line in neither list (scripts/look-proof/README.md states how many lines each case has in TODAY).
@@ -171,25 +172,14 @@ const DIALOGS_GUEST: Record<string, string[]> = { 'dark-1440x900': HOME_QUEUE, '
 
 // look-strip: the strip with four at work, one asking, a long task cut at a word and a quiet one asking (strip), held
 // still while a session starts and another ends, and the first item's page (session). The owner's views find the
-// page's disabled send button in the light theme, under a disabled button's kept dim (KEPT_DIMS). They also find,
-// in strip, three texts cut in Home's Quiet rows: the last caption, the place beside it and the time since. These
-// are Home's Quiet rows as the app draws them today, older than this release (issue 856, item 6, tracks the cut
-// place); look-strip is the first case with quiet sessions, so it is the first to measure them. When the rows are
-// fixed these lines go. A guest is given garden's session alone, at work, so it has no Quiet row and finds nothing
+// page's disabled send button in the light theme, under a disabled button's kept dim (KEPT_DIMS). In strip the
+// owner has kitchen's and attic's asks waiting, so Home hides its lanes and draws no Quiet row. A guest is given
+// garden's session alone, at work, so it has no ask and finds nothing
 const QUIET_ROW = 'div.qt-rows > div.qt-row.tone-idle'
-const STRIP_QUIET_ROWS = inStates(['strip'],
-  `clip ${QUIET_ROW} > span.qt-caption > span.sc-doing.was`,
-  `clip ${QUIET_ROW} > span.qt-caption > span.sc-place`,
-  `clip ${QUIET_ROW} > span.qt-since > span.sc-when`)
 // Home's strip state, with kitchen's and attic's asks waiting, measures the queue's head at 1440x900 too, and finds its
 // figure as designed (QUEUE_FIGURE)
-const STRIP_QUEUE = [...STRIP_QUIET_ROWS, ...inStates(['strip'], ...QUEUE_FIGURE)]
-const STRIP_TODAY: Record<string, string[]> = {
-  'dark-1440x900': STRIP_QUEUE,
-  'dark-1000x700': STRIP_QUIET_ROWS,
-  'light-1440x900': STRIP_QUEUE,
-  'light-1000x700': STRIP_QUIET_ROWS,
-}
+const STRIP_QUEUE = inStates(['strip'], ...QUEUE_FIGURE)
+const STRIP_TODAY: Record<string, string[]> = { 'dark-1440x900': STRIP_QUEUE, 'dark-1000x700': [], 'light-1440x900': STRIP_QUEUE, 'light-1000x700': [] }
 const STRIP_GUEST: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
@@ -217,8 +207,8 @@ const LAUNCHER: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700
 // page (session), its lane measured alone) and look-agent-time (the tiles and the panel at seven days (seven-days) and
 // at 24 hours (agents)) find nothing of the live picture's own. A finding the live picture causes is fixed in the page,
 // never listed here (P5). The one exception (ruling C106, as C99 did for look-strip): look-timeline needs an ended
-// session (cellar's), so the owner's Agents page shows a Quiet row, and finds in agents the same cuts of Home's Quiet
-// rows look-strip lists (issue 856, item 6). On another Mac at 1440x900 the place beside the caption fits, as both
+// session (cellar's), so the owner's Agents page shows a Quiet row, and finds in agents three texts cut in it: the
+// last caption, the place beside it and the time since (issue 856, item 6). On another Mac at 1440x900 the place beside the caption fits, as both
 // earlier runs of this case found, so that size lists two of the three. A guest is given garden alone and has no
 // Quiet row. When the rows are fixed these lines go
 const TIMELINE_QUIET_ROWS = inStates(['agents'],
@@ -1375,7 +1365,7 @@ describe('TODAY', () => {
     expect(readmeCounts(README)).toEqual(Object.fromEntries(CASES.map((name) => [name, lines(name)])))
   })
 
-  it('every TODAY list is empty but look-strip\'s and look-timeline\'s, which hold the cuts of Home\'s Quiet rows in the owner\'s views, and Home\'s queue as designed at 1440x900, whole or its figure alone', () => {
+  it('every TODAY list is empty but look-timeline\'s, which hold the cuts of the Quiet rows in the owner\'s views, and Home\'s queue as designed at 1440x900, whole or its figure alone', () => {
     const owners = expandCase(LOADED['look-strip']!).filter((x) => x.view !== 'guest').map((x) => x.id)
     expect(owners).toHaveLength(8)
     const quiet = (state: string) => [
@@ -1409,7 +1399,7 @@ describe('TODAY', () => {
       ...Object.fromEntries(wide('look-dialogs', ['guest']).map((x) => [x.id, queue(['home'])])),
       ...Object.fromEntries(wide('look-rail-few').map((x) => [x.id, figure(['filtered', 'every'])])),
       ...Object.fromEntries(wide('look-rail-many').map((x) => [x.id, figure(['rail', 'last'])])),
-      ...Object.fromEntries(owners.map((id) => [id, id.endsWith('1440x900') ? [...quiet('strip'), ...figure(['strip'])] : quiet('strip')])),
+      ...Object.fromEntries(owners.filter((id) => id.endsWith('1440x900')).map((id) => [id, figure(['strip'])])),
       ...Object.fromEntries(timeline.map((x) => [x.id, x.view === 'other-mac' && x.width === 1440
         ? quiet('agents').filter((line) => !line.endsWith('span.sc-place'))
         : quiet('agents')])),
@@ -1513,9 +1503,9 @@ describe('KEPT_DIMS', () => {
     expect(expectedOf(['look-dialogs-guest-light-1000x700', 'look-dialogs-this-mac-light-1440x900'])).toEqual({
       'look-dialogs-guest-light-1000x700': [], 'look-dialogs-this-mac-light-1440x900': [],
     })
-    // look-strip in the owner's light theme: the three Quiet-row cuts in strip and the send button on the session page
+    // look-strip in the owner's light theme: the send button on the session page
     const strip = expectedOf(['look-strip-this-mac-light-1000x700'])['look-strip-this-mac-light-1000x700']!
-    expect(strip).toEqual([...STRIP_QUIET_ROWS, `session: contrast 3.54 at ${MSG_SEND}`])
+    expect(strip).toEqual([`session: contrast 3.54 at ${MSG_SEND}`])
     expect(expectedOf(['look-strip-guest-light-1000x700'])).toEqual({ 'look-strip-guest-light-1000x700': [] })
     expect(() => expectedOf(['look-attic-this-mac-dark-1440x900'])).toThrow('TODAY has no list for look-attic-this-mac-dark-1440x900')
   })

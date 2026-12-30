@@ -123,6 +123,26 @@ describe('the rail (R3 to R7, R12, R19)', () => {
     expectRule(flat, '.tab-name', ['position: absolute;', 'clip-path: inset(50%);'])
   })
 
+  it('stretches each mark across the open rail, its disc centred under the place icons and its name where theirs starts', () => {
+    // the row is a grid that centres its button, so with no stretch a short name's button shrinks to its disc, name
+    // and count and floats in the middle of the rail
+    expectRule(flat, '.rail-row', ['display: grid;', 'place-items: center;'])
+    expect(rule(flat, 'html[data-rail="open"] .rail-row')).toBe('justify-items: stretch;')
+    // places and marks stand in columns that stretch across the same padding, so they share one left edge
+    expect(rule(flat, 'html[data-rail="open"] :is(.tabstrip, #rail, .rail-archived, .rail-foot, .keyboard-tools)')).toBe('align-items: stretch;')
+    expect(rule(flat, '#rail')).not.toMatch(/padding(-inline|-left)?:/)
+    const root = rule(css, ':root')
+    const sp = (name: string): number => Number(new RegExp(`--${name}: (\\d+)px;`).exec(root)![1])
+    expect(rule(flat, 'html[data-rail="open"] :is(.tab, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names)')).toContain('gap: var(--sp-3); padding: 0 var(--sp-10px);')
+    expect(rule(flat, 'html[data-rail="open"] .rail-tab')).toBe('gap: calc(var(--sp-10px) - 1px); padding-left: calc(var(--sp-6px) + 1px);')
+    expectRule(flat, '.tab-icon', ['width: 20px;'])
+    expectRule(flat, '.rail-tab .project-disc', ['width: 26px;'])
+    const place = { start: sp('sp-10px'), size: 20, gap: sp('sp-3') }
+    const mark = { start: sp('sp-6px') + 1, size: 26, gap: sp('sp-10px') - 1 }
+    expect(mark.start + mark.size / 2).toBe(place.start + place.size / 2)
+    expect(mark.start + mark.size + mark.gap).toBe(place.start + place.size + place.gap)
+  })
+
   it('shows the archive cross only on the selected mark, and always under touch', () => {
     expectRule(flat, '.rail-close', ['position: absolute;', 'top: 0;', 'right: 0;', 'width: 16px;', 'height: 16px;', 'opacity: 0;', 'pointer-events: none;'])
     // shown whole: its grey cross on the card ground reads 4.5 to 1 only at full strength (at .65 a real browser

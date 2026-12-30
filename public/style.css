@@ -1069,6 +1069,8 @@ html[data-rail="open"] .brand-mark { margin-left: var(--sp-1); }
 html[data-rail="open"] :is(.tabstrip, #rail, .rail-archived, .rail-foot, .keyboard-tools) { align-items: stretch; }
 html[data-rail="open"] :is(.rail-sep, .tab, .rail-row, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names) { width: auto; }
 html[data-rail="open"] :is(.tab, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names) { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-10px); text-align: left; }
+/* a mark's row centres its button while the rail is closed; open, the button fills the row, as a place fills its column */
+html[data-rail="open"] .rail-row { justify-items: stretch; }
 /* the 26 px disc stands where a 20 px icon does, and its name starts where theirs do */
 html[data-rail="open"] .rail-tab { gap: calc(var(--sp-10px) - 1px); padding-left: calc(var(--sp-6px) + 1px); }
 html[data-rail="open"] :is(.tab-name, .rail-name) { position: static; width: auto; height: auto; flex: 1 1 auto; min-width: 0; overflow: hidden; clip-path: none; font-size: var(--fs-body); text-overflow: ellipsis; white-space: nowrap; }

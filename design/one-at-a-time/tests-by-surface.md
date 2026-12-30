@@ -437,6 +437,21 @@ Other tests:
 - `test/poll.test.ts`: `.nrow`
 - `test/theme.test.ts`: `.nrow`, `.nrow-title`, `.queue-list`
 
+## Home's timeline
+
+Releases: 6
+
+Selectors: `#homeTimeline`, `.home-timeline`, `.ht-line`, `.ht-fold`, `.ht-band`, `.hb-col`
+
+DOM tests (`test/dom`):
+
+- `test/dom/home-timeline.test.ts`: `#homeTimeline`, `.home-timeline`, `.ht-band`, `.hb-col`
+
+Other tests:
+
+- `test/look-shape.test.ts`: `.home-timeline`, `.ht-fold`
+- `test/look-timeline.test.ts`: `.home-timeline`, `.ht-line`, `.ht-band`, `.hb-col`
+
 ## An ask's answer
 
 Releases: 6

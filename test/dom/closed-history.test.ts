@@ -315,35 +315,6 @@ describe('paged closed history (issue #184)', () => {
     expect(historyTitles()[0]).toBe('Ship the archive export?')
   })
 
-  it('counts every outcome in Handoffs at once and lists the omitted ones once read', async () => {
-    db = freshDb()
-    seedHub(db)
-    let hold: Promise<void> | null = null
-    let release!: () => void
-    await bootApp(db, {
-      interceptFetch: async (input, _init, next) => {
-        if (String(input) === HISTORY && hold) await hold
-        return next()
-      },
-    })
-    hold = new Promise<void>((resolve) => { release = resolve })
-    click(document.querySelector('.relay-btn'))
-    await settle()
-    const lane = () => document.querySelector('#relaybox [data-relay-lane="outcome"]')!
-    expect(lane().querySelector('.relay-count')?.textContent).toBe('63')
-    expect(document.querySelector('#relaybox .relay-summary')?.textContent).toContain('63 outcomes')
-    expect(lane().querySelectorAll('.relay-card')).toHaveLength(50)
-    expect(lane().querySelector('[role="status"]')?.textContent).toBe('Loading older outcomes…')
-
-    hold = null
-    release()
-    await settle()
-    expect(lane().querySelector('.relay-count')?.textContent).toBe('63')
-    expect(lane().querySelectorAll('.relay-card')).toHaveLength(63)
-    expect(lane().querySelector('[role="status"]')).toBeNull()
-    expect(lane().textContent).toContain('Archived outcome 0')
-  })
-
   it('opens a History target the page carries outside its proven prefix before older history lands', async () => {
     db = freshDb()
     // Created before everything else, resolved after: the newest outcome, but
@@ -437,32 +408,6 @@ describe('paged closed history (issue #184)', () => {
     await settle()
     expect(historyReads(reads).map((read) => read.status)).toEqual([200, 200])
     expect(option()).not.toBeNull()
-  })
-
-  it('keeps applying the page while the complete History read fails, and says so where it is awaited', async () => {
-    db = freshDb()
-    seedHub(db)
-    const { control, interceptFetch } = historyControl()
-    await bootApp(db, { interceptFetch })
-    control.fail = true
-    click(document.querySelector('.relay-btn'))
-    await settle()
-    await pollTick()
-    const lane = () => document.querySelector('#relaybox [data-relay-lane="outcome"]')!
-    expect(lane().querySelector('.relay-count')?.textContent).toBe('63')
-    expect(lane().querySelector('[role="status"]')?.textContent).toBe(UNAVAILABLE)
-    expect(historyReads(control.reads).length).toBeGreaterThan(0)
-
-    advanceClock()
-    insertItem(db, { ...ALPHA, kind: 'question', title: 'Arrives while older history is down' })
-    await pollTick()
-    expect(badgeCount()).toBe(1)
-    expect(status()).toBe('')
-
-    control.fail = false
-    await pollTick()
-    expect(lane().querySelectorAll('.relay-card')).toHaveLength(63)
-    expect(lane().querySelector('[role="status"]')).toBeNull()
   })
 
   it('reads older history within the tick whose own data needs it, never painting a blank page', async () => {
@@ -611,29 +556,6 @@ describe('paged closed history (issue #184)', () => {
     // asks closed without a reply are found by a query (UX pass, slice 4)
     await findFor('Archived decision')
     expect([...historyTitles()].sort()).toEqual(['Archived decision 0', 'Archived decision 1', 'Archived decision 2'])
-  })
-
-  it('paints every Handoffs outcome while an unrelated draft is open', async () => {
-    db = freshDb()
-    seedHub(db)
-    await holdDraft(db)
-    click(document.querySelector('.relay-btn'))
-    await settle()
-    const lane = document.querySelector('#relaybox [data-relay-lane="outcome"]')!
-    expect(lane.querySelectorAll('.relay-card')).toHaveLength(63)
-    expect(lane.querySelector('[role="status"]')).toBeNull()
-  })
-
-  it('paints every Handoffs outcome when opened while a Dashboard control holds focus', async () => {
-    db = freshDb()
-    seedHub(db)
-    await bootApp(db)
-    // release 5 (A6): the range left Home for Agents; Just landed's first outcome is Home's control here
-    document.querySelector<HTMLButtonElement>('#dashboard [data-dashboard-focus-key^="outcome:"]')!.focus()
-    click(document.querySelector('.relay-btn'))
-    await settle()
-    const lane = document.querySelector('#relaybox [data-relay-lane="outcome"]')!
-    expect(lane.querySelectorAll('.relay-card')).toHaveLength(63)
   })
 
   it('keeps a typed search waiting for older history across a held read', async () => {

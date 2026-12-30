@@ -117,7 +117,7 @@ describe('#223 · a text selection survives the 3-second rebuild', () => {
   it('keeps a backward selection that spans elements, in its direction', async () => {
     const { d, id } = await openQuestion()
     const card = cardOf(id)!
-    const start = locate(card.querySelector('.card-title'), 'rollout')
+    const start = locate(card.querySelector('.ask-title'), 'rollout')
     const end = locate(card.querySelector('.card-tldr-body'), 'migration')
     const selection = document.getSelection()!
     selection.setBaseAndExtent(end.node, end.offset + 'migration'.length, start.node, start.offset)

@@ -11,7 +11,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
 import type { NewItem } from '../../src/store.js'
-import { advanceClock, bootApp, click, collapseRow, findFor, findRowFor, freshDb, row, rowTitles, settle, showAgents, showInbox, useDomTest } from './harness.js'
+import { advanceClock, bootApp, click, findFor, findRowFor, freshDb, row, rowTitles, settle, showAgents, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -39,7 +39,8 @@ function seed(d: Database.Database) {
 const railTab = (project: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`#rail button.rail-tab[data-project="${project}"]`)
 const labelChip = (id: string) => row(id)?.querySelector<HTMLElement>('.nrow-meta .project-label-chip') ?? null
-const subtitle = (id: string) => row(id)?.querySelector<HTMLElement>('.nrow-card-head > div > span')?.textContent ?? null
+// release 6: the open card's meta line names the project where its head did
+const subtitle = (id: string) => row(id)?.querySelector<HTMLElement>('.ask-meta > span:not(.pdot):not(.ask-pos)')?.textContent ?? null
 const detailsMeta = (id: string) => row(id)?.querySelector<HTMLElement>('.card-context .card-meta')?.textContent ?? null
 
 async function openRow(id: string): Promise<void> {
@@ -78,25 +79,19 @@ describe('connector questions read as Duet, with their project label', () => {
     expect(readable().filter((text) => text.includes('@relay'))).toEqual([])
   })
 
-  it('gives a labelled row a chip with its label, and an unlabelled or ordinary row none', async () => {
+  it('draws no label chip on a queue line (L6), and names the label in the disc\'s title', async () => {
     db = freshDb()
     const { garden, kitchen, plain, orchard } = seed(db)
     await bootApp(db)
     await showInbox()
-    expect(labelChip(garden)?.textContent).toBe('garden')
-    expect(labelChip(kitchen)?.textContent).toBe('kitchen')
-    expect(labelChip(plain)).toBeNull()
-    expect(labelChip(orchard)).toBeNull()
+    // release 6 (L6): a queue line is its disc, title and age, so it draws no label chip
+    for (const id of [garden, kitchen, plain, orchard]) expect(labelChip(id)).toBeNull()
     expect(row(garden)?.querySelector('.pdot')?.getAttribute('title')).toBe('garden · Duet')
     expect(row(plain)?.querySelector('.pdot')?.getAttribute('title')).toBe('Duet')
     expect(row(orchard)?.querySelector('.pdot')?.getAttribute('title')).toBe('orchard')
     expect(row(garden)?.querySelector('.pdot')?.textContent).toBe('d')
     expect(row(plain)?.querySelector('.pdot')?.textContent).toBe('d')
     expect(row(orchard)?.querySelector('.pdot')?.textContent).toBe('o')
-    // the row's own label is what a screen reader says, so the chip's label is in it
-    expect(row(garden)?.getAttribute('aria-label')).toMatch(/^Water the beds\?\. garden\. /)
-    expect(row(plain)?.getAttribute('aria-label')).not.toMatch(/garden|kitchen/)
-    expect(row(orchard)?.getAttribute('aria-label')).toMatch(/^Prune the pears\?\. (?!garden|kitchen|orchard)/)
   })
 
   it('says "garden · Duet" under the open card\'s title and "garden · Duet · Claude" in Details; "Duet" and "Duet · Claude" without a label', async () => {
@@ -107,11 +102,9 @@ describe('connector questions read as Duet, with their project label', () => {
     await openRow(garden)
     expect(subtitle(garden)).toBe('garden · Duet')
     expect(detailsMeta(garden)).toBe('garden · Duet · Claude')
-    await collapseRow(garden)
     await openRow(plain)
     expect(subtitle(plain)).toBe('Duet')
     expect(detailsMeta(plain)).toBe('Duet · Claude')
-    await collapseRow(plain)
     await openRow(orchard)
     expect(subtitle(orchard)).toBe('orchard')
     expect(detailsMeta(orchard)).toBe('orchard · copilot · main')
@@ -156,10 +149,6 @@ describe('connector questions read as Duet, with their project label', () => {
     const css = readFileSync(resolve(import.meta.dirname, '..', '..', 'public', 'style.css'), 'utf8')
     // the Mac chip's own rule covers the label chip
     expect(css).toMatch(/\n\.mac-chip, \.project-label-chip \{ display: inline-flex;/)
-    // the one-line row hides its other chips; this one is not among them
-    const hidden = /\.nrow > \.nrow-l1 :is\(([^)]*)\),\s*\n\.nrow > \.nrow-l2/.exec(css)
-    expect(hidden?.[1]).toBeTruthy()
-    expect(hidden?.[1]).not.toContain('project-label-chip')
     // a long label is cut, not the title
     expect(css).toMatch(/\.project-label-chip \{[^}]*max-width:[^}]*\}/)
     expect(css).toMatch(/\.project-label-chip > span \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*\}/)

@@ -56,15 +56,18 @@ describe('Needs-you deep-link lens reconciliation', () => {
     })
     await bootApp(db)
 
-    const sort = document.querySelector<HTMLSelectElement>('.queue-sort select')!
-    sort.value = 'newest'
+    // release 6 (L11): the Priority menu's Order radios
+    const sort = document.querySelector<HTMLInputElement>('#priorityPanel input[name="queueOrder"][value="newest"]')!
+    sort.checked = true
     sort.dispatchEvent(new Event('change', { bubbles: true }))
     click(document.querySelector('#rail button[data-project="beta"]'))
     const agent = document.getElementById('agentSelect') as HTMLSelectElement
     agent.value = 'claude'
     agent.dispatchEvent(new Event('change', { bubbles: true }))
-    click(buttonLabelled('To do'))
-    click(buttonLabelled('Updates'))
+    // release 6 (L11): Show is one choice; Updates leaves the target out
+    const updates = document.querySelector<HTMLInputElement>('#priorityPanel input[name="queueShow"][value="updates"]')!
+    updates.checked = true
+    updates.dispatchEvent(new Event('change', { bubbles: true }))
     expect(row(target)).toBeNull()
 
     navigateToHash(`#item/${target}`)
@@ -74,11 +77,12 @@ describe('Needs-you deep-link lens reconciliation', () => {
     expect(document.getElementById('launcher')).toBeNull()
     expect((document.getElementById('agentSelect') as HTMLSelectElement).value).toBe('')
     expect(document.querySelector('#rail button[data-project="alpha"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(buttonLabelled('All')?.classList.contains('active')).toBe(true)
-    expect(buttonLabelled('Updates')?.classList.contains('active')).toBe(false)
+    expect(document.querySelector<HTMLInputElement>('#priorityPanel input[name="queueShow"]:checked')?.value).toBe('all')
     expect(rowTitles()).toContain('Explicit target')
     expect(row(target)?.dataset.open).toBe('1')
     expect(row(target)?.classList.contains('selected')).toBe(true)
-    expect(document.activeElement).toBe(row(target))
+    // release 6 (L9): a link brings its ask forward, focus on its title inside its line
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(row(target)!.contains(document.activeElement)).toBe(true)
   })
 })

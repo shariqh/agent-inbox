@@ -69,10 +69,6 @@ describe('the stylesheet no longer cuts a card’s option detail', () => {
     expect(css).not.toMatch(/\.options:not\(\.comparing\)/)
   })
 
-  it('still lays the compose card’s answers in two columns where it did, each with its whole detail', () => {
-    const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
-    expect(compact).toMatch(/\.nrow-card-compose \.options:has\(\.option:nth-child\(3\)\)\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s)
-  })
 })
 
 describe('an option’s detail shows whole on every card surface', () => {
@@ -110,24 +106,6 @@ describe('an option’s detail shows whole on every card surface', () => {
     assertWhole(document.querySelector('#boards .row-panel'), ['Sun from nine to four.', 'Shade after noon.'])
   })
 
-  it('in the Review queue, for a question', async () => {
-    db = freshDb()
-    question(db, 'Sun from nine to four.')
-    await bootApp(db)
-    click(buttonLabelled('Review queue'))
-    await settle()
-    assertWhole(document.querySelector('#lightbox .card'), ['Sun from nine to four.', 'Shade after noon.'])
-  })
-
-  it('in the Review queue, for a plan step', async () => {
-    db = freshDb()
-    plan(db, 'Sun from nine to four.')
-    await bootApp(db)
-    click(buttonLabelled('Review queue'))
-    await settle()
-    assertWhole(document.querySelector('#lightbox .lb-row-card'), ['Sun from nine to four.', 'Shade after noon.'])
-  })
-
   it('draws no Compare for an ask whose options have no detail', async () => {
     db = freshDb()
     const id = question(db, null)
@@ -156,7 +134,8 @@ describe('an option’s detail shows whole on every card surface', () => {
       click(row(target))
       await settle()
       const detail = row(target)!.querySelector<HTMLElement>('.nrow-card-compose .opt-detail')!
-      expect(detail.textContent).toBe(LONG_DETAIL)
+      // release 6 (L13, W20): Home's tile is the first sentence and the rest, each its own paragraph
+      expect(detail.textContent!.replace(/\s+/g, '')).toBe(LONG_DETAIL.replace(/\s+/g, ''))
       expect(detail.textContent).toContain(LONG_WORD)
       expect([...detail.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toContain('https://example.test/garden/sun-map')
       expect(detail.innerHTML).not.toMatch(/<script|onerror/i)

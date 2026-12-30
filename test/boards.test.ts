@@ -144,7 +144,7 @@ describe('rowCardEl leaves triage completion ownership with its caller', () => {
 
   it('passes through only the callback supplied by its mounting surface', () => {
     expect(start, 'rowCardEl is missing').toBeGreaterThan(-1)
-    expect(fn).toContain('rowAnswerEl(b, r, onSaved)')
+    expect(fn).toContain('rowAnswerEl(b, r, onSaved, { home })')
     expect(fn).not.toContain('triageDeck')
   })
 

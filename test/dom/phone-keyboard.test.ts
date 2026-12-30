@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem } from '../../src/store.js'
-import { bootApp, click, freshDb, row, setViewport, settle, showInbox, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, frontId, row, setViewport, settle, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -15,7 +15,10 @@ function press(key: string) {
   }))
 }
 
-it('keeps phone-card E/X on the current item without reaching background rows', async () => {
+// Release 6 (L5, L9): at a phone's width the ask in front is no modal scope any more; E and X act on it, as on a wide
+// window, and never on another line. The half that focused a background line inside the old phone sheet's scope is
+// gone with that scope.
+it('keeps E/X at a phone width on the ask in front without reaching other lines', async () => {
   db = freshDb()
   const scope = { project: 'alpha', stream: 'main', agent: 'copilot', kind: 'question' as const }
   const resolveId = insertItem(db, { ...scope, title: 'Resolve this item' })
@@ -29,23 +32,13 @@ it('keeps phone-card E/X on the current item without reaching background rows', 
   for (const [key, id, status] of [
     ['e', resolveId, 'resolved'], ['x', dismissId, 'dismissed'],
   ] as const) {
-    click(row(id))
+    click(row(id)!.querySelector('.nrow-title'))
     await settle()
-    // jsdom cannot evaluate container queries; supply their rendered result.
-    const card = row(id)!.querySelector<HTMLElement>('.nrow-card')!
-    card.style.position = 'fixed'
-    row(backgroundId)!.focus()
+    expect(frontId()).toBe(id)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
     press(key)
     await settle()
-    expect(getItem(db, backgroundId)?.status).toBe('open')
-    expect(row(backgroundId)?.classList.contains('staged')).toBe(false)
-
-    expect(card.isConnected).toBe(true)
-    card.focus()
-    expect(document.activeElement).toBe(card)
-    press(key)
-    await vi.advanceTimersByTimeAsync(5_100)
-    await settle()
+    // release 6 (U10): X sends at once, as E does
     expect(getItem(db, id)?.status).toBe(status)
     expect(getItem(db, backgroundId)?.status).toBe('open')
   }

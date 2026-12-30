@@ -5,7 +5,7 @@
 // The others prove, on small pages, that a press on a button rebuilt between the press and the release is reported
 // as not landed, that one built again before the press is taken as landed on the fresh button only while it still
 // matches the selector, and is recorded as rebuilt, that a press on a tab that a count shown on the move shifts away is
-// reported as not landed, that a press on a label is one press, that two overlapping buttons are reported as a pair, that a write the page sends is recorded and still reaches the network, that a held write is timed from the press that started its hold and two holds each from their own, that a page that never posts has sent none, and that fit fails a page 1 px too tall and makes the window 36 px shorter in a remote view. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// reported as not landed, that a press on a label is one press, that two overlapping buttons are reported as a pair, that a write the page sends is recorded and still reaches the network, that a held write is timed from the press that started its hold and two holds each from their own, that a page that never posts has sent none, that a scroll keeps the pointer on its scroll box until its reads settle and still reports a box the page builds again while hovered, and that fit fails a page 1 px too tall and makes the window 36 px shorter in a remote view. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
@@ -13,7 +13,8 @@
 //
 // TODAY lists, by combination, each finding today's app still has, with the state it shows in (the picture taken
 // before its measure step). Every list is empty since the proof tool's step that named the kept dims (release 1 fixed
-// the rest), but look-strip's, which hold Home's Quiet rows as the app draws them today. KEPT_DIMS lists, by kind and with a reason for each, what stays faint on purpose (an answered row, a
+// the rest), but look-timeline's, which hold the Quiet rows as the app draws them today, and those that hold Home's
+// queue as designed. KEPT_DIMS lists, by kind and with a reason for each, what stays faint on purpose (an answered row, a
 // disabled control): text that measures under the floor, which the tool still reports. A combination must find its
 // TODAY list and its kept dims exactly, so this test passes on today's app and fails on any new, changed or fixed
 // finding, and on any line in neither list (scripts/look-proof/README.md states how many lines each case has in TODAY).
@@ -57,7 +58,7 @@ const MIN_IDLE_MS = 2000
 
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
-  'home-today', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
+  'home-today', 'look-home-ask', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
   'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
@@ -86,12 +87,31 @@ const inStates = (states: readonly string[], ...findings: string[]): string[] =>
 // step 14 the empty outcomes card fits its row, the ribbon's outcome key is a drawn dot and an open card's live
 // session name is ink, so no case finds them
 
-// home-today finds nothing, in every view, since step 22: the 44 px reply field counts its border, so the board row's
+// Home's queue at 1440x900 as the approved design draws it, found wherever Home with an ask is measured at that size.
+// The figure: design/one-at-a-time/spec.md 4.9, "it sits in the head's own 40 px (figure box 30 px, 8 px up)", and
+// its type, "34 px / 500 / -.035em / line 30": the count's glyph box (its font's ascent and descent at 34 px) is
+// taller than its 30 px line, so its text passes the figure's box by 5 px, though the box cuts nothing and the
+// numerals are drawn inside it. A queue line's title: one line ending in an ellipsis, as the design's queue row
+// draws it (white-space: nowrap; overflow: hidden; text-overflow: ellipsis), the whole title in the line's tooltip
+const QUEUE_AS_DESIGNED = [
+  'clip div#needsYouList.rows > div.queue > div.queue-head > h2#needsYouTitle.queue-figure',
+  'clip div.queue > div.queue-head > h2#needsYouTitle.queue-figure > b.queue-count',
+  'clip div.nrow.nrow-item > div.nrow-l1 > div.nrow-primary > span.nrow-title',
+]
+// home-today finds nothing else, in every view, since step 22: the 44 px reply field counts its border, so the board row's
 // card no longer clips it (home, details, more), and the Plan glyph keeps its row's height, so the fence and tomatoes
 // rows hold still when the soil card opens. Its card's own text passes too: its board id, the plan line in Details and
 // its Decline button since step 13, and its live session name since step 14. The hover and keys-shown states added in
-// steps 20 and 21 (decline-hover, send-hover, rec-hover, keys-shown) find nothing either
-const HOME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// steps 20 and 21 (decline-hover, send-hover, rec-hover, keys-shown) find nothing either. In home at 1440x900 it
+// finds the queue as designed (QUEUE_AS_DESIGNED); at 1000x700 the queue is the one compact line
+const HOME_QUEUE = inStates(['home'], ...QUEUE_AS_DESIGNED)
+// the queue's figure as designed, its first two lines: a case whose queue lines' titles all fit finds only these, in each
+// state it measures over Home's queue head at 1440x900
+const QUEUE_FIGURE = QUEUE_AS_DESIGNED.slice(0, 2)
+const HOME: Record<string, string[]> = { 'dark-1440x900': HOME_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_QUEUE, 'light-1000x700': [] }
+// look-home-ask: twenty asks, four shapes in front in turn (queue, long, step, task), an answer focused by Tab with the context editor in (answer), Details open by Space (details), Priority measured alone (priority, 1440x900 only), a footer line's ask in front (fold) and More open as a menu (more); at 1440x900 the three states measured over the queue (queue, fold, more) find the queue as designed (QUEUE_AS_DESIGNED), and nothing else is found
+const HOME_ASK_QUEUE = inStates(['queue', 'fold', 'more'], ...QUEUE_AS_DESIGNED)
+const HOME_ASK: Record<string, string[]> = { 'dark-1440x900': HOME_ASK_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_ASK_QUEUE, 'light-1000x700': [] }
 
 /** One case's lists in every view it runs: `byLook` gives a view's lists by `<theme>-<size>`. */
 const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>): Record<string, string[]> => Object.fromEntries(
@@ -113,32 +133,13 @@ const PLANS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 // project's name in the rail passes
 const FIND: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // look-agents: Home with seven sessions at work and Just landed (home), Agents with the lanes and Today (agents), and
-// the first session's page (session). The two answered asks, in cellar and attic, show in Needs you on Home only, and
-// are not a guest's, given garden only
-const ASK_META = 'div.nrow.nrow-item > div.nrow-l1 > div.nrow-meta'
+// the first session's page (session). The two answered asks, in cellar and attic, are in the closed With the agent fold
+// on Home, so no step measures them and no line of theirs is kept
 const MSG_SEND = 'div.dash-focus-composer > div.msg-composer > div.msg-actions > button.msg-send'
 // since step 14 the green of the outcomes (each outcome's arrow in Just landed, the ribbon's key and its outcome marks)
 // is drawn ticks and dots, so a guest finds nothing; what the owner's views find is all kept dims (KEPT_DIMS), so no
 // view leaves a line in TODAY
 const AGENTS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
-// each answered ask's muted chip and its time, and its dismiss button, at home, all under the answered row's kept dim
-const AGENTS_ASKS_DARK = [
-  ...inStates(['home'], `contrast 3.21 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.85 at ${ASK_META} > span.chip.chip-muted`,
-    `contrast 3.21 at ${ASK_META} > time.nrow-asked`, `contrast 3.85 at ${ASK_META} > time.nrow-asked`),
-  ...inStates(['home'], `contrast 4.19 at ${ASK_META} > button.nrow-dismiss`),
-]
-const AGENTS_ASKS_LIGHT = [
-  ...inStates(['home'], `contrast 2.78 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
-    `contrast 2.78 at ${ASK_META} > time.nrow-asked`, `contrast 3.01 at ${ASK_META} > time.nrow-asked`),
-  ...inStates(['home'], `contrast 3.65 at ${ASK_META} > button.nrow-dismiss`),
-]
-// the owner's views find the answered asks
-const AGENTS: Record<string, string[]> = {
-  'dark-1440x900': AGENTS_ASKS_DARK,
-  'dark-1000x700': AGENTS_ASKS_DARK,
-  'light-1440x900': AGENTS_ASKS_LIGHT,
-  'light-1000x700': AGENTS_ASKS_LIGHT,
-}
 // in the light theme, the owner's views also find the message box's send button on a session page, disabled while the
 // box is empty, under a disabled button's kept dim; since step 20 it stands on the quiet fill (3.54 to 1, from 3.74).
 // look-agents and look-strip both open a session's page in the state they name session
@@ -162,57 +163,23 @@ const CARDS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 // (keys-hover), each measured alone. The same in every view
 const SHEETS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
-// look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
-// owner's views, the archived projects (archived): the launcher the rail's Archived trigger opens on its archived
-// group, measured alone at both sizes since release 4 (P2, P3). Handoffs and the launcher find nothing, and a guest's
-// deck finds what the owner's does. A guest has no archived project and measures Home (home), where the queue's filter
-// buttons, left open since the Review queue, fail contrast in the light theme at both sizes (the disabled Updates
-// filter, under the kept dim of a disabled button); then it opens the launcher by its key and finds no Reopen. Since
-// step 13 the ask in front's star is a solid grey step and passes, and since step 22 the deck's reply
-// field counts its border and is not clipped
-const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
-const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
-// the Review queue, the same in every view: its Back button, disabled on the first ask, under a disabled button's kept
-// dim; since step 20 a quiet pill on the quiet fill (2.49 to 1 dark, from 1.3; 1.86 to 1 light, from 1.21)
-const REVIEW: Record<'dark' | 'light', string[]> = {
-  dark: [`review: contrast 2.49 at ${DECK_PREV}`],
-  light: [`review: contrast 1.86 at ${DECK_PREV}`],
-}
-// the owner's views find the Review queue's Back button; a guest's light theme finds the queue's filter buttons, left
-// open since the Review queue, at both sizes; all under the kept dim of a disabled button (KEPT_DIMS), so no view
-// leaves a line in TODAY
+// look-dialogs: in the owner's views, the archived projects (archived): the launcher the rail's Archived trigger opens on
+// its archived group, measured alone at both sizes; a guest has no archived project and measures Home (home), then opens
+// the launcher by its key and finds no Reopen. Each finds nothing since release 6 took the Review queue and Handoffs off
+// Home, but the guest's home at 1440x900, Home with garden's asks waiting, finds the queue as designed (QUEUE_AS_DESIGNED)
 const DIALOGS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
-const DIALOGS: Record<string, string[]> = {
-  'dark-1440x900': REVIEW.dark,
-  'dark-1000x700': REVIEW.dark,
-  'light-1440x900': REVIEW.light,
-  'light-1000x700': REVIEW.light,
-}
-const GUEST_DIALOGS: Record<string, string[]> = {
-  'dark-1440x900': REVIEW.dark,
-  'dark-1000x700': REVIEW.dark,
-  'light-1440x900': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
-  'light-1000x700': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
-}
+const DIALOGS_GUEST: Record<string, string[]> = { 'dark-1440x900': HOME_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_QUEUE, 'light-1000x700': [] }
 
 // look-strip: the strip with four at work, one asking, a long task cut at a word and a quiet one asking (strip), held
 // still while a session starts and another ends, and the first item's page (session). The owner's views find the
-// page's disabled send button in the light theme, under a disabled button's kept dim (KEPT_DIMS). They also find,
-// in strip, three texts cut in Home's Quiet rows: the last caption, the place beside it and the time since. These
-// are Home's Quiet rows as the app draws them today, older than this release (issue 856, item 6, tracks the cut
-// place); look-strip is the first case with quiet sessions, so it is the first to measure them. When the rows are
-// fixed these lines go. A guest is given garden's session alone, at work, so it has no Quiet row and finds nothing
+// page's disabled send button in the light theme, under a disabled button's kept dim (KEPT_DIMS). In strip the
+// owner has kitchen's and attic's asks waiting, so Home hides its lanes and draws no Quiet row. A guest is given
+// garden's session alone, at work, so it has no ask and finds nothing
 const QUIET_ROW = 'div.qt-rows > div.qt-row.tone-idle'
-const STRIP_QUIET_ROWS = inStates(['strip'],
-  `clip ${QUIET_ROW} > span.qt-caption > span.sc-doing.was`,
-  `clip ${QUIET_ROW} > span.qt-caption > span.sc-place`,
-  `clip ${QUIET_ROW} > span.qt-since > span.sc-when`)
-const STRIP_TODAY: Record<string, string[]> = {
-  'dark-1440x900': STRIP_QUIET_ROWS,
-  'dark-1000x700': STRIP_QUIET_ROWS,
-  'light-1440x900': STRIP_QUIET_ROWS,
-  'light-1000x700': STRIP_QUIET_ROWS,
-}
+// Home's strip state, with kitchen's and attic's asks waiting, measures the queue's head at 1440x900 too, and finds its
+// figure as designed (QUEUE_FIGURE)
+const STRIP_QUEUE = inStates(['strip'], ...QUEUE_FIGURE)
+const STRIP_TODAY: Record<string, string[]> = { 'dark-1440x900': STRIP_QUEUE, 'dark-1000x700': [], 'light-1440x900': STRIP_QUEUE, 'light-1000x700': [] }
 const STRIP_GUEST: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
@@ -223,9 +190,14 @@ const EMPTY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // release 2's frame: look-rail-few (three marks: the tip, the chip, every project again), look-rail-many (fifteen marks,
 // the rail scrolled, the last mark chosen and, since release 4, the archived projects in the launcher) and look-keys
-// (each G key, F and ?) find nothing. A finding the frame causes is fixed in the frame, never listed here
-const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
-const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// (each G key, F and ?) find nothing of the frame's. A finding the frame causes is fixed in the frame, never listed here.
+// Since release 6 Home draws its queue beside the ask in front at 1440x900, so a state measured over the whole page
+// while an ask waits there finds the queue's figure as designed (QUEUE_FIGURE): look-rail-few's filtered (garden, which
+// holds the ask) and every, in every view, and look-rail-many's rail and last (the last mark's project holds an ask too)
+const RAIL_FEW_QUEUE = inStates(['filtered', 'every'], ...QUEUE_FIGURE)
+const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': RAIL_FEW_QUEUE, 'dark-1000x700': [], 'light-1440x900': RAIL_FEW_QUEUE, 'light-1000x700': [] }
+const RAIL_MANY_QUEUE = inStates(['rail', 'last'], ...QUEUE_FIGURE)
+const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': RAIL_MANY_QUEUE, 'dark-1000x700': [], 'light-1440x900': RAIL_MANY_QUEUE, 'light-1000x700': [] }
 const KEYS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // release 4: look-launcher (the launcher empty, with the second tile chosen, with results, over the archived projects
 // and asking before it leaves New session, each measured alone) finds nothing. A finding the launcher causes is fixed
@@ -235,8 +207,8 @@ const LAUNCHER: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700
 // page (session), its lane measured alone) and look-agent-time (the tiles and the panel at seven days (seven-days) and
 // at 24 hours (agents)) find nothing of the live picture's own. A finding the live picture causes is fixed in the page,
 // never listed here (P5). The one exception (ruling C106, as C99 did for look-strip): look-timeline needs an ended
-// session (cellar's), so the owner's Agents page shows a Quiet row, and finds in agents the same cuts of Home's Quiet
-// rows look-strip lists (issue 856, item 6). On another Mac at 1440x900 the place beside the caption fits, as both
+// session (cellar's), so the owner's Agents page shows a Quiet row, and finds in agents three texts cut in it: the
+// last caption, the place beside it and the time since (issue 856, item 6). On another Mac at 1440x900 the place beside the caption fits, as both
 // earlier runs of this case found, so that size lists two of the three. A guest is given garden alone and has no
 // Quiet row. When the rows are fixed these lines go
 const TIMELINE_QUIET_ROWS = inStates(['agents'],
@@ -261,13 +233,14 @@ const AGENT_TIME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x7
 
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', () => HOME),
+  ...listsOf('look-home-ask', () => HOME_ASK),
   ...listsOf('look-plans', () => PLANS),
   ...listsOf('look-find', () => FIND),
   ...listsOf('look-agents', () => AGENTS_TODAY),
   ...listsOf('look-strip', (view) => (view === 'guest' ? STRIP_GUEST : STRIP_TODAY)),
   ...listsOf('look-cards', (view) => (view === 'guest' ? QUIET_HOME : CARDS)),
   ...listsOf('look-sheets', () => SHEETS),
-  ...listsOf('look-dialogs', () => DIALOGS_TODAY),
+  ...listsOf('look-dialogs', (view) => (view === 'guest' ? DIALOGS_GUEST : DIALOGS_TODAY)),
   ...listsOf('look-calm', () => QUIET_HOME),
   ...listsOf('look-empty', () => EMPTY),
   ...listsOf('look-offline', () => OFFLINE),
@@ -297,16 +270,15 @@ type KeptDim = { reason: string; at: readonly string[]; lines: Record<string, st
 const KEPT_DIMS: Record<KeptDimKind, KeptDim> = {
   'answered row': {
     reason: 'An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design\'s choice, not an inactive control.',
-    at: [`${ASK_META} > span.chip.chip-muted`, `${ASK_META} > time.nrow-asked`, `${ASK_META} > button.nrow-dismiss`],
-    lines: listsOf('look-agents', (view) => (view === 'guest' ? {} : AGENTS)),
+    at: [],
+    lines: {},
   },
   'disabled control': {
     reason: 'A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.',
-    at: [MSG_SEND, DECK_PREV, FILTERS],
+    at: [MSG_SEND],
     lines: {
       ...listsOf('look-agents', (view) => (view === 'guest' ? {} : SESSION_SEND)),
       ...listsOf('look-strip', (view) => (view === 'guest' ? {} : SESSION_SEND)),
-      ...listsOf('look-dialogs', (view) => (view === 'guest' ? GUEST_DIALOGS : DIALOGS)),
     },
   },
   'folded section': {
@@ -344,17 +316,19 @@ function expectedOf(ids: string[]): Record<string, string[]> {
 // the Mac whose folder each view's combinations use
 const MAC: Record<View, string> = { 'this-mac': 'laptop', 'other-mac': 'studio', guest: 'studio' }
 // the fewest controls home-today's first measure step must find, so it never passes on an empty page: floors from
-// when it measured main alone, where a guest's page at 1000x700 has four (Show keys, Keyboard, Filter, and one
-// session's Open; a guest sends no messages); the whole page holds those too
+// when it measured main alone, where a guest's page at 1000x700 had four; release 6's Home has no Filter and hides the
+// lanes while an ask waits, so the floors now hold on the ask in front's card alone (two answers, the reply field, Send
+// and Details)
 const MIN_CONTROLS: Record<View, number> = { 'this-mac': 5, 'other-mac': 5, guest: 4 }
 // the board row's card, which home-today opens and measures
 const HOME_CARD = '#needsYouList .nrow.nrow-row .nrow-card'
-// the kitchen session's card: the owner sees it on both Macs, and a guest, given garden only, never does
+// the kitchen session's card, which look-calm sees for the owner on both Macs and counts 0 for a guest, given garden
+// only; since release 6, Home hides the lanes while an ask waits (L16)
 const KITCHEN = { selector: '#dashboard [data-session-card][aria-label*=" in kitchen"]' }
 // what each view must see that the others do not (the see steps the case limits by view)
 const OWN_SEES: Record<View, Array<{ selector: string; text?: string }>> = {
-  'this-mac': [KITCHEN],
-  'other-mac': [KITCHEN, { selector: '#hubBrand', text: 'studio\u2019s Inbox' }],
+  'this-mac': [],
+  'other-mac': [{ selector: '#hubBrand', text: 'studio\u2019s Inbox' }],
   guest: [{ selector: 'html[data-guest]' }],
 }
 type ComboReport = Report['combos'][number]
@@ -364,10 +338,14 @@ const SHEETS_PRESSES: Record<View, number> = { 'this-mac': 16, 'other-mac': 7, g
 const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> = {
   'home-today': (combo, view) => {
     expect(typeof combo.gutter, combo.id).toBe('number')
+    // the queue's list is drawn 0 high and hidden at 1000x700 (L12): there J three times brings soil forward, so only the
+    // answer is a press; at 1440x900 the soil line is pressed too
+    const big = combo.id.endsWith('1440x900')
     const still = combo.steps.find((s) => s.do === 'still')!
     const presses = (still.during ?? []).filter((s) => s.do === 'press')
-    expect(presses.map((p) => p.landed), combo.id).toEqual([true, true])
-    expect(presses.map((p) => p.trusted), combo.id).toEqual([true, true])
+    expect(presses.map((p) => p.landed), combo.id).toEqual(big ? [true, true] : [true])
+    expect(presses.map((p) => p.trusted), combo.id).toEqual(big ? [true, true] : [true])
+    expect((still.during ?? []).filter((s) => s.do === 'key').map((s) => s.ok), combo.id).toEqual(big ? [] : [true, true, true])
     expect(still.boxes, combo.id).toHaveLength(5)
     const measure = combo.steps.find((s) => s.do === 'measure')!
     expect(measure.texts, combo.id).toBeGreaterThanOrEqual(20)
@@ -382,17 +360,39 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     // and none of another view's
     const others = Object.values(OWN_SEES).flat().filter((s) => !OWN_SEES[view].includes(s)).map((s) => s.selector)
     expect(sees.filter((s) => others.includes(s.selector as string)), combo.id).toEqual([])
-    // the guest's page holds no kitchen card, by the selector the other views prove matches one
-    const kitchen = combo.steps.filter((s) => s.do === 'count' && s.selector === KITCHEN.selector)
-    expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
-    // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open
-    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(5).fill([true, true]))
+    // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open; the board
+    // row's own line is pressed at 1440x900 and brought forward by T at 1000x700, pressed with focus still in the answered ask's card
+    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(big ? 5 : 4).fill([true, true]))
+    // the keys of the case itself: Tab into More, F and Escape, and T at 1000x700 (a key's record names no key)
+    expect(combo.steps.filter((s) => s.do === 'key').map((s) => s.ok), combo.id).toEqual(Array(big ? 3 : 4).fill(true))
     // the pointer stood on Decline in More, on a plain answer, on Send and on the recommended answer, each for its own
     // measure
     expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true, true, true, true])
     // each measure of the whole card found its text; More and the reply row, measured alone, hold fewer words, and the
     // tool fails a contrast check that found none
     for (const measure of combo.steps.filter((s) => s.do === 'measure' && s.scope === HOME_CARD)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
+  },
+  'look-calm': (combo, view) => {
+    const sees = combo.steps.filter((s) => s.do === 'see' && s.selector === KITCHEN.selector)
+    expect(sees.map((s) => s.ok), combo.id).toEqual(view === 'guest' ? [] : [true])
+    const kitchen = combo.steps.filter((s) => s.do === 'count' && s.selector === KITCHEN.selector)
+    expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
+  },
+  'look-home-ask': (combo) => {
+    const big = combo.id.endsWith('1440x900')
+    expect(combo.steps.filter((s) => s.do === 'fit').map((s) => s.ok), combo.id).toEqual(Array(big ? 6 : 5).fill(true))
+    expect(combo.steps.filter((s) => s.do === 'writes').map((s) => [s.ok, s.count]), combo.id).toEqual(Array(4).fill([true, 0]))
+    // Priority, a press on a choice's words, the fold and gate's line at 1440x900; the fold and gate's line at 1000x700
+    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(big ? 4 : 2).fill([true, true]))
+    const focus = combo.steps.filter((s) => s.do === 'see' && String(s.selector).endsWith(':focus'))
+    expect(focus.map((s) => s.ok), combo.id).toEqual(Array(big ? 9 : 6).fill(true))
+    const keys = combo.steps.filter((s) => s.do === 'key')
+    expect(keys.every((s) => s.ok !== false), combo.id).toBe(true)
+    // the queue's own scroll, held still through a poll with the pointer on the list, runs at 1440x900 only (at 1000x700 the
+    // list is drawn 0 high and hidden, L12): a wheel, the pointer, then the boxes before, after the seed and after two polls
+    const held = combo.steps.filter((s) => s.do === 'scroll' || s.do === 'hover' || s.do === 'still')
+    expect(held.map((s) => [s.do, s.ok]), combo.id).toEqual(big ? [['scroll', true], ['hover', true], ['still', true]] : [])
+    if (big) expect(combo.steps.find((s) => s.do === 'still')!.boxes, combo.id).toHaveLength(4)
   },
   'look-sheets': (combo, view) => {
     const steps = combo.steps.slice(0, combo.steps.findIndex((s) => s.do === 'press' && s.selector === '#keyboardHelp'))
@@ -800,6 +800,58 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     let last = down
     for (let i = 0; i < 4 && last.ok; i++) last = await scrollStep(page, '#list', 480)
     expect(last.problems).toEqual(['the wheel did not scroll div#list: scrollTop stayed 480'])
+  }, 60_000)
+
+  // a list the page builds again (a fresh box in its place, which carries no mark of the scroll step) in the frame after a
+  // wheel: 'hovered' builds it while the pointer is on it; 'away' builds it only while the pointer is not on it, and again
+  // when the pointer leaves it, as Home's queue keeps its lines while the pointer is over them and draws them on leave. The
+  // list stands clear of the pointer's rest point (2, 2)
+  const rebuildingList = (when: 'hovered' | 'away') => {
+    const marks = Array.from({ length: 15 }, (_, i) => `<button style="display:block;width:160px;height:40px">Line ${i + 1}</button>`).join('')
+    return `<!doctype html><body style="margin:0;height:2000px">
+<div id="list" style="position:absolute;left:40px;top:40px;width:200px;height:120px;overflow-y:auto">${marks}</div>
+<script>
+  const when = ${JSON.stringify(when)}
+  window.hoveredAtWheel = null
+  window.rebuilt = 0
+  const rebuild = () => {
+    const now = document.getElementById('list')
+    const fresh = document.createElement('div')
+    fresh.id = 'list'
+    fresh.setAttribute('style', now.getAttribute('style'))
+    fresh.innerHTML = now.innerHTML
+    fresh.scrollTop = now.scrollTop
+    fresh.addEventListener('pointerleave', leave)
+    now.replaceWith(fresh)
+    window.rebuilt += 1
+  }
+  const leave = () => { if (when === 'away' && window.hoveredAtWheel !== null) rebuild() }
+  document.getElementById('list').addEventListener('pointerleave', leave)
+  addEventListener('wheel', () => {
+    window.hoveredAtWheel = document.getElementById('list').matches(':hover')
+    requestAnimationFrame(() => {
+      if (document.getElementById('list').matches(':hover') === (when === 'hovered')) rebuild()
+    })
+  }, { capture: true, passive: true })
+</script></body>`
+  }
+
+  it('keeps the pointer on a scroll box through its wheel and reads, and still reports a box built again while hovered', async () => {
+    const page = await chromeWith(rebuildingList('hovered'))
+    const r = await scrollStep(page, '#list', 200)
+    expect(r.problems).toEqual(['div#list left the page during the wheel'])
+    expect(await page.evaluate('window.hoveredAtWheel')).toBe(true)
+    // the reads are done: the pointer is back at rest
+    expect(await page.evaluate('document.getElementById("list").matches(":hover")')).toBe(false)
+  }, 60_000)
+
+  it('passes a scroll box that a page builds again only once the pointer is away from it', async () => {
+    const page = await chromeWith(rebuildingList('away'))
+    const r = await scrollStep(page, '#list', 200)
+    expect(r).toMatchObject({ ok: true, problems: [], hit: true, scroller: 'div#list', before: 0 })
+    expect(await page.evaluate('window.hoveredAtWheel')).toBe(true)
+    // built again once, when the pointer left it, after the reads
+    expect(await page.evaluate('window.rebuilt')).toBe(1)
   }, 60_000)
 
   it('counts a press on a label as one landed, trusted press, though Chrome also clicks its control', async () => {
@@ -1313,7 +1365,7 @@ describe('TODAY', () => {
     expect(readmeCounts(README)).toEqual(Object.fromEntries(CASES.map((name) => [name, lines(name)])))
   })
 
-  it('every TODAY list is empty but look-strip\'s and look-timeline\'s, which hold the cuts of Home\'s Quiet rows in the owner\'s views', () => {
+  it('every TODAY list is empty but look-timeline\'s, which hold the cuts of the Quiet rows in the owner\'s views, and Home\'s queue as designed at 1440x900, whole or its figure alone', () => {
     const owners = expandCase(LOADED['look-strip']!).filter((x) => x.view !== 'guest').map((x) => x.id)
     expect(owners).toHaveLength(8)
     const quiet = (state: string) => [
@@ -1324,8 +1376,30 @@ describe('TODAY', () => {
     // ruling C106 item 4: look-timeline's two owner views, in agents; on another Mac at 1440x900 the place fits
     const timeline = expandCase(LOADED['look-timeline']!).filter((x) => x.view !== 'guest')
     expect(timeline).toHaveLength(8)
+    // Home's queue at 1440x900 as the design draws it: home-today and the guest's look-dialogs in home, look-home-ask
+    // in the three states measured over the queue; the queue's figure alone (its first two lines) in look-rail-few's
+    // filtered and every, look-rail-many's rail and last, and the owner's look-strip in strip, whose queue lines' titles fit
+    const figure = (states: string[]) => states.flatMap((state) => [
+      `${state}: clip div#needsYouList.rows > div.queue > div.queue-head > h2#needsYouTitle.queue-figure`,
+      `${state}: clip div.queue > div.queue-head > h2#needsYouTitle.queue-figure > b.queue-count`,
+    ])
+    const queue = (states: string[]) => states.flatMap((state) => [
+      ...figure([state]),
+      `${state}: clip div.nrow.nrow-item > div.nrow-l1 > div.nrow-primary > span.nrow-title`,
+    ])
+    const wide = (name: string, views?: string[]) => expandCase(LOADED[name]!).filter((x) => x.width === 1440 && (!views || views.includes(x.view)))
+    expect(wide('home-today')).toHaveLength(6)
+    expect(wide('look-home-ask')).toHaveLength(6)
+    expect(wide('look-dialogs', ['guest'])).toHaveLength(2)
+    expect(wide('look-rail-few')).toHaveLength(6)
+    expect(wide('look-rail-many')).toHaveLength(4)
     expect(Object.fromEntries(Object.entries(TODAY).filter(([, list]) => list.length > 0))).toEqual({
-      ...Object.fromEntries(owners.map((id) => [id, quiet('strip')])),
+      ...Object.fromEntries(wide('home-today').map((x) => [x.id, queue(['home'])])),
+      ...Object.fromEntries(wide('look-home-ask').map((x) => [x.id, queue(['queue', 'fold', 'more'])])),
+      ...Object.fromEntries(wide('look-dialogs', ['guest']).map((x) => [x.id, queue(['home'])])),
+      ...Object.fromEntries(wide('look-rail-few').map((x) => [x.id, figure(['filtered', 'every'])])),
+      ...Object.fromEntries(wide('look-rail-many').map((x) => [x.id, figure(['rail', 'last'])])),
+      ...Object.fromEntries(owners.filter((id) => id.endsWith('1440x900')).map((id) => [id, figure(['strip'])])),
       ...Object.fromEntries(timeline.map((x) => [x.id, x.view === 'other-mac' && x.width === 1440
         ? quiet('agents').filter((line) => !line.endsWith('span.sc-place'))
         : quiet('agents')])),
@@ -1338,13 +1412,13 @@ describe('KEPT_DIMS', () => {
   const count = (kind: KeptDimKind): number => Object.values(KEPT_DIMS[kind].lines).reduce((n, list) => n + list.length, 0)
   const LINE = /^[\w-]+: contrast [\d.]+ at (.+)$/
 
-  it('holds every dim kept on purpose, by kind, 62 lines today', () => {
+  it('holds every dim kept on purpose, by kind, 8 lines today', () => {
     expect(Object.keys(KEPT_DIMS)).toEqual([...KEPT_DIM_KINDS])
     expect(Object.fromEntries(KEPT_DIM_KINDS.map((kind) => [kind, count(kind)]))).toEqual({
-      'answered row': 40, 'disabled control': 22, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
+      'answered row': 0, 'disabled control': 8, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
     })
     const byCase = Object.fromEntries(CASES.map((name) => [name, expandCase(LOADED[name]!).reduce((n, x) => n + keptOf(x.id).length, 0)]))
-    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 44, 'look-dialogs': 14, 'look-strip': 4 } as Record<string, number>)[name] ?? 0])))
+    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 4, 'look-strip': 4 } as Record<string, number>)[name] ?? 0])))
   })
 
   it('keeps only contrast lines, each at a path its kind names, and every path still found', () => {
@@ -1358,8 +1432,8 @@ describe('KEPT_DIMS', () => {
       }
       for (const path of at) expect(all.some((line) => LINE.exec(line)?.[1] === path), `${kind}: no line at ${path}`).toBe(true)
     }
-    expect(KEPT_DIMS['answered row'].at).toEqual([`${ASK_META} > span.chip.chip-muted`, `${ASK_META} > time.nrow-asked`, `${ASK_META} > button.nrow-dismiss`])
-    expect(KEPT_DIMS['disabled control'].at).toEqual([MSG_SEND, DECK_PREV, FILTERS])
+    expect(KEPT_DIMS['answered row'].at).toEqual([])
+    expect(KEPT_DIMS['disabled control'].at).toEqual([MSG_SEND])
   })
 
   it('names only combinations of the cases, and no line twice', () => {
@@ -1419,18 +1493,19 @@ describe('KEPT_DIMS', () => {
   })
 
   it('expects of each combination its TODAY list and its kept dims, and nothing else', () => {
-    expect(expectedOf(['home-today-this-mac-dark-1440x900'])).toEqual({ 'home-today-this-mac-dark-1440x900': [] })
+    // home-today keeps no dim: what it expects at 1440x900 is the queue as designed, in home
+    expect(expectedOf(['home-today-this-mac-dark-1440x900'])).toEqual({ 'home-today-this-mac-dark-1440x900': HOME_QUEUE })
+    expect(expectedOf(['home-today-this-mac-dark-1000x700'])).toEqual({ 'home-today-this-mac-dark-1000x700': [] })
     const agents = expectedOf(['look-agents-this-mac-light-1440x900'])['look-agents-this-mac-light-1440x900']!
-    // the five answered-ask lines at home and the send button on the session page
-    expect(agents).toHaveLength(6)
-    expect(agents).toContain(`session: contrast 3.54 at ${MSG_SEND}`)
-    const guest = expectedOf(['look-dialogs-guest-light-1000x700'])['look-dialogs-guest-light-1000x700']!
-    expect(guest).toHaveLength(2)
-    expect(guest.filter((line) => line.endsWith(` at ${DECK_PREV}`))).toHaveLength(1)
-    expect(guest.filter((line) => line.endsWith(` at ${FILTERS}`))).toHaveLength(1)
-    // look-strip in the owner's light theme: the three Quiet-row cuts in strip and the send button on the session page
+    // the send button on the session page, and no answered-ask line since release 6 closed their fold
+    expect(agents).toEqual([`session: contrast 3.54 at ${MSG_SEND}`])
+    // look-dialogs keeps no dim since release 6 took the Review queue and Handoffs off Home
+    expect(expectedOf(['look-dialogs-guest-light-1000x700', 'look-dialogs-this-mac-light-1440x900'])).toEqual({
+      'look-dialogs-guest-light-1000x700': [], 'look-dialogs-this-mac-light-1440x900': [],
+    })
+    // look-strip in the owner's light theme: the send button on the session page
     const strip = expectedOf(['look-strip-this-mac-light-1000x700'])['look-strip-this-mac-light-1000x700']!
-    expect(strip).toEqual([...STRIP_QUIET_ROWS, `session: contrast 3.54 at ${MSG_SEND}`])
+    expect(strip).toEqual([`session: contrast 3.54 at ${MSG_SEND}`])
     expect(expectedOf(['look-strip-guest-light-1000x700'])).toEqual({ 'look-strip-guest-light-1000x700': [] })
     expect(() => expectedOf(['look-attic-this-mac-dark-1440x900'])).toThrow('TODAY has no list for look-attic-this-mac-dark-1440x900')
   })

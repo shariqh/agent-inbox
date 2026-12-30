@@ -12,7 +12,7 @@ const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
 // Fix 2: changeAnswer() used to POST to /api/items/:id/reply and throw away the
 // response. The server can legitimately refuse (src/store.ts's replyItem guard — an
 // already-picked-up reply cannot be silently blanked), returning { ok: false }. Nothing
-// read it: the human clicked "Change answer" (or Undo, once staged) and nothing
+// read it: the human clicked "Change answer" and nothing
 // happened, with zero explanation.
 describe('changeAnswer surfaces a refused undo instead of silently doing nothing (fix 2)', () => {
   it('reads `ok` off the reply response and branches on refusal', () => {
@@ -38,9 +38,10 @@ describe('changeAnswer surfaces a refused undo instead of silently doing nothing
     expect(refusalBranch![1]).toMatch(/return/)
   })
 
-  it('both call sites pass a target element for the refusal message — the card button its own slot, the row Undo its existing label', () => {
+  it('the one call site passes a target element for the refusal message, the card button\'s own slot', () => {
     expect(js).toMatch(/changeAnswer\(it,\s*msg\)/)
-    expect(js).toMatch(/changeAnswer\(fresh,\s*label\)/)
+    // the staged row's Undo was the other caller; it is gone, so this is the only one
+    expect([...js.matchAll(/\bchangeAnswer\((?!\))/g)].length).toBe(2) // the call and the declaration
   })
 })
 

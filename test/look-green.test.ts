@@ -1,7 +1,7 @@
 // The green check: green is only a mark for done or landed. Every green word turns to ink; where it
 // means done it gets a drawn green tick. jsdom never resolves var() and never matches @media, so these
 // tests read the rules of public/style.css as text, through the reader in look-css.ts.
-import { writeFileSync } from 'node:fs'
+import { readdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { validateCase } from '../scripts/look-proof/cases.mjs'
@@ -51,7 +51,6 @@ describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
   })
   it('draws a live session in ink in the row and the card head', () => {
     expect(rule(flat, '.nrow-session.live')).toBe('border-color: var(--app-border); color: var(--app-text);')
-    expect(rule(flat, '.nrow-card-head .nrow-session:not(.live)')).toBe('color: var(--app-text-soft);')
   })
   it.each([
     ['.msg-delivery[data-state="now"]', 'color: var(--app-text);'],
@@ -66,12 +65,6 @@ describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
     const bodies = allRules(css).filter((r) => r.selector === selector).map((r) => r.body).join(' ')
     expect(bodies).toContain(now)
     expect(bodies).not.toMatch(/app-success|app-outcome/)
-  })
-  it('.nrow-change is an ink word on the raise fill, with no hairline, in both its rules', () => {
-    const bodies = allRules(css).filter((r) => r.selector === '.nrow-change').map((r) => r.body)
-    expect(bodies.length).toBeGreaterThanOrEqual(2)
-    for (const body of bodies) expect(body).not.toMatch(/app-success|app-border/)
-    expect(rule(flat, '.nrow-change')).toMatch(/background: var\(--app-raise\);[^}]*color: var\(--app-text\);/)
   })
 })
 
@@ -168,7 +161,7 @@ describe('green only in marks, and every move listed (S20, P15)', () => {
   })
 })
 
-const CASE_NAMES = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time']
+const CASE_NAMES = ['home-today', 'look-home-ask', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time']
 const FAMILY_TOKENS: Record<string, string[]> = {
   pink: ['--app-accent-mark', '--app-accent-soft', '--app-needs-dot'],
   green: ['--app-success', '--app-success-soft', '--app-partly', '--app-half'],
@@ -201,6 +194,10 @@ function writeAllowTables(): void {
 
 describe('the allow tables (P14)', () => {
   if (process.env.LOOK_ALLOW_WRITE === '1') writeAllowTables()
+  it('names every case file in CASE_NAMES, and nothing else, so the allow writer reaches each one (W81)', () => {
+    const files = readdirSync(resolve(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
+    expect(files).toEqual([...CASE_NAMES].sort())
+  })
   it.each(CASE_NAMES)('%s allows each family at the selectors that read its tokens', (name) => {
     const json = JSON.parse(readRepo(caseFile(name)))
     expect(json.allow).toEqual(Object.fromEntries(Object.entries(FAMILY_TOKENS).map(([family, names]) => [family, readersOf(css, names)])))

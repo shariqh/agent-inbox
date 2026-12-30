@@ -15,7 +15,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listItems, markReplySeen, replyItem } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, collapseRow, expectConsoleError, freshDb,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb,
   pollTick, row, rowTitles, rows, sendButton, settle, setViewport, showInbox, type, useDomTest,
 } from './harness.js'
 
@@ -83,79 +83,8 @@ describe('Needs-you row selection is idempotent and single-open', () => {
     expect(answerInput(id)).toBe(input)
     expect(answerInput(id)?.value).toBe('unfinished answer')
     expect(card.scrollTop).toBe(180)
-    expect(document.activeElement).toBe(input)
-  })
-
-  it('reselects an already-open row without remounting it after roving selection moved away', async () => {
-    const d = open()
-    const first = insertItem(d, { ...AGENT, kind: 'question', title: 'first' })
-    advanceClock()
-    const second = insertItem(d, { ...AGENT, kind: 'question', title: 'second' })
-    await bootApp(d)
-    await showInbox()
-
-    click(row(first))
-    await settle()
-    const card = row(first)!.querySelector('.nrow-card')
-    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', bubbles: true }))
-    await settle()
-    expect(row(first)?.classList.contains('selected')).toBe(false)
-    expect(document.activeElement).not.toBe(row(first))
-
-    const down = new window.MouseEvent('mousedown', {
-      button: 0,
-      bubbles: true,
-      cancelable: true,
-    })
-    row(first)!.dispatchEvent(down)
-    expect(down.defaultPrevented).toBe(false)
-    click(row(first))
-    await settle()
-
-    expect(row(first)?.classList.contains('selected')).toBe(true)
-    expect(row(first)?.querySelector('.nrow-card')).toBe(card)
-    expect(document.activeElement).toBe(row(first))
-
-    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'e', bubbles: true }))
-    await settle()
-    expect(listItems(d).find((item) => item.id === first)?.status).toBe('resolved')
-    expect(listItems(d).find((item) => item.id === second)?.status).toBe('open')
-  })
-
-  it('keeps the real multiline editor mounted and focused when its open row is reselected', async () => {
-    setViewport('wide')
-    const d = open()
-    const first = insertItem(d, { ...AGENT, kind: 'question', title: 'first' })
-    advanceClock()
-    insertItem(d, { ...AGENT, kind: 'question', title: 'second' })
-    await bootApp(d)
-    await showInbox()
-
-    click(row(first))
-    await settle()
-    const card = row(first)!.querySelector('.nrow-card')!
-    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', bubbles: true }))
-    await settle()
-    expect(row(first)?.classList.contains('selected')).toBe(false)
-
-    const editor = answerInput(first)!
-    editor.focus()
-    type(editor, 'line one\nline two')
-    const down = new window.MouseEvent('mousedown', {
-      button: 0,
-      bubbles: true,
-      cancelable: true,
-    })
-    row(first)!.dispatchEvent(down)
-    expect(down.defaultPrevented).toBe(true)
-    click(row(first))
-    await settle()
-
-    expect(document.activeElement).toBe(editor)
-    expect(editor.value).toBe('line one\nline two')
-    expect(row(first)?.classList.contains('selected')).toBe(true)
-    expect(row(first)?.querySelector('.nrow-card')).toBe(card)
-    expect(answerInput(first)).toBe(editor)
+    // release 6 (L9): a press on the front ask's own line moves focus to its title
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
   })
 
   it('keeps the exact desktop card mounted when Enter reactivates the selected row', async () => {
@@ -184,7 +113,8 @@ describe('Needs-you row selection is idempotent and single-open', () => {
 
     expect(row(id)?.dataset['open']).toBe('1')
     expect(row(id)?.querySelector('.nrow-card')).toBe(card)
-    expect(document.activeElement).toBe(row(id))
+    // release 6 (L9, K1): the ask stays in front, focus on its title
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
   })
 
   it('keeps the compact multiline editor open when its interactive surface is used', async () => {
@@ -214,54 +144,8 @@ describe('Needs-you row selection is idempotent and single-open', () => {
     expect(document.activeElement).toBe(editor)
   })
 
-  it('collapses the compact inline card on repeated pointer activation', async () => {
-    setViewport('narrow')
-    const d = open()
-    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'compact pointer' })
-    await bootApp(d)
-    await showInbox()
-
-    click(row(id))
-    await settle()
-    expect(row(id)?.dataset['open']).toBe('1')
-
-    click(row(id))
-    await settle()
-
-    expect(row(id)?.hasAttribute('data-open')).toBe(false)
-    expect(row(id)?.querySelector('.nrow-card')).toBeNull()
-    expect(document.activeElement).toBe(row(id))
-  })
-
-  it('collapses the compact inline card when Enter reactivates its row', async () => {
-    setViewport('narrow')
-    const d = open()
-    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'compact keyboard' })
-    await bootApp(d)
-    await showInbox()
-
-    row(id)!.focus()
-    row(id)!.dispatchEvent(new window.KeyboardEvent('keydown', {
-      key: 'Enter',
-      bubbles: true,
-      cancelable: true,
-    }))
-    await settle()
-    row(id)!.focus()
-
-    row(id)!.dispatchEvent(new window.KeyboardEvent('keydown', {
-      key: 'Enter',
-      bubbles: true,
-      cancelable: true,
-    }))
-    await settle()
-
-    expect(row(id)?.hasAttribute('data-open')).toBe(false)
-    expect(row(id)?.querySelector('.nrow-card')).toBeNull()
-    expect(document.activeElement).toBe(row(id))
-  })
-
-  it('uses the current responsive mode when an open row crosses the breakpoint', async () => {
+  // release 6 (L9): nothing closes the ask in front at any width, so a press on its line keeps it as it is
+  it('keeps the ask in front, and its card, when an open row crosses the breakpoint', async () => {
     setViewport('wide')
     const d = open()
     const id = insertItem(d, { ...AGENT, kind: 'question', title: 'responsive activation' })
@@ -273,12 +157,12 @@ describe('Needs-you row selection is idempotent and single-open', () => {
     await settle()
     expect(row(id)?.dataset['open']).toBe('1')
 
+    const card = row(id)?.querySelector('.nrow-card')
     click(row(id))
     await settle()
-    expect(row(id)?.hasAttribute('data-open')).toBe(false)
+    expect(row(id)?.dataset['open']).toBe('1')
+    expect(row(id)?.querySelector('.nrow-card')).toBe(card)
 
-    click(row(id))
-    await settle()
     setViewport('wide')
     await settle()
     const desktopCard = row(id)?.querySelector('.nrow-card')
@@ -289,23 +173,6 @@ describe('Needs-you row selection is idempotent and single-open', () => {
     expect(row(id)?.querySelector('.nrow-card')).toBe(desktopCard)
   })
 
-  it('explicitly collapses with Escape and restores row focus', async () => {
-    setViewport('wide')
-    const d = open()
-    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'collapse me' })
-    await bootApp(d)
-    await showInbox()
-
-    click(row(id))
-    await settle()
-    expect(document.activeElement).toBe(row(id)?.querySelector('.nrow-card'))
-
-    await collapseRow(id)
-
-    expect(row(id)?.hasAttribute('data-open')).toBe(false)
-    expect(row(id)?.querySelector('.nrow-card')).toBeNull()
-    expect(document.activeElement).toBe(row(id))
-  })
 })
 
 describe('I5 · every write must survive page teardown', () => {
@@ -349,10 +216,12 @@ describe('C4 · a non-2xx write must not read as success', () => {
 })
 
 describe('C3 · a failed write must not discard the typed answer', () => {
-  it('the draft survives a collapse and re-expand', async () => {
+  it('the draft survives another ask coming in front and going back', async () => {
     expectConsoleError(/HTTP 500/)
     const d = open()
     const id = insertItem(d, { ...AGENT, kind: 'question', title: 'ship it?' })
+    advanceClock()
+    const other = insertItem(d, { ...AGENT, kind: 'question', title: 'another ask' })
     const bridge = await bootApp(d)
     bridge.failPostsWith(500)
 
@@ -367,16 +236,18 @@ describe('C3 · a failed write must not discard the typed answer', () => {
     expect(err?.hidden).toBe(false)
     expect(err?.textContent).toBe('Not sent — nothing was lost; press Send to retry.')
 
-    // Collapse and RE-EXPAND before asserting. With the row open the poll is suspended
-    // and the input node keeps its value either way, so a naive assertion passes on the
-    // buggy code too; only a rebuild-from-module-state proves the draft was kept.
-    await collapseRow(id)
-    expect(document.querySelectorAll('.nrow-card').length).toBe(0)
+    // Put another ask in front and go BACK before asserting. With the row open the poll is
+    // suspended and the input node keeps its value either way, so a naive assertion passes on
+    // the buggy code too; only a rebuild-from-module-state proves the draft was kept.
+    // (release 6, L9: Home has no close, so another ask in front is how the card goes.)
+    click(row(other))
+    await settle()
+    expect(row(id)?.querySelector('.nrow-card')).toBeNull()
     click(row(id))
     await settle()
 
     expect(answerInput()?.value).toBe('yes, ship it')
-    expect(listItems(d)[0]?.reply).toBeNull()
+    expect(listItems(d).find((item) => item.id === id)?.reply).toBeNull()
   })
 })
 
@@ -416,7 +287,6 @@ describe('C2 · a REFUSED change-answer must not freeze the viewer', () => {
     expect(document.querySelector('.refusal-msg')?.textContent ?? '').toMatch(/Delivered/)
     expect(listItems(d)[0]?.reply, 'the picked-up answer must survive the refusal').toBe(ANSWER)
 
-    await collapseRow(id) // the rejected reply draft remains the only suspend reason
 
     advanceClock()
     insertItem(d, { ...AGENT, kind: 'question', title: 'SECOND question' })

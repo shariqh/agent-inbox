@@ -69,7 +69,7 @@ describe('Mac chips in All', () => {
     press(rowEl('Order the new drip line now?'))
     await settle()
     const card = document.querySelector(`#needsYouList .nrow[data-card-id="${HUB}_${drip}"] .nrow-card`)!
-    expect(chipOf(card.querySelector('.nrow-card-head'))).toBe('studio')
+    expect(chipOf(card.querySelector('.ask-meta'))).toBe('studio')
     expect(card.querySelectorAll('.mac-chip')).toHaveLength(1)
     // Working: after agent · branch, on both Macs' garden sessions and studio's orchard one, not on kitchen's
     expect(chipOf(sessionCard('label-1')?.querySelector('.sc-chips'))).toBeNull()

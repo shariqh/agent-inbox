@@ -775,41 +775,6 @@ describe('ways in land on a visible step (D5, D9)', () => {
     expect([nodeMark('Pick one').dataset['state'], nodeMark('Pick one').getAttribute('aria-label')]).toEqual(['todo', 'To do'])
   })
 
-  it('Home’s "Plan" button opens the plan and its step wherever the plan sits, leaving the lens as it was', async () => {
-    db = freshDb()
-    localStorage.setItem('agent-inbox-group-plans', 'true')
-    // a visit before these asks: "Updates" can be turned on
-    localStorage.setItem('agent-inbox-last-visit', new Date(Date.now() - DAY).toISOString())
-    const target = plan(db, 'Oldest ask', [tracked(), { label: 'Decide', status: 'blocked', note: 'Pick.', action_owner: 'decision', next_step: 'Pick one.' }])
-    for (let i = 0; i < 6; i++) plan(db, `Ask ${i}`, [asks(`Ask ${i}`)])
-    upsertBoard(db, { project: 'beta', stream: 'main', agent: 'copilot', title: 'Beta plan', rows: [tracked()] })
-    await bootApp(db)
-    // the person's lens: project alpha, Decisions only
-    click(document.querySelector('#rail button.rail-tab[data-project="alpha"]'))
-    await settle()
-    await showInbox()
-    click(document.querySelector('.queue-tools-toggle'))
-    click(document.querySelector('[data-action-filter="decision"]'))
-    await settle()
-    expect(document.querySelector('[data-action-filter="decision"]')?.classList.contains('active')).toBe(true)
-    click(document.querySelector('[data-changed-filter]'))
-    await settle()
-    expect(document.querySelector('[data-changed-filter]')?.classList.contains('active')).toBe(true)
-    const stepId = target.rows[1]!.id
-    click(row(stepId)!.querySelector('.nrow-glyph'))
-    await settle()
-    await vi.advanceTimersByTimeAsync(50)
-    expect(document.querySelector<HTMLElement>('.tab[aria-selected="true"]')?.dataset['tab']).toBe('boards')
-    expect(shown(stepRow(stepId))).toBe(true)
-    expect(shown(panelRow(stepId))).toBe(true)
-    expect(card(target.id)!.dataset['form']).toBe('full')
-    // the lens is as the person left it
-    expect(document.querySelector('#rail button.rail-tab[data-project="alpha"]')?.getAttribute('aria-selected')).toBe('true')
-    await showInbox()
-    expect(document.querySelector('[data-action-filter="decision"]')?.classList.contains('active')).toBe(true)
-    expect(document.querySelector('[data-changed-filter]')?.classList.contains('active')).toBe(true)
-  })
-
   it('a restored draft on a step of a closed Moving plan', async () => {
     db = freshDb()
     const b = plan(db, 'Docs', [{ label: 'Write notes', status: 'partial', note: 'Drafting.' }, tracked()])

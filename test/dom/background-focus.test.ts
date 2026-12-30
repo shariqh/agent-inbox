@@ -4,8 +4,7 @@ import type Database from 'better-sqlite3'
 import { insertItem, upsertBoard } from '../../src/store.js'
 import {
   advanceClock, bootApp, buttonLabelled, click, freshDb, pollTick, row, settle, showInbox, useDomTest,
-  changedPollTick, reach,
-} from './harness.js'
+  changedPollTick, reach, frontId } from './harness.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -33,7 +32,7 @@ describe('passive refresh while the viewer is unfocused', () => {
     await pollTick()
     expect(before.isConnected).toBe(false)
     expect(document.activeElement?.tagName).toBe('BODY')
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
     expect(row(arrival)).not.toBeNull()
   })
 

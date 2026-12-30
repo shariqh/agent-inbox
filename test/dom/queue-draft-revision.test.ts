@@ -14,10 +14,11 @@ afterEach(() => { db?.close(); db = null })
 
 const AGENT = { project: 'alpha', stream: 'main', agent: 'copilot' } as const
 
+// release 6 (L11): the queue's order is the Priority menu's Order radios
 function sortBy(value: 'newest' | 'oldest'): void {
-  const select = document.querySelector<HTMLSelectElement>('#needsYouList .queue-sort select')!
-  select.value = value
-  select.dispatchEvent(new Event('change', { bubbles: true }))
+  const radio = document.querySelector<HTMLInputElement>(`#priorityPanel input[name="queueOrder"][value="${value}"]`)!
+  radio.checked = true
+  radio.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
 // #636: kept text waits beside its row while the row's card is open in the
@@ -34,50 +35,6 @@ function recoveryFold(): HTMLDetailsElement {
 }
 
 describe('versioned board-row draft ownership', () => {
-  it('never binds a deferred old-action draft to a newer action opened in Review queue', async () => {
-    db = freshDb()
-    upsertBoard(db, {
-      ...AGENT,
-      title: 'Review race',
-      rows: [{
-        label: 'Approve release',
-        status: 'blocked',
-        note: 'Old action',
-        context: 'Old action context',
-      }],
-    })
-    const original = getBoard(db, 'alpha', 'Review race')!
-    const rowId = original.rows[0]!.id
-    const bridge = await bootApp(db)
-
-    click(row(rowId))
-    await settle()
-    type(answerInput(rowId), 'Draft that belongs only to v1')
-    expect(advanceBoardRow(db, {
-      project: 'alpha',
-      title: 'Review race',
-      label: 'Approve release',
-      expectedBoardVersion: original.revision,
-      expectedRevision: original.rows[0]!.revision,
-      note: 'New action',
-      next_step: 'Choose for v2.',
-      action_owner: 'approval',
-      impact: 'Unblocks v2.',
-      context: 'New action context',
-    }).ok).toBe(true)
-
-    await pollTick()
-    expect(answerInput(rowId)?.value).toBe('Draft that belongs only to v1')
-    click(buttonLabelled('Review queue'))
-    await settle()
-
-    const lightbox = document.getElementById('lightbox')!
-    expect(lightbox.hidden).toBe(true)
-    expect(lightbox.querySelector<HTMLInputElement>('.reply-input')?.value).not.toBe('Draft that belongs only to v1')
-    expect(kept()).toContain('Draft that belongs only to v1')
-    expect(kept()).toContain('The ask changed before your text was sent.')
-    expect(bridge.posts.filter((post) => post.url.includes('/annotate'))).toHaveLength(0)
-  })
 
   it('never carries a draft across board_advance or a later status/content revision', async () => {
     db = freshDb()

@@ -233,24 +233,6 @@ describe('#38 · the card actions repaint the card they live in', () => {
     expect(badgeCount()).toBe(1)
   })
 
-  it('a staged Dismiss repaints when its 5s undo window closes', async () => {
-    const d = open()
-    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'noise' })
-    await bootApp(d)
-
-    click(row(id))
-    await settle()
-    click(row(id)!.querySelector('.nrow-dismiss'))
-    await settle()
-    expect(row(id)?.className, 'the row stages first, undoable').toContain('staged')
-
-    await vi.advanceTimersByTimeAsync(5000) // the undo window closes and act() fires
-    await settle()
-
-    expect(rowTitles()).not.toContain('noise')
-    expect(badgeCount()).toBe(0)
-  })
-
   it('Note shows the note it just saved', async () => {
     const d = open()
     const id = insertItem(d, { ...AGENT, kind: 'question', title: 'ship it?' })

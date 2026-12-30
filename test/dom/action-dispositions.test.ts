@@ -78,14 +78,15 @@ describe('human disposition controls', () => {
 
     expect(badgeCount()).toBe(0)
     expect(rowTitles()).toContain('Choose whether to merge.')
-    expect(chipText(id)).toMatch(/^Back in /)
     expect(row(id)?.closest('.later-section')).not.toBeNull()
     expect(row(id)?.dataset.open, 'without a draft the card closes').toBeUndefined()
 
+    // release 6 (L8): a Later line's way back is on its card
+    click(row(id))
+    await settle()
     click(buttonLabelled('Back to inbox', row(id)!))
     await settle()
     expect(badgeCount()).toBe(1)
-    expect(chipText(id)).not.toMatch(/^Back in /)
   })
 
   it('requests clarification on a row without pretending the work is complete', async () => {

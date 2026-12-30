@@ -1,6 +1,6 @@
 // test/layout.test.ts
 import { describe, it, expect } from 'vitest'
-import { layoutMode, railLabel, NARROW_MAX } from '../public/layout.js'
+import { layoutMode, railLabel, NARROW_MAX, HOME_ONE_LINE_MAX, homeNarrow, homeAskRoom } from '../public/layout.js'
 import * as layoutModule from '../public/layout.js'
 
 describe('layoutMode', () => {
@@ -32,5 +32,27 @@ describe('railLabel', () => {
     expect(railLabel('All', 'wide')).toBe('All')
     expect(railLabel('All', 'narrow')).toBe('All')
     expect(railLabel('unknown', 'narrow')).toBe('unknown')
+  })
+})
+
+describe('homeNarrow (L4)', () => {
+  it('folds Home to one line at 1180 and below, never at the rail breakpoint', () => {
+    expect(HOME_ONE_LINE_MAX).toBe(1180)
+    expect(homeNarrow(1180)).toBe(true)
+    expect(homeNarrow(1000)).toBe(true)
+    expect(homeNarrow(440)).toBe(true)
+    expect(homeNarrow(1181)).toBe(false)
+    expect(homeNarrow(NARROW_MAX)).toBe(false)
+    expect(homeNarrow(1400)).toBe(false)
+  })
+})
+
+describe('homeAskRoom (L3)', () => {
+  it('is the window less what sits above and below the card', () => {
+    expect(homeAskRoom(700, { listTop: 96, slot: 48, undo: 60, compact: 0, foot: 0, endPad: 40 })).toBe(456)
+    expect(homeAskRoom(700, { listTop: 78, slot: 48, undo: 60, compact: 32, foot: 28, endPad: 24 })).toBe(430)
+  })
+  it('is never negative', () => {
+    expect(homeAskRoom(200, { listTop: 96, slot: 48, undo: 60, compact: 0, foot: 0, endPad: 40 })).toBe(0)
   })
 })

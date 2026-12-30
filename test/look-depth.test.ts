@@ -81,15 +81,12 @@ describe('insets, chips, counts and the page (K4)', () => {
       expect(readFileSync(join(root, 'public', file), 'utf8'), file).not.toMatch(/--app-(elevated|soft)\b/)
     }
   })
-  it.each(['.lb-owner, .relay-owner', '.nrow-owner', '.chip-neutral', '.action-owner', '.sp-child-state', '.sp-answered-tag', '.ma-badge, .map-badge', '.find-chip', '.linger-badge', '.src-chip', 'button.src-activity', '.mac-chip, .project-label-chip', '.nrow-change', '.nrow-glyph'])('%s is a chip on the raise step', (s) => {
+  it.each(['.lb-owner, .relay-owner', '.nrow-owner', '.chip-neutral', '.action-owner', '.sp-child-state', '.sp-answered-tag', '.ma-badge, .map-badge', '.find-chip', '.linger-badge', '.src-chip', 'button.src-activity', '.mac-chip, .project-label-chip'])('%s is a chip on the raise step', (s) => {
     expect(rule(flat, s)).toMatch(/background: var\(--app-raise\);/)
   })
-  it.each(['.linger-badge', '.src-chip', 'button.src-activity', '.mac-chip, .project-label-chip', '.launch-modes', '.nrow-change', '.nrow-glyph'])('%s keeps its 1px edge, clear, so its box holds and forced colours draw it', (s) => {
+  it.each(['.linger-badge', '.src-chip', 'button.src-activity', '.mac-chip, .project-label-chip', '.launch-modes'])('%s keeps its 1px edge, clear, so its box holds and forced colours draw it', (s) => {
     expect(rule(flat, s)).toMatch(/(?:^|;)\s*border: 1px solid transparent;/)
     expect(rule(flat, s)).not.toMatch(/var\(--app-border\)/)
-  })
-  it('fills the Plan tag with the hover step under the pointer, as the Find chips', () => {
-    expect(rule(flat, '.nrow-glyph:hover')).toBe('background: var(--app-hover); color: var(--app-text);')
   })
   it.each(['.src-chip.tone-issue', '.src-chip.tone-merged'])('%s puts no edge back', (s) => {
     expect(rule(flat, s)).toBe('color: var(--app-muted);')
@@ -224,26 +221,6 @@ describe('sheets and dialogs (S6, S7, S30, K22)', () => {
 })
 
 describe('selection (S9)', () => {
-  it('rests a queue row on the page with no visible edge', () => {
-    const body = rule(flat, '.nrow')
-    expect(body).toMatch(/border: 1px solid transparent;/)
-    expect(body).toMatch(/background: transparent;/)
-    expect(rule(flat, '.nrow:hover')).toBe('background: var(--app-row-hover);')
-  })
-  it('lifts a selected or open row as a neutral tile', () => {
-    for (const s of ['.nrow.selected, #needsYouList .nrow.selected', '.nrow[data-open="1"]']) {
-      expect(rule(flat, s), s).toMatch(/border-color: transparent;/)
-      expect(rule(flat, s), s).toMatch(/background: var\(--app-row-selected\);/)
-      expect(rule(flat, s), s).toMatch(/box-shadow: var\(--app-row-selected-shadow\);/)
-      expect(rule(flat, s), s).not.toMatch(/accent/)
-    }
-  })
-  it('keeps a selected or open row\'s material under the pointer', () => {
-    const at = (s: string) => flat.lastIndexOf(`\n${s} {`)
-    expect(at('.nrow:hover')).toBeGreaterThan(-1)
-    expect(at('.nrow:hover')).toBeLessThan(at('.nrow.selected, #needsYouList .nrow.selected'))
-    expect(at('.nrow:hover')).toBeLessThan(at('.nrow[data-open="1"]'))
-  })
   it('marks the current agent card with an edge ring, not pink', () => {
     expect(rule(flat, '.ma-card[aria-current="true"]')).toBe('box-shadow: inset 0 0 0 1px var(--app-edge);')
   })

@@ -15,8 +15,7 @@ import type { BootOptions, ViewerBridge } from './harness.js'
 import {
   advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, pollTick,
   repaint, row, rowTitles, sendButton, settle, showInbox, tabCount, type, useDomTest, reach, writeItemNote,
-  findRowFor, openOnFind,
-} from './harness.js'
+  findRowFor, openOnFind, frontId } from './harness.js'
 
 useDomTest()
 
@@ -94,7 +93,7 @@ async function reopen(d: Database.Database, opts?: BootOptions): Promise<ViewerB
   return bootApp(d, opts)
 }
 
-const recovery = () => document.querySelector<HTMLDetailsElement>('#needsYouList .stale-drafts-fold')
+const recovery = () => document.querySelector<HTMLDetailsElement>('#needsYouList .queue-footer .stale-drafts-fold')
 const contextInput = (id: string) => row(id)?.querySelector<HTMLTextAreaElement>('.nrow-card .reply-context-input') ?? null
 const panelInput = (rowId: string) => document.querySelector<HTMLTextAreaElement>(
   `#boards [data-row-id="${rowId}"] + .row-panel-row .reply-input`,
@@ -192,7 +191,7 @@ describe('a draft comes back where it was', () => {
     expect(bridge.posts).toHaveLength(0)
     expect(getItem(db, id)?.reply).toBeNull()
     await showInbox()
-    expect(row(id)?.getAttribute('aria-expanded'), 'the restored draft reopens its card').toBe('true')
+    expect(frontId(), 'the restored draft reopens its card').toBe(id)
     expect(answerInput(id)?.value).toBe('Ship on Tuesday.')
     expect(contextInput(id)?.value).toBe('Only if CI is green.')
     expect(recovery()).toBeNull()
@@ -238,7 +237,7 @@ describe('a draft comes back where it was', () => {
         return next()
       },
     })
-    expect(row(blocked.id)?.getAttribute('aria-expanded'), 'the restored draft reopens its card').toBe('true')
+    expect(frontId(), 'the restored draft reopens its card').toBe(blocked.id)
     expect(reads).toEqual([])
     await pollTick()
     await showInbox()
@@ -2099,7 +2098,7 @@ describe('a restored draft behaves like a typed one', () => {
     const { pinned, open } = restoredDrafts(db)
     const bridge = await bootApp(db)
     await showInbox()
-    expect(row(open)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(open)
     expect(answerInput(open)?.value).toBe('Open draft.')
     const later = document.querySelector<HTMLDetailsElement>('#needsYouList .later-section')!
     expect(later.open, 'the Later section holding a restored draft is open').toBe(true)

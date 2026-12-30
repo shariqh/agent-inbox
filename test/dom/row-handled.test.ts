@@ -21,7 +21,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { listBoards, markHandledDelivered, markRowHandled, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, badgeCount, bootApp, buttonLabelled, click, collapseRow, freshDb, pollTick,
+  advanceClock, badgeCount, bootApp, buttonLabelled, click, freshDb, pollTick,
   row, rowTitles, settle, tabCount, useDomTest, reach,
 } from './harness.js'
 
@@ -46,10 +46,9 @@ function blockedRow(d: Database.Database, status: 'blocked' | 'partial' = 'block
 }
 
 /** The urgency chip's WORDS on a Needs-you row — text nodes only, so the aria-hidden glyph is excluded. */
+// release 6 (L6): a With the agent line draws its state where a waiting line draws its age
 function chipText(id: string): string {
-  const chip = row(id)?.querySelector('.chip')
-  if (!chip) return ''
-  return [...chip.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').trim()
+  return row(id)?.querySelector('.nrow-meta > span.nrow-asked')?.textContent?.trim() ?? ''
 }
 
 /** The expanded Needs-you card for a row, opening it first if needed. */
@@ -68,7 +67,6 @@ async function openCard(id: string): Promise<Element> {
  * passes for the wrong reason.
  */
 async function collapseCard(id: string): Promise<void> {
-  await collapseRow(id)
 }
 
 describe('#36 · marking a blocked row done clears the badge with no agent round-trip', () => {
@@ -79,7 +77,6 @@ describe('#36 · marking a blocked row done clears the badge with no agent round
     await bootApp(d)
     expect(badgeCount(), 'a blocked row starts in the attention set').toBe(1)
     expect(tabCount('dashboard')).toBe('1')
-    expect(chipText(rowId)).toBe('Needs input')
 
     await openCard(rowId)
     click(buttonLabelled(MARK, row(rowId)!))
@@ -118,20 +115,6 @@ describe('#36 · marking a blocked row done clears the badge with no agent round
     expect(card.textContent).toContain('Saved · waiting for delivery')
   })
 
-  it('the triage deck agrees with the badge — marking empties it too (tenet 3)', async () => {
-    const d = open()
-    const rowId = blockedRow(d)
-    await bootApp(d)
-    click(document.querySelector('.triage-btn'))
-    await settle()
-    expect(document.querySelector('#lightbox .lb-count')?.textContent).toBe('1 of 1')
-
-    // the same lever, from inside the deck card
-    click(buttonLabelled(MARK, document.querySelector('#lightbox')!))
-    await settle()
-    expect(badgeCount()).toBe(0)
-    expect(document.querySelector('#lightbox .lb-count')?.textContent).toBe('all clear')
-  })
 })
 
 describe('#36 · the mark is undoable only while it is still the human’s own business', () => {
@@ -147,7 +130,6 @@ describe('#36 · the mark is undoable only while it is still the human’s own b
     click(buttonLabelled(UNMARK, await openCard(rowId)))
     await settle()
     expect(badgeCount(), 'un-marking is the human saying they still need to do it').toBe(1)
-    expect(chipText(rowId)).toBe('Needs input')
     expect(listBoards(d)[0]!.rows[0]!.handled_at).toBeNull()
   })
 

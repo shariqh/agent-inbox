@@ -61,7 +61,6 @@ export const FIELDS: readonly (readonly [selector: string, height: string, edge:
   ['.msg-input', '56px', EDGE, FIELD],
   ['.launch-field input', '40px', EDGE, FIELD],
   ['.reply-input', '44px', EDGE, 'var(--radius-reply)'],
-  ['.queue-sort select', '40px', EDGE, FIELD],
   ['.link-rule select', '40px', EDGE, FIELD],
   ['.settings-row select', '40px', EDGE, FIELD],
   ['.remote-guest #remote-guest-account', '40px', EDGE, FIELD],
@@ -160,7 +159,7 @@ describe('main pills (S24)', () => {
 export const QUIET_PILLS: readonly string[] = [
   '.msg-actions button', '.launch-action', '.lb-nav button', '.relay-open', '.mission-node-open', '.mission-detail-board',
   '.disposition-btn', '.reply-row button', '.copy-btn', '.secondary-btn', '.actions button', '.closed-reopen', '.undo-btn',
-  '.nrow-card-close', '.link-add-open', '.remote-settings button:not(.copy-btn)', '.shared-settings button',
+  '.link-add-open', '.remote-settings button:not(.copy-btn)', '.shared-settings button',
   '.remote-settings .remote-name-field button.remote-name-save:not(.copy-btn)', '.updates-actions button',
   '.updates-actions .updates-review.updates-secondary', '.dash-focus-close', '.dash-focus-go', '.ms-btn', '.map-refresh',
   '.mar-more', '.chats-copy', '.keyboard-panel button', '.relay-settings button', '.connect-settings button',
@@ -168,7 +167,7 @@ export const QUIET_PILLS: readonly string[] = [
   '.ask-icon', '.nrow-wake',
 ]
 /** The quiet text buttons: a filter or view word in a header bar, with no edge and no fill. */
-export const QUIET_TEXT: readonly string[] = ['.header-toggle', '.relay-btn', '.queue-tools-toggle', '.triage-hold-show', '.show-more']
+export const QUIET_TEXT: readonly string[] = ['.header-toggle', '.relay-btn', '.triage-hold-show', '.show-more']
 /** A quiet pill on an inset ground takes the card fill: in dark the quiet fill equals the inset. */
 export const INSET_QUIET = '.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show'
 
@@ -222,7 +221,7 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
 /** The quiet pills that had no hover step of their own: each takes the quiet hover, and never while disabled. */
 export const QUIET_HOVER: readonly string[] = [
   '.msg-withdraw', '.msg-lost-actions button', '.lb-nav button', '.copy-btn', '.secondary-btn', '.closed-reopen', '.nrow-wake',
-  '.undo-btn', '.nrow-card-close', '.link-add-open', '.link-add-type button',
+  '.undo-btn', '.link-add-open', '.link-add-type button',
   '.remote-settings button:not(.copy-btn, .remote-primary, .remote-guest-back, .remote-device button)', '.shared-settings button',
   '.ask-icon', '.dash-focus-close', '.ma-refresh', '.ms-btn', '.map-refresh', '.mar-more', '.mar-copy', '.chats-copy',
   '.chats-resume', '.chats-continue', '.chats-show', '.chats-jump', '.relay-settings button:not(.connect-primary, .connect-danger)',
@@ -274,7 +273,7 @@ describe('hovers, destructive buttons and the empty Send (S28, K43)', () => {
     expect(rule(flat, ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm)')).toBe('border-color: transparent; background: transparent; color: var(--app-muted);')
     expect(rule(flat, ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover')).toBe('border-color: transparent; background: var(--app-inset); color: var(--app-text);')
   })
-  it.each(['.queue-tools-toggle:hover, .queue-tools-toggle[aria-expanded="true"]', '.header-toggle:hover, .relay-btn:hover', '.plans-view-toggle:hover, .plans-view-toggle[aria-expanded="true"]'])('%s hovers to the inset with ink words and no edge', (selector) => {
+  it.each(['.header-toggle:hover, .relay-btn:hover', '.plans-view-toggle:hover, .plans-view-toggle[aria-expanded="true"]'])('%s hovers to the inset with ink words and no edge', (selector) => {
     expect(rule(flat, selector)).toBe('background: var(--app-inset); color: var(--app-text);')
   })
   it('dims the empty Send by ink2 words, not opacity', () => {
@@ -347,7 +346,7 @@ describe('key caps (S26 changed by C2, S27)', () => {
 })
 
 describe('counts and the segmented control (S14, S29)', () => {
-  it.each(['.queue-count', '.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a 12 px count pill', (selector) => {
+  it.each(['.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a 12 px count pill', (selector) => {
     expect(rule(flat, selector)).toContain('font-size: var(--fs-small);')
   })
   it.each(['.tab:is(:hover, [aria-selected="true"]) .tab-count'])('gives every rail count pill a fill its ground does not have: %s', (selector) => {
@@ -385,10 +384,6 @@ describe('answers in a waiting plan step and on an inset (S42)', () => {
     expect(rule(flat, `${ON_INSET} .opt-pill.rec:hover`)).toBe('background: var(--app-step-answer-rec-hover);')
     expect(css.indexOf(`${ON_INSET} .opt-pill {`)).toBeLessThan(SLICE)
   })
-})
-
-describe('rows that hold still (S34)', () => {
-  it('keeps the Plan glyph inside the title line (S34)', () => expect(rule(flat, '.nrow-glyph')).toMatch(/font: inherit;[^}]*line-height: 1;/))
 })
 
 const CROSS = 'linear-gradient(45deg, transparent 44%, var(--app-text) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--app-text) 44% 56%, transparent 56%)'

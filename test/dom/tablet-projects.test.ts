@@ -650,8 +650,7 @@ describe.each([1000, 1440])('archived projects at %ipx', (width) => {
 
   it('pressing the selected mark keeps the filter', async () => {
     const d = open()
-    // twelve garden asks: the queue shows ten and a Show more, so a press that re-filtered would
-    // put the list back to its first page
+    // twelve garden asks: release 6 draws every ask as a line (no pager), so the press must keep all twelve
     for (let index = 0; index < 12; index += 1) {
       question(d, 'garden')
       advanceClock()
@@ -661,16 +660,13 @@ describe.each([1000, 1440])('archived projects at %ipx', (width) => {
     await bootApp(d)
     click(projectTab('garden'))
     await settle()
-    expect(rows()).toHaveLength(10)
-    click(document.querySelector<HTMLButtonElement>('#needsYouList .show-more'))
-    await settle()
     expect(rows()).toHaveLength(12)
     click(projectTab('garden'))
     await settle()
     expect(projectTab('garden')?.getAttribute('aria-selected')).toBe('true')
     expect(chip().hidden).toBe(false)
     expect(new Set(rowTitles())).toEqual(new Set(['garden question']))
-    expect(rows(), 'the press keeps the page the person had shown').toHaveLength(12)
+    expect(rows(), 'the press keeps the filter').toHaveLength(12)
   })
 
   it('pressing the selected mark leaves Settings and keeps the filter', async () => {

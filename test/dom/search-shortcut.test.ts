@@ -63,63 +63,6 @@ async function openNewSession(text = ''): Promise<HTMLTextAreaElement> {
 }
 
 describe('the launcher\'s keys', () => {
-  it('opens over Settings, Plan flow, the review queue, the Keys sheet, a guide sheet and a launch dialog', async () => {
-    const d = open()
-    launchBridge()
-    insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Which bed first?' })
-    upsertBoard(d, { project: 'garden', ...A, title: 'Garden release', rows: [{ label: 'Buy seeds', status: 'partial' }] } as never)
-    await bootApp(d)
-    await changedPollTick(d)
-    const opensOver = (layer: string, stillOpen: () => boolean, init: KeyboardEventInit = { metaKey: true }) => {
-      const event = commandK(init)
-      expect(event.defaultPrevented, layer).toBe(true)
-      expect(document.body.lastElementChild?.id, layer).toBe('launcher')
-      expect(document.activeElement, layer).toBe(field())
-      expect(stillOpen(), layer).toBe(true)
-      key(field(), { key: 'Escape' })
-      expect(launcher(), layer).toBeNull()
-    }
-
-    click(document.getElementById('gear'))
-    await settle()
-    opensOver('Settings', () => shown('setup'), { ctrlKey: true })
-    // a guide sheet from Settings' first group's own Guide link (the note's entry 16)
-    click(document.querySelector('#setup .settings-group[data-group="general"] .settings-head .guide-link'))
-    await settle()
-    opensOver('a guide sheet', () => shown('guideSheet'))
-    click(document.querySelector('#guideSheet .guide-close'))
-    click(document.querySelector('.tab[data-tab="dashboard"]'))
-    await settle()
-
-    click(buttonLabelled('Review queue'))
-    await settle()
-    opensOver('the review queue', () => shown('lightbox'))
-    key(document.querySelector('#lightbox .lb-panel'), { key: 'Escape' })
-    await settle()
-
-    click(document.getElementById('keyboardHelp'))
-    await settle()
-    opensOver('the Keys sheet', () => shown('keyboardbox'))
-    key(here(), { key: 'Escape' })
-    await settle()
-
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    click(document.querySelector('#boards [data-card-id] > summary'))
-    await settle()
-    click(document.querySelector('#boards [data-card-id] .plan-flow-open'))
-    await settle()
-    opensOver('Plan flow', () => shown('missionbox'))
-    key(here(), { key: 'Escape' })
-    await settle()
-
-    click(document.querySelector('.tab[data-tab="dashboard"]'))
-    await settle()
-    await openNewSession()
-    opensOver('a launch dialog', () => !!document.querySelector('dialog.launch-dialog'))
-    click(buttonLabelled('Cancel', document.querySelector('dialog.launch-dialog') ?? document))
-    await settle()
-  })
 
   it('ignores ⌘⇧K and Ctrl Alt K', async () => {
     await bootApp(open())
@@ -275,23 +218,6 @@ describe('the launcher\'s keys', () => {
     key(here(), { key: 'Escape' })
     await settle()
     expect(shown('setup')).toBe(false)
-  })
-
-  it('after Escape the launcher is gone and J moves the queue', async () => {
-    const d = open()
-    insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Which bed first?' })
-    advanceClock()
-    insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Which hose?' })
-    await bootApp(d)
-    const [, second] = rows()
-    commandK()
-    key(field(), { key: 'Escape' })
-    expect(launcher()).toBeNull()
-    // no layer is left open (the page's dialogs carry aria-modal while hidden)
-    expect([...document.querySelectorAll('[aria-modal="true"]')].filter((el) => !el.closest('[hidden]'))).toEqual([])
-    key(here(), { key: 'j' })
-    key(here(), { key: 'j' })
-    expect(document.activeElement).toBe(row(second!.dataset.cardId!))
   })
 
   it('⌘K from Find\'s field and back returns focus to it', async () => {

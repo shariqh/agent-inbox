@@ -83,7 +83,6 @@ DOM tests (`test/dom`):
 - `test/dom/all-chats.test.ts`: `.tab[data-tab=`
 - `test/dom/all-chips.test.ts`: `.tab[data-tab=`
 - `test/dom/all-counts.test.ts`: `.tab[data-tab=`, `tabCount(`
-- `test/dom/all-files-desk.test.ts`: `.tab[data-tab=`
 - `test/dom/all-hub-only.test.ts`: `.tab[data-tab=`
 - `test/dom/all-joins.test.ts`: `.tab[data-tab=`, `#sessionsIndicator`, `#agentSlot`
 - `test/dom/all-offline.test.ts`: `.tab[data-tab=`
@@ -127,21 +126,32 @@ DOM tests (`test/dom`):
 - `test/dom/handoff-dismiss.test.ts`: `showInbox(`
 - `test/dom/harness-strict.test.ts`: `.tab[data-tab=`, `tabCount(`
 - `test/dom/history-ledger.test.ts`: `.tab[data-tab=`
+- `test/dom/home-ask.test.ts`: `.tab[data-tab=`, `showInbox(`
+- `test/dom/home-fold-keys.test.ts`: `showInbox(`
 - `test/dom/home-keeps-place.test.ts`: `.tab[data-tab=`, `#tabs`
+- `test/dom/home-keys-actions.test.ts`: `showInbox(`
+- `test/dom/home-keys-approval.test.ts`: `showInbox(`
+- `test/dom/home-keys-move.test.ts`: `showInbox(`
+- `test/dom/home-keys-panels.test.ts`: `showInbox(`
+- `test/dom/home-keys-settings.test.ts`: `showInbox(`
+- `test/dom/home-keys-shift-space.test.ts`: `showInbox(`
+- `test/dom/home-keys-space.test.ts`: `showInbox(`
+- `test/dom/home-landing.test.ts`: `.tab[data-tab=`, `#tabs`
+- `test/dom/home-launcher-dismiss.test.ts`: `showInbox(`
+- `test/dom/home-launcher-row.test.ts`: `showInbox(`
+- `test/dom/home-x-key.test.ts`: `showInbox(`
 - `test/dom/hub-mode.test.ts`: `.tab[data-tab=`
-- `test/dom/hub-strip-deck-keys.test.ts`: `showInbox(`
 - `test/dom/hub-strip-keys.test.ts`: `showInbox(`
 - `test/dom/idle-frame.test.ts`: `.tab[data-tab=`, `#sessionsIndicator`, `#agentSlot`, `showInbox(`
 - `test/dom/idle-panes.test.ts`: `.tab[data-tab=`
 - `test/dom/inspector-scroll.test.ts`: `showInbox(`
-- `test/dom/issue-31.test.ts`: `.tab[data-tab=`, `tabCount(`, `showInbox(`
+- `test/dom/issue-31.test.ts`: `.tab[data-tab=`, `tabCount(`
 - `test/dom/issue-34.test.ts`: `showInbox(`
 - `test/dom/issue-attention.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/issue-relations.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/item-annotation-feedback.test.ts`: `.tab[data-tab=`
 - `test/dom/keyboard-first.test.ts`: `#tabs`, `showInbox(`
 - `test/dom/later-dimming.test.ts`: `showInbox(`
-- `test/dom/later-review-tab.test.ts`: `.tab[data-tab=`
 - `test/dom/later-section.test.ts`: `.tab[data-tab=`, `tabCount(`, `showInbox(`
 - `test/dom/launcher-actions.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/launcher-panel.test.ts`: `.tab[data-tab=`
@@ -176,15 +186,12 @@ DOM tests (`test/dom`):
 - `test/dom/queue-existence.test.ts`: `#tabs`
 - `test/dom/queue-hidden-target.test.ts`: `#tabs`
 - `test/dom/queue-roving.test.ts`: `#tabs`, `showInbox(`
-- `test/dom/queue-timestamp-actions.test.ts`: `showInbox(`
 - `test/dom/rail-tip.test.ts`: `#railTip`
 - `test/dom/recovery-mission-visibility.test.ts`: `.tab[data-tab=`
 - `test/dom/recovery-plans-visibility.test.ts`: `.tab[data-tab=`
-- `test/dom/relay-board.test.ts`: `.tab[data-tab=`
 - `test/dom/relay-project-label.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/render-agreement.test.ts`: `.tab[data-tab=`, `tabCount(`
 - `test/dom/restart-keeps-open-ask.test.ts`: `#tabs`, `showInbox(`
-- `test/dom/review-queue-hold-key.test.ts`: `.tab[data-tab=`
 - `test/dom/review-queue-hold.test.ts`: `.tab[data-tab=`
 - `test/dom/row-accessibility.test.ts`: `.tab[data-tab=`
 - `test/dom/row-dismiss.test.ts`: `showInbox(`
@@ -204,7 +211,8 @@ DOM tests (`test/dom`):
 - `test/dom/structured-text.test.ts`: `.tab[data-tab=`
 - `test/dom/tablet-projects.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/text-selection.test.ts`: `.tab[data-tab=`, `tabCount(`, `showInbox(`
-- `test/dom/toggle-row.test.ts`: `#pauseHint`, `showInbox(`
+- `test/dom/toggle-row-2.test.ts`: `showInbox(`
+- `test/dom/toggle-row.test.ts`: `#pauseHint`
 - `test/dom/updates.test.ts`: `tabCount(`
 - `test/dom/ux-ask-keys.test.ts`: `showInbox(`
 - `test/dom/ux-ask.test.ts`: `showInbox(`
@@ -217,6 +225,8 @@ DOM tests (`test/dom`):
 - `test/dom/ux-find-followups-waiting-3.test.ts`: `.tab[data-tab=`
 - `test/dom/ux-find-keys.test.ts`: `.tab[data-tab=`
 - `test/dom/ux-find.test.ts`: `.tab[data-tab=`, `#tabs`, `.floating-search`, `#projectChip`, `tabCount(`
+- `test/dom/ux-home-2.test.ts`: `.tab[data-tab=`
+- `test/dom/ux-home-keys.test.ts`: `showInbox(`
 - `test/dom/ux-home.test.ts`: `.tab[data-tab=`, `#tabs`, `tabCount(`, `showInbox(`
 - `test/dom/ux-plans-followups.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/ux-plans.test.ts`: `.tab[data-tab=`, `showInbox(`
@@ -242,145 +252,156 @@ Other tests:
 
 Releases: 6
 
-Selectors: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.nrow-dismiss`, `.calm-panel`, `.queue-tools-toggle`
+Selectors: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.calm-panel`, `.queue-list`, `.queue-figure`, `.ask-title`, `#priorityMenu`, `.queue-footer`
 
-Helpers: `rows`, `row`, `rowTitles`, `collapseRow`
+Helpers: `rows`, `row`, `rowTitles`, `frontId`, `queueLines`
 
 DOM tests (`test/dom`):
 
 - `test/dom/action-dispositions.test.ts`: `row(`, `rowTitles(`
 - `test/dom/action-lifecycle-view.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
-- `test/dom/actionability.test.ts`: `#needsYouList`, `.nrow-card`, `.nrow-title`, `row(`
+- `test/dom/actionability.test.ts`: `.nrow-card`, `.nrow-title`, `.ask-title`, `row(`
 - `test/dom/activity-keeps-home.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
 - `test/dom/advanced-row-repaint.test.ts`: `#needsYouList`, `.nrow-card`, `row(`
-- `test/dom/agents-asks.test.ts`: `#needsYouList`, `.nrow`, `.nrow-title`, `row(`
+- `test/dom/agents-asks.test.ts`: `#needsYouList`, `row(`, `frontId(`
 - `test/dom/agents-home.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`, `.nrow-title`, `rows(`
 - `test/dom/all-chips.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`
 - `test/dom/all-counts.test.ts`: `#needsYouList`, `data-card-id`, `rowTitles(`
-- `test/dom/all-files-desk.test.ts`: `data-card-id`, `row(`
+- `test/dom/all-files-desk.test.ts`: `row(`
 - `test/dom/all-hub-only.test.ts`: `row(`
 - `test/dom/all-joins.test.ts`: `data-card-id`
-- `test/dom/all-offline.test.ts`: `#needsYouList`, `.nrow-card`, `data-card-id`, `.nrow-dismiss`, `row(`
+- `test/dom/all-offline.test.ts`: `#needsYouList`, `.nrow-card`, `data-card-id`, `.queue-list`, `row(`
 - `test/dom/all-reads.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`, `.nrow-title`, `rowTitles(`
-- `test/dom/all-strip.test.ts`: `#needsYouList`, `.nrow-card`, `rows(`
+- `test/dom/all-strip-2.test.ts`: `rows(`
+- `test/dom/all-strip.test.ts`: `.nrow-card`
 - `test/dom/all-writes.test.ts`: `row(`
-- `test/dom/annotation-pickup.test.ts`: `.nrow-card`, `row(`, `rowTitles(`, `collapseRow(`
+- `test/dom/annotation-pickup.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
 - `test/dom/archived-plans-deeplink.test.ts`: `data-card-id`
 - `test/dom/archived-plans.test.ts`: `data-card-id`
-- `test/dom/ask-sort.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `row(`, `rowTitles(`, `collapseRow(`
-- `test/dom/async-draft-ownership.test.ts`: `row(`, `collapseRow(`
-- `test/dom/background-focus.test.ts`: `row(`
-- `test/dom/boot.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`, `.nrow-title`, `rows(`, `rowTitles(`
+- `test/dom/ask-sort.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `row(`, `rowTitles(`
+- `test/dom/async-draft-ownership.test.ts`: `row(`
+- `test/dom/background-focus.test.ts`: `row(`, `frontId(`
+- `test/dom/boot.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`, `.nrow-title`, `.queue-figure`, `rows(`, `rowTitles(`
 - `test/dom/build-stamp.test.ts`: `rowTitles(`
-- `test/dom/card-links.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `row(`
+- `test/dom/card-links.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.ask-title`, `row(`, `frontId(`
 - `test/dom/closed-history-deeplink.test.ts`: `data-card-id`
 - `test/dom/closed-history.test.ts`: `row(`
 - `test/dom/closed-project-peek-escape.test.ts`: `rowTitles(`
 - `test/dom/closed-projects.test.ts`: `rowTitles(`
 - `test/dom/conditional-poll.test.ts`: `data-card-id`, `row(`
 - `test/dom/copy-on-select.test.ts`: `.nrow-card`, `row(`
-- `test/dom/css-cascade.test.ts`: `.nrow`, `.nrow-card`
-- `test/dom/dashboard-cards.test.ts`: `#needsYouList`, `.nrow`
-- `test/dom/dashboard-focus.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `row(`
+- `test/dom/css-cascade.test.ts`: `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`
+- `test/dom/dashboard-cards.test.ts`: `#needsYouList`, `.nrow`, `.queue-list`
+- `test/dom/dashboard-focus.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `row(`
 - `test/dom/dashboard-hours-tokens.test.ts`: `row(`
-- `test/dom/dashboard.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`, `row(`
+- `test/dom/dashboard.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`, `.queue-list`, `row(`
 - `test/dom/deeplink-all-pages.test.ts`: `data-card-id`
 - `test/dom/driven-sessions.test.ts`: `#needsYouList`, `row(`
-- `test/dom/durable-drafts.test.ts`: `#needsYouList`, `.nrow-card`, `row(`, `rowTitles(`
+- `test/dom/durable-drafts.test.ts`: `#needsYouList`, `.nrow-card`, `.queue-footer`, `row(`, `rowTitles(`, `frontId(`
 - `test/dom/explicit-tab-scroll.test.ts`: `.nrow-card`, `row(`
 - `test/dom/focus-item.test.ts`: `.nrow`, `.nrow-card`, `rows(`, `row(`, `rowTitles(`
-- `test/dom/guest-controls.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-dismiss`, `rows(`, `row(`
+- `test/dom/guest-controls.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`
 - `test/dom/guest-hub.test.ts`: `row(`
-- `test/dom/handoff-dismiss.test.ts`: `.nrow-dismiss`, `row(`
-- `test/dom/harness.test.ts`: `.nrow-card`, `row(`, `rowTitles(`, `collapseRow(`
-- `test/dom/home-keeps-place.test.ts`: `#needsYouList`, `.nrow`, `rows(`, `row(`
+- `test/dom/handoff-dismiss.test.ts`: `row(`
+- `test/dom/harness.test.ts`: `row(`, `rowTitles(`, `frontId(`
+- `test/dom/home-ask.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.calm-panel`, `.queue-list`, `.ask-title`, `.queue-footer`, `row(`, `frontId(`, `queueLines(`
+- `test/dom/home-fold-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.queue-list`, `row(`, `frontId(`, `queueLines(`
+- `test/dom/home-keeps-place.test.ts`: `#needsYouList`, `.nrow`, `rows(`, `row(`, `queueLines(`
+- `test/dom/home-keys-actions.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`, `frontId(`, `queueLines(`
+- `test/dom/home-keys-approval.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`, `row(`, `frontId(`
+- `test/dom/home-keys-guest.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `frontId(`
+- `test/dom/home-keys-move.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `frontId(`, `queueLines(`
+- `test/dom/home-keys-panels.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-list`, `frontId(`
+- `test/dom/home-keys-shift-space.test.ts`: `frontId(`
+- `test/dom/home-keys-space.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
+- `test/dom/home-landing.test.ts`: `frontId(`
+- `test/dom/home-launcher-row.test.ts`: `#needsYouList`, `.nrow`
 - `test/dom/hub-strip-keys.test.ts`: `row(`
-- `test/dom/idle-frame.test.ts`: `#needsYouList`, `.nrow-card`, `.nrow-dismiss`, `row(`, `rowTitles(`
+- `test/dom/idle-frame.test.ts`: `#needsYouList`, `.nrow-card`, `row(`, `rowTitles(`
 - `test/dom/idle-panes.test.ts`: `data-card-id`
-- `test/dom/inspector-scroll.test.ts`: `.nrow-card`, `row(`, `collapseRow(`
-- `test/dom/issue-31.test.ts`: `#needsYouList`, `.nrow-card`, `row(`, `rowTitles(`, `collapseRow(`
-- `test/dom/issue-34.test.ts`: `row(`, `collapseRow(`
+- `test/dom/inspector-scroll.test.ts`: `.nrow-card`, `.queue-list`, `.queue-footer`, `row(`
+- `test/dom/issue-31.test.ts`: `#needsYouList`, `row(`, `rowTitles(`
+- `test/dom/issue-34.test.ts`: `row(`
 - `test/dom/issue-attention.test.ts`: `#needsYouList`, `rows(`
-- `test/dom/issue-relations.test.ts`: `.nrow-card`, `data-card-id`, `row(`
+- `test/dom/issue-relations.test.ts`: `.nrow-card`, `data-card-id`, `row(`, `frontId(`
 - `test/dom/item-annotation-feedback.test.ts`: `data-card-id`
-- `test/dom/keyboard-first.test.ts`: `.nrow`, `.nrow-card`, `row(`
+- `test/dom/keyboard-first.test.ts`: `.nrow`, `.nrow-card`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/later-dimming.test.ts`: `#needsYouList`, `.nrow-card`, `row(`
-- `test/dom/later-review-tab.test.ts`: `#needsYouList`, `row(`
-- `test/dom/later-section.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`
-- `test/dom/launch-ask-refusal.test.ts`: `.nrow-dismiss`, `row(`
+- `test/dom/later-section.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-footer`, `rows(`, `row(`
+- `test/dom/launch-ask-refusal.test.ts`: `row(`
 - `test/dom/launcher-actions.test.ts`: `#needsYouList`, `.nrow-card`, `data-card-id`, `.nrow-title`, `row(`
 - `test/dom/launcher.test.ts`: `.nrow-card`, `data-card-id`
 - `test/dom/link-settings.test.ts`: `.nrow-card`, `row(`
 - `test/dom/live-build.test.ts`: `rows(`
 - `test/dom/mesh-agents.test.ts`: `.nrow-title`, `rows(`
 - `test/dom/mission-map.test.ts`: `data-card-id`
-- `test/dom/mobile-card-hierarchy.test.ts`: `.nrow-card`, `rows(`, `row(`
+- `test/dom/mobile-card-hierarchy.test.ts`: `.nrow-card`, `rows(`, `row(`, `frontId(`
 - `test/dom/motion.test.ts`: `row(`, `rowTitles(`
 - `test/dom/multiline-responses.test.ts`: `row(`
 - `test/dom/note-editor.test.ts`: `#needsYouList`, `.nrow-card`, `row(`
 - `test/dom/open-card-keeps-scroll.test.ts`: `.nrow-card`, `row(`
 - `test/dom/option-details.test.ts`: `row(`
-- `test/dom/page-scroll.test.ts`: `row(`, `collapseRow(`
-- `test/dom/phone-keyboard.test.ts`: `.nrow-card`, `row(`
+- `test/dom/page-scroll.test.ts`: `row(`, `frontId(`
+- `test/dom/phone-keyboard.test.ts`: `.nrow-title`, `row(`, `frontId(`
 - `test/dom/pin-for-later.test.ts`: `#needsYouList`, `.nrow-card`, `rows(`, `row(`
 - `test/dom/plan-dependencies.test.ts`: `data-card-id`
 - `test/dom/plan-grouping.test.ts`: `data-card-id`, `row(`
 - `test/dom/plans-keys.test.ts`: `.nrow-card`, `row(`
 - `test/dom/plans-lane.test.ts`: `data-card-id`
-- `test/dom/poll-concurrency.test.ts`: `row(`
+- `test/dom/poll-concurrency.test.ts`: `.nrow-card`, `row(`
 - `test/dom/pr-preview.test.ts`: `#needsYouList`, `.nrow`, `row(`
 - `test/dom/press-guard.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
-- `test/dom/press-items.test.ts`: `.nrow-card`, `row(`, `collapseRow(`
+- `test/dom/press-items.test.ts`: `.nrow-card`, `row(`
 - `test/dom/press-reason-state.test.ts`: `.nrow-card`, `row(`
 - `test/dom/press-rows.test.ts`: `.nrow-card`, `row(`
 - `test/dom/press-typed-draft.test.ts`: `.nrow-card`, `row(`
-- `test/dom/queue-actions.test.ts`: `#needsYouList`, `row(`
+- `test/dom/queue-actions.test.ts`: `#needsYouList`, `.nrow-card`, `.nrow-title`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/queue-deeplink-lenses.test.ts`: `row(`, `rowTitles(`
-- `test/dom/queue-deeplink-selection.test.ts`: `row(`, `collapseRow(`
+- `test/dom/queue-deeplink-selection.test.ts`: `.nrow-card`, `.queue-footer`, `row(`, `frontId(`
 - `test/dom/queue-draft-multiple-revisions.test.ts`: `#needsYouList`, `data-card-id`
-- `test/dom/queue-draft-removal.test.ts`: `#needsYouList`, `row(`, `rowTitles(`
+- `test/dom/queue-draft-removal.test.ts`: `row(`, `rowTitles(`
 - `test/dom/queue-draft-revision.test.ts`: `#needsYouList`, `row(`
 - `test/dom/queue-existence.test.ts`: `.nrow-card`, `row(`
 - `test/dom/queue-hidden-target.test.ts`: `row(`
-- `test/dom/queue-roving.test.ts`: `#needsYouList`, `.nrow`, `.nrow-title`, `row(`
-- `test/dom/queue-timestamp-actions.test.ts`: `.nrow-card`, `row(`
+- `test/dom/queue-roving.test.ts`: `#needsYouList`, `.nrow`, `.nrow-title`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/recovery-mission-visibility.test.ts`: `#needsYouList`
 - `test/dom/recovery-plans-visibility.test.ts`: `row(`
-- `test/dom/recovery-triage-visibility.test.ts`: `#needsYouList`, `row(`
-- `test/dom/relay-board.test.ts`: `data-card-id`, `row(`
-- `test/dom/relay-project-label.test.ts`: `.nrow`, `row(`, `rowTitles(`, `collapseRow(`
+- `test/dom/recovery-triage-visibility.test.ts`: `row(`
+- `test/dom/relay-project-label.test.ts`: `row(`, `rowTitles(`
 - `test/dom/render-agreement.test.ts`: `#needsYouList`, `row(`, `rowTitles(`
-- `test/dom/restart-keeps-open-ask.test.ts`: `.nrow-card`, `rows(`, `row(`, `collapseRow(`
-- `test/dom/review-queue-hold.test.ts`: `#needsYouList`, `.nrow-card`
-- `test/dom/row-accessibility.test.ts`: `rows(`, `row(`, `collapseRow(`
-- `test/dom/row-dismiss.test.ts`: `.nrow-dismiss`, `row(`, `rowTitles(`
-- `test/dom/row-handled.test.ts`: `.nrow-card`, `row(`, `rowTitles(`, `collapseRow(`
+- `test/dom/restart-keeps-open-ask.test.ts`: `.nrow-card`, `rows(`, `row(`, `frontId(`
+- `test/dom/review-queue-hold.test.ts`: `#needsYouList`, `.queue-footer`
+- `test/dom/row-accessibility.test.ts`: `#needsYouList`, `.queue-list`, `rows(`, `row(`, `frontId(`
+- `test/dom/row-dismiss.test.ts`: `#needsYouList`, `row(`, `rowTitles(`
+- `test/dom/row-handled.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
 - `test/dom/search-index.test.ts`: `.nrow-title`, `row(`, `rowTitles(`
+- `test/dom/search-shortcut-2.test.ts`: `rows(`, `row(`, `frontId(`
 - `test/dom/search-shortcut.test.ts`: `.nrow-card`, `data-card-id`, `rows(`, `row(`
 - `test/dom/session-decay.test.ts`: `rows(`
 - `test/dom/session-messages.test.ts`: `#needsYouList`, `.nrow-card`, `.nrow-title`, `rows(`
 - `test/dom/session-page-keys.test.ts`: `#needsYouList`, `.nrow`
 - `test/dom/set-aside-draft.test.ts`: `#needsYouList`, `row(`
-- `test/dom/settings-remote.test.ts`: `row(`
-- `test/dom/silent-send.test.ts`: `.nrow-card`, `.nrow-dismiss`, `row(`, `rowTitles(`
+- `test/dom/settings-remote.test.ts`: `.nrow-card`, `row(`
+- `test/dom/silent-send.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
 - `test/dom/slow-link.test.ts`: `row(`
 - `test/dom/stranded-answers.test.ts`: `#needsYouList`, `row(`
-- `test/dom/structured-text.test.ts`: `.nrow-card`, `data-card-id`, `row(`
-- `test/dom/tablet-projects.test.ts`: `#needsYouList`, `rows(`, `rowTitles(`
-- `test/dom/text-selection.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `row(`
+- `test/dom/structured-text.test.ts`: `.nrow-card`, `data-card-id`, `.ask-title`, `row(`
+- `test/dom/tablet-projects.test.ts`: `rows(`, `rowTitles(`
+- `test/dom/text-selection.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.ask-title`, `row(`
 - `test/dom/theme.test.ts`: `row(`
-- `test/dom/toggle-row.test.ts`: `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`, `rowTitles(`, `collapseRow(`
-- `test/dom/triage-return-focus.test.ts`: `row(`
+- `test/dom/toggle-row-2.test.ts`: `.nrow-title`, `row(`, `frontId(`
+- `test/dom/toggle-row.test.ts`: `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`, `rowTitles(`
 - `test/dom/updates.test.ts`: `rowTitles(`
-- `test/dom/ux-ask-keys.test.ts`: `.nrow-card`, `row(`
-- `test/dom/ux-ask.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.nrow-dismiss`, `row(`
-- `test/dom/ux-find.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`
-- `test/dom/ux-home-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `row(`
+- `test/dom/ux-ask-keys.test.ts`: `.nrow-card`, `row(`, `frontId(`, `queueLines(`
+- `test/dom/ux-ask.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `row(`
+- `test/dom/ux-find.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-footer`
+- `test/dom/ux-home-2.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `row(`, `frontId(`, `queueLines(`
+- `test/dom/ux-home-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `frontId(`, `queueLines(`
 - `test/dom/ux-home-panel-keys.test.ts`: `#needsYouList`, `.nrow`, `row(`
-- `test/dom/ux-home.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-tools-toggle`, `rows(`, `row(`, `collapseRow(`
+- `test/dom/ux-home.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-figure`, `.queue-footer`, `rows(`, `row(`
 - `test/dom/ux-plans-followups.test.ts`: `data-card-id`
-- `test/dom/ux-plans.test.ts`: `#needsYouList`, `.nrow-card`, `data-card-id`, `.queue-tools-toggle`, `row(`
-- `test/dom/viewer-restart.test.ts`: `.nrow-dismiss`, `row(`
+- `test/dom/ux-plans.test.ts`: `#needsYouList`, `.nrow-card`, `data-card-id`, `row(`
+- `test/dom/viewer-restart.test.ts`: `row(`
 - `test/dom/working-quiet-lanes.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`
 
 Other tests:
@@ -388,20 +409,18 @@ Other tests:
 - `test/badge.test.ts`: `data-card-id`
 - `test/card.test.ts`: `.nrow-card`
 - `test/critical-fixes.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`
-- `test/editorial-shell.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`
-- `test/guide-sheet-css.test.ts`: `#needsYouList`, `.nrow-card`
+- `test/editorial-shell.test.ts`: `.nrow-card`
+- `test/home-ask-css.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.nrow-title`, `.calm-panel`, `.queue-list`, `.ask-title`, `#priorityMenu`, `.queue-footer`
 - `test/key-hints.test.ts`: `.nrow-card`, `data-card-id`
 - `test/keys.test.ts`: `.nrow`
-- `test/look-controls.test.ts`: `.queue-tools-toggle`
 - `test/look-corners.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.calm-panel`
-- `test/look-depth.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
+- `test/look-depth.test.ts`: `.nrow-card`
 - `test/look-forced.test.ts`: `.nrow-card`
 - `test/look-green.test.ts`: `.nrow`, `.calm-panel`
-- `test/look-ink.test.ts`: `.nrow`, `.nrow-dismiss`
+- `test/look-ink.test.ts`: `.nrow`
 - `test/look-marks.test.ts`: `.nrow`
-- `test/look-shell.test.ts`: `.nrow-card`
 - `test/poll.test.ts`: `.nrow`
-- `test/theme.test.ts`: `.nrow`, `.nrow-title`
+- `test/theme.test.ts`: `.nrow`, `.nrow-title`, `.queue-list`
 
 ## An ask's answer
 
@@ -415,16 +434,16 @@ DOM tests (`test/dom`):
 
 - `test/dom/action-dispositions.test.ts`: `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/action-lifecycle-view.test.ts`: `.opt-pill`
-- `test/dom/actionability.test.ts`: `.opt-pill`, `.opt-detail`
+- `test/dom/actionability.test.ts`: `.opt-pill`
 - `test/dom/advanced-row-repaint.test.ts`: `.reply-input`, `answerInput(`, `sendButton(`
 - `test/dom/agents-asks.test.ts`: `.opt-pill`, `.opt-detail`, `.reply-input`, `answerInput(`, `sendButton(`
 - `test/dom/agents-home.test.ts`: `.opt-pill`
 - `test/dom/all-hub-only.test.ts`: `.opt-pill`, `.write-error`
-- `test/dom/all-offline.test.ts`: `.write-error`, `answerInput(`, `sendButton(`
+- `test/dom/all-offline.test.ts`: `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/all-writes.test.ts`: `.opt-pill`, `data-press-control`, `answerInput(`, `sendButton(`
 - `test/dom/annotation-pickup.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/ask-sort.test.ts`: `answerInput(`
-- `test/dom/async-draft-ownership.test.ts`: `.opt-pill`, `.reply-input`, `.write-error`, `answerInput(`
+- `test/dom/async-draft-ownership.test.ts`: `.reply-input`, `.write-error`, `answerInput(`
 - `test/dom/card-links.test.ts`: `.opt-detail`
 - `test/dom/closed-history.test.ts`: `answerInput(`
 - `test/dom/conditional-poll.test.ts`: `answerInput(`
@@ -437,13 +456,16 @@ DOM tests (`test/dom`):
 - `test/dom/durable-drafts.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/guest-controls.test.ts`: `.opt-pill`, `.reply-input`, `data-press-control`
 - `test/dom/guest-hub.test.ts`: `answerInput(`, `sendButton(`
+- `test/dom/home-ask.test.ts`: `.opt-pill`, `.opt-detail`, `.reply-input`, `.reply-row`, `data-press-control`
+- `test/dom/home-fold-keys.test.ts`: `.opt-pill`
+- `test/dom/home-keys-actions.test.ts`: `data-press-control`
+- `test/dom/home-keys-space.test.ts`: `.opt-pill`
 - `test/dom/idle-frame.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`
-- `test/dom/inspector-scroll.test.ts`: `.opt-pill`
+- `test/dom/inspector-scroll.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`
 - `test/dom/issue-31.test.ts`: `answerInput(`
 - `test/dom/issue-34.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/issue-relations.test.ts`: `answerInput(`
 - `test/dom/keyboard-first.test.ts`: `.opt-pill`, `answerInput(`
-- `test/dom/later-review-tab.test.ts`: `.reply-input`, `answerInput(`
 - `test/dom/later-section.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/launch-ask-refusal.test.ts`: `.write-error`, `answerInput(`
 - `test/dom/launcher-actions.test.ts`: `data-press-control`, `answerInput(`
@@ -464,13 +486,11 @@ DOM tests (`test/dom`):
 - `test/dom/queue-actions.test.ts`: `.opt-pill`, `.reply-input`, `.reply-row`, `answerInput(`, `sendButton(`
 - `test/dom/queue-draft-multiple-revisions.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/queue-draft-removal.test.ts`: `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/queue-draft-revision.test.ts`: `.reply-input`, `answerInput(`, `sendButton(`
+- `test/dom/queue-draft-revision.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/recovery-mission-visibility.test.ts`: `.reply-input`
 - `test/dom/recovery-plans-visibility.test.ts`: `answerInput(`
-- `test/dom/recovery-triage-visibility.test.ts`: `.reply-input`, `answerInput(`, `sendButton(`
+- `test/dom/recovery-triage-visibility.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/restart-keeps-open-ask.test.ts`: `answerInput(`
-- `test/dom/review-queue-hold-key.test.ts`: `answerInput(`
-- `test/dom/review-queue-hold.test.ts`: `answerInput(`
 - `test/dom/row-handled.test.ts`: `.reply-input`, `.write-error`
 - `test/dom/search-index.test.ts`: `.opt-detail`, `.compare-toggle`
 - `test/dom/search-shortcut.test.ts`: `answerInput(`
@@ -481,7 +501,6 @@ DOM tests (`test/dom`):
 - `test/dom/text-selection.test.ts`: `answerInput(`
 - `test/dom/theme.test.ts`: `answerInput(`
 - `test/dom/toggle-row.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
-- `test/dom/triage-keyboard-owner.test.ts`: `.reply-input`
 - `test/dom/ux-ask-keys.test.ts`: `answerInput(`
 - `test/dom/ux-ask.test.ts`: `.opt-pill`, `.opt-detail`, `.compare-toggle`, `.reply-input`, `.reply-row`, `data-press-control`, `answerInput(`
 - `test/dom/ux-home.test.ts`: `answerInput(`, `sendButton(`
@@ -493,6 +512,7 @@ Other tests:
 
 - `test/critical-fixes.test.ts`: `.write-error`
 - `test/editorial-shell.test.ts`: `.opt-pill`, `.reply-row`
+- `test/home-ask-css.test.ts`: `.opt-pill`
 - `test/look-controls.test.ts`: `.opt-pill`, `.compare-toggle`, `.reply-input`, `.reply-row`
 - `test/look-corners.test.ts`: `.opt-pill`, `.compare-toggle`, `.reply-row`
 - `test/look-ink.test.ts`: `.opt-pill`
@@ -509,7 +529,6 @@ DOM tests (`test/dom`):
 
 - `test/dom/actionability.test.ts`: `#boards`, `.board-row`, `.row-panel`
 - `test/dom/all-chips.test.ts`: `#boards`
-- `test/dom/all-files-desk.test.ts`: `#boards`, `.plan-flow-open`
 - `test/dom/all-hub-only.test.ts`: `#boards`
 - `test/dom/all-joins.test.ts`: `#boards`
 - `test/dom/all-offline.test.ts`: `#boards`, `.plan-flow-open`
@@ -521,10 +540,10 @@ DOM tests (`test/dom`):
 - `test/dom/card-links.test.ts`: `#boards`, `.board-row`, `.row-panel`
 - `test/dom/conditional-poll.test.ts`: `#boards`
 - `test/dom/css-cascade.test.ts`: `#boards`
-- `test/dom/dashboard.test.ts`: `#boards`, `.archived-fold`
 - `test/dom/deeplink-all-pages.test.ts`: `#boards`, `.board-row`, `.archived-fold`
 - `test/dom/durable-drafts.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/guest-controls.test.ts`: `#boards`, `.board-row`, `.archived-fold`
+- `test/dom/home-ask.test.ts`: `#boards`, `.row-panel`
 - `test/dom/home-keeps-place.test.ts`: `#boards`
 - `test/dom/idle-frame.test.ts`: `#boards`
 - `test/dom/idle-panes.test.ts`: `#boards`, `.archived-fold`, `.row-panel-row`
@@ -546,7 +565,6 @@ DOM tests (`test/dom`):
 - `test/dom/render-agreement.test.ts`: `#boards`, `.archived-fold`
 - `test/dom/row-handled.test.ts`: `#boards`, `.board-row`, `.row-panel`
 - `test/dom/search-index.test.ts`: `#boards`, `.board-row`, `.row-panel`, `.row-panel-row`
-- `test/dom/search-shortcut.test.ts`: `#boards`, `.plan-flow-open`
 - `test/dom/silent-send.test.ts`: `#boards`, `.row-panel`, `.archived-fold`
 - `test/dom/stranded-answers.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/structured-text.test.ts`: `#boards`, `.board-row`, `.row-panel`
@@ -558,6 +576,7 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/badge.test.ts`: `#boards`
+- `test/home-ask-css.test.ts`: `.row-panel`
 - `test/hub-view.test.ts`: `#boards`
 - `test/look-controls.test.ts`: `#boards`, `.row-panel`
 - `test/look-corners.test.ts`: `#boards`
@@ -612,7 +631,9 @@ DOM tests (`test/dom`):
 - `test/dom/dashboard.test.ts`: `.sc-doing`, `.dash-ribbon-bar`, `#agentsStats .stat`, `data-session-card`, `#agents`, `#agentsRange`, `.strip-quiet`, `showAgents(`
 - `test/dom/driven-sessions.test.ts`: `.sc-doing`, `.dash-focus-close`, `#dashFocus`, `data-session-card`, `.sp-back`, `#dashFocusMore`
 - `test/dom/guest-controls.test.ts`: `#dashFocus`, `showAgents(`
+- `test/dom/home-ask.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/home-keeps-place.test.ts`: `data-session-card`
+- `test/dom/home-landing.test.ts`: `data-session-card`, `.sp-back`
 - `test/dom/idle-frame.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `#agents`, `.strip-quiet`, `showAgents(`
 - `test/dom/launcher-actions.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/launcher.test.ts`: `#dashFocus`
@@ -713,7 +734,6 @@ DOM tests (`test/dom`):
 - `test/dom/motion.test.ts`: `#setup`
 - `test/dom/plan-grouping.test.ts`: `#setup`
 - `test/dom/runtimes-setup.test.ts`: `data-guide`
-- `test/dom/search-shortcut.test.ts`: `#setup`, `#guideSheet`, `.guide-close`
 - `test/dom/settings-connect.test.ts`: `#setup`
 - `test/dom/settings-fold.test.ts`: `settings-group-`
 - `test/dom/settings-group-words.test.ts`: `#setup`, `settings-group-`, `.settings-row`
@@ -734,7 +754,7 @@ Other tests:
 - `test/guide-render.test.ts`: `data-guide`
 - `test/guide-sheet-css.test.ts`: `#setup`, `#guideSheet`
 - `test/look-controls.test.ts`: `.settings-row`, `.guide-close`
-- `test/look-corners.test.ts`: `#guideSheet`, `.settings-list`
+- `test/look-corners.test.ts`: `.settings-list`
 - `test/look-depth.test.ts`: `.settings-list`
 - `test/look-forced.test.ts`: `.settings-list`
 - `test/look-ink.test.ts`: `.settings-tab`
@@ -786,6 +806,9 @@ DOM tests (`test/dom`):
 - `test/dom/guide-sheet.test.ts`: `data-tab="find"`
 - `test/dom/harness-strict.test.ts`: `data-tab="find"`, `searchFor(`, `findFor(`
 - `test/dom/history-ledger.test.ts`: `data-tab="find"`, `.find-row`, `findFor(`, `findRowFor(`
+- `test/dom/home-landing.test.ts`: `#searchResults`, `searchFor(`
+- `test/dom/home-launcher-dismiss.test.ts`: `#searchResults`, `searchFor(`
+- `test/dom/home-launcher-row.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/hub-mode.test.ts`: `#find`, `data-tab="find"`, `data-find-chip`
 - `test/dom/idle-frame.test.ts`: `data-tab="find"`
 - `test/dom/idle-panes.test.ts`: `#find`, `searchFor(`
@@ -803,13 +826,11 @@ DOM tests (`test/dom`):
 - `test/dom/pr-preview.test.ts`: `#launcher`
 - `test/dom/project-discs.test.ts`: `#launcher`, `findFor(`, `findRowFor(`, `openFindChats(`
 - `test/dom/queue-roving.test.ts`: `#searchResults`, `searchFor(`
-- `test/dom/relay-board.test.ts`: `data-tab="find"`
 - `test/dom/relay-project-label.test.ts`: `data-tab="find"`, `findFor(`, `findRowFor(`
 - `test/dom/render-agreement.test.ts`: `#searchResults`, `#find`, `data-tab="find"`, `.find-row`, `data-find-chip`, `searchFor(`
 - `test/dom/search-index.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/search-shortcut.test.ts`: `data-tab="find"`
 - `test/dom/silent-send.test.ts`: `searchFor(`
-- `test/dom/structured-text.test.ts`: `openOnFind(`
 - `test/dom/tablet-projects.test.ts`: `#search`, `#searchResults`, `#launcher`, `data-tab="find"`, `searchFor(`
 - `test/dom/ux-find-chats-followups.test.ts`: `#find`, `data-tab="find"`, `.find-row`, `data-find-chip`, `findFor(`, `openFindChats(`
 - `test/dom/ux-find-chats.test.ts`: `#find`, `data-tab="find"`, `.find-row`, `data-find-chip`, `findFor(`, `openFindChats(`
@@ -820,7 +841,8 @@ DOM tests (`test/dom`):
 - `test/dom/ux-find-followups-waiting-3.test.ts`: `data-tab="find"`, `.find-row`
 - `test/dom/ux-find-keys.test.ts`: `data-tab="find"`, `.find-row`
 - `test/dom/ux-find.test.ts`: `#launcher`, `#find`, `data-tab="find"`, `.find-row`, `data-find-chip`, `findFor(`
-- `test/dom/ux-home.test.ts`: `#searchResults`, `searchFor(`, `openOnFind(`
+- `test/dom/ux-home-2.test.ts`: `#searchResults`, `searchFor(`
+- `test/dom/ux-home.test.ts`: `openOnFind(`
 - `test/dom/ux-plans.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/viewer-restart.test.ts`: `data-tab="find"`
 
@@ -838,49 +860,24 @@ Other tests:
 
 Releases: 4, 6b
 
-Selectors: `.launch-dialog`, `#lightbox`, `#relaybox`, `.triage-btn`, `.relay-btn`, `#closedProjectsTrigger`
+Selectors: `.launch-dialog`, `#lightbox`, `#relaybox`, `.triage-btn`, `#closedProjectsTrigger`
 
 DOM tests (`test/dom`):
 
-- `test/dom/actionability.test.ts`: `#lightbox`, `.triage-btn`
-- `test/dom/agents-asks.test.ts`: `#lightbox`, `.triage-btn`
-- `test/dom/all-files-desk.test.ts`: `.relay-btn`
-- `test/dom/annotation-pickup.test.ts`: `#lightbox`, `.triage-btn`
-- `test/dom/archived-plans.test.ts`: `#relaybox`, `.relay-btn`
-- `test/dom/boot.test.ts`: `.triage-btn`
-- `test/dom/card-links.test.ts`: `#lightbox`, `.triage-btn`
-- `test/dom/closed-history.test.ts`: `#relaybox`, `.relay-btn`
 - `test/dom/css-cascade.test.ts`: `#lightbox`, `#relaybox`
-- `test/dom/dashboard.test.ts`: `.relay-btn`
 - `test/dom/driven-sessions.test.ts`: `.launch-dialog`
-- `test/dom/hub-strip-deck-keys.test.ts`: `.triage-btn`
-- `test/dom/keyboard-first.test.ts`: `#relaybox`
-- `test/dom/later-review-tab.test.ts`: `.triage-btn`
-- `test/dom/later-section.test.ts`: `.triage-btn`
+- `test/dom/home-ask.test.ts`: `.triage-btn`
 - `test/dom/launcher-actions.test.ts`: `.launch-dialog`
 - `test/dom/launcher.test.ts`: `.launch-dialog`
-- `test/dom/note-editor.test.ts`: `.triage-btn`
-- `test/dom/option-details.test.ts`: `#lightbox`
-- `test/dom/queue-actions.test.ts`: `.triage-btn`, `.relay-btn`
-- `test/dom/relay-board.test.ts`: `.relay-btn`
-- `test/dom/render-agreement.test.ts`: `#lightbox`, `.triage-btn`
-- `test/dom/review-queue-hold.test.ts`: `.triage-btn`
-- `test/dom/row-handled.test.ts`: `#lightbox`, `.triage-btn`
-- `test/dom/search-shortcut.test.ts`: `.launch-dialog`, `#lightbox`
-- `test/dom/structured-text.test.ts`: `.relay-btn`
-- `test/dom/triage-keyboard-owner.test.ts`: `.triage-btn`
-- `test/dom/triage-quest.test.ts`: `.triage-btn`
-- `test/dom/triage-return-focus.test.ts`: `#lightbox`
-- `test/dom/ux-home.test.ts`: `.triage-btn`
+- `test/dom/search-shortcut.test.ts`: `.launch-dialog`
 
 Other tests:
 
-- `test/editorial-shell.test.ts`: `.triage-btn`, `.relay-btn`
-- `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`, `.relay-btn`
+- `test/editorial-shell.test.ts`: `.triage-btn`
+- `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`
 - `test/look-corners.test.ts`: `.launch-dialog`
 - `test/look-depth.test.ts`: `.launch-dialog`
 - `test/look-forced.test.ts`: `.launch-dialog`
-- `test/look-green.test.ts`: `.relay-btn`
 - `test/look-shell.test.ts`: `#closedProjectsTrigger`
 
 ## Views

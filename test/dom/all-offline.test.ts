@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { closeProject, insertItem } from '../../src/store.js'
 import { HUB, ask, freshDb, plan, session } from '../all-fixtures.js'
-import { advanceClock, answerInput, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
+import { advanceClock, answerInput, click, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
 useDomTest()
@@ -83,18 +83,21 @@ describe('studio offline in All', () => {
     const card = row(drip)!.querySelector<HTMLElement>('.nrow-card')!
     expect(card).not.toBeNull()
     expect(card.querySelector('.mac-stale-note')?.textContent).toBe(WAIT_LINE)
-    const writes = [...row(drip)!.querySelectorAll<HTMLButtonElement>('button')].filter((el) => !el.matches('.nrow-card-close'))
+    const writes = [...row(drip)!.querySelectorAll<HTMLButtonElement>('button')].filter((el) => !el.matches('.ask-details'))
     expect(writes.length).toBeGreaterThan(2)
     for (const el of writes) {
       expect(el.disabled, el.textContent ?? '').toBe(true)
       expect(el.title).toBe('studio can\'t be reached')
     }
-    expect(row(drip)!.querySelector<HTMLButtonElement>('.nrow-card-close')!.disabled).toBe(false)
+    expect(row(drip)!.querySelector<HTMLButtonElement>('.ask-details')!.disabled).toBe(false)
     const before = bridge.posts.length
-    press(row(drip)!.querySelector('.nrow-dismiss'))
+    // release 6 (L14): Dismiss is in the card's More
+    press(row(drip)!.querySelector('.ask-more [data-press-control="dismiss"]'))
     await settle()
-    expect(bridge.posts.length).toBe(before)
-    expect(row(tomato)!.querySelector<HTMLButtonElement>('.nrow-dismiss')!.disabled).toBe(false)
+    expect(bridge.posts.slice(before)).toEqual([])
+    click(row(tomato))
+    await settle()
+    expect(row(tomato)!.querySelector<HTMLButtonElement>('.ask-more [data-press-control="dismiss"]')!.disabled).toBe(false)
     expect(sessionCard(`${HUB}_frost-1`)!.querySelector<HTMLButtonElement>('[data-ah-action="message"]')!.disabled).toBe(true)
   })
 
@@ -128,8 +131,7 @@ describe('studio offline in All', () => {
     expect(row(drip)).toBeNull()
     expect(row(pear)).toBeNull()
     expect(sessionCard(`${HUB}_frost-1`)).toBeNull()
-    const header = document.querySelector('#needsYouList .tab-header')!
-    expect(header.firstElementChild?.classList.contains('mac-gone')).toBe(true)
+    expect(document.querySelector('#needsYouList .queue > .queue-list + .mac-gone')).not.toBeNull()
   })
 
   it('says only that studio can\'t be reached when it was never online this run', async () => {

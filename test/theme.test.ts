@@ -340,7 +340,8 @@ describe('early theme bootstrap and palette', () => {
 
   it('keeps important states distinguishable by more than color', () => {
     expect(css).toMatch(/\.nrow\.answered\s*\{[^}]*opacity:/s)
-    expect(css).toMatch(/\.nrow\.selected \.nrow-title\s*\{[^}]*font-weight:\s*700/s)
+    // release 6: the line in front is a weight step above its neighbours, not only a lighter fill (dark has no ring)
+    expect(css).toMatch(/\.queue-list \.nrow\.selected \.nrow-title, \.queue-list \.nrow\[data-open="1"\] \.nrow-title\s*\{[^}]*font-weight:\s*500/s)
     expect(css).toMatch(/button:disabled\s*\{[^}]*cursor:[^}]*opacity:/s)
     expect(css).toMatch(/tr:has\(\.blocked\) \.row-label\s*\{[^}]*font-weight:/s)
     expect(css).toMatch(/\.outcome-label\s*\{[^}]*text-transform:/s)

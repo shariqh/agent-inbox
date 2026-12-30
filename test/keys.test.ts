@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { keyAction, rovingIndex, ariaAnswerLabel, livenessGlyph, deckEntryAt, KEYBOARD_COMMANDS } from '../public/keys.js'
+import { keyAction, rovingIndex, deckEntryAt, KEYBOARD_COMMANDS } from '../public/keys.js'
 
 describe('keyAction — list keys', () => {
   it('j/ArrowDown move down, k/ArrowUp move up', () => {
@@ -9,11 +9,18 @@ describe('keyAction — list keys', () => {
     expect(keyAction('k', {})).toEqual({ type: 'move', delta: -1 })
     expect(keyAction('ArrowUp', {})).toEqual({ type: 'move', delta: -1 })
   })
-  it('Enter expands, x dismisses, e resolves, / focuses search', () => {
-    expect(keyAction('Enter', {})).toEqual({ type: 'expand' })
+  it('Enter does nothing; x dismisses, e resolves, s snoozes, p pins, / focuses search (K1, K5)', () => {
+    expect(keyAction('Enter', {})).toBeNull()
     expect(keyAction('x', {})).toEqual({ type: 'dismiss' })
     expect(keyAction('e', {})).toEqual({ type: 'resolve' })
+    expect(keyAction('s', {})).toEqual({ type: 'snooze' })
+    expect(keyAction('p', {})).toEqual({ type: 'pin' })
     expect(keyAction('/', {})).toEqual({ type: 'search' })
+  })
+  it('Space shows Details, m opens More, n adds a note (K5)', () => {
+    expect(keyAction(' ', {})).toEqual({ type: 'details' })
+    expect(keyAction('m', {})).toEqual({ type: 'more' })
+    expect(keyAction('n', {})).toEqual({ type: 'note' })
   })
   it('1-4 pick option N — but only options that exist', () => {
     expect(keyAction('1', { optionCount: 3 })).toEqual({ type: 'option', index: 0 })
@@ -33,29 +40,32 @@ describe('keyAction — never steal a keystroke from an input', () => {
     expect(keyAction('x', { typing: true })).toBeNull()
     expect(keyAction('1', { typing: true, optionCount: 3 })).toBeNull()
     expect(keyAction('Escape', { typing: true })).toEqual({ type: 'blur' })
+    for (const key of ['t', 's', 'p', ' ', 'm', 'n', 'Enter']) expect(keyAction(key, { typing: true })).toBeNull()
   })
 })
 
-// The Now strip's "Triage →" button is gone (Task 6); 't' is the deck's only
-// remaining door, and it must not fight the deck's own keys once open.
-describe("keyAction — 't' opens the triage deck", () => {
-  it('opens the deck when it is closed', () => {
-    expect(keyAction('t', {})).toEqual({ type: 'openDeck' })
+describe("keyAction: 't' goes to the first ask (K4)", () => {
+  it('is the first intent', () => {
+    expect(keyAction('t', {})).toEqual({ type: 'first' })
   })
-  it('is inert once the deck is already open — deck keys own the keyboard there', () => {
-    expect(keyAction('t', { deckOpen: true })).toBeNull()
-  })
-  it('never steals a "t" typed into a field', () => {
-    expect(keyAction('t', { typing: true })).toBeNull()
+  it('is inert while the deck is open, as every Home key is', () => {
+    for (const key of ['t', 's', 'p', ' ', 'm', 'n']) expect(keyAction(key, { deckOpen: true })).toBeNull()
   })
 })
 
-describe('keyAction — the Escape ladder', () => {
-  it('closes the deck first, then collapses, exits an archived peek, then clears the selection', () => {
-    expect(keyAction('Escape', { deckOpen: true, expanded: true, peeking: true })).toEqual({ type: 'closeDeck' })
-    expect(keyAction('Escape', { expanded: true, peeking: true })).toEqual({ type: 'collapse' })
+describe('keyAction: the Escape ladder (K7)', () => {
+  it('closes the deck, then Priority, then More, then Details, then an archived peek, then clears the selection', () => {
+    const all = { deckOpen: true, priorityOpen: true, moreOpen: true, detailsOpen: true, peeking: true }
+    expect(keyAction('Escape', { ...all, typing: true })).toEqual({ type: 'blur' })
+    expect(keyAction('Escape', all)).toEqual({ type: 'closeDeck' })
+    expect(keyAction('Escape', { ...all, deckOpen: false })).toEqual({ type: 'closePriority' })
+    expect(keyAction('Escape', { moreOpen: true, detailsOpen: true, peeking: true })).toEqual({ type: 'closeMore' })
+    expect(keyAction('Escape', { detailsOpen: true, peeking: true })).toEqual({ type: 'closeDetails' })
     expect(keyAction('Escape', { peeking: true })).toEqual({ type: 'exitPeek' })
     expect(keyAction('Escape', {})).toEqual({ type: 'clearSelection' })
+  })
+  it('never closes the ask in front: no collapse intent is left', () => {
+    expect(keyAction('Escape', { expanded: true } as never)).toEqual({ type: 'clearSelection' })
   })
 })
 
@@ -86,27 +96,6 @@ describe('rovingIndex — tablist roving focus', () => {
   })
   it('is safe on an empty tablist', () => {
     expect(rovingIndex(0, 'ArrowDown', 0)).toBe(0)
-  })
-})
-
-describe('ariaAnswerLabel — the star says what it sends', () => {
-  it('reads "Answer: <label>"', () => {
-    expect(ariaAnswerLabel({ label: 'Ship it', recommended: true })).toBe('Answer: Ship it')
-  })
-  it('is null with no option — no star, no name', () => {
-    expect(ariaAnswerLabel(null)).toBeNull()
-    expect(ariaAnswerLabel({})).toBeNull()
-  })
-})
-
-describe('livenessGlyph — colour is never the only carrier', () => {
-  it('gives every state a glyph AND text', () => {
-    expect(livenessGlyph('waiting')).toEqual({ glyph: '◉', text: 'waiting' })
-    expect(livenessGlyph('parked')).toEqual({ glyph: '◌', text: 'parked' })
-    expect(livenessGlyph('stale')).toEqual({ glyph: '·', text: 'stale' })
-  })
-  it('degrades rather than rendering a bare colour', () => {
-    expect(livenessGlyph('nonsense')).toEqual({ glyph: '·', text: 'nonsense' })
   })
 })
 
@@ -168,29 +157,34 @@ describe('app.js wiring — deck-open keyboard options target the deck entry, no
     const body = js.slice(start, js.indexOf('function initKeys'))
     const dismiss = body.slice(body.indexOf("case 'dismiss'"), body.indexOf("case 'resolve'"))
     const resolve = body.slice(body.indexOf("case 'resolve'"), body.indexOf("case 'search'"))
-    expect(dismiss).toContain('stageDismiss(it.id)')
+    expect(dismiss).toContain("act(it.id, 'dismiss')")
+    expect(dismiss).toContain('guestHub()')
     expect(resolve).toContain('act(it.id')
   })
 
-  it("keyboard dismiss reuses the row task's staged 5s-undo path, not a second undo mechanism", () => {
-    expect(js).not.toContain('function dismissRowStaged')
-    const start = js.indexOf('function stageDismiss')
-    expect(start, 'stageDismiss is missing').toBeGreaterThan(-1)
-    // stageDismiss is defined exactly once — the ✕ button and the keyboard both call it
-    expect(js.split('function stageDismiss').length - 1).toBe(1)
+  it('has no staged dismiss and no star any more (U10)', () => {
+    for (const gone of ['function stageDismiss', 'stagedDismiss', 'starStage', 'stagedStars', 'rowStarOption', 'stagedLabel', 'cancelStagedItemIntent']) {
+      expect(js, gone).not.toContain(gone)
+    }
   })
 
-  // The Now strip's own "Triage →" button is gone (Task 6); 't' → keyAction's
-  // `openDeck` intent is the deck's only remaining door, so runIntent's
-  // 'openDeck' case is what must actually open it. shell.test.ts's surviving
-  // `expect(js).toContain('openTriage()')` is too loose to catch this wiring
-  // going missing on its own — it's already satisfied by `function openTriage()
-  // {`'s own definition line, without runIntent ever calling it.
-  it("runIntent's 'openDeck' case calls openTriage()", () => {
-    const start = js.indexOf('function runIntent')
-    const body = js.slice(start, js.indexOf('function initKeys'))
-    const openDeckCase = body.slice(body.indexOf("case 'openDeck'"))
-    expect(openDeckCase, "no case 'openDeck' found in runIntent").toContain('openTriage()')
+  it('T brings the first queue ask forward on Home and never opens the deck (K4)', () => {
+    const body = js.slice(js.indexOf('function runIntent'), js.indexOf('function initKeys'))
+    const first = body.slice(body.indexOf("case 'first'"), body.indexOf('case', body.indexOf("case 'first'") + 5))
+    expect(first).toContain('queueIds()[0]')
+    expect(body).not.toContain("case 'openDeck'")
+    expect(body).not.toContain("case 'expand'")
+    expect(body).not.toContain("case 'collapse'")
+  })
+
+  it('leaves E and X inert on a launch ask and on a plan row, and Home-only keys off Home (K6, K8)', () => {
+    const keys = js.slice(js.indexOf('function homeKeyInert'), js.indexOf('function initKeys'))
+    expect(keys).toContain('isLaunchAskItem')
+    expect(keys).toContain("kind === 'row'")
+    expect(keys).toContain('guestHub()')
+    const init = js.slice(js.indexOf('function initKeys'))
+    expect(init.indexOf('HOME_ONLY_INTENTS.has(')).toBeGreaterThan(-1)
+    expect(init.indexOf('homeKeyInert(')).toBeLessThan(init.indexOf('e.preventDefault()', init.indexOf('keyAction(')))
   })
 })
 
@@ -210,11 +204,13 @@ describe('app.js wiring — keyboard row selection survives the poll rebuild (sp
     expect(start, 'renderNeedsYou is missing').toBeGreaterThan(-1)
     const body = js.slice(start, js.indexOf('function staleFoldEl'))
     const captureAt = body.indexOf('hadListFocus =')
-    const clearAt = body.indexOf('replaceNeedsYouBody(host, header)')
-    const restoreAt = body.lastIndexOf('restoreRowSelection(hadListFocus && !restoredCardFocus && !restoredAskedTimeFocus, ')
+    // release 6: the queue column keeps its head and rebuilds the rest; the age is no tab stop any more (L6)
+    // a poll under the pointer keeps its list in the page (L10): the call names it as a third argument
+    const clearAt = body.indexOf('replaceNeedsYouBody(queue, head')
+    const restoreAt = body.lastIndexOf('restoreRowSelection(hadListFocus && !restoredCardFocus, ')
     expect(captureAt, 'hadListFocus is not captured').toBeGreaterThan(-1)
-    expect(clearAt, 'replaceNeedsYouBody(host, header) not found').toBeGreaterThan(-1)
-    expect(restoreAt, 'row focus is not restored after giving card and timestamp controls first refusal').toBeGreaterThan(-1)
+    expect(clearAt, 'replaceNeedsYouBody(queue, head, …) not found').toBeGreaterThan(-1)
+    expect(restoreAt, 'row focus is not restored after giving card controls first refusal').toBeGreaterThan(-1)
     // captured BEFORE the list is cleared — clearing a focused element's
     // subtree moves document.activeElement immediately, so capturing after
     // would always read false
@@ -280,6 +276,36 @@ describe('KEYBOARD_COMMANDS: the launcher rows of release 4', () => {
     expect(by('launcherMove')).toMatchObject({ key: 'ArrowDown', display: '↑↓ ← →', label: 'Move between tiles and results', legacy: true, group: 'Start here' })
     expect(ids.indexOf('launcherReopen')).toBe(ids.indexOf('search') + 1)
     expect(ids.indexOf('launcherMove')).toBe(ids.indexOf('search') + 2)
+  })
+})
+
+// Release 6, pull request 2 (K10): the rows of the ask in front.
+describe('KEYBOARD_COMMANDS: the rows of release 6, pull request 2', () => {
+  const by = (id: string) => KEYBOARD_COMMANDS.find((c) => c.id === id)
+  const ids = () => KEYBOARD_COMMANDS.map((c) => c.id)
+  it('rewords open, submit and dismiss', () => {
+    expect(by('open')).toMatchObject({ key: 'Enter', display: 'Enter', label: 'Bring a line’s ask to the front, or press the focused tile or control', legacy: true })
+    expect(by('submit')).toMatchObject({ key: 'mod+Enter', display: 'Mod Enter', label: 'Send from Plans, Find and other editors; plain Enter keeps a new line', legacy: true })
+    expect(by('dismiss')).toMatchObject({ key: 'x', display: 'X', label: 'Dismiss the current item', legacy: true })
+  })
+  it('adds send, first, snooze, pin, details, more and note, and drops review', () => {
+    expect(by('review')).toBeUndefined()
+    expect(by('send')).toMatchObject({ key: 'Enter', display: 'Enter', label: 'Send the ask’s answer; Shift Enter makes a new line', group: 'Work through items', legacy: true })
+    expect(by('first')).toMatchObject({ key: 't', display: 'T', label: 'Go back to the first ask', group: 'Work through items', legacy: true })
+    expect(by('snooze')).toMatchObject({ key: 's', display: 'S', label: 'Snooze the ask in front for 4 hours', group: 'Work through items', legacy: true })
+    expect(by('pin')).toMatchObject({ key: 'p', display: 'P', label: 'Pin the ask in front for later', group: 'Work through items', legacy: true })
+    expect(by('details')).toMatchObject({ key: ' ', display: 'Space', label: 'Show or hide the ask’s details', group: 'Work through items', legacy: true })
+    expect(by('more')).toMatchObject({ key: 'm', display: 'M', label: 'Open More for the ask in front', group: 'Work through items', legacy: true })
+    expect(by('note')).toMatchObject({ key: 'n', display: 'N', label: 'Add a note to the ask in front', group: 'Work through items', legacy: true })
+  })
+  it('puts send before submit and the new rows after dismiss, in this order', () => {
+    expect(ids().indexOf('send')).toBe(ids().indexOf('submit') - 1)
+    const at = ids().indexOf('dismiss')
+    expect(ids().slice(at + 1, at + 7)).toEqual(['first', 'snooze', 'pin', 'details', 'more', 'note'])
+  })
+  it('leaves release 5’s session-page rows alone', () => {
+    expect(by('askSnooze')?.key).toBe('s')
+    expect(by('askPin')?.key).toBe('p')
   })
 })
 

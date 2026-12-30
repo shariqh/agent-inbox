@@ -83,7 +83,7 @@ describe('the colour-moves list (P15)', () => {
 })
 
 describe('counts and needs-you marks (S13, S14, M33)', () => {
-  it.each(['.queue-count', '.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a flat pink-mark pill', (selector) => {
+  it.each(['.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a flat pink-mark pill', (selector) => {
     const body = rule(flat, selector)
     expect(body).toMatch(/background: var\(--app-accent-mark\);/)
     expect(body).toMatch(/color: var\(--app-on-mark\);/)
@@ -234,16 +234,10 @@ describe('dimmed controls, rail and glyphs (S19)', () => {
   it.each([
     ['.rail-tab.quiet', 'color: var(--app-text-soft);'], ['.row-expand', 'color: var(--app-text-soft);'], ['.caret', 'color: var(--app-text-soft);'],
     ['.closed-banner', 'color: var(--app-muted);'],
-    ['.star-btn', 'color: var(--app-muted);'], ['.disposition-btn', 'color: var(--app-muted);'], ['.disposition-btn.decline', 'color: var(--app-danger);'],
+    ['.disposition-btn', 'color: var(--app-muted);'], ['.disposition-btn.decline', 'color: var(--app-danger);'],
   ])('%s takes %s at full opacity', (selector, declaration) => {
     expect(rule(flat, selector)).toContain(declaration)
     expect(rule(flat, selector)).not.toMatch(/opacity:\s*\./)
-  })
-  it('keeps the controls it reveals visible', () => {
-    for (const selector of ['.nrow:hover .nrow-dismiss, .nrow:focus-within .nrow-dismiss']) {
-      expect(rule(flat, selector), selector).toMatch(/opacity: 1;[^}]*color: var\(--app-text-soft\);/)
-    }
-    expect(rule(flat, '.nrow:hover .nrow-dismiss:hover')).toBe('color: var(--app-text);')
   })
   it('shows the selected mark\'s archive cross on a touch screen (R15)', () => {
     const touch = blockBody(css, '@media (hover: none), (pointer: coarse), (any-pointer: coarse)')

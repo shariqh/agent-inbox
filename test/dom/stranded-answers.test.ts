@@ -763,33 +763,6 @@ describe('what a Send or a click says and leaves', () => {
   })
 })
 
-// #636 review, point 13 (M26): a Send reads the ask as ITS editor showed it, not as
-// the draft's stored meta, which another editor of the same row may have moved on.
-describe('two editors of one row', () => {
-  it('refuses a Send from the editor that still shows the old ask, though the draft moved on in the other', async () => {
-    const { d, rowId } = seed()
-    const bridge = await bootApp(d)
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    click(buttonLabelled('Answer', document.querySelector(`#boards tr.board-row[data-row-id="${rowId}"]`)!))
-    await settle()
-    type(panelInput(rowId), 'Half an answer')
-    agentWrite(d, { note: 'The 1.4.1 build is ready.' })
-    // the typed draft holds the Plans panel as it was
-    await pollTick()
-    expect(panel(rowId)?.textContent).toContain('The 1.4 build is ready.')
-    // the Review queue draws its own editor from the new data, and moves the draft's meta to it
-    click(buttonLabelled('Review queue'))
-    await settle()
-    expect(document.getElementById('lightbox')!.textContent).toContain('The 1.4.1 build is ready.')
-
-    click(panelSend(rowId))
-    await settle()
-    expect(annotation(d), 'the old editor never lands text on an ask its writer did not read').toBeNull()
-    expect(annotatePosts(bridge)).toHaveLength(1)
-  })
-})
-
 // #636 second review, A: the Dashboard's session panel paints its asks before the
 // frame's reconcile runs, so its editor sees the newer row before any follow has.
 describe('the session panel’s editor', () => {
@@ -974,25 +947,4 @@ describe('case 3: a different ask, or none', () => {
     expect(annotation(d)).toBeNull()
   })
 
-  it('offers Use this text in the unsent responses once the row asks again', async () => {
-    const { d, rowId } = seed()
-    await bootApp(d)
-    await draftOn(rowId)
-    agentAdvance(d)
-    click(sendButton(rowId))
-    await settle()
-    // the card closes: the row is on screen, its editor is not
-    row(rowId)!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-    await settle()
-    expect(beside(rowId)).toBeNull()
-    const line = fold()!.querySelector<HTMLElement>('.stale-draft-line')!
-    expect(line.textContent).toContain(ASK_CHANGED)
-    expect(fold()!.querySelector('.stale-drafts-help')?.textContent).toBe(HELP_ALL)
-
-    click(buttonLabelled('Use this text', fold()!))
-    await settle()
-    expect(answerInput(rowId)?.value).toBe('Half an answer')
-    expect(document.activeElement).toBe(answerInput(rowId))
-    expect(fold()).toBeNull()
-  })
 })

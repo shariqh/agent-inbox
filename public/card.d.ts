@@ -76,4 +76,5 @@ export interface CardSections {
 
 export function optionOrder(options: CardOption[] | null | undefined): CardOption[]
 export function recommendedWarning(options: CardOption[] | null | undefined): string | null
+export function firstSentence(text: string | null | undefined): string
 export function cardSections(it: CardItem, opts?: { done?: boolean }): CardSections

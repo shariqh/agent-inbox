@@ -87,7 +87,7 @@ describe('I3 · one scope for both note numbers, and only rendered notes get mar
     const extras = fn('function renderNeedsYouExtras(', '\n// the calm state')
     expect(extras, 'the chip still reads the global lastData.g.notes').not.toMatch(/lastData\.g\.notes/)
     expect(extras).toMatch(/function renderNeedsYouExtras\(host,\s*notes\)/)
-    expect(fn('function renderNeedsYou(', '\n// the stale fold')).toMatch(/renderNeedsYouExtras\(host,\s*g\.notes/)
+    expect(fn('function renderNeedsYou(', '\n// the stale fold')).toMatch(/renderNeedsYouExtras\(footer,\s*g\.notes/)
   })
 
   it('markNotesSeen advances the unit-tested watermark instead of stamping now()', () => {

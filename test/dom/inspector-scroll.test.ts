@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
-import { bootApp, buttonLabelled, click, collapseRow, freshDb, pollTick, row, settle, showInbox, T0, useDomTest } from './harness.js'
+import { answerInput, bootApp, buttonLabelled, click, freshDb, openMore, pollTick, row, sendButton, settle, showInbox, T0, type, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -10,7 +10,8 @@ let db: Database.Database | null = null
 afterEach(() => { db?.close(); db = null })
 
 describe('item inspector scroll', () => {
-  const scrollHosts = ['.nrow-card', '.nrow-card-scroll', '.nrow-card-head', '.nrow-card-compose']
+  // release 6: the card's head is gone; its meta line and title do not scroll
+  const scrollHosts = ['.nrow-card', '.nrow-card-scroll', '.nrow-card-compose']
 
   it.each(scrollHosts)('keeps %s in position when the 3-second poll rebuilds the open card', async (selector) => {
     const d = freshDb()
@@ -68,7 +69,8 @@ describe('item inspector scroll', () => {
     await showInbox()
     click(row(id))
     await settle()
-    buttonLabelled('Note', row(id)!)!.focus()
+    // release 6 (L14): Add a note is in More
+    buttonLabelled('Add a note', await openMore(row(id)))!.focus()
     await settle()
     const before = row(id)!.querySelector<HTMLElement>('.nrow-card-compose')!
     expect(before.querySelector('.opt-pill[data-shortcut]')).not.toBeNull()
@@ -82,7 +84,7 @@ describe('item inspector scroll', () => {
     expect(after).not.toBe(before)
     expect(after.querySelector('.opt-pill[data-shortcut]')).not.toBeNull()
     expect(after.scrollTop).toBe(158)
-    expect(document.activeElement).toBe(buttonLabelled('Note', row(id)!))
+    expect(document.activeElement).toBe(buttonLabelled('Add a note', row(id)!))
   })
 
   it.each(scrollHosts)('does not replace the inspector while %s is still scrolling', async (selector) => {
@@ -132,7 +134,7 @@ describe('item inspector scroll', () => {
     expect(after?.scrollTop).toBe(320)
   })
 
-  it('keeps the expanded queue row at the same viewport position across a poll rebuild', async () => {
+  it('keeps the card of the ask in front at the same viewport position across a poll rebuild', async () => {
     const d = freshDb()
     db = d
     const id = insertItem(d, {
@@ -150,14 +152,17 @@ describe('item inspector scroll', () => {
     await settle()
 
     const before = row(id)
+    const beforeCard = before!.querySelector('.nrow-card')
+    // the card is what keeps its place (release 6: it is placed in row 1, wherever its line is), so its line's
+    // own move (700) does not count
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
-        const top = this === before
+        const top = this === beforeCard
           ? 420
-          : this.classList.contains('nrow')
+          : this.classList.contains('nrow-card')
             ? 300
-            : this.classList.contains('nrow-card')
-              ? 116
+            : this.classList.contains('nrow')
+              ? 700
               : 0
         return DOMRect.fromRect({ y: top, width: 400, height: 600 })
       })
@@ -170,6 +175,38 @@ describe('item inspector scroll', () => {
     expect(scrollBy).toHaveBeenCalledWith(0, -120)
     rect.mockRestore()
     scrollBy.mockRestore()
+  })
+
+  it('holds Home still when an answer moves the front ask’s line to With the agent: the card, not its line, keeps its place', async () => {
+    const d = freshDb()
+    db = d
+    const id = insertItem(d, { project: 'garden', stream: 'main', agent: 'copilot', kind: 'question', title: 'Which soil for the raised beds?' })
+    insertItem(d, { project: 'garden', stream: 'main', agent: 'copilot', kind: 'question', title: 'How tall should the fence be?' })
+    await bootApp(d)
+    click(row(id))
+    await settle()
+    expect(row(id)!.closest('.queue-list')).not.toBeNull()
+    // the card is placed in row 1 wherever its line is; the line drops from the queue to the footer when answered
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.classList.contains('nrow-card') ? 110
+          : this.classList.contains('nrow') ? (this.closest('.queue-footer') ? 600 : 140)
+            : 0
+        return DOMRect.fromRect({ y: top, width: 400, height: 36 })
+      })
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    type(answerInput(id), 'Loam')
+    click(sendButton(id))
+    await settle()
+    await pollTick()
+    expect(row(id)!.closest('.queue-footer [data-deferred-fold="with-agent"]')).not.toBeNull()
+    expect(row(id)!.dataset.open).toBe('1')
+    expect(scrollBy).not.toHaveBeenCalled()
+    expect(scrollTo).not.toHaveBeenCalled()
+    rect.mockRestore()
+    scrollBy.mockRestore()
+    scrollTo.mockRestore()
   })
 
   it.each(scrollHosts)('starts %s at the top after the human changes or reopens the item', async (selector) => {
@@ -201,7 +238,6 @@ describe('item inspector scroll', () => {
     await settle()
     expect(row(secondId)?.querySelector<HTMLElement>(selector)?.scrollTop).toBe(0)
 
-    await collapseRow(secondId)
     click(row(firstId))
     await settle()
     expect(row(firstId)?.querySelector<HTMLElement>(selector)?.scrollTop).toBe(0)

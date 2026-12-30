@@ -11,8 +11,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem, listItems, replyItem } from '../../src/store.js'
 import {
-  answerInput, bootApp, buttonLabelled, click, collapseRow, expectConsoleError, freshDb, repaint, row, sendButton, settle,
-  showInbox, type, useDomTest,
+  answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, repaint, row, sendButton, settle,
+  showInbox, type, useDomTest, openMore,
 } from './harness.js'
 import { pressOf, pressedControls, slowLink } from './press-link.js'
 
@@ -178,7 +178,8 @@ describe('an option pill of a question (#669)', () => {
     db = freshDb()
     const id = question(db)
     const { link } = await openAsk(db, id)
-    click(buttonLabelled('Note', card(id)))
+    // release 6 (L14): Add a note is in More
+    click(buttonLabelled('Add a note', await openMore(card(id))))
     await settle()
     type(row(id)!.querySelector<HTMLTextAreaElement>('.note-editor-input'), 'check the canary first')
     click(buttonLabelled('Save', card(id)))
@@ -205,9 +206,7 @@ describe('the option keys of a question (#669)', () => {
 
     click(pill(id, 'Hold'))
     expect(pressOf(pill(id, 'Hold'))).toEqual(['sending', 'true'])
-    // the card closes while the write is in flight; the ask stays the selected one and no pill of it is drawn
-    await collapseRow(id)
-    expect(row(id)!.querySelector('.opt-pill')).toBeNull()
+    // release 6 (L9): the card stays in front while the write is in flight
     ;(document.activeElement as HTMLElement | null)?.blur()
     expect(row(id)!.contains(document.activeElement)).toBe(false)
     // "1" is Ship it, the recommended option: a different option than the one pressed
@@ -323,17 +322,17 @@ describe('the other controls of a question (#669)', () => {
     const { bridge, link } = await openAsk(db, id)
     expectConsoleError(/\/acknowledge failed/)
 
-    click(buttonLabelled('Acknowledge', card(id)))
-    expect(pressOf(buttonLabelled('Acknowledge', card(id)))).toEqual(['sending', 'true'])
+    click(buttonLabelled('I’ve done my part', card(id)))
+    expect(pressOf(buttonLabelled('I’ve done my part', card(id)))).toEqual(['sending', 'true'])
     expect(pressOf(buttonLabelled('Tomorrow', card(id)))).toEqual(['held', null])
-    click(buttonLabelled('Acknowledge', card(id)))
+    click(buttonLabelled('I’ve done my part', card(id)))
     await settle()
     expect(posts(bridge, '/acknowledge')).toBe(1)
     link.post('/acknowledge').drop()
     await settle()
     expect(pressedControls()).toEqual([])
     expect(slotText(id)).toBe(PRESS_FAILED)
-    click(buttonLabelled('Acknowledge', card(id)))
+    click(buttonLabelled('I’ve done my part', card(id)))
     link.post('/acknowledge').pass()
     await settle()
     expect(listItems(db).find((item) => item.id === id)?.status).toBe('resolved')
@@ -427,12 +426,12 @@ describe('a refusal with no sentence of its own (#669)', () => {
     const id = insertItem(db, { ...AGENT, kind: 'done', title: 'Draft is ready', detail: 'The draft is written.', next_step: 'Review the draft.' })
     const { bridge, link } = await openAsk(db, id)
 
-    click(buttonLabelled('Acknowledge', card(id)))
+    click(buttonLabelled('I’ve done my part', card(id)))
     link.post('/acknowledge').refuse()
     await settle()
     expect(pressedControls()).toEqual([])
     expect(slotText(id)).toBe(PRESS_FAILED)
-    click(buttonLabelled('Acknowledge', card(id)))
+    click(buttonLabelled('I’ve done my part', card(id)))
     expect(posts(bridge, '/acknowledge')).toBe(2)
   })
 
@@ -583,28 +582,5 @@ describe('a held control says so (#669, review A11Y-1)', () => {
     link.post('/reply').drop()
     await settle()
     expect(document.querySelectorAll(`[data-press-scope="${id}"][aria-disabled]`)).toHaveLength(0)
-  })
-})
-
-describe('a refusal reason belongs to its own press (#669, review P3)', () => {
-  it('a staged dismiss refused while an option is in flight neither says PRESS_FAILED nor ends that press', async () => {
-    db = freshDb()
-    const id = question(db)
-    const { link } = await openAsk(db, id)
-
-    click(pill(id, 'Hold'))
-    // the staged ✕ (the dismiss key) is not a press; its send calls act() five seconds later
-    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'x', bubbles: true }))
-    await vi.advanceTimersByTimeAsync(5_100)
-    await settle()
-    expect(link.held.some((post) => post.url.includes('/dismiss'))).toBe(true)
-    link.post('/dismiss').refuse()
-    await settle()
-    expect(slotText(id)).toBe('')
-    expect(pressOf(pill(id, 'Hold'))).toEqual(['sending', 'true'])
-    expect(pressOf(pill(id, 'Ship it'))).toEqual(['held', null])
-    link.post('/reply').pass()
-    await settle()
-    expect(pressedControls()).toEqual([])
   })
 })

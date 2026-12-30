@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listItems, snoozeItem } from '../../src/store.js'
 import {
-  advanceClock, bootApp, click, collapseRow, freshDb, navigateToHash, pollTick, row, settle, showInbox, useDomTest,
+  advanceClock, bootApp, click, freshDb, frontId, navigateToHash, pollTick, row, settle, showInbox, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -34,7 +34,6 @@ describe('Needs-you deep-link selection ownership', () => {
 
     click(row(first))
     await settle()
-    await collapseRow(first)
     expect(row(first)?.classList.contains('selected')).toBe(true)
 
     navigateToHash(`#item/${linked}`)
@@ -42,7 +41,9 @@ describe('Needs-you deep-link selection ownership', () => {
     await pollTick()
     expect(row(linked)?.classList.contains('selected')).toBe(true)
     expect(row(linked)?.tabIndex).toBe(0)
-    expect(document.activeElement).toBe(row(linked))
+    // release 6 (L9): a link brings its ask forward, focus on its title inside its line
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(row(linked)!.contains(document.activeElement)).toBe(true)
     press('e')
     await settle()
     expect(listItems(db).find((item) => item.id === linked)?.status).toBe('resolved')
@@ -52,6 +53,11 @@ describe('Needs-you deep-link selection ownership', () => {
     await settle()
     await pollTick()
     expect(row(stale)?.closest<HTMLDetailsElement>('.stale-fold')?.open).toBe(true)
+    // release 6 (L8): the stale fold is a footer line that comes forward; holding the open card, it is no button (W38)
+    expect(row(stale)!.closest('.queue-footer')).not.toBeNull()
+    expect(row(stale)!.hasAttribute('role')).toBe(false)
+    expect(frontId()).toBe(stale)
+    expect(row(stale)!.querySelector('.nrow-card .ask-pos')!.textContent).toBe('stale — decide later')
     expect(row(stale)?.classList.contains('selected')).toBe(true)
     expect(row(stale)?.tabIndex).toBe(0)
 

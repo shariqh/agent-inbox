@@ -1,7 +1,8 @@
 // DESIGN.md states the look as built: every custom property it names is declared by
 // public/style.css, and every colour, type and corner value it states is the one
 // design/look-tokens.json holds.
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readLookFile, readRepo } from './look-css.js'
 
@@ -107,6 +108,37 @@ describe('DESIGN.md rules of the new look', () => {
     expect(design).toMatch(/three tiles \(Agent time, Tokens and Sessions now\) with charts over the Period, and agent time by project and by tool/)
     expect(design).toMatch(/Under the facts, the session's last 30 minutes: its lane, a waiting line while it asks you, and a log/)
     expect(readRepo('PRODUCT.md')).toMatch(/Agents shows each session's claimed work over the last 30 minutes\./)
+  })
+
+  it('describes the ask in front and its queue (release 6)', () => {
+    const home = section(design, 'Home')
+    expect(home).toMatch(/While any ask waits, one is in front, at every width/)
+    expect(home).toMatch(/There is no ✕, and Esc never closes it/)
+    expect(home).toMatch(/\*\*Priority\*\*, at the head's right/)
+    expect(home).toMatch(/Space on an answer opens Details/)
+    expect(home).toMatch(/Home is calm: no ask in front, no queue head, one line, "Nothing needs you"/)
+    expect(home).toMatch(/In the reply field Enter sends and Shift-Enter makes a new line/)
+    expect(home).toMatch(/Esc closes Priority, then More, then Details, never the ask/)
+    expect(home).toMatch(/While anything waits the lanes are hidden/)
+    expect(home).toMatch(/The card is 720px wide beside the 280px queue/)
+    expect(home).not.toMatch(/\*\*Filter\*\*|Review queue rest|nothing opens by itself|\(1280px and wider\)/)
+    const act = section(design, 'Action Surfaces')
+    expect(act).toMatch(/there is no phone sheet and no close control/)
+    expect(act).toMatch(/detail's first sentence/)
+    expect(act).not.toMatch(/a real close control|full-viewport fixed surface|desktop inspector/)
+    const rc = section(design, 'Responsive Contract')
+    expect(rc).toMatch(/1180px and narrower, Home/)
+    expect(rc).toMatch(/the ask in front, 720px, and the 280px queue at its right/)
+    expect(rc).toMatch(/the card up to 760px wide/)
+    expect(rc).not.toMatch(/full-viewport action card|inline queue detail|resizable/)
+  })
+
+  it('gives the developer guide the keys of the ask in front (release 6)', () => {
+    const dev = readFileSync(join(process.cwd(), 'docs/dev/README.md'), 'utf8')
+    expect(dev).toContain('| `T` | Go back to the first ask |')
+    expect(dev).toContain('| `E` / `X` | Resolve / dismiss the ask in front |')
+    expect(dev).toContain('| `Enter` / `Shift Enter` | On Home: send the ask’s answer / make a new line. Elsewhere `Cmd/Ctrl Enter` sends and plain Enter adds a line |')
+    expect(dev).not.toMatch(/Open the review queue|undo window for dismiss|desktop inspector|Move through the queue and expand/)
   })
 })
 

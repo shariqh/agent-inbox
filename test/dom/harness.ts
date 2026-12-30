@@ -427,6 +427,23 @@ export function rowTitles(): string[] {
   return rows().map((el) => el.querySelector('.nrow-title')?.textContent ?? '')
 }
 
+/** The id of the ask in front (release 6): the open line, in the queue or in a footer fold (L8); null when nothing is in front. */
+/** Release 6 (L11): choose in Home's Priority menu, an Order (`queueOrder`) or a Show (`queueShow`) radio. */
+export async function choosePriority(name: 'queueOrder' | 'queueShow', value: string): Promise<void> {
+  if (document.getElementById('priorityPanel')?.hidden) click(document.getElementById('priorityMenu'))
+  await settle()
+  click(document.querySelector(`#priorityPanel input[name="${name}"][value="${value}"]`))
+  await settle()
+}
+export function frontId(): string | null {
+  return document.querySelector<HTMLElement>('#needsYouList .nrow[data-open="1"]')?.dataset.cardId ?? null
+}
+
+/** The queue's lines in order (release 6), not the footer's fold lines. */
+export function queueLines(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('#needsYouList .queue-list > .nrow[data-card-id]')]
+}
+
 /**
  * The visible number beside a tab label ('' when the count badge is hidden). Throws for a
  * tab the page does not have, so a test that pins a removed tab fails loudly instead of
@@ -557,18 +574,6 @@ export async function showAgents(): Promise<void> {
   await settle()
 }
 
-/** Close an open Needs-you inspector through its explicit Escape action. */
-export async function collapseRow(id: string): Promise<void> {
-  const el = row(id)
-  if (!el?.querySelector('.nrow-card')) return
-  el.dispatchEvent(new window.KeyboardEvent('keydown', {
-    key: 'Escape',
-    bubbles: true,
-    cancelable: true,
-  }))
-  await settle()
-}
-
 /** Set an editor's value and fire the bubbling `input` event app.js listens for. */
 export function type(el: HTMLInputElement | HTMLTextAreaElement | null | undefined, value: string): void {
   if (!el) throw new Error('type(): nothing to type into — the selector matched nothing')
@@ -584,12 +589,23 @@ export function noteEditor(scope: ParentNode | null | undefined): HTMLTextAreaEl
   return scope?.querySelector<HTMLTextAreaElement>('.note-editor textarea') ?? null
 }
 
+/** Release 6 (L14): open the More menu of the ask in `scope` (its line or its card) and return it. */
+export async function openMore(scope: ParentNode | null | undefined): Promise<HTMLElement> {
+  const more = scope?.querySelector<HTMLDetailsElement>('.ask-more')
+  if (!more) throw new Error('openMore(): no More menu here')
+  if (!more.open) click(more.querySelector('summary'))
+  await settle()
+  return more
+}
+
 /**
  * Write a Note the way a person does: press Note on the card, type into the editor that
  * opens in place, press Save. `locate` finds the card afresh after every press.
  */
 export async function writeItemNote(locate: () => ParentNode | null | undefined, text: string): Promise<void> {
-  click(buttonLabelled('Note', locate() ?? document.createElement('div')))
+  // release 6 (L14): on Home the card's Note is "Add a note", in More
+  const more = locate()?.querySelector('.ask-more') ? await openMore(locate()) : null
+  click(buttonLabelled(more ? 'Add a note' : 'Note', more ?? locate() ?? document.createElement('div')))
   await settle()
   type(noteEditor(locate()), text)
   click(buttonLabelled('Save', locate()?.querySelector('.note-editor') ?? document.createElement('div')))

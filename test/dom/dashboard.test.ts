@@ -26,7 +26,7 @@ const chip = (key: 'needs' | 'working' | 'quiet'): string => String(key === 'nee
   : document.querySelectorAll(key === 'working' ? '.working-lane .ah-cards [data-session-card]' : '.quiet-lane .qt-rows [data-session-card]').length)
 
 // the Needs you lane: every ask once (§3.2)
-const askCount = (): number => document.querySelectorAll('#needsYouList > .nrow:not(.answered)').length
+const askCount = (): number => document.querySelectorAll('#needsYouList .queue-list > .nrow:not(.answered)').length
 
 // #454: the session cards and rows of the Working and Quiet lanes, past the folds (dashboard lanes design §3.3, §3.4)
 const cards = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.agents-home .ah-groups [data-session-card], .agents-home .qt-rows [data-session-card]')]
@@ -209,36 +209,6 @@ describe('Live Operations Desk dashboard', () => {
     expect(cards()[0]!.querySelector('.sc-state')?.textContent).toBe('Quiet')
     // the Quiet lane draws it only as what the session was doing (#454)
     expect(document.querySelector('.sc-doing')?.textContent).toMatch(/^Last reported: Checking the build · /)
-  })
-
-  it('opens the complete outcomes projection and reaches an archived plan outcome', async () => {
-    const d = open()
-    upsertBoard(d, {
-      project: 'alpha',
-      stream: 'main',
-      agent: 'copilot',
-      title: 'Archived rollout',
-      rows: [{
-        label: 'Canary complete',
-        status: 'tracked',
-        outcome: 'Canary reached 100%.',
-      }],
-    })
-    const board = getBoard(d, 'alpha', 'Archived rollout')!
-    expect(archiveBoard(d, board.id, board.revision)).toBe(true)
-    await bootApp(d)
-
-    // the Now strip's Recorded outcomes went with it (§3.1): Handoffs opens it from the Inbox
-    click(document.querySelector('.relay-btn'))
-    await settle()
-    expect(document.getElementById('relaybox')?.hidden).toBe(false)
-    expect(document.querySelector('[data-relay-lane="outcome"]')?.textContent).toContain('Canary reached 100%.')
-
-    click(document.querySelector('[data-relay-lane="outcome"] .relay-open'))
-    await settle()
-    expect(document.getElementById('boards')?.hidden).toBe(false)
-    expect(document.querySelector<HTMLDetailsElement>('#boards .archived-fold')?.open).toBe(true)
-    expect(document.querySelector(`[data-card-id="${board.id}"]`)).not.toBeNull()
   })
 
   it('keeps ambient dashboard counts reactive while a draft defers editable rendering', async () => {

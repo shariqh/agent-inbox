@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, replyItem, resolveItem, upsertActivity } from '../../src/store.js'
-import { advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, pollTick, row, rows, settle, setViewport, useDomTest } from './harness.js'
+import { advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, pollTick, queueLines, row, rows, settle, setViewport, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -86,7 +86,8 @@ describe('the ask in front leaves: the next one takes its place (wide)', () => {
     await bootApp(db)
     replyItem(db, ids[2]!, 'Yes')
     await pollTick()
-    expect(rows().map((el) => el.dataset.cardId), 'the answered row keeps its place').toEqual(ids)
+    // release 6 (L6): the answered ask waits under With the agent; the queue keeps the rest in order
+    expect(queueLines().map((el) => el.dataset.cardId)).toEqual([ids[0], ids[1], ids[3], ids[4]])
     click(row(ids[1]!))
     await settle()
     resolveItem(db, ids[1]!)
@@ -118,7 +119,9 @@ describe('the ask in front leaves: the next one takes its place (wide)', () => {
     const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     resolveItem(db, ids[2]!)
     await pollTick()
-    expect(document.activeElement).toBe(row(ids[3]!))
+    // release 6 (L9, W54): focus goes to the new ask's title, inside its line
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(row(ids[3]!)!.contains(document.activeElement)).toBe(true)
     expect(focus.mock.calls.length).toBeGreaterThan(0)
     for (const call of focus.mock.calls) expect(call[0]).toEqual({ preventScroll: true })
     focus.mockClear()
@@ -217,54 +220,6 @@ describe('the window stays put', () => {
     expect(win.page.y).toBe(600)
   })
 
-  it('puts the scroll back when keyboard focus is on a row and no ask is open (narrow)', async () => {
-    setViewport('narrow')
-    db = freshDb()
-    const ids = asks(db, 5)
-    const win = windowModel(1430)
-    await bootApp(db)
-    expect(openIds()).toEqual([])
-    // the row toggle opens and closes the inline card; the row stays selected, and focus rests on it
-    click(row(ids[2]!))
-    await settle()
-    click(row(ids[2]!))
-    await settle()
-    expect(openIds()).toEqual([])
-    row(ids[2]!)!.focus()
-    // the close itself took the focused card out (the model moved the window): the person scrolls back
-    win.page.y = 1430
-    await changedPollTick(db)
-    expect(document.activeElement).toBe(row(ids[2]!))
-    expect(selectedIds()).toEqual([ids[2]])
-    expect(win.page.y).toBe(1430)
-    expect(win.scrollTo).toHaveBeenCalledWith(0, 1430)
-    win.scrollTo.mockClear()
-    ;(document.activeElement as HTMLElement).blur()
-    await changedPollTick(db)
-    expect(win.scrollTo).not.toHaveBeenCalled()
-  })
-  it('puts the scroll back when a row held focus in a window in the background, and moves no focus', async () => {
-    setViewport('narrow')
-    db = freshDb()
-    const ids = asks(db, 5)
-    const win = windowModel(1430)
-    await bootApp(db)
-    click(row(ids[2]!))
-    await settle()
-    click(row(ids[2]!))
-    await settle()
-    expect(openIds()).toEqual([])
-    row(ids[2]!)!.focus()
-    win.page.y = 1430
-    win.scrollTo.mockClear()
-    // the person went to another window: the page keeps its focused row but no longer has the window's focus
-    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
-    await changedPollTick(db)
-    expect(win.page.y).toBe(1430)
-    expect(win.scrollTo).toHaveBeenCalledWith(0, 1430)
-    expect(selectedIds()).toEqual([ids[2]])
-    expect(document.activeElement, 'focus is not put back in a window in the background').toBe(document.body)
-  })
   it('leaves the scroll to Plans when the ask Home kept open leaves while Plans shows', async () => {
     db = freshDb()
     const ids = asks(db, 5)
@@ -304,11 +259,11 @@ describe('the window stays put', () => {
     sendIn(ids[2]!).focus()
     // jsdom has no layout for the open row's own repair of the frames above to measure
     win.page.y = 1430
-    // the last waiting ask leaves: nothing comes forward, and focus goes to the row in its place
+    // the last waiting ask leaves: nothing comes forward (release 6: the answered asks wait in the closed With the
+    // agent fold, so no line takes its place)
     resolveItem(db, ids[2]!)
     await pollTick()
     expect(openIds()).toEqual([])
-    expect(document.activeElement).toBe(row(ids[1]!))
     expect(win.page.y).toBe(1430)
     // the agent's next ask arrives and comes forward in a frame that removed the focused row
     const [next] = asks(db, 1)
@@ -319,7 +274,7 @@ describe('the window stays put', () => {
 })
 
 describe('narrow: the open row leaves', () => {
-  it('selects the row that followed it, opens no card by itself, and keeps the scroll', async () => {
+  it('brings forward the row that followed it, as on a wide window (L9), and keeps the scroll', async () => {
     setViewport('narrow')
     db = freshDb()
     const ids = asks(db, 5)
@@ -331,9 +286,10 @@ describe('narrow: the open row leaves', () => {
     sendIn(ids[2]!).focus()
     resolveItem(db, ids[2]!)
     await pollTick()
-    expect(openIds()).toEqual([])
+    expect(openIds()).toEqual([ids[3]])
     expect(selectedIds()).toEqual([ids[3]])
-    expect(document.activeElement).toBe(row(ids[3]!))
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(row(ids[3]!)!.contains(document.activeElement)).toBe(true)
     expect(win.page.y).toBe(1430)
   })
 
@@ -377,21 +333,6 @@ describe('what holds as before', () => {
     expect(openIds()).toEqual([ids[2]])
     expect(selectedIds()).toEqual([ids[2]])
     expect(win.scrollTo).not.toHaveBeenCalled()
-  })
-
-  it('an ask the person closed does not come back, and none comes forward when it leaves', async () => {
-    db = freshDb()
-    const ids = asks(db, 5)
-    await bootApp(db)
-    click(row(ids[2]!))
-    await settle()
-    click(row(ids[2]!)!.querySelector('.nrow-card-close'))
-    await settle()
-    expect(openIds()).toEqual([])
-    resolveItem(db, ids[2]!)
-    await pollTick()
-    expect(openIds()).toEqual([])
-    expect(front()).toBe(false)
   })
 
   it('while focus rests in the lanes, the next ask takes the place and focus stays there', async () => {

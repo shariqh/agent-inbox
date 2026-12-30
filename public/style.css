@@ -63,6 +63,14 @@
      and the shell differ by its width, so in that narrow band the padding is 40 px short. */
   --top-second-row: clamp(0px, (900px - 100vw) * 1000, 40px);
   --slot-h: 48px;
+  /* Release 6, Home (L1-L3): the ask's width, the queue's, the gap between them, the room kept for the Undo
+     line, the one-line queue's line and footer row. app.js sets --home-ask-h on #needsYouList (homeAskHeight). */
+  --ask-w: 720px;
+  --queue-w: 280px;
+  --home-gap: 48px;
+  --undo-room: 60px;
+  --q-compact-h: 32px;
+  --q-foot-h: 28px;
   /* Neutral greys: page, card and inset steps, lines and edges, inks. */
   --app-bg: #efefef;
   --app-surface: #ffffff;
@@ -179,7 +187,6 @@
   --app-half: linear-gradient(90deg, var(--app-success) 50%, transparent 50%);
   --app-missing-dots: radial-gradient(circle, var(--app-danger) 1.1px, transparent 1.2px) 0 50% / 4px 4px repeat-x;
   --app-na-line: linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat;
-  --inspector-width: 640px;
   /* Motion tokens (#302, proposal §10). Every transition takes its duration
      and easing from here; Dashboard animations use them for one-shots. */
   --motion-fast: 120ms;
@@ -719,7 +726,6 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .nrow { display: flex; flex-direction: column; gap: 1px; padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-control); border: 1px solid color-mix(in srgb, var(--app-text) 10%, transparent); margin-bottom: var(--sp-1); cursor: pointer; }
 .nrow:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .nrow.answered { opacity: .55; }
-.nrow.staged { opacity: .45; }
 /* #590: above the 620px stack the title and its metadata share one line, but the
    title keeps 18rem. When both don't fit, the metadata wraps to a line of its own
    (still right-aligned) instead of squeezing the title to a letter per line. */
@@ -728,13 +734,9 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .nrow-primary { flex: 1 1 18rem; }
 .nrow-meta { flex: 0 1 auto; flex-wrap: wrap; margin-left: auto; }
 .nrow-title { font-weight: 600; font-size: var(--fs-body); flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
-.nrow-owner, .nrow-change { flex-shrink: 0; font-size: var(--fs-meta); padding: 0 var(--sp-1); border-radius: var(--radius-pill); text-transform: uppercase; letter-spacing: .04em; }
+.nrow-owner { flex-shrink: 0; font-size: var(--fs-meta); padding: 0 var(--sp-1); border-radius: var(--radius-pill); text-transform: uppercase; letter-spacing: .04em; }
 .nrow-owner { background: color-mix(in srgb, var(--app-text) 7%, transparent); opacity: .7; }
 .nrow-owner.owner-decision { color: var(--app-text); }
-.nrow-change { color: var(--app-text); border: 1px solid transparent; font-weight: 700; }
-.nrow-l2 { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-meta); opacity: .6; min-width: 0; padding-left: var(--sp-4); }
-.nrow-sec { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nrow-agent, .nrow-stream { flex-shrink: 0; opacity: .8; font-variant: all-small-caps; }
 .nrow-asked { position: relative; flex-shrink: 0; font-size: var(--fs-meta); color: var(--app-text-soft); white-space: nowrap; outline-offset: 2px; }
 .nrow-asked::after {
   position: absolute;
@@ -759,13 +761,7 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
   transition: opacity var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .nrow-asked:hover::after, .nrow-asked:focus-visible::after { opacity: 1; transform: translateY(0); }
-.nrow-glyph { border: none; background: transparent; cursor: pointer; font-size: var(--fs-body); padding: 0; }
-.nrow-caret { color: var(--app-muted); font-size: var(--fs-meta); opacity: 1; }
-.nrow[data-open="1"] .nrow-caret { transform: rotate(90deg); }
-.nrow-dismiss { border: none; background: transparent; color: inherit; cursor: pointer; font-size: var(--fs-meta); opacity: 0; }
 .nrow-wake { font: inherit; font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-pill); border: 1px solid transparent; background: var(--app-quiet); color: var(--app-text); cursor: pointer; }
-.nrow:hover .nrow-dismiss, .nrow:focus-within .nrow-dismiss { opacity: 1; color: var(--app-text-soft); }
-.nrow:hover .nrow-dismiss:hover { color: var(--app-text); }
 .chip { font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--radius-pill); white-space: nowrap; border: 1px solid transparent; }
 .chip-hot { background: color-mix(in srgb, var(--app-danger) 16%, transparent); color: color-mix(in srgb, var(--app-danger) 75%, var(--app-text)); border-color: color-mix(in srgb, var(--app-danger) 40%, transparent); }
 .chip-neutral { background: color-mix(in srgb, var(--app-text) 8%, transparent); opacity: .7; }
@@ -777,18 +773,17 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .stale-fold > summary::before { content: "▸ "; font-size: var(--fs-meta); }
 .stale-fold[open] > summary::before { content: "▾ "; }
 /* #247: a fold that holds queue rows (stale, snoozed or pinned) dims its
-   summary and row lines, never itself: an open card's desktop inspector is
-   fixed inside its row, and the fold's opacity would fade it and trap it in
+   summary and row lines, never itself: the ask in front is
+   placed inside its row, and the fold's opacity would fade it and trap it in
    the fold's stacking context. Only the unsent-responses fold, which holds no
    rows, is dimmed whole. No element matches two of these rules, so neither
    specificity nor source order decides between them. */
 .stale-fold.stale-drafts-fold { opacity: .6; }
 .stale-fold:not([data-deferred-fold]):not(.stale-drafts-fold) > summary,
-.stale-fold:not([data-deferred-fold]) > .nrow > .nrow-l1,
-.stale-fold:not([data-deferred-fold]) > .nrow > .nrow-l2 { opacity: .6; }
+.stale-fold:not([data-deferred-fold]) > .nrow > .nrow-l1 { opacity: .6; }
 .snoozed-fold > summary, .pinned-fold > summary,
-.snoozed-fold > .nrow > .nrow-l1, .snoozed-fold > .nrow > .nrow-l2,
-.pinned-fold > .nrow > .nrow-l1, .pinned-fold > .nrow > .nrow-l2 { opacity: .78; }
+.snoozed-fold > .nrow > .nrow-l1,
+.pinned-fold > .nrow > .nrow-l1 { opacity: .78; }
 .later-section { margin-top: var(--sp-3); }
 .later-section > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) 0; cursor: pointer; list-style: none; font-size: var(--fs-meta); }
 .later-section > summary::-webkit-details-marker { display: none; }
@@ -796,7 +791,7 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .later-section[open] > summary::before { content: "▾"; }
 .later-title { font-weight: 600; }
 .later-breakdown { color: var(--app-muted); font-size: var(--fs-meta); }
-.later-section > .nrow > .nrow-l1, .later-section > .nrow > .nrow-l2 { opacity: .78; }
+.later-section > .nrow > .nrow-l1 { opacity: .78; }
 
 .card { display: block; }
 .structured-text { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
@@ -886,14 +881,8 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .card-context-label { cursor: pointer; font-size: var(--fs-meta); letter-spacing: .05em; text-transform: uppercase; opacity: .55; }
 .card-context-body { font-size: var(--fs-body); opacity: .85; white-space: pre-wrap; margin-top: var(--sp-1); }
 .rec-warning { font-size: var(--fs-meta); margin-top: var(--sp-1); color: var(--app-text); }
-.nrow-card { margin: var(--sp-2) 0 var(--sp-1); padding: var(--sp-2) var(--sp-3) var(--sp-1) var(--sp-4); border-top: 1px solid color-mix(in srgb, var(--app-text) 10%, transparent); cursor: default; }
-.nrow[data-open="1"] .nrow-l2 { white-space: normal; }
 
-.star-btn { border: none; background: transparent; color: var(--app-muted); cursor: pointer; font-size: var(--fs-body); line-height: 1; padding: 0 var(--sp-1); }
-.star-btn:hover, .star-btn:focus-visible { color: var(--app-text); transform: scale(1.15); }
-.nrow-star { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); white-space: nowrap; max-width: 45%; min-width: 0; }
 .sent-label { color: var(--app-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.nrow.staged .nrow-title { text-decoration: line-through; text-decoration-thickness: 1px; opacity: .7; }
 
 .calm-panel { border: 1px solid var(--app-border); background: var(--app-surface); border-radius: var(--radius-panel); padding: var(--sp-5) var(--sp-4); text-align: center; }
 .calm-head { font-size: var(--fs-lead); color: var(--app-muted); }
@@ -908,8 +897,6 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .header-toggle { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-pill); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; opacity: .6; }
 .header-toggle:hover { opacity: 1; }
 .header-toggle.active { opacity: 1; border-color: var(--app-link); color: var(--app-text); }
-.queue-sort { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: auto; font-size: var(--fs-meta); opacity: .7; white-space: nowrap; }
-.queue-sort select { min-width: 126px; font: inherit; color: inherit; background: var(--app-surface); border: 1px solid color-mix(in srgb, var(--app-text) 25%, transparent); border-radius: var(--radius-field); padding: var(--sp-1) var(--sp-5) var(--sp-1) var(--sp-2); }
 .triage-btn { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; opacity: .75; }
 .triage-btn:hover { opacity: 1; }
 .relay-btn { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); border: 1px solid transparent; color: inherit; cursor: pointer; opacity: .78; }
@@ -945,7 +932,6 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 
 /* ── focus + keyboard selection (spec §13) ───────────────────────────────── */
 :where(button, a, [tabindex]):focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; border-radius: var(--radius-control); }
-#needsYouList .nrow.selected:focus-visible { outline-offset: 0; }
 :where(input, select, textarea, summary):where(:focus-visible) { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 ::selection { background: color-mix(in srgb, var(--app-text) 22%, transparent); }
 [role="tab"][aria-selected="true"] { font-weight: 600; }
@@ -963,9 +949,6 @@ a.src-chip:hover { color: var(--app-text); text-decoration: underline; }
 .src-chip.tone-neutral { color: var(--app-muted); }
 .src-chip.tone-muted { color: var(--app-text-soft); }
 
-/* the row slot must not compress: every sibling that carries text in .nrow-l1
-   already sets flex-shrink: 0, and only .nrow-title/.nrow-sec have ellipsis rules */
-.nrow-src { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; }
 
 .card-source { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-1) 0 var(--sp-1); }
 .card-source-label { font-size: var(--fs-meta); letter-spacing: .08em; color: var(--app-text-soft); font-weight: 700; }
@@ -1023,40 +1006,6 @@ header { position: static; background: transparent; }
   border-right: 1px solid var(--app-border);
   background: var(--app-bg);
 }
-.pane-resizer {
-  position: fixed;
-  z-index: 40;
-  width: 12px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: col-resize;
-  touch-action: none;
-}
-.pane-resizer::after {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 5px;
-  width: 1px;
-  background: transparent;
-  content: "";
-  transform-origin: center;
-  transition: background-color var(--motion-fast) var(--motion-ease-out), transform var(--motion-fast) var(--motion-ease-out);
-}
-.pane-resizer:hover::after,
-.pane-resizer:focus-visible::after,
-body.resizing-pane .pane-resizer::after {
-  transform: scaleX(2);
-  background: var(--app-text);
-}
-.pane-resizer:focus { outline: none; }
-.inspector-resizer {
-  top: calc(116px + var(--hub-strip-h, 0px));
-  right: calc(var(--inspector-width) + 22px);
-  bottom: 104px;
-}
-body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-select: none !important; }
 .brand-mark {
   width: 32px;
   height: 32px;
@@ -1577,28 +1526,139 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 }
 main { width: 100%; max-width: 1460px; margin: 0 auto; padding: 0 var(--sp-6) var(--page-end); }
 .panel { min-width: 0; }
+/* Release 6: Home, one ask at a time (L1-L7, L12-L14, L16, L17, L19). Row 1 is #needsYouList at the height of the
+   tallest waiting ask (app.js homeAskHeight sets --home-ask-h). The queue is one flex column at its right. The ask in
+   front stays inside its open .nrow and is placed against #needsYouList, the only positioned box between them, so the
+   queue's scroll box never clips it. body.home-one-line (app.js, homeNarrow) folds the queue to one line above the
+   ask at 1180 px or narrower; no width @media is added. */
 #needsYou { position: relative; }
-#needsYouList { container: needs-queue / inline-size; }
-/* UX pass, slice 2: the ask in front. While a row is open on a wide window, Home
-   (app.js syncAskFront) keeps the list and the lanes clear of the fixed card; with
-   nothing in front both use the full width. Every lane stays in the column. */
-body.ask-front #needsYouList, body.ask-front #dashboard { padding-right: calc(var(--inspector-width) + var(--sp-6)); }
-.inspector-resizer { display: none; }
-body.ask-front .inspector-resizer { display: block; }
+body.ask-front #needsYou { padding-top: calc(var(--sp-6) + var(--sp-1)); padding-bottom: calc(var(--sp-6) + var(--sp-2)); }
+body.ask-front.home-one-line #needsYou { padding-top: var(--sp-18px); padding-bottom: var(--sp-5); }
+#needsYouList { --home-side: max(0px, (100% - var(--ask-w) - var(--home-gap) - var(--queue-w)) / 2); position: relative; }
+body.ask-front #needsYouList { height: var(--home-ask-h); }
+body.ask-front.home-one-line #needsYouList { gap: 0; height: auto; min-height: calc(var(--home-ask-h) + var(--q-compact-h) + var(--q-foot-h)); }
+/* L3, Home never scrolls: body holds the window's height with its bottom padding (the strip and --body-end, which
+   fit in the strip and --undo-room homeAskRoom keeps), so the shell's own 100vh floor and main's page end go */
+body.ask-front :is(.app-shell, .workspace-shell) { min-height: 0; }
+body.ask-front main { padding-bottom: 0; }
+body.home-waits #dashboard { display: none; }
+#askMeasure { position: absolute; top: 0; left: 0; width: min(var(--ask-w), 100% - var(--home-gap) - var(--queue-w)); visibility: hidden; pointer-events: none; }
+body.home-one-line #askMeasure { width: min(760px, 100%); }
+#askMeasure .nrow-card { position: static; width: 100%; height: auto; }
+
+/* the queue: head, lines, footer */
+.queue { display: flex; flex-direction: column; min-width: 0; }
+body.ask-front .queue { width: var(--queue-w); height: 100%; margin-left: auto; margin-right: var(--home-side); }
+.queue-head { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: 0 var(--sp-2) var(--sp-10px) var(--sp-3); }
+/* calm Home has no queue head (W39): display: flex above beats the browser's own [hidden] rule */
+.queue-head[hidden] { display: none; }
+.queue-figure { display: flex; flex: 1; align-items: center; gap: var(--sp-2); min-width: 0; height: 30px; margin: calc(-1 * var(--sp-2)) 0 0; outline-offset: 2px; }
+.queue-count { min-width: 2ch; color: var(--app-text); font-size: var(--fs-queue); font-weight: 500; line-height: 30px; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.queue-words { display: inline-flex; align-items: center; gap: var(--sp-6px); color: var(--app-muted); font-size: var(--fs-body); font-weight: 500; white-space: nowrap; }
+.queue-words::before { width: 6px; height: 6px; flex: none; border-radius: var(--radius-pill); background: var(--app-accent-mark); content: ""; }
+#priorityMenu { flex: none; min-height: 32px; padding: 0 var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; cursor: pointer; }
+#priorityMenu:hover, #priorityMenu[aria-expanded="true"] { background: var(--app-hover); color: var(--app-text); }
+#priorityMenu.on { background: var(--app-raise); color: var(--app-text); }
+.priority-panel { position: absolute; top: 100%; right: 0; z-index: 30; display: grid; gap: var(--sp-3); width: 240px; padding: var(--sp-3); border-radius: var(--radius-menu); background: var(--app-surface); box-shadow: var(--app-float-sm); }
+.priority-panel[hidden] { display: none; }
+.priority-panel fieldset { display: grid; gap: var(--sp-1); margin: 0; padding: 0; border: 0; }
+.priority-panel legend { padding: 0 0 var(--sp-1); color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 600; }
+.priority-panel label { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; color: var(--app-text); font-size: var(--fs-body); cursor: pointer; }
+.queue-list { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.queue-list .nrow { flex: none; margin: 0; padding: 0; border: 0; border-radius: var(--radius-small); background: transparent; box-shadow: none; cursor: pointer; }
+.queue-list .nrow > .nrow-l1 { display: flex; align-items: center; gap: var(--sp-10px); height: 36px; padding: 0 var(--sp-3); }
+.queue-list .nrow-primary { display: flex; flex: 1; align-items: center; gap: var(--sp-10px); min-width: 0; }
+.queue-list .nrow-meta { display: flex; flex: none; align-items: center; gap: var(--sp-6px); margin: 0; }
+.queue-list .nrow-title { overflow: hidden; color: var(--app-text-soft); font-size: var(--fs-body); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.queue-list .nrow-asked { color: var(--app-text-soft); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.queue-list .nrow:hover { background: var(--app-row-hover); }
+.queue-list .nrow:hover .nrow-title { color: var(--app-muted); }
+.queue-list .nrow.selected, .queue-list .nrow[data-open="1"] { background: var(--app-row-selected); box-shadow: var(--app-row-selected-shadow); }
+.queue-list .nrow.selected .nrow-title, .queue-list .nrow[data-open="1"] .nrow-title { color: var(--app-text); font-weight: 500; }
+.queue-list .nrow:focus-visible { outline: 2px solid var(--app-focus); outline-offset: -2px; }
+.queue-footer { display: flex; flex: none; flex-direction: column; max-height: 40%; overflow: auto; overscroll-behavior: contain; margin-top: var(--sp-10px); padding: var(--sp-10px) var(--sp-3) 0; border-top: 1px solid var(--app-border); }
+.queue-footer:empty { display: none; }
+/* a footer fold's lines read as the queue's lines, a little shorter */
+.queue-footer .nrow { flex: none; margin: 0; padding: 0; border: 0; border-radius: var(--radius-small); background: transparent; box-shadow: none; cursor: pointer; }
+.queue-footer .nrow > .nrow-l1 { flex-wrap: nowrap; gap: var(--sp-10px); height: 32px; padding: 0 var(--sp-2); }
+.queue-footer .nrow-primary { flex: 1; gap: var(--sp-10px); }
+.queue-footer .nrow-meta { flex: none; margin: 0; }
+.queue-footer .nrow-title { overflow: hidden; color: var(--app-text-soft); font-size: var(--fs-body); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.queue-footer .nrow:hover { background: var(--app-row-hover); }
+.queue-footer .nrow[data-open="1"] { background: var(--app-row-selected); }
+.queue-footer .nrow[data-open="1"] .nrow-title { color: var(--app-text); font-weight: 500; }
+.queue-footer > details > summary { display: flex; align-items: center; gap: var(--sp-10px); min-height: 32px; padding: 0 var(--sp-2); border-radius: var(--radius-control); color: var(--app-muted); font-size: var(--fs-meta); list-style: none; cursor: pointer; }
+.queue-footer > details > summary:hover { background: var(--app-row-hover); color: var(--app-text); }
+.queue-footer > .notes-chip { width: auto; margin: 0; padding: 0 var(--sp-2); border: 0; background: transparent; text-align: start; }
+.later-breakdown { margin: 0; padding: 0 var(--sp-2) var(--sp-1); color: var(--app-text-soft); font-size: var(--fs-meta); }
+.queue-compact { display: none; }
+
+/* the ask in front: inside its open line, placed against #needsYouList */
+/* the card's own look, shared with its out-of-sight copies in #askMeasure so they measure true */
+.nrow-card { display: flex; flex-direction: column; box-sizing: border-box; margin: 0; padding: var(--sp-5) var(--sp-6) var(--sp-4); border: 0; border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); cursor: auto; }
+body.home-one-line .nrow-card { padding: calc(var(--sp-4) + var(--sp-1)) var(--sp-22px) var(--sp-14px); }
+body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absolute; top: 0; left: var(--home-side); z-index: 2; width: min(var(--ask-w), 100% - var(--home-gap) - var(--queue-w)); height: var(--home-ask-h); }
+/* the open line never fades (W80): an answered or stale ask opened from a footer line is the ask in front, and its line's opacity would fade the card */
+#needsYouList .nrow[data-open="1"] { opacity: 1; }
+.nrow-card:focus { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+.ask-meta { display: flex; flex: none; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--app-text-soft); font-size: var(--fs-meta); }
+.ask-pos { margin-left: auto; color: var(--app-text-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ask-pos b { color: var(--app-text); font-weight: 600; }
+.ask-title { flex: none; margin: var(--sp-3) 0 0; color: var(--app-text); font-size: var(--fs-ask-title); font-weight: 500; line-height: 1.2; letter-spacing: -.02em; overflow-wrap: anywhere; outline-offset: 2px; }
+.ask-title.long { font-size: var(--fs-field); }
+.nrow-card-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: var(--sp-2); }
+/* the card's height is fixed at the tallest card at rest (L2), and the context editor comes in on keyboard focus:
+   while it is open the detail keeps three of its lines (15 px on a 1.45 line), or all of it when shorter, and the
+   answer area scrolls for the rest. At rest nothing changes. */
+.nrow-card:is(:has(.reply-context-row.shown), :has(.reply-context-input:not(:placeholder-shown))) > .nrow-card-scroll { min-height: calc-size(max-content, min(size, calc(3 * 1.45 * var(--fs-lead)))); }
+.nrow-card-scroll .card-tldr-body { max-width: 60ch; color: var(--app-muted); font-size: var(--fs-lead); }
+.nrow-card .card-context > summary { display: none; }
+/* the answer area scrolls when the Note editor or a long reply outgrows the card's fixed height (L3) */
+.nrow-card-compose { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: var(--sp-4); padding: 0; border: 0; background: transparent; }
+.nrow-card .opt-rest { display: none; }
+.nrow-card:has(.card-context[open]) .opt-rest { display: inline; }
+.opt-enter { display: none; }
+.opt-pill:focus-visible .opt-enter { display: inline-grid; place-items: center; }
+.opt-enter::before { content: "↵"; }
+.ask-foot { display: flex; flex: none; align-items: center; gap: var(--sp-2); margin-top: var(--sp-14px); padding-top: var(--sp-3); border-top: 1px solid var(--app-border); color: var(--app-text-soft); font-size: var(--fs-meta); }
+.ask-foot > .ask-more { margin: 0 0 0 auto; }
+/* More (L14, W10) opens as a menu over the card, never as rows inside its foot */
+.ask-more { position: relative; }
+.ask-more > .disposition-actions { position: absolute; right: 0; bottom: calc(100% + var(--sp-1)); z-index: 3; display: grid; width: max-content; margin: 0; padding: var(--sp-2); border-radius: var(--radius-menu); background: var(--app-surface); box-shadow: var(--app-float-sm); }
+.ask-foot > .ask-more > summary { display: inline-flex; align-items: center; min-height: 30px; padding: 0 var(--sp-2); border-radius: var(--radius-control); color: var(--app-text-soft); font-weight: inherit; list-style: none; }
+.ask-details { display: inline-flex; align-items: center; gap: var(--sp-6px); min-height: 30px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-text-soft); font: inherit; cursor: pointer; }
+.ask-details:hover, .ask-more > summary:hover { background: var(--app-hover); color: var(--app-text); }
+.nrow-card.enter { animation: ask-enter var(--motion-base) var(--motion-ease-out) 1; }
+@keyframes ask-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 1180 px or narrower (W4): the queue folds to one line above the ask, the footer lines sit below it */
+body.ask-front.home-one-line .queue { width: auto; height: auto; margin: 0; }
+body.home-one-line .queue-head { display: none; }
+body.home-one-line .queue-head:has(> .priority-panel:not([hidden])) { display: flex; }
+body.home-waits.home-one-line .queue-compact { display: flex; align-items: center; gap: var(--sp-4); height: var(--q-compact-h); margin: 0; padding: 0 var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
+.queue-compact > :first-child { display: inline-flex; align-items: center; gap: var(--sp-6px); margin-right: auto; color: var(--app-text); }
+.queue-compact b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.queue-compact > :first-child::after { width: 6px; height: 6px; flex: none; border-radius: var(--radius-pill); background: var(--app-accent-mark); content: ""; }
+.queue-compact kbd { margin-right: var(--sp-6px); padding: 0 var(--sp-1); border-radius: var(--radius-hint); background: var(--app-inset); color: var(--app-text); font: inherit; }
+body.home-one-line .queue-list { flex: none; height: 0; visibility: hidden; }
+body.ask-front.home-one-line #needsYouList .nrow[data-open="1"] > .nrow-card { visibility: visible; top: var(--q-compact-h); left: max(0px, (100% - 760px) / 2); width: min(760px, 100%); }
+body.home-one-line .queue-footer { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-1) var(--sp-4); max-height: none; min-height: var(--q-foot-h); padding: 0 var(--sp-1); border-top: 0; overflow: visible; }
+body.ask-front.home-one-line .queue-footer { margin-top: var(--home-ask-h); }
+/* the offline line (L7): under the queue's list, in line with its lines. At 1180 px or less the list is drawn 0 high, so the
+   line takes the card's room and sits below the card, the footer lines under it */
+.queue > .mac-gone { padding: 0 var(--sp-3); }
+body.home-one-line .queue > .mac-gone { padding: 0 var(--sp-1); }
+body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) { margin-top: var(--home-ask-h); }
+body.ask-front.home-one-line .queue > .mac-gone:not([hidden]) + .queue-footer { margin-top: var(--sp-2); }
+body.home-one-line .queue-footer > details[open] { flex-basis: 100%; }
+/* the footer row is as tall as its lines (L2): with an ask in front, a fold keeps no margin of its own here; calm Home keeps it */
+body.ask-front.home-one-line .queue-footer > details { margin-top: 0; }
+body.home-one-line .ask-title { margin-top: var(--sp-2); font-size: var(--fs-field); }
+body.home-one-line .ask-title.long { font-size: var(--fs-unit); }
 .tab-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--app-border); }
-.queue-filter-group, .queue-tool-group { display: flex; min-width: 0; align-items: center; gap: var(--sp-2); }
-.queue-tool-group { justify-content: flex-end; }
-/* UX pass, slice 2: the header's first line is the list's heading, its count and the
-   Filter toggle; the tools rest out of sight in one wrapper that leaves the grid to
-   its two groups while shown. Shown and hidden by state (app.js), never by focus. */
-.queue-head { grid-column: 1 / -1; display: flex; min-width: 0; align-items: baseline; gap: var(--sp-2); }
-.queue-title { margin: 0; color: var(--app-text); font-size: var(--fs-title); font-weight: 600; line-height: 1.3; }
-.queue-count { color: var(--app-on-mark); font-size: var(--fs-small); font-weight: 600; font-variant-numeric: tabular-nums; background: var(--app-accent-mark); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
-.queue-count[hidden] { display: none; }
-.queue-tools-toggle { margin-left: auto; padding: var(--sp-1) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
-.queue-tools-toggle:hover, .queue-tools-toggle[aria-expanded="true"] { background: var(--app-inset); color: var(--app-text); }
-.queue-tools { display: contents; }
-.queue-tools[hidden] { display: none; }
 /* #407: why the Review queue did not open. Out of sight but still in the
    accessibility tree while empty, so its live region announces a new message. */
 .triage-hold { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--app-text); }
@@ -1616,33 +1676,12 @@ body.ask-front .inspector-resizer { display: block; }
 }
 .header-toggle:hover, .relay-btn:hover { background: var(--app-inset); color: var(--app-text); }
 .header-toggle.active { border-color: var(--app-edge); background: var(--app-inset); color: var(--app-text); }
-.queue-sort { margin-left: 0; color: var(--app-muted); opacity: 1; }
-.queue-sort select { min-height: 40px; border-color: var(--app-field-edge); background: var(--app-field); color: var(--app-text); }
 .relay-btn { margin-left: 0; }
 .triage-btn { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); opacity: 1; }
 .triage-btn:hover { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 .rows { gap: var(--sp-2); }
-.nrow {
-  gap: var(--sp-1);
-  margin: 0;
-  padding: var(--sp-3) var(--sp-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: transparent;
-  box-shadow: none;
-}
-.nrow:hover { background: var(--app-row-hover); }
-.nrow.selected, #needsYouList .nrow.selected { border-color: transparent; background: var(--app-row-selected); box-shadow: var(--app-row-selected-shadow); }
-.nrow.selected .nrow-title { font-weight: 700; }
 .nrow.answered { opacity: .7; }
-.nrow.staged { opacity: .58; }
-/* Row opacity must not trap the fixed inspector below the page's other layers. */
-.nrow[data-open="1"] { border-color: transparent; background: var(--app-row-selected); box-shadow: var(--app-row-selected-shadow); opacity: 1; }
-.nrow-l1, .nrow-primary, .nrow-meta { gap: var(--sp-2); }
-.nrow-title { font-size: var(--fs-body); font-weight: 600; letter-spacing: -.005em; }
-.nrow-l2 { padding-left: var(--sp-4); color: var(--app-text-soft); font-size: var(--fs-meta); opacity: 1; }
-.nrow-agent, .nrow-stream { color: var(--app-text-soft); font-variant: normal; opacity: 1; }
-.nrow-owner, .nrow-change {
+.nrow-owner {
   padding: var(--sp-1) var(--sp-2);
   border-radius: var(--radius-pill);
   font-size: var(--fs-meta);
@@ -1652,18 +1691,6 @@ body.ask-front .inspector-resizer { display: block; }
 }
 .nrow-owner { background: var(--app-raise); color: var(--app-muted); opacity: 1; }
 .nrow-owner.owner-decision { color: var(--app-text); background: var(--app-accent-soft); }
-.nrow-change { border: 1px solid transparent; background: var(--app-raise); color: var(--app-text); }
-.nrow-glyph {
-  padding: 1px var(--sp-1);
-  border: 1px solid transparent;
-  background: var(--app-raise);
-  border-radius: var(--radius-control);
-  color: var(--app-text-soft);
-  font: inherit;
-  font-size: var(--fs-meta);
-  line-height: 1;
-}
-.nrow-glyph:hover { background: var(--app-hover); color: var(--app-text); }
 .chip { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); font-size: var(--fs-meta); }
 .chip > [aria-hidden="true"] { display: none; }
 .chip-hot { border-color: transparent; background: var(--app-accent-soft); color: var(--app-text); }
@@ -1674,53 +1701,13 @@ body.ask-front .inspector-resizer { display: block; }
 /* On an answered row, "hot" is the agent's overdue follow-up (agentFollowupChip), not the person's
    turn: it takes the raise pill of "warm", since pink means only "needs you". */
 .nrow.answered .chip-hot { background: var(--app-raise); }
-.nrow-dismiss { color: var(--app-muted); }
-.nrow-card {
-  position: fixed;
-  top: calc(116px + var(--hub-strip-h, 0px));
-  right: 28px;
-  bottom: 104px;
-  z-index: 25;
-  width: var(--inspector-width);
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  overflow: hidden;
-  padding: var(--sp-4);
-  border-radius: var(--radius-panel);
-}
-.nrow-card-head { display: flex; flex: 0 0 auto; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); padding-bottom: var(--sp-2); }
-.nrow-card-head > div { display: grid; min-width: 0; gap: var(--sp-1); }
-.nrow-card-head > div > span { color: var(--app-text-soft); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.nrow-card-scroll { min-width: 0; flex: 0 0 auto; }
-.nrow-card-compose {
-  flex: 0 0 auto;
-  margin-top: var(--sp-3);
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--app-border);
-  background: var(--app-surface);
-}
 .nrow-card-compose > .options,
 .nrow-card-compose > .row-answer { margin-top: 0; }
 .nrow-card-compose .actions { margin-top: var(--sp-2); gap: var(--sp-1); }
 /* quiet pills step to the quiet hover fill; a destructive one keeps its fill and changes only its edge */
 .msg-actions button:hover:not(:disabled), .launch-action:hover:not(:disabled, .primary, .danger), .dash-focus-go:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
-.nrow-card-close { display: grid; flex: 0 0 auto; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font-size: var(--fs-field); line-height: 1; cursor: pointer; }
-.nrow-card:focus { outline: 2px solid var(--app-focus); outline-offset: 2px; }
-/* The open ask in a wide window is one scroll area: the card. It hugs its content up to --card-max, and past
-   that the card scrolls as a whole, its parts at their natural height in reading order, none shrinking or
-   scrolling on its own. The head (title, project, close) stays pinned and capped; the scrollbar lies in the
-   card's own padding. The one responsive block below has to come after this: it lays the card out again
-   for tablet and phone. */
-.nrow-card { --card-max: calc(100dvh - 144px - var(--hub-strip-h, 0px) - var(--slot-h)); bottom: auto; max-height: var(--card-max); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--sp-5) var(--sp-5); border: 0; background: var(--app-surface); box-shadow: var(--app-card-ring); }
-.nrow-card-head { position: sticky; top: 0; z-index: 3; max-height: calc(var(--card-max) * .3); overflow-y: auto; overscroll-behavior: contain; padding-top: var(--sp-5); background: var(--app-surface); }
-.nrow-card-compose { margin-top: var(--sp-4); padding-top: var(--sp-4); }
-/* More and an item's own actions share one quiet line while More is closed and ends the answer area */
-.nrow-card-compose:has(> .options > .disposition-menu:last-child:not([open])) > .actions { margin-top: var(--ask-lift); justify-content: flex-end; pointer-events: none; }
-.nrow-card-compose:has(> .options > .disposition-menu:last-child:not([open])) > .actions > * { pointer-events: auto; }
 .card, .lb-row-card, .row-panel { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .card-title { margin: 0 0 var(--sp-2); font-size: var(--fs-title); font-weight: 600; line-height: 1.35; letter-spacing: -.01em; overflow-wrap: anywhere; }
-.nrow-card-head .card-title { margin: 0; }
 .card-origin { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0 var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 /* Issue #300 — the Links strip under a card's origin. Ambient like the source
    chips above it: information, never attention, so no danger or urgency tones.
@@ -1788,7 +1775,6 @@ a.link-file-action { text-decoration: none; }
 .closed-reopen:hover:not(:disabled, [aria-disabled="true"]),
 .nrow-wake:hover:not(:disabled, [aria-disabled="true"]),
 .undo-btn:hover:not(:disabled, [aria-disabled="true"]),
-.nrow-card-close:hover:not(:disabled, [aria-disabled="true"]),
 .link-add-open:hover:not(:disabled, [aria-disabled="true"]),
 .link-add-type button:hover:not(:disabled, [aria-disabled="true"]),
 .remote-settings button:not(.copy-btn, .remote-primary, .remote-guest-back, .remote-device button):hover:not(:disabled, [aria-disabled="true"]),
@@ -2414,7 +2400,6 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 /* #454 A.2: an Inbox ask's session, and its way to the Agents view */
 .nrow-session { padding: 0 var(--sp-1); border: 1px solid var(--app-border); border-radius: var(--radius-pill); color: var(--app-muted); font-size: var(--fs-meta); white-space: nowrap; }
 .nrow-session.live { border-color: var(--app-border); color: var(--app-text); }
-.nrow-card-session { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
 .nrow-show-agents { padding: 0; border: 0; background: none; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); font-weight: 600; cursor: pointer; text-decoration: underline; }
 /* #303's icons, an ask's Snooze, Pin and Open in Inbox in the session panel (#454) */
 .ask-icon { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
@@ -3059,50 +3044,6 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
   .dash-ribbon-axis { padding-left: 0; padding-right: 0; }
 }
 
-@container needs-queue (max-width: 760px) {
-  .tab-header { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
-  .queue-filter-group {
-    display: grid;
-    grid-template-columns: repeat(4, max-content);
-    justify-content: start;
-  }
-  .queue-tool-group {
-    display: grid;
-    width: 100%;
-    grid-template-columns: minmax(140px, 1fr) auto auto;
-  }
-  .queue-sort {
-    display: grid;
-    width: 100%;
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .queue-sort select { width: 100%; min-width: 0; }
-  .relay-btn, .triage-btn { white-space: nowrap; }
-}
-
-@container needs-queue (max-width: 620px) {
-  .nrow-l1 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
-  .nrow-primary, .nrow-meta { width: 100%; }
-  .nrow-meta { flex-wrap: wrap; padding-left: var(--sp-4); gap: var(--sp-1) var(--sp-2); }
-  .nrow-meta .nrow-caret { margin-left: auto; }
-}
-
-@container needs-queue (max-width: 560px) {
-  .queue-filter-group { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .queue-filter-group .header-toggle { width: 100%; white-space: nowrap; }
-  .queue-tool-group { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .queue-sort { grid-template-columns: minmax(0, 1fr); }
-  .queue-sort > span { display: none; }
-}
-
-@container needs-queue (max-width: 440px) {
-  .later-breakdown { flex-basis: 100%; padding-left: var(--sp-3); }
-  .queue-filter-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .queue-tool-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .queue-sort { grid-column: 1 / -1; }
-  .relay-btn, .triage-btn { width: 100%; }
-}
-
 /* Shortcut tiles are presentation only; control labels remain the sent text. */
 [data-shortcut]::after,
 .keyboard-panel kbd {
@@ -3147,7 +3088,6 @@ body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigg
 .opt-pill[data-shortcut] .rec-tag { grid-column: 1; grid-row: 2; justify-self: start; margin: 0; }
 .reply-row[data-shortcut] { position: relative; padding-inline-start: var(--sp-5); }
 .reply-row[data-shortcut]::after { position: absolute; top: 10px; left: 0; margin: 0; }
-.nrow-dismiss[data-shortcut] { opacity: 1; }
 .keyboard-tools { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); }
 .keyboard-tools button,
 .keyboard-panel button {
@@ -3343,7 +3283,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
    shell (Task 6), boards chrome (Task 13) and focus rules (Task 17) above it.
    Release 2: the rail, the top bar and the bottom slot are the same frame at every
    width. Under 1280px the top bar tightens at 1180px and puts the search field on its
-   own row at 899px, and the expanded .nrow-card goes full-width. */
+   own row at 899px. */
 /* Settings → Macs → Remote access through a relay (public/relay-settings.js). Each element that sets its
    own display has its [hidden] guard in the first rule. */
 .relay-settings [hidden] { display: none; }
@@ -3412,36 +3352,6 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .guide-link { padding: 0; border: 0; background: none; color: var(--app-text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; text-decoration: underline; }
 .guide-link:hover { text-decoration: underline; }
 body:has(#guideSheet:not([hidden])) main { padding-right: calc(var(--guide-width) + var(--sp-5) + var(--sp-6)); }
-/* Home beside the open sheet: main's content box ends at the sheet, so the ask opens inline in the list as it does
-   below 1280px (the compact block's card rules, repeated here at the same weight) and the fixed card's gutter goes. */
-body.ask-front:where(:has(#guideSheet:not([hidden]))) #needsYouList { padding-right: 0; }
-body.ask-front:where(:has(#guideSheet:not([hidden]))) #dashboard { padding-right: 0; }
-body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
-:where(body:has(#guideSheet:not([hidden]))) #needsYouList .nrow-card {
-  position: static;
-  inset: auto;
-  width: 100%;
-  max-width: none;
-  max-height: none;
-  margin: var(--sp-2) 0 0;
-  overflow: visible;
-  padding: var(--sp-4) var(--sp-1) var(--sp-1) var(--sp-4);
-  border: 0;
-  border-top: 1px solid var(--app-border);
-  border-radius: 0;
-  box-shadow: none;
-}
-@container needs-queue (width > 440px) {
-  :where(body:has(#guideSheet:not([hidden]))) .nrow-card-head {
-    position: static;
-    max-height: none;
-    overflow: visible;
-    overscroll-behavior: auto;
-    padding-top: 0;
-    background: none;
-  }
-}
-:where(body:has(#guideSheet:not([hidden]))) #needsYouList .nrow-card-compose > .actions { margin-top: var(--sp-2); justify-content: flex-start; pointer-events: auto; }
 /* A quiet pill on an inset takes the card fill (in dark the quiet fill equals the inset), and steps to the quiet
    hover fill; a destructive one keeps the card fill on hover and changes only its edge. */
 .relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show { background: var(--app-surface); }
@@ -3466,8 +3376,6 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   }
   .layout { gap: var(--sp-2); }
 
-  /* expanded needs-you card goes full width instead of tracking the wide-rail gutter */
-  #needsYouList .nrow-card { width: 100%; max-width: none; padding-inline: var(--sp-2); }
 
   /* Plan rows use fixed columns so long labels cannot push the action affordance
      outside the compact viewport. The note remains available in the row panel. */
@@ -3498,52 +3406,13 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   .mission-panel { width: 96vw; height: 92vh; }
   .mission-graph { grid-template-columns: 180px minmax(620px, 1fr); overflow-x: auto; }
 
-  /* source chips (issue #30): drop only the state WORD, keeping #30 / PR 41,
-     the glyph and the tone. The full sentence survives in the chip's title and
-     in the expanded card, so nothing becomes unreachable — (1,2,0) here beats
-     the base (0,2,0) rule on specificity, not on source order. */
-  #needsYouList .nrow-src .src-word { display: none; }
 
   /* Editorial shell: the frame stays (the rail and the slot at every width; the bar's two bands
-     below). The detail card returns to its original inline position, preserving the one-card DOM and
-     all draft/poll semantics at narrow widths. */
+     below). */
   body { padding: 0 0 calc(var(--slot-h) + var(--body-end)); }
   .app-shell { container: compact-masthead / inline-size; }
-  .pane-resizer { display: none; }
   main { padding: 0 var(--sp-4) var(--page-end); }
   #dashboard { padding: 0 0 var(--page-end); }
-  #needsYouList .nrow-card {
-    position: static;
-    inset: auto;
-    width: 100%;
-    max-width: none;
-    max-height: none;
-    margin: var(--sp-2) 0 0;
-    overflow: visible;
-    padding: var(--sp-4) var(--sp-1) var(--sp-1) var(--sp-4);
-    border: 0;
-    border-top: 1px solid var(--app-border);
-    border-radius: 0;
-    box-shadow: none;
-  }
-  /* Inline cards scroll with the page. Keep this complementary to the fixed
-     phone card below so its bounded scroll regions stay intact. */
-  @container needs-queue (width > 440px) {
-    .nrow-card { overscroll-behavior: auto; }
-    .nrow-card-head,
-    .nrow-card-scroll,
-    .nrow-card-compose {
-      flex: 0 0 auto;
-      min-height: 0;
-      max-height: none;
-      overflow: visible;
-      overscroll-behavior: auto;
-    }
-    .nrow-card-head { position: static; padding-top: 0; background: none; }
-  }
-  .nrow-owner { display: inline-flex; }
-  /* the desktop card's one-line footer (More beside the actions) is not for the inline card or the phone sheet */
-  #needsYouList .nrow-card-compose > .actions { margin-top: var(--sp-2); justify-content: flex-start; pointer-events: auto; }
 
   /* The bar's two bands (F7, F9), on the shell's width: from 1180 it tightens; under 900 it takes two
      rows, the title group and the notices (52 px), then the field at full width. The rail and the slot
@@ -3571,84 +3440,6 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   @container compact-masthead (max-width: 440px) {
     .updates-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
     .updates-actions button { width: 100%; }
-  }
-
-  @container needs-queue (max-width: 440px) {
-    #needsYouList .nrow-card {
-      position: fixed;
-      inset: 0;
-      top: var(--hub-strip-h, 0px);
-      z-index: 80;
-      width: 100vw;
-      height: calc(100dvh - var(--hub-strip-h, 0px));
-      display: flex;
-      margin: 0;
-      overflow: hidden;
-      scrollbar-gutter: auto;
-      padding: 0;
-      border: 0;
-      border-radius: 0;
-      background: var(--app-surface);
-    }
-    .nrow-card-head {
-      position: static;
-      display: flex;
-      min-height: 62px;
-      max-height: 40%;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      flex: 0 0 auto;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: var(--sp-3);
-      padding: var(--sp-3) var(--sp-3);
-      border-bottom: 1px solid var(--app-border);
-      background: var(--app-surface);
-    }
-    .nrow-card-head > div { display: grid; min-width: 0; gap: var(--sp-1); }
-    .nrow-card-head .card-title { font-size: var(--fs-lead); line-height: 1.3; }
-    .nrow-card-head > div > span { color: var(--app-text-soft); font-size: var(--fs-meta); }
-    .nrow-card-close {
-      display: grid;
-      width: 44px;
-      height: 44px;
-      flex: 0 0 auto;
-      place-items: center;
-      padding: 0;
-      border: 1px solid transparent;
-      border-radius: var(--radius-pill);
-      background: var(--app-quiet);
-      color: var(--app-text);
-      font-size: var(--fs-field);
-      line-height: 1;
-    }
-    .nrow-card-scroll {
-      min-height: 0;
-      flex: 1 1 auto;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      padding: var(--sp-4) var(--sp-3) var(--sp-6);
-      scroll-padding-block-end: var(--sp-6);
-    }
-    .nrow-card-compose {
-      flex: 0 0 auto;
-      min-height: 0;
-      max-height: min(42dvh, 320px);
-      margin: 0;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      padding: var(--sp-3) var(--sp-3) calc(var(--sp-3) + env(safe-area-inset-bottom));
-      border-top: 1px solid var(--app-border);
-      background: var(--app-surface);
-      box-shadow: none;
-    }
-    .nrow-card-compose .options { display: grid; grid-template-columns: minmax(0, 1fr); }
-    .nrow-card-compose .options:has(.option:nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    /* UX pass, slice 1: three or more answers sit in two columns here, each with its whole detail; the
-       editor and More keep the full width under them */
-    .nrow-card-compose .options > :not(.option) { grid-column: 1 / -1; }
-    .nrow-card-compose .option { width: 100%; }
-    .nrow-card-compose .opt-pill { width: 100%; min-height: 44px; text-align: left; }
   }
 
   }
@@ -3763,6 +3554,11 @@ body.hub-reconnecting #status { display: none; }
    in full under it, wrapped, never cut: the person decides from that text. */
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .options { flex-direction: column; align-items: stretch; }
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .option { width: 100%; }
+/* Home's answers sit as the mockup's tiles: two across, three across for three, one alone full width (L13) */
+.nrow-card-compose > .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.nrow-card-compose > .options:has(> .option ~ .option ~ .option):not(:has(> .option ~ .option ~ .option ~ .option)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.nrow-card-compose > .options:not(:has(> .option ~ .option)) { grid-template-columns: minmax(0, 1fr); }
+.nrow-card-compose > .options > :not(.option) { grid-column: 1 / -1; }
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill { display: grid; grid-template-columns: minmax(0, 1fr) 34px; grid-template-rows: auto auto; gap: var(--sp-1) var(--sp-2); align-items: start; width: 100%; min-height: 48px; padding-block: var(--sp-6px); font-size: var(--fs-lead); font-weight: 600; line-height: 1.3; }
 /* An answer tile keeps one box whether or not the keyboard has numbered it (C2's cap, 34 px, spans both
    rows): an unnumbered tile keeps the cap's column and the second row empty, so a press that numbers
@@ -3784,38 +3580,10 @@ body.hub-reconnecting #status { display: none; }
 :is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button { border-color: transparent; background: var(--app-quiet); color: var(--app-text); }
 :is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover { border-color: transparent; background: var(--app-inset); color: var(--app-text); }
 :is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button:hover { border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text); }
-/* The Inbox list row at rest is one line: the project dot, the title, the change marker, a chip that says
-   something other than "waiting on you", and the short age. The rest is in the open card, and every part
-   stays in the DOM. Scoped to the row's own lines: the open card under it and the session panel reuse
-   some of these classes. */
-.nrow > .nrow-l1 { display: flex; flex-wrap: nowrap; }
-/* The title takes what the rest of the line leaves (never under a third of it) and is the part that is cut;
-   the controls keep their size, so a long title cannot squeeze one onto another. A long chip is cut too. */
-.nrow > .nrow-l1 > .nrow-primary { flex: 1 1 0; width: auto; min-width: 30%; }
-.nrow > .nrow-l1 > .nrow-meta { flex: 0 1 auto; flex-wrap: nowrap; width: auto; min-width: 0; margin-left: auto; padding-left: 0; }
-.nrow > .nrow-l1 :is(.nrow-glyph, .nrow-dismiss, .nrow-wake, .nrow-star:not(:has(.undo-btn))) { flex: 0 0 auto; }
-.nrow > .nrow-l1 .nrow-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nrow > .nrow-l1 .chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.nrow > .nrow-l1 :is(.nrow-owner, .nrow-session, .chip-rest, .nrow-src),
-.nrow > .nrow-l2:not(:has(.undo-btn)) { display: none; }
-.nrow > .nrow-l1 .nrow-asked { min-width: 3ch; text-align: end; font-variant-numeric: tabular-nums; }
-/* ★ and ✕ take the row's right corner on hover, on the keyboard-selected row and on the open row; at rest
-   the age ends the line, at the same place in every row. A plan step's "Plan" button (the way to its plan)
-   shows with them, after the title, so the title does not move. A staged state ("Sent: … — Undo") always
-   shows, and so does a snoozed or pinned row's Wake. The caret is not drawn: the open row is the
-   highlighted one. */
-.nrow > .nrow-l1 .nrow-caret { display: none; }
-.nrow > .nrow-l1 .nrow-glyph { order: 1; }
-.nrow:not(:is(:hover, :focus-within, .selected, [data-open="1"])) > .nrow-l1 :is(.nrow-glyph, .nrow-dismiss, .nrow-star:not(:has(.undo-btn))) { display: none; }
-/* The inspector's head: the opened ask's title leads; the session token and Show on Agents › stay, quietly. */
-/* :where() keeps these at one class, so the phone sheet's smaller head title (in the 1279px block) still wins */
-:where(.nrow-card-head > div, .lb-card > .card, .lb-row-card, .row-panel) > .card-title { font-size: var(--fs-ask-title); font-weight: 700; line-height: 1.2; }
+/* A card's title leads its head. */
+/* :where() keeps these at one class. */
+:where(.lb-card > .card, .lb-row-card, .row-panel) > .card-title { font-size: var(--fs-ask-title); font-weight: 700; line-height: 1.2; }
 :where(.nrow-card-scroll, .lb-card, .row-panel) .card-tldr-body { color: var(--app-text-soft); font-size: var(--fs-lead); line-height: 1.45; }
-.nrow-card-head .nrow-card-session { gap: var(--sp-2); }
-.nrow-card-head .nrow-session { border-color: transparent; padding: 0; }
-.nrow-card-head .nrow-session:not(.live) { color: var(--app-text-soft); }
-.nrow-card-head .nrow-show-agents { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 500; }
-.nrow-card-head .nrow-show-agents:hover { color: var(--app-text); }
 /* Shortcut tiles are drawn only while Show keys is on (keyboard-ui.js sets .keys-shown on the root);
    every shortcut works either way, and the Keyboard help panel's own keys are unchanged. */
 :root:not(.keys-shown) [data-shortcut]:not(.opt-pill)::after { display: none; }
@@ -3845,8 +3613,7 @@ body.hub-reconnecting #status { display: none; }
 .dashboard-grid { --lane-gap: var(--sp-6); }
 .dashboard .dashboard-card { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .dashboard .dashboard-card-head { margin-bottom: var(--sp-3); }
-.dashboard .dashboard-card h2, .queue-title { color: var(--app-text-soft); font-size: var(--fs-body); font-weight: 600; letter-spacing: 0; line-height: 1.3; }
-#needsYouList > .tab-header { margin-bottom: var(--sp-3); padding-bottom: 0; border-bottom: 0; }
+.dashboard .dashboard-card h2 { color: var(--app-text-soft); font-size: var(--fs-body); font-weight: 600; letter-spacing: 0; line-height: 1.3; }
 /* A project's sessions are labelled by one small line, quieter than the cards under it, and the
    projects sit side by side where there is room. Each project takes an equal share of its row and
    its cards fill that share at every width (the narrow window's two fixed card columns left half of
@@ -3857,13 +3624,9 @@ body.hub-reconnecting #status { display: none; }
 .ah-group + .ah-group { margin-top: 0; }
 .ah-cards { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
 .ah-group-head { margin-bottom: var(--sp-2); padding-bottom: 0; border-bottom: 0; font-size: var(--fs-body); }
-/* Filter is a quiet word until it is used. */
-.queue-tools-toggle { border-color: transparent; }
-/* Nothing waiting is one calm line on the page, not a panel. */
-#needsYouList > .calm-panel { padding: var(--sp-1) 0; border: 0; border-radius: 0; background: none; text-align: start; }
-#needsYouList > .calm-panel .calm-head { color: var(--app-text); font-size: var(--fs-title); font-weight: 600; opacity: 1; }
-/* New notes are a quiet chip under the asks, as wide as its words. */
-#needsYouList > .notes-chip { width: auto; align-self: flex-start; margin: var(--sp-1) 0 0; padding: var(--sp-1) var(--sp-3); border-style: solid; border-radius: var(--radius-pill); font-size: var(--fs-meta); }
+/* Nothing waiting is one calm line on the page, not a panel (inside Home's queue since release 6). */
+#needsYouList .calm-panel { padding: var(--sp-1) 0; border: 0; border-radius: 0; background: none; text-align: start; }
+#needsYouList .calm-panel .calm-head { color: var(--app-text); font-size: var(--fs-title); font-weight: 600; opacity: 1; }
 
 /* UX pass, slice 3: Plans as bars. A plan is one line, its summary: the project dot, the title, the
    segmented bar, "3 of 7" and a chevron. Below it a plan is closed, brief or full (app.js planForm).
@@ -4143,8 +3906,7 @@ body.hub-reconnecting #status { display: none; }
   .board-table.matrix:has(.row-note.has-who) col.col-4 { width: 72px; }
   .board-table.matrix:has(.row-note.has-who) col.col-5 { width: 0; }
 }
-:is(.row-who, .nrow-who, .card-who, .find-row-origin) b { color: var(--app-text); font-weight: 600; }
-.nrow-who { flex-shrink: 0; color: var(--app-text-soft); }
+:is(.row-who, .card-who, .find-row-origin) b { color: var(--app-text); font-weight: 600; }
 /* an answer someone else gave: who gave it, on its own line above the words */
 .reply-by { display: block; }
 .reply-by[hidden] { display: none; }

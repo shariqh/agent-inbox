@@ -174,8 +174,8 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
     const actionScope = getActionScope()
     for (const element of document.querySelectorAll('[data-shortcut-id]')) {
       const command = byId.get(element.dataset.shortcutId)
-      if (command?.legacy && ['submit', 'resolve', 'dismiss', 'review'].includes(command.id)) {
-        if (['resolve', 'dismiss'].includes(command.id) && !actionScope?.contains(element)) continue
+      if (command?.legacy && ['submit', 'send', 'resolve', 'dismiss', 'details', 'more'].includes(command.id)) {
+        if (['resolve', 'dismiss', 'details', 'more'].includes(command.id) && !actionScope?.contains(element)) continue
         decorate(element, command, desired)
       }
     }
@@ -222,6 +222,7 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
       if (element.getAttribute('aria-description') !== description) element.setAttribute('aria-description', description)
       if (!command.prefix && element.matches('button, a[href]')) {
         const aria = command.key === 'mod+Enter' ? 'Control+Enter Meta+Enter'
+          : command.key === ' ' ? 'Space'
           : command.key === '?' ? 'Shift+/' : command.key
         if (element.getAttribute('aria-keyshortcuts') !== aria) element.setAttribute('aria-keyshortcuts', aria)
       }
@@ -338,7 +339,7 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
       const key = focusedControl.dataset.shortcutId?.startsWith('option-')
         ? focusedControl.dataset.shortcutId.slice('option-'.length)
         : !focusedCommand?.prefix ? focusedCommand?.key : null
-      if (key && key === lower && clickControl(event, focusedControl)) return
+      if (key && key !== ' ' && key === lower && clickControl(event, focusedControl)) return
     }
   }
 

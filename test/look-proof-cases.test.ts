@@ -1965,11 +1965,16 @@ describe('look-calm.json', () => {
 
   it('look-calm seeds no ask', () => {
     const c = loadCase(file)
-    // two sessions at work and nothing that needs the reader: no flag, no row
+    // two sessions at work and nothing that needs the reader: no flag, no row. Both claims start 2 minutes back, so
+    // the timeline, which steps once a minute, draws their work beside the Working cards (as home-today ages k1)
     expect(c.seed).toEqual([
       { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
       { op: 'status', session: 'k1', project: 'kitchen', doing: 'Sorting the spice rack' },
+      { op: 'age', session: 'g1', minutes: 2 },
+      { op: 'age', session: 'k1', minutes: 2 },
     ])
+    // and so calm Home's timeline never says "No agent work" beside two Working cards
+    expect(c.steps.at(-1)).toEqual({ do: 'count', selector: '#homeTimeline .tl-empty:not([hidden])', equals: 0 })
     expect(c.steps.slice(0, 8)).toEqual([
       { do: 'picture', name: 'home' },
       { do: 'see', selector: '.calm-panel' },
@@ -1989,7 +1994,7 @@ describe('look-calm.json', () => {
 
   it('counts no ask in front, and proves a guest sees no kitchen card by the selector the owner\'s views see one with', () => {
     const c = loadCase(file)
-    expect(c.steps.slice(8)).toEqual([
+    expect(c.steps.slice(8, 11)).toEqual([
       { do: 'count', selector: 'body.ask-front', equals: 0 },
       { do: 'see', selector: KITCHEN, views: ['this-mac', 'other-mac'] },
       { do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] },

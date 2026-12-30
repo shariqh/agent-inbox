@@ -819,13 +819,15 @@ Lines in `TODAY`: 6.
 
 ### look-calm
 
-A calm Home: two sessions at work, in garden and kitchen, and nothing that needs the reader. The case
+A calm Home: two sessions at work, in garden and kitchen, and nothing that needs the reader. Both claims are
+aged 2 minutes (`age`, as `home-today` ages `k1`), since the timeline steps once a minute: claims made seconds
+before the picture left it saying "No agent work in the last 30 minutes" beside two Working cards. The case
 takes the `home` picture, sees the calm line (`.calm-panel`, "Nothing needs you") and counts no ask
 in Needs you (`#needsYouList .nrow`), then measures the whole page. The three views find the same. It
 also counts no ask in front (`body.ask-front`) and proves the owner sees the kitchen session's card on
 both Macs and a guest, given garden only, does not, which `home-today` proved before release 6 hid the
 lanes while an ask waits. It also sees calm Home's lead line and the timeline at full size, with the last 24 hours on
-This Mac only.
+This Mac only, and last counts no shown `.tl-empty` in it.
 
 - **Clipping and contrast**: nothing.
 

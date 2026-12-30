@@ -97,6 +97,9 @@ describe('the rail (R3 to R7, R12, R19)', () => {
     // tile's middle on the 1 px line keeps it off the first mark, which it hung over from below the line
     expectRule(flat, '.rail-sep', ['position: relative;'])
     expect(rule(flat, '.rail-sep[data-shortcut]::after')).toBe('position: absolute; top: 50%; left: calc(100% + var(--sp-3)); z-index: 1; margin: 0; transform: translateY(-50%);')
+    // open, the line is as wide as the rows, so its tile is 4 px past it as theirs are, not 8 px farther out
+    expect(rule(flat, 'html[data-rail="open"] :is(.rail-sep, .tab, .rail-row, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names)')).toBe('width: auto;')
+    expect(rule(flat, 'html[data-rail="open"] .rail-sep[data-shortcut]::after')).toBe('left: calc(100% + var(--sp-1));')
   })
 
   it('hides Plans\' count and pins the other counts to the place\'s corner', () => {

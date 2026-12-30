@@ -17,6 +17,8 @@ export type ActionRun =
   | { type: 'setting'; id: string; control?: string }
   /** Opens Settings at Updates and checks. */
   | { type: 'updates' }
+  /** D3: Home's With the agent fold or Priority menu, reached from any page */
+  | { type: 'queue'; what: 'with-agent' | 'priority' }
   | { type: 'new-session' }
   | { type: 'hints' }
   | { type: 'help'; what: 'guide' }

@@ -75,7 +75,7 @@ describe('row 1 and the ask in front (L1, L2, L3)', () => {
     expect(body(open)).toMatch(/min-height: calc-size\(max-content, min\(size, calc\(3 \* 1\.45 \* var\(--fs-lead\)\)\)\)/)
     // the floor counts lines of the detail as it is drawn: 15 px type on a 1.45 line
     expect(body('.nrow-card-scroll .card-tldr-body')).toMatch(/font-size: var\(--fs-lead\)/)
-    expect(body(':where(.nrow-card-scroll, .lb-card, .row-panel) .card-tldr-body')).toMatch(/line-height: 1\.45/)
+    expect(body(':where(.nrow-card-scroll, .row-panel) .card-tldr-body')).toMatch(/line-height: 1\.45/)
     // at rest the card is drawn as before: the detail area has no floor of its own, and nothing else sets one
     expect(body('.nrow-card-scroll')).toMatch(/min-height: 0/)
     const floors = allRules(css).filter((r) => /\.nrow-card-scroll(?![\w-])/.test(r.selector) && /min-height/.test(r.body))

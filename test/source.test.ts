@@ -1066,19 +1066,12 @@ describe('dependencies in Plan flow (slice 2 PR E)', () => {
 
   it('moves focus to a step only from its button: the reveal is never part of a restore path', () => {
     const app = readFileSync(join(REPO, 'public/app.js'), 'utf8')
-    // one explicit navigation calls it: this one. The other, #407's Show control on the Review
-    // queue's hold line, left with that line when Home drew one ask in front; its function,
-    // revealHeldDraft, stays as unreachable code until a later change deletes it, so it may
-    // still hold the second call, and nothing may call it.
+    // one explicit navigation calls it: this one
     const callers = [...app.matchAll(/revealControl\(/g)].map((match) => {
       const start = app.lastIndexOf('\nfunction ', match.index)
       return /^\nfunction (\w+)/.exec(app.slice(start))![1]
     })
-    expect(callers).toContain('focusMissionStep')
-    for (const caller of callers) expect(['focusMissionStep', 'revealHeldDraft']).toContain(caller)
-    expect(callers.length).toBeLessThanOrEqual(2)
-    // revealHeldDraft is only ever declared, never called or handed to a control
-    expect(app.match(/revealHeldDraft\b/g)?.length ?? 0).toBeLessThanOrEqual(1)
+    expect(callers).toEqual(['focusMissionStep'])
     // its one caller is the step button's click listener
     expect(app.match(/focusMissionStep\(/g)).toHaveLength(2)
     expect(app).toMatch(/step\.addEventListener\('click', \(event\) => \{\n\s+event\.stopPropagation\(\)\n\s+focusMissionStep\(step\.dataset\.missionStep\)/)

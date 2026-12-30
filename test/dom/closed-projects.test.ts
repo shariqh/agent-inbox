@@ -184,7 +184,8 @@ describe('peeking into a closed project (issue #32)', () => {
 
     const text = banner()?.textContent ?? ''
     expect(text).toContain('beta is closed')
-    expect(text).toContain('Needs you count or Review queue')
+    expect(text).toContain('beta is closed — these items are not included in your Needs you count.')
+    expect(text).not.toContain('Review queue')
     // agent-authored project name never becomes live markup
     expect(banner()?.querySelectorAll('img, script')).toHaveLength(0)
   })

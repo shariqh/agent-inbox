@@ -6,7 +6,7 @@ Inbox settings control how your asks and plans are ordered, grouped and aged.
 
 1. Press **Settings**, the sliders icon at the bottom of the left rail, then choose **Inbox**.
 2. Next to **Order**, choose Priority, Newest or Oldest. Home opens in this order.
-3. To view a different order temporarily, open the **Priority** menu above the queue on Home. This changes only the queue in front of you. Your saved Order stays the same.
+3. To view a different order temporarily, open the **Priority** menu above the queue on Home. This changes only the queue in front of you. Your saved Order stays the same. In a narrow window, where the menu is hidden, press / and choose **Priority**.
 
 ## Set aside asks for later
 

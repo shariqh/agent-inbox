@@ -2,7 +2,7 @@
 // UX pass, slice 4, step 0: the Note control on an item card is an editor in place.
 // `prompt()` throws in the desktop app's own window and dialogs are off in another
 // Mac's Inbox, so the native prompt never worked there. The card is shared by Home's
-// asks, the Review queue and the item pages, so all of them get the editor.
+// asks and the item pages, so all of them get the editor.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { annotateItem, getItem, insertItem, resolveItem } from '../../src/store.js'

@@ -75,8 +75,6 @@ const laterIds = () => [...(laterSection()?.querySelectorAll<HTMLElement>('.nrow
 const calmHead = () => document.querySelector('#needsYouList .calm-head')?.textContent ?? null
 const menuChoices = (id: string) => [...(row(id)?.querySelectorAll('.disposition-menu:not(.wait-menu) .disposition-actions button') ?? [])]
   .map((button) => button.textContent)
-const lightbox = () => document.getElementById('lightbox')!
-const deckInput = () => lightbox().querySelector<HTMLTextAreaElement>('.reply-input:not(.reply-context-input)')
 
 function laterToggle(): HTMLInputElement {
   const input = document.querySelector<HTMLInputElement>('#setup .later-section-toggle')
@@ -98,29 +96,6 @@ async function chooseLater(on: boolean): Promise<void> {
 async function reopen(d: Database.Database): Promise<void> {
   vi.resetModules()
   await bootApp(d)
-}
-
-// The Inbox header's Review queue button runs the same openTriage() as the `t`
-// key, and it exists while another tab is showing. A synthetic keydown on
-// document would also reach the listeners of every earlier boot in this file
-// (the harness cannot remove them), so tests here click the button;
-// later-review-tab.test.ts presses `t` itself, as the only boot in its file.
-async function openReviewQueue(): Promise<void> {
-  click(buttonLabelled('Review queue'))
-  await settle()
-}
-
-// Step the open Review queue to the card that shows `text`, refusing to loop past its end.
-async function showInDeck(text: string): Promise<void> {
-  for (let step = 0; step < 10; step++) {
-    if (lightbox().hidden) throw new Error('the Review queue is not open')
-    if (lightbox().querySelector('.lb-card')?.textContent?.includes(text)) return
-    const next = lightbox().querySelector<HTMLButtonElement>('.lb-next')
-    if (!next || next.disabled) break
-    click(next)
-    await settle()
-  }
-  throw new Error(`the Review queue never showed ${text}: ${lightbox().querySelector('.lb-count')?.textContent} ${lightbox().querySelector('.lb-card')?.textContent?.slice(0, 160)}`)
 }
 
 describe('the Later section (#247)', () => {
@@ -941,24 +916,9 @@ describe('search with the Later section (#247)', () => {
   })
 })
 
-// #247 part 2 review, carried into this slice. A deferral from the Review queue
-// keeps a drafted ask in view by giving it the open card in the list, so the
-// list lens must show it, and the list must be the visible tab.
-describe('a drafted ask deferred from the Review queue lands in view (#247)', () => {
-  async function pinFromDeck(text = 'Half an answer') {
-    type(deckInput(), text)
-    click(buttonLabelled('Pin for later', lightbox()))
-    await settle()
-    click(lightbox().querySelector('.lb-close'))
-    await settle()
-  }
-  function expectDraftInLater(id: string, text = 'Half an answer') {
-    expect(laterSection()?.open).toBe(true)
-    expect(inLater(id)).toBe(true)
-    expect(row(id)?.dataset.open).toBe('1')
-    expect(answerInput(id)?.value).toBe(text)
-  }
-
+// #247 part 2 review, carried into this slice. A deferral from a plan panel
+// keeps a drafted ask in view, and the plan panel stays the visible page.
+describe('a drafted ask deferred from a plan panel lands in view (#247)', () => {
   it('stays on Plans when a drafted row is set aside from its plan panel, where the draft still shows', async () => {
     const d = open()
     upsertBoard(d, { ...AGENT, title: 'Release', rows: [blockedRow()] })

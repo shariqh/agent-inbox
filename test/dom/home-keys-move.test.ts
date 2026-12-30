@@ -53,7 +53,6 @@ describe('J, K and T move the ask in front at 1000 px (L9, K4)', () => {
     expect(frontId()).toBe(ids[0]); expect(document.activeElement).toBe(title())
     await press('k')
     expect(frontId()).toBe(ids[0]) // stops at the start
-    expect(document.getElementById('lightbox')?.hidden ?? true).toBe(true) // T never opens the deck (K4)
     expect(document.body.classList.contains('ask-front')).toBe(true)
   })
 })

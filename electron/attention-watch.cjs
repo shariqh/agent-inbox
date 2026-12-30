@@ -250,8 +250,8 @@ function createAttentionWatch(options) {
       }
       const liveSessions = new Set(activity.map((a) => a.session))
       const othersApproval = (ask) => typeof isOthersApproval === 'function' && isOthersApproval(reader, ask)
-      // THE §7 attention set: the exact same call the viewer's badge, rail, tab count and triage
-      // deck all read from (spec §7 / tenet 3). No inline re-derivation, and no local copy of the
+      // THE §7 attention set: the exact same call the viewer's badge, rail and tab count
+      // all read from (spec §7 / tenet 3). No inline re-derivation, and no local copy of the
       // rule: whatever the shared module includes or drops, the dock follows for free.
       // `attn` is the VISIBLE set (closed projects suppressed): it sizes this source's share of the
       // dock badge and fills the notification body. It is computed on every tick, 304s or not

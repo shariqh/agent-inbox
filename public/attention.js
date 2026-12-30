@@ -1,6 +1,6 @@
 // The attention set, liveness classification and Needs-you ordering — one
-// predicate, used by the dock badge, the rail badges, the tab count and the
-// triage deck (design §6, §7, §3). Pure: no DOM, no fetch, clock injected as
+// predicate, used by the dock badge, the rail badges and the tab count
+// (design §6, §7, §3). Pure: no DOM, no fetch, clock injected as
 // `nowMs`, live sessions injected as `liveSessionIds` and closed projects
 // injected as `closedProjects`.
 //
@@ -100,7 +100,7 @@ export function isOpenHandoff(item) {
 }
 
 // One reading of "still asking" for both nouns, so the three accessors below and
-// the triage deck's re-validation can never disagree about a hand-off.
+// the keyboard's re-validation of the plan row in front can never disagree about a hand-off.
 export function isAskingItem(item, nowMs = Date.now()) {
   return isAskingQuestion(item, nowMs) || (isOpenHandoff(item) && !laterReason(item, nowMs))
 }
@@ -108,7 +108,7 @@ export function isAskingItem(item, nowMs = Date.now()) {
 // A question is still asking only while it is OPEN and unanswered. `resolve`
 // closes an item without ever writing a reply, so keying on `reply` alone
 // counts a resolved question forever and the badge can never reach zero.
-// EXPORTED because the triage deck re-validates its entries against the live
+// EXPORTED because app.js's findEntryData re-validates against the live
 // data: it used to re-implement this as a bare `!i.reply`, which is the second
 // predicate spec §7 tenet 3 exists to forbid.
 export function isAskingQuestion(item, nowMs = Date.now()) {
@@ -194,7 +194,7 @@ export function awaitingAgentRows(boards, closedProjects = [], viewer = null) {
 // "when in doubt, a thing does not enter the attention set" — and §6 already
 // drops questions on a mere 72h heuristic, so an explicit close is stronger
 // evidence, not weaker. The suppression lives HERE, in the one predicate, so
-// the dock badge, the title badge, the Needs-you count and the triage deck can
+// the dock badge, the title badge and the Needs-you count can
 // never disagree about it (tenet 3). Optional and defaulting to empty: every
 // existing 4-argument call site keeps its exact behaviour.
 export function attentionEntries(items, boards, nowMs, liveSessionIds, closedProjects = [], viewer = null) {

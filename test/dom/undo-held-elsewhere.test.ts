@@ -200,6 +200,22 @@ describe('a held step stays drawn on Plans, at rest, and a second press of it se
     expect(getBoard(d, 'garden', 'Spring plan')!.rows[0]!.annotation).toBe('Wait')
   })
 
+  it('a different option pressed on Plans while the first’s write is in flight is held in its turn, then goes after it', async () => {
+    const { r, link, bridge, d } = await boot()
+    await pressOnHome(r, '.opt-pill.rec')
+    await openStepOnPlans()
+    await holdPast()
+    expect(link.held.map((p) => p.url.split('/').at(-1))).toEqual(['annotate'])
+    // the person's later decision is held as any press of the step is, not dropped behind the write still out
+    click(planPill('Wait'))
+    await settle()
+    expect(undoWords()).toBe('Answered “Wait” · Order seeds')
+    expect(writesTo(bridge, '/annotate'), 'nothing more goes during its hold').toBe(1)
+    await drain(link)
+    expect(writesTo(bridge, '/annotate')).toBe(2)
+    expect(getBoard(d, 'garden', 'Spring plan')!.rows[0]!.annotation).toBe('Wait')
+  })
+
   it('its Plan flow draws it too: the same option pressed again in the step’s detail during the hold sends nothing more', async () => {
     const { r, link, bridge, d } = await boot()
     await pressOnHome(r, '.opt-pill.rec')

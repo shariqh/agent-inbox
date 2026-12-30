@@ -118,6 +118,23 @@ describe('createPresses', () => {
     expect(presses.live('q1')).toBe(false)
   })
 
+  it('a quiet press locks its ask and draws nothing until it is shown, then reads as any press', () => {
+    const presses = createPresses()
+    const token = presses.start('r1', 'option:Ship', true)!
+    expect(presses.control(token, 'r1')).toBe('option:Ship')
+    expect(presses.control(token, 'r2')).toBeNull()
+    expect(presses.quiet('r1')).toBe(true)
+    expect(presses.look('r1', 'option:Ship')).toBeNull()
+    expect(presses.start('r1', 'option:Hold')).toBeNull()
+    presses.show('r1')
+    expect(presses.quiet('r1')).toBe(false)
+    expect(presses.look('r1', 'option:Ship')).toBe('sending')
+    expect(presses.look('r1', 'option:Hold')).toBe('held')
+    presses.answered(token, 'timeout')
+    expect(presses.quiet('r1')).toBe(false)
+    expect(presses.reason('r1')).toBe('No answer after 30 seconds. Try again.')
+  })
+
   it('ignores answers and ends for a token it never gave', () => {
     const presses = createPresses()
     expect(presses.answered(42, 'ok')).toBeNull()

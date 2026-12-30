@@ -7,7 +7,8 @@
 //
 // Release 6, pull request 4: a waiting step's answer, "I've done my part", snooze and pin wait 5 s under
 // the Undo line and the step leaves Home's lists while it waits and while its write is in flight (U1
-// to U3); the press states are not drawn for a held way. Plans still draws the held step at rest
+// to U3); the press states are not drawn for a held way until its hold is let go with its write still
+// out, when the step is back on Home and shows them. Plans still draws the held step at rest
 // (test/dom/undo-held-elsewhere.test.ts). A held way is read here through what the person has after
 // its write fails, is refused or times out (U6); "I'll take a while" with the Later section off is
 // not held, and keeps its press look.
@@ -307,6 +308,54 @@ describe('the resend after a refused save is the same press (#669, #636)', () =>
     // the step's own sentence for a send that got no answer, as before
     expect.soft(slotText(card(rowId), rowId), 'U6: today’s sentence beside the step').toBe(WRITE_FAILED)
     expect(answerInput(rowId)!.value).toBe('installed, all green')
+  })
+})
+
+describe('a held step whose hold is let go while its write is still out shows the press', () => {
+  it('a resend still out at 30 s: back on Home its options read sending and held, another option sends nothing, and after the limit it is pressable again', async () => {
+    expectConsoleError(/\/annotate failed/)
+    const { d, rowId } = seed(true)
+    otherAsk(d)
+    const { bridge, link } = await openStep(d, rowId)
+    click(pill(card(rowId), 'Ship it'))
+    await settle()
+    await holdPast()
+    await vi.advanceTimersByTimeAsync(29_000)
+    link.post('/annotate').refuse() // refused on its versions: the page re-reads and sends it once more
+    await settle()
+    expect(annotates(bridge)).toBe(2)
+    expect(link.held).toHaveLength(1) // the resend, waiting
+
+    // the hold is let go 30 s after the first write went: the step is back on Home while its resend is out
+    await vi.advanceTimersByTimeAsync(2_000)
+    await settle()
+    click(row(rowId))
+    await settle()
+    expect(pressOf(pill(card(rowId), 'Ship it'))).toEqual(['sending', 'true'])
+    expect(pill(card(rowId), 'Hold')!.getAttribute('data-press')).toBe('held')
+    expect(pill(card(rowId), 'Hold')!.getAttribute('aria-disabled')).toBe('true')
+    click(pill(card(rowId), 'Hold'))
+    await settle()
+    expect(undoWords(), 'a held control takes no press').toBeNull()
+    expect(annotates(bridge)).toBe(2)
+
+    // the resend gets no answer within its 30 s: the controls are at rest with the step's sentence
+    await vi.advanceTimersByTimeAsync(30_000)
+    await settle()
+    link.post('/annotate').drop()
+    await settle()
+    if (!row(rowId)?.querySelector('.nrow-card')) click(row(rowId))
+    await settle()
+    expect(pressedControls()).toEqual([])
+    expect(slotText(card(rowId), rowId)).toBe(WRITE_FAILED)
+    click(pill(card(rowId), 'Hold'))
+    await settle()
+    expect(undoWords()).toBe('Answered “Hold” · Install test')
+    await holdPast()
+    link.post('/annotate').pass()
+    await settle()
+    expect(annotates(bridge)).toBe(3)
+    expect(step(d).annotation).toBe('Hold')
   })
 })
 

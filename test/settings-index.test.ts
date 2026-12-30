@@ -15,6 +15,7 @@ const GROUPS = ['general', 'inbox', 'drive', 'files', 'macs', 'agents', 'updates
 const EXPECTED: Array<[string, string, string | null]> = [
   ['general.appearance', 'Appearance', null],
   ['general.motion', 'Motion', null],
+  ['general.rail-open', 'Show names in the rail', null],
   ['general.copy', 'Copy text when I select it', null],
   ['general.count-tokens', 'Count tokens in chats', null],
   ['inbox.order', 'Order', null],
@@ -101,6 +102,7 @@ function namesIn(selector: string): { ids: string[]; classes: string[]; data: Ar
 const KEYWORDS: Record<string, string[]> = {
   'general.appearance': ['theme', 'dark', 'light', 'system'],
   'general.motion': ['calm', 'animation'],
+  'general.rail-open': ['sidebar', 'project names'],
   'general.copy': ['clipboard'],
   'general.count-tokens': ['tokens', 'usage'],
   'inbox.order': ['sort', 'priority', 'newest', 'oldest'],
@@ -192,7 +194,7 @@ describe('SETTINGS_INDEX', () => {
     }
     const withKeywords = Object.fromEntries(SETTINGS_INDEX.filter((e) => e.keywords.length > 0).map((e) => [e.id, [...e.keywords]]))
     expect(withKeywords).toEqual(KEYWORDS)
-    expect(Object.keys(withKeywords)).toHaveLength(28)
+    expect(Object.keys(withKeywords)).toHaveLength(29)
   })
 
   it('keywords name ids that exist', () => {

@@ -1042,6 +1042,11 @@ header { position: static; background: transparent; }
 #keyboardHelp { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); cursor: pointer; }
 #keyboardHelp:hover { background: var(--app-rail-hover); color: var(--app-text); }
 #keyboardHelp svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.25; }
+/* Show names, the foot's first button (release 7), drawn as Keys; unavailable while the window is too narrow */
+.rail-names { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; cursor: pointer; }
+.rail-names:not([aria-disabled="true"]):hover { background: var(--app-rail-hover); color: var(--app-text); }
+.rail-names[aria-disabled="true"] { cursor: default; }
+.rail-names svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.25; }
 .rail-foot { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--sp-1); margin-top: auto; }
 /* R14: Archived, a trigger after the marks; release 4 opens the archived projects in the launcher (C9, C10) */
 .rail-archived { display: flex; flex: none; flex-direction: column; align-items: center; }
@@ -1054,6 +1059,24 @@ header { position: static; background: transparent; }
 .rail-tip[hidden] { display: none; }
 .rail-tip kbd { color: var(--app-muted); font: inherit; }
 .workspace-shell { min-height: 100vh; margin-left: var(--rail-w); }
+/* Release 7: the rail open, showing names (Show names, [ and General's switch; app.js syncRailNames). It pushes the page;
+   each row keeps its icon where the closed rail draws it, 32 px in, then its name, cut with an ellipsis, then its count;
+   the archive cross takes the count's place while it shows. theme-bootstrap.js sets html[data-rail] before first
+   paint, and a window under 540 px draws the rail closed (layout.js railDrawnOpen). */
+html[data-rail="open"] { --rail-w: 220px; }
+html[data-rail="open"] .sidebar-shell { align-items: stretch; padding-inline: var(--sp-3); }
+html[data-rail="open"] .brand-mark { margin-left: var(--sp-1); }
+html[data-rail="open"] :is(.tabstrip, #rail, .rail-archived, .rail-foot, .keyboard-tools) { align-items: stretch; }
+html[data-rail="open"] :is(.rail-sep, .tab, .rail-row, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names) { width: auto; }
+html[data-rail="open"] :is(.tab, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names) { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-10px); text-align: left; }
+/* a mark's row centres its button while the rail is closed; open, the button fills the row, as a place fills its column */
+html[data-rail="open"] .rail-row { justify-items: stretch; }
+/* the 26 px disc stands where a 20 px icon does, and its name starts where theirs do */
+html[data-rail="open"] .rail-tab { gap: calc(var(--sp-10px) - 1px); padding-left: calc(var(--sp-6px) + 1px); }
+html[data-rail="open"] :is(.tab-name, .rail-name) { position: static; width: auto; height: auto; flex: 1 1 auto; min-width: 0; overflow: hidden; clip-path: none; font-size: var(--fs-body); text-overflow: ellipsis; white-space: nowrap; }
+html[data-rail="open"] :is(.tab-count, .rail-badge) { position: static; flex: none; }
+html[data-rail="open"] .rail-close { top: 50%; right: var(--sp-2); transform: translateY(-50%); }
+html[data-rail="open"] .rail-row:has(.rail-tab[aria-selected="true"]):is(:hover, :focus-within) .rail-badge { visibility: hidden; }
 
 /* #454: the Sessions indicator, where the Live strip's label was: presence
    only, on every tab, in the bottom slot (F11). */
@@ -2055,7 +2078,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .sp-ask .nrow-owner:not(.owner-decision) { background: var(--app-surface); }
 .mission-root-column::after, .mission-path::before { background: var(--app-edge); }
 .mission-arrow { color: var(--app-text-soft); }
-body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #keyboardTools) { opacity: .32; }
+body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #railNames, #keyboardTools) { opacity: .32; }
 
 /* ── Live Operations Desk ─────────────────────────────────────────────────── */
 #dashboard { padding: 0 var(--sp-6) var(--page-end); }
@@ -3040,11 +3063,14 @@ body.home-one-line .ht-line { box-sizing: content-box; padding-top: calc(var(--s
   vertical-align: middle;
 }
 [data-shortcut]::after { content: attr(data-shortcut); flex: 0 0 auto; margin-inline-start: var(--sp-1); white-space: nowrap; }
-/* Y3: a rail item's key tile sits just past its 40 px button, level with its icon */
-:is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger)[data-shortcut]::after { position: absolute; top: 9px; left: 44px; z-index: 1; margin: 0; }
+/* Y3: a rail item's key tile sits just past its button (44 px in on a 40 px one), level with its icon; past the row
+   while the rail shows names (release 7) */
+:is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger, .rail-names)[data-shortcut]::after { position: absolute; top: 9px; left: calc(100% + var(--sp-1)); z-index: 1; margin: 0; }
 /* G O's tile on the line above the marks: Y3's column (the 24 px line is centred like the 40 px items, so 36 px
    from its edge is 44 from theirs), its middle on the line, so it never lies on the first mark */
-.rail-sep[data-shortcut]::after { position: absolute; top: 50%; left: 36px; z-index: 1; margin: 0; transform: translateY(-50%); }
+.rail-sep[data-shortcut]::after { position: absolute; top: 50%; left: calc(100% + var(--sp-3)); z-index: 1; margin: 0; transform: translateY(-50%); }
+/* open, the line is as wide as the rows, so its tile takes their 4 px past the edge */
+html[data-rail="open"] .rail-sep[data-shortcut]::after { left: calc(100% + var(--sp-1)); }
 .opt-pill[data-shortcut] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); align-items: start; }
 /* The keyboard numbers an ask's answers only while that ask has the keyboard, and focus moves it, so a
    press can number them between pointerdown and pointerup. The session panel's chips keep the cap's
@@ -3333,7 +3359,14 @@ body:has(#guideSheet:not([hidden])) main { padding-right: calc(var(--guide-width
 /* R15: a touch screen has no hover to reveal the selected mark's archive cross, so it always shows there. */
 @media (hover: none), (pointer: coarse), (any-pointer: coarse) {
   .rail-row:has(.rail-tab[aria-selected="true"]) .rail-close { opacity: 1; pointer-events: auto; }
+  html[data-rail="open"] .rail-row:has(.rail-tab[aria-selected="true"]) .rail-badge { visibility: hidden; }
 }
+
+/* The open rail leaves the page 156 px less than the window, so beside it the bar takes the 1180 band's room at every
+   width: the title cell keeps the chip and another Mac's name whole. :where() leaves the bands below winning */
+:where(html[data-rail="open"]) #topbar { padding: 0 var(--sp-5); gap: var(--sp-3); }
+:where(html[data-rail="open"]) .floating-search { flex-basis: 300px; }
+:where(html[data-rail="open"]) .topbar-notices { flex: 0 1 auto; max-width: 240px; }
 
 @media (max-width: 1279px) {
   /* Settings: a narrower index column; under 900 the index is a row above the groups (the 899 band) */

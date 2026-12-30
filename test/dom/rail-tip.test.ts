@@ -2,7 +2,7 @@
 // test/dom/rail-tip.test.ts: the rail's one name tip (R9). Places and marks carry their name in
 // data-tip and their keys in data-keys; one #railTip shows them beside the hovered or focused button
 // and leaves on blur, pointer leave, Escape and a #rail scroll, never taking a dialog's Escape.
-import { beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { installRailTip } from '../../public/rail-tip.js'
 
 let rail: HTMLElement
@@ -132,4 +132,52 @@ it('shows no tip for a mark #rail has scrolled out of view, as when a poll hands
   garden.focus()
   expect(tip.hidden).toBe(false)
   expect(tip.textContent).toBe('garden · 2 waiting')
+})
+
+describe('the open rail (release 7): names are drawn, so the tip shows only a cut name and a place\'s keys', () => {
+  afterEach(() => { delete document.documentElement.dataset.rail })
+  const named = (button: HTMLElement, text: string, cut: boolean) => {
+    const name = document.createElement('span')
+    name.className = 'rail-name'
+    name.textContent = text
+    Object.defineProperty(name, 'scrollWidth', { value: cut ? 240 : 120, configurable: true })
+    Object.defineProperty(name, 'clientWidth', { value: 120, configurable: true })
+    button.replaceChildren(name)
+    return name
+  }
+
+  it('shows no tip for a mark whose whole name is drawn, and the whole tip for one cut with an ellipsis', () => {
+    document.documentElement.dataset.rail = 'open'
+    installRailTip({ rail, tip })
+    named(garden, 'garden', false)
+    pointer('pointerover', garden)
+    expect(tip.hidden).toBe(true)
+    garden.focus()
+    expect(tip.hidden).toBe(true)
+    garden.blur()
+    named(garden, 'garden-of-the-long-terraces', true)
+    pointer('pointerover', garden)
+    expect(tip.hidden).toBe(false)
+    expect(tip.textContent).toBe('garden · 2 waiting')
+  })
+
+  it('still shows a place\'s name and keys, which the open rail does not draw', () => {
+    document.documentElement.dataset.rail = 'open'
+    installRailTip({ rail, tip })
+    const name = document.createElement('span')
+    name.className = 'tab-name'
+    name.textContent = 'Home'
+    home.replaceChildren(name)
+    home.focus()
+    expect(tip.hidden).toBe(false)
+    expect(tip.textContent).toBe('HomeG D')
+  })
+
+  it('shows every tip while the rail is closed, as before', () => {
+    document.documentElement.dataset.rail = 'closed'
+    installRailTip({ rail, tip })
+    named(garden, 'garden', false)
+    pointer('pointerover', garden)
+    expect(tip.hidden).toBe(false)
+  })
 })

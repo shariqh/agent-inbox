@@ -47,7 +47,7 @@ const run = (...args: string[]) => runIn(undefined, ...args)
 describe('the run command refuses bad arguments', () => {
   it.each([
     [['run'], '--out is required'],
-    [['run', '--out', OUT, '--size', '800x600'], '--size must be one of 1440x900, 1000x700'],
+    [['run', '--out', OUT, '--size', '800x600'], '--size must be one of 1440x900, 1280x800, 1000x700'],
     [['run', '--out', OUT, '--attach', '4410'], '--attach needs --viewer-port and --db'],
     [['run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411'], '--attach needs --viewer-port and --db'],
     [['run', '--out', OUT, '--attach', '4410', '--db', '/tmp/x/inbox.db'], '--attach needs --viewer-port and --db'],
@@ -725,6 +725,18 @@ describe('firstPaint', () => {
 })
 
 describe('STEPS', () => {
+  it('STEPS.reload unmarks the old document, loads the page again and waits for the new one\'s first round', async () => {
+    const sent: string[] = []
+    const f = fakePage({ unmark: () => undefined, pollsIn: reads(1, 2) })
+    ;(f.page as unknown as { send: (method: string) => Promise<object> }).send = async (method) => { sent.push(method); return {} }
+    const ctx = { page: f.page, marker: 'm', hovering: '#garden' as string | null }
+    expect(await STEPS.reload!({ do: 'reload' } as never, ctx as never)).toEqual({ problems: [] })
+    // the old document no longer answers as this combination's, so only the reloaded one can end the wait
+    expect(f.calls).toEqual(['unmark', 'pollsIn', 'twoFrames', 'pollsIn', 'twoFrames'])
+    expect(sent).toEqual(['Page.reload'])
+    expect(ctx.hovering).toBeNull()
+  })
+
   it('STEPS.seed hands the seeder the op without do, views or sizes', async () => {
     const applied: unknown[] = []
     const ctx = { seeder: { apply: async (op: unknown) => void applied.push(op) } }

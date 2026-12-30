@@ -73,7 +73,7 @@ export type SeedOp =
 
 export type Check = 'overlap' | 'clip' | 'contrast' | 'colours' | 'cvd'
 
-export type SizeName = '1440x900' | '1000x700'
+export type SizeName = '1440x900' | '1280x800' | '1000x700'
 
 type Limited = { views?: View[]; sizes?: SizeName[] }
 
@@ -107,6 +107,8 @@ export type Step = Limited &
     | { do: 'writes'; equals: number }
     /** The page does not scroll; in other-mac and guest the window is 36 px shorter first. Not inside a still step. */
     | { do: 'fit' }
+    /** Loads the page again, keeping its storage, and waits for the new document's first round. Not inside a still step. */
+    | { do: 'reload' }
   )
 
 export type Exception = { selector: string; reason: string }
@@ -115,6 +117,8 @@ export type Case = {
   name: string
   about: string
   views?: View[]
+  /** The sizes the case runs, in SIZES' order whatever order they are listed in; 1440x900 and 1000x700 when left out. */
+  sizes?: SizeName[]
   /**
    * A page case: a repository-relative path to an .html file, opened as a file in the other-mac view only, with no
    * store, no viewer, no storage and no polls (so no wait, still or seed step).

@@ -403,6 +403,33 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['step 4, during 1: sizes must name 1440x900 or 1000x700'])
   })
 
+  it('takes the case\'s own sizes, 1280x800 among them, and limits a step to those', () => {
+    const c = base()
+    c.sizes = ['1440x900', '1280x800', '1000x700']
+    c.steps.push({ do: 'see', selector: '.fold', sizes: ['1280x800'] })
+    expect(validateCase(c)).toEqual([])
+    c.sizes = ['1440x900']
+    expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900'])
+    delete c.sizes
+    expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900 or 1000x700'])
+  })
+
+  it('refuses case sizes that name no size the tool has, or name one twice', () => {
+    const c = base()
+    for (const sizes of [['800x600'], [], '1280x800', ['1280x800', '1280x800']]) {
+      c.sizes = sizes
+      expect(validateCase(c), JSON.stringify(sizes)).toEqual(['sizes: expected one or more of 1440x900, 1280x800 and 1000x700, each once'])
+    }
+  })
+
+  it('takes a reload, which a still step cannot hold and a page case does not have', () => {
+    const c = base()
+    c.steps.push({ do: 'reload' })
+    expect(validateCase(c)).toEqual([])
+    c.steps[3] = { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'press', selector: '.tab' }, { do: 'reload' }] }
+    expect(validateCase(c)).toEqual(['step 4, during 2: reload cannot run inside a still step: it loads the page again'])
+  })
+
   it('a see limited by sizes does not count for a later gone', () => {
     const c = base()
     c.steps.push({ do: 'see', selector: '.x', sizes: ['1000x700'] }, { do: 'gone', selector: '.x' })
@@ -847,6 +874,9 @@ describe('a page case', () => {
     const reads = pageCase()
     reads.steps.push({ do: 'readback', mode: 'strip' })
     expect(validateCase(reads)).toEqual(["step 3: readback needs the app's polls, which a page case does not have"])
+    const reloads = pageCase()
+    reloads.steps.push({ do: 'reload' })
+    expect(validateCase(reloads)).toEqual(["step 3: reload needs the app's polls, which a page case does not have"])
   })
 })
 
@@ -880,6 +910,19 @@ describe('expandCase', () => {
       `small-${view}-light-1440x900`,
       `small-${view}-light-1000x700`,
     ]))
+  })
+
+  it('gives a case\'s own sizes in the tool\'s order, 1280x800 between the two others', () => {
+    expect(expandCase({ ...c, views: ['guest'], sizes: ['1000x700', '1280x800', '1440x900'] }).map((x) => x.id)).toEqual([
+      'small-guest-dark-1440x900',
+      'small-guest-dark-1280x800',
+      'small-guest-dark-1000x700',
+      'small-guest-light-1440x900',
+      'small-guest-light-1280x800',
+      'small-guest-light-1000x700',
+    ])
+    expect(expandCase({ ...c, views: ['guest'], sizes: ['1280x800'] }, { sizes: [[1280, 800]] })[0]).toMatchObject({ width: 1280, height: 800 })
+    expect(expandCase({ ...c, views: ['guest'] }, { sizes: [[1280, 800]] })).toEqual([])
   })
 
   it('a size filter and a view filter narrow it further', () => {

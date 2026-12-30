@@ -1,7 +1,7 @@
 # look-proof: the proof tool
 
 `look-proof` checks the Inbox page the way a person meets it: in a real browser, with real
-mouse and key input, in both themes and at two window sizes, and in three views. It starts its
+mouse and key input, in both themes and at two window sizes (three for a case that names its own), and in three views. It starts its
 own viewer and a headless Chrome, fills a fresh store through real MCP calls, runs a case's steps,
 and writes a report and pictures. Every byte of state it makes lives in one temporary folder.
 
@@ -191,7 +191,7 @@ node scripts/look-proof/proof.mjs run --forced --out "$TMPDIR/look-proof-out" \
 ```
 
 `run` takes `--case <file>` (default `cases/home-today.json`), once per case, and `--view` (`this-mac`,
-`other-mac`, `guest`), `--theme` (`dark`, `light`) and `--size` (`1440x900`, `1000x700`), each one
+`other-mac`, `guest`), `--theme` (`dark`, `light`) and `--size` (`1440x900`, `1280x800`, `1000x700`), each one
 or more times, to run fewer combinations. `--chrome <path>` names another Chrome. `--forced` runs
 the same combinations with forced colours emulated (see "Forced colours"); it takes no `--attach`. It prints one line
 per combination, `<id>: passed` or `<id>: failed: <first problem>`, each followed by how many
@@ -1396,6 +1396,8 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
 
 - `name`, `about`: the case's id and one sentence on what it proves.
 - `views`: the views the case runs in (all three when it is left out).
+- `sizes`: the window sizes the case runs at, from `1440x900`, `1280x800` and `1000x700`, run in that
+  order (`1440x900` and `1000x700` when it is left out). A step's own `sizes` names only sizes its case runs.
 - `page`: makes the case a page case, which opens one page of the repository as a file instead of
   the app: a path relative to the repository that ends `.html`, with no `..` segment and no
   backslash, such as `electron/remote-offline.html`. The tool refuses a page that is not a file in
@@ -1454,7 +1456,8 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   the page sent since the last `writes` step, in `equals`: every `fetch` whose method is not GET or
   HEAD, each timed from the press that started its hold, as "Writes and holds" says), `fit` (the page
   does not scroll, with the window 36 px shorter in other-mac and guest, as "Whether the page fits"
-  says; not inside a `still` step), and `seed` again.
+  says; not inside a `still` step), `reload` (loads the page again with its storage kept, and waits for the
+  new page's first round, as the first load does; not inside a `still` step) and `seed` again.
   `readback` (mode `strip`): reads the strip's items, count and "+N working" against the page's own
   `/api/activity` and `/api/launches` and reports any item that is not a listed session, shows
   twice, lies outside the strip or wears the wrong mark. Mode `pills` (release 5) reads the

@@ -370,11 +370,11 @@ export function buildTimeline(input) {
       view, guest, all, frontSession, error, unread: !spansRead,
       spans: spans.map((s) => [s?.id, s?.session, s?.started_at, s?.last_active_at, s?.ended_at, s?.effective_ended_at]),
       cards: cards.map((c, i) => [
-        c.id, c.base, c.place, Boolean(c.unreported), (c.asks ?? []).map(askIdOf), (c.answered ?? []).map(askIdOf),
+        c.id, c.base, c.place, Boolean(c.unreported), (c.asks ?? []).map(askIdOf), (c.answered ?? []).map(askIdOf), (c.held ?? []).map(askIdOf),
         (c.children ?? []).map((child) => child?.state ?? null), countable[i],
       ]),
       rows: rows.map((r) => [r.session, r.claim_until, r.host_tool_at, r.host_turn_at, r.host_idle_at, r.last_call_at, r.detail, r.doing]),
-      items: items.map((it) => [it.id, it.status, it.reply, it.replied_at]),
+      items: items.map((it) => [it.id, it.status, it.reply, it.replied_at, it.onHold === true]),
       messages: [...(input.messages?.open ?? []), ...(input.messages?.closed ?? [])].filter(ours).map((m) => [m?.id, m?.status, m?.delivered_at]),
       lanes: lanes.map((lane) => [lane.key, lane.mac, lane.grey, lane.live != null]),
     }
@@ -400,6 +400,8 @@ export function buildTimeline(input) {
     const parts = laneParts({ sessions, card, laneRow, ctx })
     const mac = macOf(record)
     const state = parts.rails.length ? 'waiting' : card && laneOf(card) === 'working' ? 'working' : 'quiet'
+    // an ask held under the Undo line (an item or its card's plan row) has left the rails, but is still the lane's
+    const holding = (card?.held ?? []).length > 0 || items.some((item) => item.onHold === true && sessions.has(item.session))
     let latest = null
     for (const span of parts.laneSpans) if (latest == null || (ms(span.started_at) ?? -Infinity) > (ms(latest.started_at) ?? -Infinity)) latest = span
     return {
@@ -409,8 +411,9 @@ export function buildTimeline(input) {
       project,
       branch,
       state,
-      // Home: an answer not picked up yet keeps a lane that would go quiet in the active band
-      held: view === 'home' && state === 'quiet' && (card?.answered ?? []).length > 0,
+      // Home: a held answer, or one not picked up yet, keeps a lane that would go quiet in the active band
+      held: view === 'home' && state === 'quiet' && ((card?.answered ?? []).length > 0 || holding),
+      holding,
       who: mac ? `${whoOf(project, branch)} · ${mac}` : whoOf(project, branch),
       mac,
       machine: laneRow?.machine ?? null,
@@ -428,7 +431,8 @@ export function buildTimeline(input) {
       messages: parts.messages,
     }
   }
-  const drawn = (lane) => lane.pills.length > 0 || lane.rails.length > 0 || lane.marks.length > 0
+  // Home keeps a lane whose ask is held, so its box does not leave during the hold
+  const drawn = (lane) => lane.pills.length > 0 || lane.rails.length > 0 || lane.marks.length > 0 || (view === 'home' && lane.holding)
 
   const lanes = []
   const laneCards = new Set()
@@ -483,11 +487,10 @@ export function buildTimeline(input) {
   }
   if (view === 'home') {
     // H3: 6 px taller while the session has an open (a rail), answered (an answer mark) or held ask, so nothing jumps on an answer
-    const held = items.filter((item) => item?.onHold === true)
     // a plan row has no answer mark: its card's answered entry (not picked up yet) keeps the lane tall instead
     const rowAnswered = new Set(cards.filter((card) => (card.answered ?? []).some((entry) => entry?.kind === 'row')).map((card) => card.id))
     for (const lane of ordered) {
-      lane.tall = lane.rails.length > 0 || lane.marks.some((mark) => mark.mark === 'answer') || rowAnswered.has(lane.key) || held.some((item) => lane.sessions.includes(item.session))
+      lane.tall = lane.rails.length > 0 || lane.marks.some((mark) => mark.mark === 'answer') || rowAnswered.has(lane.key) || lane.holding
       lane.wait = null
     }
   }

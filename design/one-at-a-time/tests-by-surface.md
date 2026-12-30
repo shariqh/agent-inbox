@@ -495,7 +495,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-space.test.ts`: `.opt-pill`
 - `test/dom/home-keys-summary.test.ts`: `#undoLine`
 - `test/dom/home-launcher-dismiss.test.ts`: `holdPast(`
-- `test/dom/home-timeline.test.ts`: `.opt-pill`
+- `test/dom/home-timeline.test.ts`: `.opt-pill`, `holdPast(`
 - `test/dom/home-x-key.test.ts`: `holdPast(`
 - `test/dom/hub-strip-keys.test.ts`: `holdPast(`
 - `test/dom/idle-frame.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`, `holdPast(`

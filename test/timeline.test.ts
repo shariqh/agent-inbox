@@ -828,6 +828,27 @@ describe('the home view (release 6)', () => {
     expect(Object.fromEntries(lanes.map((lane) => [lane.session, lane.tall]))).toEqual({ s1: true, s3: false, s4: true })
   })
 
+  it('keeps a lane tall and its key moving while its card holds a plan row under the Undo line (H3)', () => {
+    const rowCard = (held: unknown[]) => ({ ...cardOf('s4'), held })
+    const spans = ['s1', 's3', 's4'].map((s) => span({ session: s, agent: 'claude-code', started: '14:35', active: '14:59' }))
+    const build = (held: unknown[]) => buildTimeline({ ...(input('home') as object), spans, cards: [cards[0], cardOf('s3'), rowCard(held)], items: [] } as never)
+    const holding = build([{ kind: 'row', row: { id: 'r1' } }])
+    expect(Object.fromEntries(holding.lanes.map((lane) => [lane.session, lane.tall]))).toEqual({ s1: true, s3: false, s4: true })
+    expect(holding.key).not.toBe(build([]).key)
+  })
+
+  it('keeps a quiet lane whose ask is held in the active band, and draws it with nothing else in the window (H3)', () => {
+    // s4 ended its turn and asked before the window; its only mark in the last 30 minutes was the rail, now held
+    const idle = { ...cardOf('s4'), base: 'idle' }
+    const old = ask('q9', 's4', '13:00', { onHold: true })
+    const model = buildTimeline({
+      view: 'home', nowMs, cards: [cardOf('s1'), idle], rows: [rowOf('s1'), rowOf('s4')], items: [old], messages: { open: [], closed: [] },
+      spans: [span({ session: 's1', agent: 'claude-code', started: '14:35', active: '14:59' })],
+    } as never)
+    expect(model.lanes.map((lane) => [lane.session, lane.state, lane.held, lane.tall])).toEqual([['s1', 'working', false, false], ['s4', 'quiet', true, true]])
+    expect(foldTight(model.lanes).shown.map((lane) => lane.session)).toEqual(['s1', 's4'])
+  })
+
   describe('the order on Home: an answer moves no lane', () => {
     const lanesOf = (model: ReturnType<typeof buildTimeline>) => model.lanes.map((lane) => lane.session)
     const homeOf = (list: ReturnType<typeof cardOf>[], order: string[], extra: Record<string, unknown> = {}) => buildTimeline({

@@ -392,6 +392,18 @@ describe('every ask once: in the lane, on at most one card', () => {
     expect(withAnswers['session:live']!.answered.map((entry) => needsId(entry as never))).toEqual(['replied', 'done-row'])
     expect(withAnswers['session:live']!.asks).toHaveLength(2)
   })
+
+  it('keeps a plan row held under the Undo line on its card, out of its asks, stamped or joined', () => {
+    const holding = boards.map((board) => ({ ...board, rows: board.rows.map((row) => (['stamped-r0', 'joined-r0'].includes(row.id) ? { ...row, onHold: true } : row)) }))
+    const left = attention.filter((entry) => !['stamped-r0', 'joined-r0'].includes(needsId(entry as never)))
+    const withHolds = by(sessionCards({ activity, boards: holding as never, attention: left as never, nowMs: NOW }))
+    expect(ids(withHolds['session:live']!.asks as never)).toEqual(['live-q'])
+    expect(ids(withHolds['session:live']!.held as never)).toEqual(['stamped-r0'])
+    // the idle card that took the joined plan's row by the join keeps it (and its plan) while the row is held
+    expect(ids(withHolds['session:quiet']!.held as never)).toEqual(['joined-r0'])
+    expect(withHolds['session:quiet']!.plan?.id).toBe('joined')
+    expect(cards.every((card) => card.held.length === 0)).toBe(true)
+  })
 })
 
 const needsId = (entry: { kind: string; item?: { id: string }; row?: { id: string } }) => (entry.kind === 'item' ? entry.item!.id : entry.row!.id)

@@ -331,9 +331,12 @@ function attributeAsks(cards, { asks, boards, working, nowMs, viewer = null }) {
   for (const card of cards) for (const session of card.sessions) if (session && !bySession.has(session)) bySession.set(session, card)
   const planOwner = new Map()
   const byActivity = [...cards].sort((a, b) => b.activeAt - a.activeAt || (a.id < b.id ? -1 : 1))
+  // a plan row held under the Undo line has left `asks`; its card still holds it (`held`), and owns its plan
+  const heldRows = boards.flatMap((board) => (board.rows ?? []).filter((row) => row?.onHold === true).map((row) => ({ kind: 'row', row, board })))
   for (const card of byActivity) {
     card.asks = []
     card.answered = []
+    card.held = []
     const stamped = boards.filter((board) => board.session && card.sessions.includes(board.session))
     for (const board of stamped) if (!planOwner.has(board.id)) planOwner.set(board.id, card)
   }
@@ -345,7 +348,7 @@ function attributeAsks(cards, { asks, boards, working, nowMs, viewer = null }) {
   const joins = (row, board) => board.project === row.project && board.stream === row.stream && board.agent === row.agent
     && macOf(board) === macOf(row)
     && !(board.session && working.has(board.session))
-  for (const entry of asks) {
+  for (const entry of [...asks, ...heldRows]) {
     if (entry.kind !== 'row' || !entry.board || planOwner.has(entry.board.id)) continue
     const quiet = byActivity.find((card) => (card.base === 'idle' || card.base === 'dormant' || card.unreported) && card.row && joins(card.row, entry.board))
     if (quiet) planOwner.set(entry.board.id, quiet)
@@ -365,6 +368,7 @@ function attributeAsks(cards, { asks, boards, working, nowMs, viewer = null }) {
     const owner = entry.kind === 'item' ? bySession.get(entry.item?.session) : planOwner.get(entry.board?.id)
     owner?.asks.push(entry)
   }
+  for (const entry of heldRows) planOwner.get(entry.board.id)?.held.push(entry)
   return { bySession, planOwner }
 }
 

@@ -6,11 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { agentTimeSeries } from '../../public/dash-tokens.js'
 import { HOME_ROWS, homeLineBudget } from '../../public/timeline.js'
-import { endActivity, insertItem, listActivitySpans, recordActivityCall, touchActivity, upsertActivity, upsertBoard } from '../../src/store.js'
+import { endActivity, getBoard, getItem, insertItem, listActivitySpans, recordActivityCall, touchActivity, upsertActivity, upsertBoard } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import { scratchDir } from '../scratch.js'
 import { freshDb as allDb, session } from '../all-fixtures.js'
-import { advanceClock, bootApp, click, freshDb, pollTick, settle, setViewport, showAgents, T0, useDomTest } from './harness.js'
+import { advanceClock, bootApp, click, freshDb, holdPast, pollTick, settle, setViewport, showAgents, T0, useDomTest } from './harness.js'
 import { bootAll, useAllBridges } from './all-page.js'
 
 useDomTest()
@@ -206,9 +206,13 @@ describe('an answer moves no lane (H1, H3)', () => {
     await settle()
     await pressFront()
     expect(rowsOf().find((row) => row.dataset.lane === 'session:g1')?.dataset.state).toBe('working')
-    expect(boxesOf()).toEqual(before)
+    expect(boxesOf(), 'the press, under the Undo line').toEqual(before)
     await pollTick()
-    expect(boxesOf(), 'the poll after it').toEqual(before)
+    expect(boxesOf(), 'the poll after it, still held').toEqual(before)
+    await holdPast()
+    await pollTick()
+    expect(getBoard(d, 'garden', 'Plan for garden')?.rows[0]?.annotation, 'the answer sent').toBeTruthy()
+    expect(boxesOf(), 'the answer sent').toEqual(before)
   })
 
   it('keeps the place of a working lane that asks', async () => {
@@ -320,9 +324,14 @@ describe('an answer moves no lane (H1, H3)', () => {
     const row = rowsOf().find((el) => el.dataset.lane === 'session:g1')!
     expect(row.dataset.state, 'nothing picked the answer up yet').toBe('quiet')
     expect(row.dataset.held).toBe('true')
-    expect(boxesOf()).toEqual(before)
+    expect(boxesOf(), 'the press, under the Undo line').toEqual(before)
     await pollTick()
-    expect(boxesOf(), 'the poll after it').toEqual(before)
+    expect(boxesOf(), 'the poll after it, still held').toEqual(before)
+    await holdPast()
+    await pollTick()
+    expect(getItem(d, soil)?.reply, 'the answer sent').toBeTruthy()
+    expect(row.dataset.held, 'the answer sent').toBe('true')
+    expect(boxesOf(), 'the answer sent').toEqual(before)
   })
 
   it('draws a quiet lane that wakes at the end of the active band, and keeps the others', async () => {
@@ -672,9 +681,13 @@ describe('the stage under the ask (H2, U9, L4)', () => {
     // the rail left with the ask, and a row has no answer mark: the card's answered entry is what keeps the 6 px
     expect(lane('session:g1')?.dataset.state).toBe('working')
     expect(lane('session:g1')?.querySelector('.tl-rail')).toBeNull()
-    expect(lane('session:g1')?.dataset.tall).toBe('true')
+    expect(lane('session:g1')?.dataset.tall, 'the press, under the Undo line').toBe('true')
     await pollTick()
-    expect(lane('session:g1')?.dataset.tall).toBe('true')
+    expect(lane('session:g1')?.dataset.tall, 'the poll after it, still held').toBe('true')
+    await holdPast()
+    await pollTick()
+    expect(getBoard(d, 'garden', 'Plan for the beds')?.rows[0]?.annotation, 'the answer sent').toBeTruthy()
+    expect(lane('session:g1')?.dataset.tall, 'the answer sent').toBe('true')
     expect(lane('session:k1')?.dataset.tall).toBeUndefined()
   })
 

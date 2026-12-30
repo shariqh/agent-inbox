@@ -221,8 +221,10 @@ export interface TimelineLane {
   live: { sentence: string; words: string } | null
   /** Release 6, home view only: the lane is 6 px taller while its session has an open, held or answered ask (H3). */
   tall?: boolean
-  /** Release 6, home view only: a quiet lane whose card holds an answer not picked up yet stays in the active band. */
+  /** Release 6, home view only: a quiet lane whose card holds an answer not picked up yet, or a held ask, stays in the active band. */
   held?: boolean
+  /** The lane's session has an ask held under the Undo line (an item, or its card's plan row). */
+  holding: boolean
   /** The waiting line, on a waiting lane; none in the home view. */
   wait: { text: string; since: string } | null
   lastTask: string

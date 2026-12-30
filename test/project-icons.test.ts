@@ -295,6 +295,20 @@ describe('the routes', () => {
     db.close()
   })
 
+  it('the icons read queues a search for a folder first recorded after start', async () => {
+    const { db, viewer, search } = app()
+    search.start()
+    await search.idle()
+    expect(await (await viewer.request('/api/projects/icons')).json()).toEqual({})
+    insertItem(db, { project: 'garden', stream: '', agent: 'a', kind: 'note', title: 'x', repo_root: folder({ 'icon.svg': SVG }) })
+    expect((await viewer.request('/api/projects/icons')).status).toBe(200)
+    await search.idle()
+    const v = getProjectIcon(db, 'garden')?.v
+    expect(v).toMatch(/^[0-9a-f]{12}$/)
+    expect(await (await viewer.request('/api/projects/icons')).json()).toEqual({ garden: v })
+    db.close()
+  })
+
   it('answers 404 for a project out of a guest\'s scope', async () => {
     const { db, viewer, search } = app(['kitchen'])
     insertItem(db, { project: 'garden', stream: '', agent: 'a', kind: 'note', title: 'x', repo_root: folder({ 'icon.svg': SVG }) })

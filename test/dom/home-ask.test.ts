@@ -453,6 +453,16 @@ describe('More (L14)', () => {
     expect(more().querySelector('[data-note-item]')!.textContent).toBe('Add a note')
   })
 
+  it('draws Add a note, Resolve and Dismiss as the rest of its items, not as the old action bar’s buttons', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path', { options: [{ label: 'North' }, { label: 'South' }] })
+    await home(db)
+    click(more().querySelector(':scope > summary')); await settle()
+    const buttons = [...more().querySelectorAll<HTMLElement>(':scope > .disposition-actions > button')]
+    for (const label of ['Add a note', 'Resolve', 'Dismiss']) expect(buttons.map((b) => b.textContent), label).toContain(label)
+    expect(buttons.filter((b) => !b.classList.contains('disposition-btn')).map((b) => b.textContent)).toEqual([])
+  })
+
   it('stays closed when a frame lands between the press that closes it and its toggle event (L10, L14)', async () => {
     db = freshDb()
     ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?')

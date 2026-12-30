@@ -10379,7 +10379,8 @@ function askMoreEl(card, entry, m) {
   }
   for (const selector of ['[data-note-item]', '[data-press-control="resolve"]', '[data-press-control="dismiss"]']) {
     const control = bar?.querySelector(`:scope > ${selector}`)
-    if (control) list.appendChild(control)
+    // drawn as the rest of More's items: out of the action bar, its look goes with it
+    if (control) list.appendChild(control).classList.add('disposition-btn')
   }
   // RE-CHECK 10: offered under the condition the card's old head used; the class stays for the launcher's act-18
   if (!m.stale?.lastRead && !m.later) {

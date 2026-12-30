@@ -17,6 +17,7 @@ import {
   listLaunches, launchForChat, getLaunch, launchView, launchDriverAlive, isLaunchAsk, requestLaunchStop, closeLostLaunch, getLaunchAsk, handOffForTerminal, withdrawLaunchHandOff,
   forgetLaunch, NotYoursError, upsertPerson, listPeople,
   answerLaunchAsk, listLaunchFolders, requestLaunchInterrupt, requestLaunchPark, listHostSessions,
+  drawnProjectIcon, findProjectIconAgain, pickProjectIcon, projectIconDetails, projectIconRevisions, useProjectLetters,
 } from './store.js'
 import type { Activity, ExpectedAnswer, ResponseKind, SnapshotDomain, SnapshotReadState } from './store.js'
 import { groupItems } from './group.js'
@@ -41,12 +42,14 @@ import type { ToolTimeline } from './copilot-usage.js'
 import { isChatId } from './chat-parse.js'
 import { readPlace } from './session-place.js'
 import { sharedLocationRoutes } from './shared-location.js'
-import { guestScope, sharedCallRoutes } from './shared-calls.js'
+import { guestScope, readBody, sharedCallRoutes } from './shared-calls.js'
 import type { SharedGuest } from './shared-calls.js'
 import type { SharedLocation } from './shared-location.js'
 import { opencodeLinks } from './opencode-sessions.js'
 import type { OpencodeSessionReader } from './opencode-sessions.js'
 import { etagMatches } from './http-tags.js'
+import { checkPicture } from './project-icons.js'
+import type { IconSearch } from './project-icons.js'
 
 const require = createRequire(import.meta.url)
 const {
@@ -104,6 +107,9 @@ export interface ViewerOpts {
   /** The agent cards view (src/mesh-agents.ts); viewer-server.ts passes it. Without it
    *  `/api/version` has no `mesh` key and the mesh routes answer off, touching no file. */
   mesh?: MeshAgents
+  /** The background search for projects' pictures (src/project-icons.ts); viewer-server.ts passes it. Without
+   *  it the picture routes serve what is stored and queue no search. */
+  projectIcons?: IconSearch
   /** #586: the chat index behind GET /api/chats. Production builds one over `agentHome`; a test passes its own. */
   chatIndex?: ChatIndex
   /** #693: the token counter behind GET /api/usage and GET /api/chats?usage=1. Production builds one over `agentHome`. */
@@ -1952,6 +1958,70 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // process cannot see the renderer's localStorage, so this has to be server
   // state rather than a client-side toggle.
   app.get('/api/projects/closed', (c) => c.json(closedProjects(db, scope)))
+
+  // A project's picture (src/project-icons.ts, the project_icons table). The list carries revisions only,
+  // tagged by its bytes; reading it may queue a search for a folder first seen, never waits for one. The
+  // picture travels by its name as base64url (the remote gate refuses `%`) and goes out sandboxed, cached
+  // for good under its current `v`. The detail read and the writes are this Mac's own (not on the remote lists).
+  app.get('/api/projects/icons', (c) => {
+    opts.projectIcons?.check()
+    c.header('Cache-Control', 'no-store')
+    const body = JSON.stringify(projectIconRevisions(db, scope))
+    const etag = `"project-icons-${createHash('sha256').update(salt + body).digest('hex')}"`
+    c.header('ETag', etag)
+    if (etagMatches(c.req.header('If-None-Match'), etag)) return c.body(null, 304)
+    return c.body(body, 200, { 'Content-Type': 'application/json' })
+  })
+  app.get('/api/projects/icon', (c) => {
+    const p = c.req.query('p') ?? ''
+    let project = ''
+    try {
+      if (/^[A-Za-z0-9_-]{1,700}$/.test(p)) project = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(p, 'base64url'))
+    } catch {
+      // not UTF-8: no such project
+    }
+    const icon = project && Buffer.from(project).toString('base64url') === p ? drawnProjectIcon(db, project, scope) : null
+    if (!icon) return c.json({ ok: false, reason: 'not_found' }, 404)
+    return c.body(new Uint8Array(icon.bytes), 200, {
+      'Content-Type': icon.mime,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      'Cache-Control': c.req.query('v') === icon.v ? 'private, max-age=31536000, immutable' : 'no-cache',
+    })
+  })
+  app.get('/api/projects/icons/detail', (c) => c.json(projectIconDetails(db)))
+  app.post('/api/projects/icon', async (c) => {
+    const text = await readBody(c, 96 * 1024)
+    if (text === null) return c.json({ ok: false, error: 'a JSON body of at most 96 KiB' }, 413)
+    let body: unknown = null
+    try {
+      body = JSON.parse(text)
+    } catch {
+      // answered below
+    }
+    const project = validProject(body)
+    const data = (body as { png?: unknown } | null)?.png
+    const png = typeof data === 'string' && /^[A-Za-z0-9+/]*={0,2}$/.test(data) ? Buffer.from(data, 'base64') : null
+    // checkPicture: PNG magic, an IHDR at least 32 px wide, at most 64 KiB
+    if (project === null || !png || checkPicture(png) !== 'image/png' || png.readUInt32BE(16) > 256 || png.readUInt32BE(20) < 32 || png.readUInt32BE(20) > 256) {
+      return c.json({ ok: false, error: 'a project and a PNG of 32 to 256 px, at most 64 KiB' }, 400)
+    }
+    pickProjectIcon(db, project, png)
+    return c.json({ ok: true })
+  })
+  app.post('/api/projects/icon/letters', async (c) => {
+    const project = validProject(await c.req.json().catch(() => null))
+    if (project === null) return c.json({ ok: false, error: 'project required' }, 400)
+    useProjectLetters(db, project)
+    return c.json({ ok: true })
+  })
+  app.post('/api/projects/icon/find-again', async (c) => {
+    const project = validProject(await c.req.json().catch(() => null))
+    if (project === null) return c.json({ ok: false, error: 'project required' }, 400)
+    if (opts.projectIcons) opts.projectIcons.findAgain(project)
+    else findProjectIconAgain(db, project)
+    return c.json({ ok: true })
+  })
 
   // Project names are agent-authored free text and routinely contain '/' and
   // spaces, which Hono's :param will not match — hence a JSON body, never a path

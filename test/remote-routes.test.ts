@@ -52,6 +52,12 @@ const REFUSED = new Map<string, string>([
   ['POST /api/launches/:id/hand-off/withdraw', 'acts on the hub\'s processes'],
   ['POST /api/launches/:id/forget', 'acts on the hub\'s files: deletes log folders'],
   ['POST /api/launch-asks/:id/answer', 'acts on the hub\'s processes: approves a command a driven session runs'],
+  ['GET /api/projects/icons', 'project pictures are not yet served to another Mac'],
+  ['GET /api/projects/icon', 'project pictures are not yet served to another Mac'],
+  ['GET /api/projects/icons/detail', 'names the files found in the hub\'s folders: Settings at the hub only'],
+  ['POST /api/projects/icon', 'changes a project\'s picture: only at the hub'],
+  ['POST /api/projects/icon/letters', 'changes a project\'s picture: only at the hub'],
+  ['POST /api/projects/icon/find-again', 'searches the hub\'s folders: only at the hub'],
 ])
 
 // Routes src/viewer-server.ts adds to the LOOPBACK app only (not createViewer's), each refused remotely.
@@ -530,7 +536,7 @@ describe('the loopback entry is unchanged but for GET /api/remote-entry and POST
     // the shared location is built between the two (it reads its vault and gate secret beside the token)
     const token = server.indexOf('const ownerToken = process.env.AGENT_INBOX_OWNER_TOKEN\n')
     expect(token).toBeGreaterThan(0)
-    expect(server.indexOf('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions })')).toBeGreaterThan(token)
+    expect(server.indexOf('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions, projectIcons })')).toBeGreaterThan(token)
     expect(server.match(/AGENT_INBOX_OWNER_TOKEN/g)).toHaveLength(1)
     expect(server).toContain('startLocalViewer(app, port)')
   })

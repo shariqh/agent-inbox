@@ -15,6 +15,7 @@ import { meshAgents } from './mesh-agents.js'
 import { GOOGLE_ENDPOINTS, googleDrive, testEndpoints } from './shared-google.js'
 import { createSharedLocation } from './shared-location.js'
 import { startSharedUploader } from './shared-uploader.js'
+import { createIconSearch } from './project-icons.js'
 import { sharedSetup, takeHandOver } from './shared-vault.js'
 import { takeAllChannel } from './all-channel.js'
 import { allRoutes } from './all-routes.js'
@@ -45,7 +46,11 @@ const shared = createSharedLocation({
 if (sharedSet.origin !== null) console.log(`shared location: test switch on, ${sharedSet.origin}`)
 // #709: opencode's sessions table, read-only, for subagent grouping; one reader keeps one answer
 const opencodeSessions = makeOpencodeSessionReader()
-const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions })
+// The search for each project's picture in its folder, in the background (src/project-icons.ts): once now for
+// the open projects, then when the icons read sees a folder first recorded, and on Find again
+const projectIcons = createIconSearch(db)
+projectIcons.start()
+const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions, projectIcons })
 // issue #30 — this is the ONE process allowed to run `gh` (the stdio MCP server
 // never may). Started here rather than inside createViewer because every viewer
 // test constructs the app with app.request(...) and a timer there would leak

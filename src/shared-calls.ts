@@ -330,7 +330,7 @@ function personOf(db: Database.Database, guest: SharedGuest): string {
 // ── the routes ──────────────────────────────────────────────────────────────
 
 /** The body as text, at most `max` bytes of strict UTF-8 JSON; null otherwise. Never reads past the limit. */
-async function readBody(c: Context, max: number): Promise<string | null> {
+export async function readBody(c: Context, max: number): Promise<string | null> {
   const type = c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase()
   if (type !== 'application/json') return null
   const length = c.req.header('content-length')

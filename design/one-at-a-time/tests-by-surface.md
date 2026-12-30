@@ -560,7 +560,7 @@ Other tests:
 
 - `test/critical-fixes.test.ts`: `.write-error`
 - `test/editorial-shell.test.ts`: `.opt-pill`, `.reply-row`
-- `test/home-ask-css.test.ts`: `.opt-pill`
+- `test/home-ask-css.test.ts`: `.opt-pill`, `.opt-detail`
 - `test/look-controls.test.ts`: `.opt-pill`, `.compare-toggle`, `.reply-input`, `.reply-row`
 - `test/look-corners.test.ts`: `.opt-pill`, `.compare-toggle`, `.reply-row`
 - `test/look-ink.test.ts`: `.opt-pill`

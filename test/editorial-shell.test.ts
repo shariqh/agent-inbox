@@ -32,7 +32,7 @@ describe('the editorial desk shell', () => {
   })
 
   it('keeps search in the top bar, the agent picker beside the title and the keyboard controls at the rail\'s foot', () => {
-    const sidebar = html.slice(html.indexOf('<aside class="sidebar-shell"'), html.indexOf('</aside>'))
+    const sidebar = html.slice(html.indexOf('<aside id="sideRail" class="sidebar-shell"'), html.indexOf('</aside>'))
     const topbar = html.slice(html.indexOf('<header id="topbar">'), html.indexOf('</header>'))
     const title = topbar.slice(topbar.indexOf('<div class="top-title">'), topbar.indexOf('<div class="floating-search"'))
     const foot = sidebar.slice(sidebar.indexOf('<div class="rail-foot">'))
@@ -40,6 +40,11 @@ describe('the editorial desk shell', () => {
     expect(title).toContain('class="agent-pick"')
     expect(foot).toContain('id="keyboardTools"')
     expect(foot.indexOf('id="keyboardTools"')).toBeLessThan(foot.indexOf('id="gear"'))
+    // release 7: Show names heads the foot, above Keys, and names the rail it opens
+    expect(foot.indexOf('id="railNames"')).toBeGreaterThan(-1)
+    expect(foot.indexOf('id="railNames"')).toBeLessThan(foot.indexOf('id="keyboardTools"'))
+    expect(html).toContain('<aside id="sideRail" class="sidebar-shell"')
+    expect(foot).toMatch(/<button id="railNames"[^>]*aria-controls="sideRail"[^>]*aria-expanded="false"[^>]*data-tip="Show names" data-keys="\["/)
     expect(topbar).not.toContain('id="keyboardTools"')
     expect(topbar).toContain('id="search"')
     // release 4: the top bar's search is a button that opens the launcher

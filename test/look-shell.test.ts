@@ -90,12 +90,13 @@ describe('the rail (R3 to R7, R12, R19)', () => {
   })
 
   it('puts a rail item\'s key tile just past its button (Y3), and G O\'s in the same column, centred on the separator\'s line', () => {
-    expect(rule(flat, ':is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger)[data-shortcut]::after'))
-      .toBe('position: absolute; top: 9px; left: 44px; z-index: 1; margin: 0;')
+    // release 7: past the button's own width, 44 px on a 40 px one, and past the row while the rail shows names
+    expect(rule(flat, ':is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger, .rail-names)[data-shortcut]::after'))
+      .toBe('position: absolute; top: 9px; left: calc(100% + var(--sp-1)); z-index: 1; margin: 0;')
     // the line is 24 px wide and centred like the 40 px items, so 36 px from its edge is Y3's 44 from theirs; the
     // tile's middle on the 1 px line keeps it off the first mark, which it hung over from below the line
     expectRule(flat, '.rail-sep', ['position: relative;'])
-    expect(rule(flat, '.rail-sep[data-shortcut]::after')).toBe('position: absolute; top: 50%; left: 36px; z-index: 1; margin: 0; transform: translateY(-50%);')
+    expect(rule(flat, '.rail-sep[data-shortcut]::after')).toBe('position: absolute; top: 50%; left: calc(100% + var(--sp-3)); z-index: 1; margin: 0; transform: translateY(-50%);')
   })
 
   it('hides Plans\' count and pins the other counts to the place\'s corner', () => {
@@ -273,7 +274,7 @@ describe('the markup (R1, Y1, Y2)', () => {
 
   it('gives each static data-keys its command’s display', () => {
     const keyed = [...page.querySelectorAll('[data-keys]')]
-    expect(keyed.map((el) => el.getAttribute('data-tip'))).toEqual(['Home', 'Plans', 'Agents', 'Find', 'Agent cards', 'Keyboard shortcuts', 'Settings'])
+    expect(keyed.map((el) => el.getAttribute('data-tip'))).toEqual(['Home', 'Plans', 'Agents', 'Find', 'Agent cards', 'Show names', 'Keyboard shortcuts', 'Settings'])
     for (const el of keyed) {
       const command = KEYBOARD_COMMANDS.find((c) => c.selector && el.matches(c.selector))
       expect(command, el.getAttribute('data-tip')!).toBeDefined()

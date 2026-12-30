@@ -19,7 +19,7 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
 </head>
 <body>
   <div class="app-shell">
-    <aside class="sidebar-shell" role="navigation" aria-label="Main">
+    <aside id="sideRail" class="sidebar-shell" role="navigation" aria-label="Main">
       <span class="brand-mark" aria-hidden="true"><img class="brand-glyph" src="/icon-mark.svg" alt="" width="18" height="18" /></span>
       <!-- the places: icons named on hover and focus by the one tip (#railTip) -->
       <div id="tabs" class="tabstrip" role="tablist" aria-orientation="vertical" aria-label="Library">
@@ -51,6 +51,11 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
       <!-- Archived: a trigger and, while open, its popover (app.js) -->
       <div id="railArchived" class="rail-archived"></div>
       <div class="rail-foot">
+        <!-- release 7: shows the rail's names, and stays open until pressed again (app.js syncRailNames) -->
+        <button id="railNames" class="rail-names" type="button" data-key-hint-gutter aria-controls="sideRail" aria-expanded="false" data-tip="Show names" data-keys="[">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5"></rect><path d="M6 2.5v11"></path></svg>
+          <span class="rail-name">Show names</span>
+        </button>
         <div id="keyboardTools" class="keyboard-tools">
           <button id="keyboardHelp" type="button" data-key-hint-gutter aria-label="Keyboard shortcuts" aria-haspopup="dialog"
             aria-controls="keyboardbox" data-tip="Keyboard shortcuts" data-keys="?">
@@ -58,6 +63,7 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
               <rect x="1.5" y="4" width="13" height="8.5" rx="1.5"></rect>
               <path d="M4 6.75h.5M6.5 6.75h.5M9 6.75h.5M11.5 6.75h.5M5 9.75h6"></path>
             </svg>
+            <span class="rail-name">Keyboard shortcuts</span>
           </button>
         </div>
         <button id="gear" class="gear" type="button" data-key-hint-gutter aria-label="Settings" aria-pressed="false" data-tip="Settings" data-keys="G S">
@@ -66,6 +72,7 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
             <circle cx="10" cy="4.25" r="1.5"></circle>
             <circle cx="6" cy="11.75" r="1.5"></circle>
           </svg>
+          <span class="rail-name">Settings</span>
         </button>
       </div>
     </aside>

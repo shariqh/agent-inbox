@@ -14,6 +14,14 @@ export function homeAskRoom(viewportHeight, { listTop, slot, undo, compact, foot
   return Math.max(0, viewportHeight - listTop - slot - undo - compact - foot - endPad)
 }
 
+// Release 7: the rail shows names while the person keeps it open, 220 px wide, pushing the page. It draws open only
+// where the page beside it keeps the narrowest width Home is checked at (DESIGN.md's Responsive Contract), 320 px, so
+// a window under 540 px draws it closed and the choice is kept. theme-bootstrap.js holds the same two numbers for the
+// first paint (test/layout.test.ts pins them equal).
+export const RAIL_OPEN_W = 220
+export const RAIL_MIN_PAGE = 320
+export function railDrawnOpen(open, width) { return open === true && Number(width) - RAIL_OPEN_W >= RAIL_MIN_PAGE }
+
 export function layoutMode(width) {
   return Number(width) <= NARROW_MAX ? 'narrow' : 'wide'
 }

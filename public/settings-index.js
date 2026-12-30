@@ -14,6 +14,7 @@
 const KEYWORDS = Object.freeze({
   'general.appearance': ['theme', 'dark', 'light', 'system'],
   'general.motion': ['calm', 'animation'],
+  'general.rail-open': ['sidebar', 'project names'],
   'general.copy': ['clipboard'],
   'general.count-tokens': ['tokens', 'usage'],
   'inbox.order': ['sort', 'priority', 'newest', 'oldest'],
@@ -64,6 +65,7 @@ export const SETTINGS_INDEX = Object.freeze([
   ...block('general', '#settings-group-general', undefined, [
     ['appearance', 'Appearance', '.theme-picker', null],
     ['motion', 'Motion', '.motion-settings', null],
+    ['rail-open', 'Show names in the rail', '.rail-open-settings', null],
     ['copy', 'Copy text when I select it', '.copy-settings', null],
     ['count-tokens', 'Count tokens in chats', '.count-tokens-settings', null],
   ]),

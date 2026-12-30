@@ -176,7 +176,7 @@ Find's row and chip sizes) is a named layout variable on a 4px multiple, listed 
 
 ## Information Architecture
 
-The frame is the same on every page and at every width: a 64 px rail down the left, a
+The frame is the same on every page and at every width: a 64 px rail down the left (220 px while names show), a
 60 px top bar across the page, and a 48 px slot along the bottom. The window keeps its own
 scroll; the rail and the slot stay where they are, and the bar sticks to the top of the window.
 
@@ -195,7 +195,8 @@ The rail runs, from top to bottom:
    it, and its × shows every project again.
 4. Archived, one icon with the number of archived projects. It opens the archived projects in the
    launcher, where Enter looks at one and ⌘Enter or Reopen brings it back.
-5. At the foot, Keys (the keyboard shortcuts, with Show keys in their sheet) and Settings.
+5. At the foot, Show names (it widens the rail with every name drawn, until Hide names, [ or
+   General's switch closes it), Keys (the keyboard shortcuts, with Show keys in their sheet) and Settings.
 
 The top bar has three cells: the title group (the page's name, the project chip while a project
 is chosen, and the agent menu), the "Go to or do anything" button that opens the launcher (⌘K,
@@ -362,7 +363,8 @@ with the message kept. Escape and Cancel close it and return focus to the row's 
 ## Responsive Contract
 
 - **Every width:** the same frame. The rail stays a 64 px column of icons and letters down the
-  left, and the slot stays 48 px along the bottom; only the top bar changes. There is no phone
+  left, or 220 px while names show (a window under 540 px draws it at 64 px and keeps the choice), and
+  the slot stays 48 px along the bottom; only the top bar changes. There is no phone
   layout: a narrow window keeps the side rail.
 - **1280px and wider:** the page keeps 32px sides; the ask in front, 720px, and the 280px queue at its right, centred together; with nothing waiting, the lanes, Working cards three a row at 1440px and two at 1280px. Just landed
   spans the page, four across.

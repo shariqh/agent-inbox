@@ -40,9 +40,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (`dashboardFocusBookmark`) never sees a row. The internal names stay (`dashboard`, `needsYou`,
   `needsYouList`, `g.needsYou`). `PAGE_META.dashboard` is `{ kicker: '', title: 'Home' }`
   (an empty kicker is hidden) and is the fallback for an unknown id. Every way into the old
-  Inbox tab lands on Home: `tabForItem`'s default, `openAskInInbox`, `holdTriage`,
-  `requestDraftRecovery`, `keepDraftInView` (from a Review queue opened on another tab),
-  `jumpToCard('dashboard', …)` for a relay row, and so a deep link, a notification, a search
+  Inbox tab lands on Home: `tabForItem`'s default, `openAskInInbox`,
+  `requestDraftRecovery` and `keepDraftInView`, and so a deep link, a notification, a search
   result, a relay link and a plan link to an open ask. `G D` reads Home; `G I` (command id
   `needsYou`, label Needs you, its tile on `#needsYouTitle`) selects Home, scrolls to the top
   and focuses the first operable row. The Needs you lane, its lane chips and the way back
@@ -50,20 +49,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   you · N" chip and the launcher's Answer tile open the ask in front through `openAskInInbox`. New
   session… sits at the right end of the Working lane's head, its note (`p.ah-note`) right
   after that head; `.dash-since` is the first child of `.dashboard`.
-- **The list's header is quiet** (slice 2). Its first line is `h2#needsYouTitle` "Needs you",
+- **The list's header is one line** (slice 2, release 6). It is `div.queue-head`: `h2#needsYouTitle` with
   `b.queue-count` (the asks in the list that still wait on the person under the lens and the
   filters, not the answered foot and not the folds; painted from `paintAmbient`, so it stays
-  current while a frame is held; hidden at zero) and `button.queue-tools-toggle` "Filter"
-  (`aria-expanded`, `aria-controls="queueTools"`). The filters, Sort, Handoffs and Review
-  queue sit in one `div#queueTools.queue-tools` (`display: contents` while shown), hidden at
-  rest: the toggle flips `queueToolsOpen` (in memory, false at start), and they show whatever
-  the toggle says while `actionFilter !== 'all'`, `changedOnly` or `askSort !==
-  savedAskSort()`. Using a filter or the Sort menu sets `queueToolsOpen`, so the tools never
-  leave under the hand that used them. `.triage-hold` stays outside the wrapper. A hidden
-  control is never a focus target: every path that focuses `.triage-btn`
-  (`restoreTriageReturnFocus`, the hold line's fallbacks, a discarded recovery line) goes
-  through `focusQueueControl`, and `holdTriage` and `keepDraftInView` call
-  `showQueueTools()`. The calm line reads "Nothing needs you" (or "Nothing needs you · N in
+  current while a frame is held) and "waiting on you", and at the right `button#priorityMenu`,
+  which opens `div#priorityPanel` (the Order and Show radios). The head is hidden while nothing
+  waits. The calm line reads "Nothing needs you" (or "Nothing needs you · N in
   Later") and is one line on the page: it carries no count chips (`ambientChips` is gone; the
   plans, milestones and answered asks it counted are on the page under it or on Find).
 - **Home's sections look alike** (slice 2). Needs you, Working, Quiet, Plans in progress,
@@ -92,7 +83,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `render()`, after the list is painted and `reconcileOpenRow` has run, `bringAskToFront()`
   opens the first row drawn outside a closed fold whose ask is in `attentionEntries`, when
   the window is wide, Home is showing, no row and no session panel is open, no modal is (the
-  Review queue, Handoffs, the plan flow and its step dialog, Settings, any visible
+  plan flow and its step dialog, Settings, any visible
   `aria-modal` dialog) and the person has not closed the front: `selectedId` becomes that
   ask, `setOpenRow(id, { resume: false })`, and its card is mounted in the same frame from the
   model its row was drawn from (`rowBuilds`). It moves no focus (except that a keyboard user
@@ -310,8 +301,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   open it with Notes or All, the query cleared and the list focused. `tabForItem` returns
   `find` for notes and closed items; a landing keeps the query and chip when the target is
   listed, else clears the query and selects the narrowest chip, changes the lens only when the
-  target is outside it, and opens and focuses the row. Printable keys that act on Home or the
-  Review queue do nothing on Find.
+  target is outside it, and opens and focuses the row. Printable keys that act on Home
+  do nothing on Find.
 - The **chats** (#586) are Find's fifth chip since UX pass slice 4, step B: there is no Chats tab
   or `#chats` panel. `G C` is "Find: Chats" (the query cleared, the field focused) and `#chats`
   opens the same. Entering Find reads `/api/chats` under its 60-second rule (never from the
@@ -595,8 +586,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   asks and the launcher's Answer tile: an
   item whose session is live (`classifyLiveness` → `waiting`) comes first, the rest keep
   `sortNeedsYou` order; never filter or add an entry there. A deferral of an ask
-  holding a draft gives it the open card on Home (`keepDraftInView`; from a Review queue
-  opened on another tab it selects Home first), since no lane shows a deferred ask. Never put `data-dashboard-focus-key` on an ask's block, or
+  holding a draft gives it the open card on Home (`keepDraftInView`), since no lane shows a deferred ask. Never put `data-dashboard-focus-key` on an ask's block, or
   `restoreDashboardFocus` would move focus off its control onto it.
 - **The session cards and their chips read one model, updated in place (#304, Dashboard
   2.0 phase 2, decisions D2, D4; the lanes it drew retired by #454, the Now strip by the
@@ -793,14 +783,10 @@ These landed after v1 and still hold invariants; the release history itself is i
   above the page), pink only for what needs you, the system font, and no wash or glow
   (`DESIGN.md`). At 1280px+ `.nrow-card` is CSS-positioned as a fixed inspector but MUST
   remain a descendant of its `.nrow`; moving it into a portal breaks row-scoped writes, draft
-  persistence, focus, deep links and the poll gate. `public/panes.js` is the pure source of
-  truth for the one adjustable width, the inspector (the ask in front): 640px by default, 360px
-  to 720px, with at least 400px left for the queue beside the 64px rail (`RAIL_WIDTH`, the CSS
-  `--rail-w`), which never resizes. The preference persists under `agent-inbox-inspector-width`
-  (boot removes the old `agent-inbox-sidebar-width`); mouse drag, separator keyboard controls,
-  viewport reclamping and double-click reset must update CSS and ARIA together. Inside the single
-  EOF width block, `@media (max-width: 1279px)`, the splitter hides and the item card returns to
-  static inline layout. The frame is the same at every width (`DESIGN.md`, Information
+  persistence, focus, deep links and the poll gate. The ask in front has one width
+  (release 6): there is no splitter and no `public/panes.js`, and boot removes the retired
+  `agent-inbox-sidebar-width` and `agent-inbox-inspector-width` keys. Inside the single EOF
+  width block, `@media (max-width: 1279px)`, the item card returns to static inline layout. The frame is the same at every width (`DESIGN.md`, Information
   Architecture and Responsive Contract): a fixed 64px rail (the logo, the places, the project
   marks in `#rail`, the Archived trigger, Keys and Settings), a sticky 60px top bar of three
   cells (the title group with the project chip and the agent picker, the launcher button, and the

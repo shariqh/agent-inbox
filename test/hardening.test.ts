@@ -90,7 +90,7 @@ describe('every write-path fetch has a catch with a visible signal (fix 3)', () 
     expect(functionBody('changeAnswer')).toMatch(/await postItemReply\(/)
     expect(functionBody('postItemReply')).toMatch(/return postJSON\(/)
     expect(functionBody('act')).toMatch(/await postJSON\(/)
-    // board row note (shared by the matrix and the triage card since Task 13),
+    // board row note (shared by the matrix and Home's card),
     // the archived-board Un-archive handler, and the Archive-confirm button —
     // a per-function existence check rather than a whole-file occurrence count:
     // a count needs editing on every legitimate refactor of these call sites,

@@ -1643,8 +1643,7 @@ the name; This Mac never does.
 - While it shows, this Mac's page is covered by the other Mac's view and acts only through the
   strip: every other element of `body` (and any added meanwhile) is `inert`, and every `keydown`,
   `keypress` and `keyup` is stopped on the window in the capture phase, before any of the page's
-  own handlers, wherever it is aimed (with the triage deck open the page's handler acts on a digit
-  even when a button has focus: `1` pressed on This Mac answered a hidden question). A key aimed
+  own handlers, wherever it is aimed. A key aimed
   outside the strip also loses its default action, and Tab from outside moves focus to This Mac;
   inside the strip the browser's own action stays, so Enter and Space press This Mac. Both end the
   moment the strip goes, and what was inert before stays inert. (Reproduced in the real app before

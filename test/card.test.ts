@@ -210,14 +210,10 @@ describe('app.js wiring (source-level pins)', () => {
     expect(fn).toMatch(/openRowId === m\.id/)
   })
 
-  it('itemCardEl backs both the inline accordion body and the triage lightbox', () => {
+  it('itemCardEl backs the inline accordion body', () => {
     const rowBodyStart = js.indexOf('function rowCardBodyEl(')
     const rowBodyFn = js.slice(rowBodyStart, js.indexOf('\nfunction activateRow('))
     expect(rowBodyFn).toContain('itemCardEl(')
-
-    const triageStart = js.indexOf('function renderTriage(')
-    const triageFn = js.slice(triageStart, js.indexOf('\nfunction initTriage('))
-    expect(triageFn).toContain('itemCardEl(')
   })
 
   // UX pass, slice 4: Notes' and History's itemEl went with their pages; a Find row opens into the same card
@@ -268,14 +264,6 @@ describe('app.js wiring (source-level pins)', () => {
     // stored value would regress the "everything through esc() before innerHTML" rule
     expect(replyBlock).toContain("it.reply_source === 'agent'")
     expect(fn).not.toMatch(/esc\(\s*it\.reply_source/)
-  })
-
-  it('keeps inline row saves independent from triage completion ownership', () => {
-    const start = js.indexOf('function rowCardEl(')
-    const fn = js.slice(start, js.indexOf('\nfunction renderTriage('))
-    expect(fn).toContain('rowAnswerEl(b, r, onSaved, { home })')
-    expect(fn).not.toContain('triageDeck')
-    expect(js).toContain('() => triageRemoveEntry(renderedDeck, renderedEntryKey)')
   })
 })
 

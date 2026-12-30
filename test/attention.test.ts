@@ -462,7 +462,7 @@ describe('sortNeedsYou', () => {
   })
 })
 
-// Fix round 2 (I1): the triage deck used to run its own second attention
+// Fix round 2 (I1): the old review deck used to run its own second attention
 // predicate. Re-validating a deck entry against the live data needs the SAME
 // "is this question still asking?" rule the attention set uses, so it has to be
 // exported rather than re-implemented (as `!i.reply` was) at the call site.

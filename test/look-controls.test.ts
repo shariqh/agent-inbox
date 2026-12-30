@@ -132,7 +132,7 @@ export const MAIN_PILLS: readonly (readonly [rest: string, hover: string])[] = [
   ['.connect-settings button.connect-primary', '.connect-settings button.connect-primary:hover'],
 ]
 /** The small ink buttons: they keep their size and corner and take the primary fill. */
-export const SMALL_INK: readonly string[] = ['.triage-btn', '.ah-new', '.agents-actions .agents-update-btn', '#boards .answer-btn']
+export const SMALL_INK: readonly string[] = ['.ah-new', '.agents-actions .agents-update-btn', '#boards .answer-btn']
 
 describe('main pills (S24)', () => {
   it.each(MAIN_PILLS.slice(0, 5))('%s is a 44 px ink pill', (rest) => {
@@ -157,7 +157,7 @@ describe('main pills (S24)', () => {
 
 /** The quiet pills: a button that stands as an action of its own, on the quiet fill with no visible edge. */
 export const QUIET_PILLS: readonly string[] = [
-  '.msg-actions button', '.launch-action', '.lb-nav button', '.relay-open', '.mission-node-open', '.mission-detail-board',
+  '.msg-actions button', '.launch-action', '.mission-node-open', '.mission-detail-board',
   '.disposition-btn', '.reply-row button', '.copy-btn', '.secondary-btn', '.actions button', '.closed-reopen', '.undo-btn',
   '.link-add-open', '.remote-settings button:not(.copy-btn)', '.shared-settings button',
   '.remote-settings .remote-name-field button.remote-name-save:not(.copy-btn)', '.updates-actions button',
@@ -167,9 +167,9 @@ export const QUIET_PILLS: readonly string[] = [
   '.ask-icon', '.nrow-wake',
 ]
 /** The quiet text buttons: a filter or view word in a header bar, with no edge and no fill. */
-export const QUIET_TEXT: readonly string[] = ['.header-toggle', '.relay-btn', '.triage-hold-show', '.show-more']
+export const QUIET_TEXT: readonly string[] = ['.header-toggle', '.show-more']
 /** A quiet pill on an inset ground takes the card fill: in dark the quiet fill equals the inset. */
-export const INSET_QUIET = '.relay-card .relay-open, .mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show'
+export const INSET_QUIET = '.mission-node .mission-node-open, .sp-ask .reply-row button:not(.handled-btn, .compare-toggle), .sp-ask-actions button, :is(.sp-appr, .mac-approval) .dash-focus-go:not(.rec), .sp-actions .launch-action, :is(.rs-confirm, .rs-made, .connect-confirm) button:not(.connect-primary), .ms-review .ms-card :is(.ms-btn, .ms-primary), .sp-ask .disposition-btn, .mac-approval > .mac-approval-show'
 
 describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
   it('reads --app-outline nowhere in the app, and the token is gone', () => {
@@ -191,10 +191,10 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
   it('fills a quiet pill on an inset with the card, before the ask slice, and steps it on hover', () => {
     expect(rule(flat, INSET_QUIET)).toBe('background: var(--app-surface);')
     expect(css.indexOf(`${INSET_QUIET} {`)).toBeLessThan(SLICE)
-    expect(allRules(css).find((r) => r.selector.startsWith('.relay-card .relay-open:hover'))?.body).toBe('background: var(--app-quiet-hover);')
+    expect(allRules(css).find((r) => r.selector.startsWith('.mission-node .mission-node-open:hover'))?.body).toBe('background: var(--app-quiet-hover);')
   })
   it('leaves the session ask\'s Compare options as link text on the inset, with no fill at rest or on hover', () => {
-    const hover = allRules(css).find((r) => r.selector.startsWith('.relay-card .relay-open:hover'))?.selector ?? ''
+    const hover = allRules(css).find((r) => r.selector.startsWith('.mission-node .mission-node-open:hover'))?.selector ?? ''
     for (const list of [INSET_QUIET, hover]) {
       const replyRow = splitSelectors(list).filter((part) => part.includes('.reply-row button'))
       expect(replyRow).toHaveLength(1)
@@ -205,12 +205,12 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
   it('draws the code block\'s Copy as a pill on the card fill, quiet where the block itself is the card fill', () => {
     expect(declOf('.structured-code-copy', 'border-color')).toBe('transparent')
     expect(declOf('.structured-code-copy', 'background')).toBe('var(--app-surface)')
-    expect(rule(flat, ':is(.relay-card, .mission-node) .structured-code-copy')).toBe('background: var(--app-quiet);')
-    expect(rule(flat, ':is(.relay-card, .mission-node) .structured-code-copy:hover')).toBe('background: var(--app-quiet-hover);')
+    expect(rule(flat, '.mission-node .structured-code-copy')).toBe('background: var(--app-quiet);')
+    expect(rule(flat, '.mission-node .structured-code-copy:hover')).toBe('background: var(--app-quiet-hover);')
   })
   it('steps a hand-off\'s quiet actions to the quiet hover, after the quieter actions\' hover at the same weight', () => {
-    const rest = ':is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button'
-    const quieterHover = ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover {'
+    const rest = '.nrow-card-compose > .actions:has(> .disposition-menu) button'
+    const quieterHover = '.nrow-card-compose > .actions button:not(.confirm):hover {'
     expect(rule(flat, rest)).toBe('border-color: transparent; background: var(--app-quiet); color: var(--app-text);')
     expect(rule(flat, `${rest}:hover`)).toBe('border-color: transparent; background: var(--app-quiet-hover); color: var(--app-text);')
     expect(css.indexOf(quieterHover)).toBeGreaterThan(-1)
@@ -220,7 +220,7 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
 
 /** The quiet pills that had no hover step of their own: each takes the quiet hover, and never while disabled. */
 export const QUIET_HOVER: readonly string[] = [
-  '.msg-withdraw', '.msg-lost-actions button', '.lb-nav button', '.copy-btn', '.secondary-btn', '.closed-reopen', '.nrow-wake',
+  '.msg-withdraw', '.msg-lost-actions button', '.copy-btn', '.secondary-btn', '.closed-reopen', '.nrow-wake',
   '.undo-btn', '.link-add-open', '.link-add-type button',
   '.remote-settings button:not(.copy-btn, .remote-primary, .remote-guest-back, .remote-device button)', '.shared-settings button',
   '.ask-icon', '.dash-focus-close', '.ma-refresh', '.ms-btn', '.map-refresh', '.mar-more', '.mar-copy', '.chats-copy',
@@ -270,10 +270,10 @@ describe('hovers, destructive buttons and the empty Send (S28, K43)', () => {
     expect(flat.indexOf(`${DESTRUCTIVE_HOVER} {`)).toBeGreaterThan(flat.indexOf('.reply-row button:hover, .compare-toggle:hover'))
   })
   it('leaves a confirming button red on Home\'s card', () => {
-    expect(rule(flat, ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm)')).toBe('border-color: transparent; background: transparent; color: var(--app-muted);')
-    expect(rule(flat, ':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm):hover')).toBe('border-color: transparent; background: var(--app-inset); color: var(--app-text);')
+    expect(rule(flat, '.nrow-card-compose > .actions button:not(.confirm)')).toBe('border-color: transparent; background: transparent; color: var(--app-muted);')
+    expect(rule(flat, '.nrow-card-compose > .actions button:not(.confirm):hover')).toBe('border-color: transparent; background: var(--app-inset); color: var(--app-text);')
   })
-  it.each(['.header-toggle:hover, .relay-btn:hover', '.plans-view-toggle:hover, .plans-view-toggle[aria-expanded="true"]'])('%s hovers to the inset with ink words and no edge', (selector) => {
+  it.each(['.header-toggle:hover', '.plans-view-toggle:hover, .plans-view-toggle[aria-expanded="true"]'])('%s hovers to the inset with ink words and no edge', (selector) => {
     expect(rule(flat, selector)).toBe('background: var(--app-inset); color: var(--app-text);')
   })
   it('dims the empty Send by ink2 words, not opacity', () => {
@@ -333,7 +333,7 @@ describe('key caps (S26 changed by C2, S27)', () => {
     expect(at).toBeLessThan(SLICE)
     expect(at).toBeGreaterThan(css.indexOf('\n.opt-pill[data-shortcut] {'))
   })
-  it.each(['[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.floating-search-key', '.lb-shortcuts kbd'])('%s takes the hint material at 12 / 500', (selector) => {
+  it.each(['[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.floating-search-key'])('%s takes the hint material at 12 / 500', (selector) => {
     const body = rule(flat, selector)
     expect(body).toMatch(/background: var\(--app-hint\)(?:, var\(--app-inset\))?;/)
     expect(body).toContain('color: var(--app-hint-ink);')
@@ -341,7 +341,6 @@ describe('key caps (S26 changed by C2, S27)', () => {
   })
   it('lays a hint cap over an ink button or a recommended tile on the inset', () => {
     expect(rule(flat, '.key-hint')).toContain('background: var(--app-hint), var(--app-inset);')
-    expect(rule(flat, '.triage-btn[data-shortcut]::after')).toBe('background: var(--app-hint), var(--app-inset);')
   })
 })
 
@@ -367,7 +366,7 @@ describe('counts and the segmented control (S14, S29)', () => {
   })
 })
 
-/** The answers block of a waiting plan step: Home's card, the deck card and Plans' row panel. */
+/** The answers block of a waiting plan step: Home's card and Plans' row panel. */
 export const STEP = ':is(.nrow-card-compose, .lb-row-card, .row-panel) .options.row-options'
 /** Every inset that holds answer tiles: the session panel's ask and a waiting step's answers block. */
 export const ON_INSET = ':is(.sp-ask, :is(.nrow-card-compose, .lb-row-card, .row-panel) .options.row-options)'

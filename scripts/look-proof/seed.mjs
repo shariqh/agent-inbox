@@ -62,8 +62,8 @@ const SEEDED = Object.freeze({
 /** A blocked task row asks for a step to be done, not an answer, so it has no options. */
 const TASK = Object.freeze({ next_step: 'Water the garden.', impact: 'The plan waits for this step.' })
 
-/** The tool's options: the first is the recommended one. */
-const choices = (labels) => labels.map((label, i) => (i === 0 ? { label, recommended: true } : { label }))
+/** The tool's options, each a label or a label and its detail: the first is the recommended one. */
+const choices = (options) => options.map((o, i) => ({ ...(typeof o === 'string' ? { label: o } : o), ...(i === 0 ? { recommended: true } : {}) }))
 
 export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) {
   /** @type {Map<string, { client: Client, transport: StdioClientTransport, pid: number, command: string, started: string | null, project: string, doing: string, tail: () => string }>} */

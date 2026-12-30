@@ -148,6 +148,10 @@ describe('the 1180 fold (L4, L5, W4)', () => {
     expect(body('body.home-one-line .queue-compact')).toBe('')
     expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/display: flex/)
     expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/height: var\(--q-compact-h\)/)
+    // the line runs between the card's left and right edges (sketches 20 and 21): the card's width, centred as it is
+    expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/width: min\(760px, 100%\)/)
+    expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/margin: 0 auto/)
+    expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/padding: 0 var\(--sp-3\)/)
     expect(body('body.home-one-line .queue-list')).toMatch(/height: 0/)
     expect(body('body.home-one-line .queue-list')).toMatch(/visibility: hidden/)
     const card = body('body.ask-front.home-one-line #needsYouList .nrow[data-open="1"] > .nrow-card')
@@ -206,12 +210,50 @@ describe('the card’s parts (L13, L14, L17) and the lanes (L16)', () => {
     expect(body('.opt-pill:focus-visible .opt-enter')).toMatch(/display: inline-grid/)
     expect(body('.opt-enter::before')).toMatch(/content: "↵"/)
   })
+  it('puts the ↵ beside the answer’s key cap, at the tile’s foot, not on a third row of its own', () => {
+    // a grid item placed by nothing goes to a new row under the name, centred across the name's column
+    const enter = body('.opt-pill:focus-visible .opt-enter')
+    expect(enter).toMatch(/position: absolute/)
+    expect(enter).toMatch(/right: calc\(var\(--sp-3\) \+ 34px \+ var\(--sp-2\)\)/)
+    expect(enter).toMatch(/bottom: var\(--sp-6px\)/)
+    expect(body('.nrow-card-compose .opt-pill')).toMatch(/position: relative/)
+    // the gap before the cap holds the ↵ (its width and 4 px clear of the name), so a long name never runs under it
+    expect(enter).toMatch(/width: var\(--sp-4\)/)
+    expect(body('.nrow-card-compose > .options > .option > .opt-pill')).toMatch(/column-gap: calc\(var\(--sp-2\) \+ var\(--sp-4\) \+ var\(--sp-1\)\)/)
+    // a plan step's answers sit one level deeper, inside the row's answer block, and carry the same ↵
+    expect(body('.nrow-card-compose > .row-answer > .options > .option > .opt-pill')).toMatch(/column-gap: calc\(var\(--sp-2\) \+ var\(--sp-4\) \+ var\(--sp-1\)\)/)
+  })
   it('lays the answers out as the mockup does: two across, three across for three, one alone full width (L13)', () => {
     expect(body('.nrow-card-compose > .options')).toMatch(/display: grid/)
     expect(body('.nrow-card-compose > .options')).toMatch(/grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/)
     expect(body('.nrow-card-compose > .options:has(> .option ~ .option ~ .option):not(:has(> .option ~ .option ~ .option ~ .option))')).toMatch(/grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
     expect(body('.nrow-card-compose > .options:not(:has(> .option ~ .option))')).toMatch(/grid-template-columns: minmax\(0, 1fr\)/)
     expect(body('.nrow-card-compose > .options > :not(.option)')).toMatch(/grid-column: 1 \/ -1/)
+  })
+  it('makes the answers in a row one height, with a one-line name in the middle beside its cap (sketches 01, 02, 22)', () => {
+    // the stacked layout's 4 px above a second answer would lower it in the row; the grid's gap spaces them here
+    const option = body('.nrow-card-compose > .options > .option')
+    expect(option).toMatch(/margin-top: 0/)
+    expect(option).toMatch(/display: flex/)
+    expect(option).toMatch(/flex-direction: column/)
+    const tile = body('.nrow-card-compose > .options > .option > .opt-pill')
+    expect(tile).toMatch(/flex: 1 0 auto/)
+    expect(tile).toMatch(/align-content: center/)
+    const plain = body('.nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag))')
+    expect(plain).toMatch(/grid-template-rows: auto;/)
+    expect(plain).toMatch(/align-items: center/)
+    expect(body('.nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag))[data-shortcut]::after')).toMatch(/grid-row: 1;/)
+    // later than the stacked layout's rule, which has the same weight
+    expect(css.indexOf('.nrow-card-compose > .options > .option {')).toBeGreaterThan(css.indexOf('.nrow-card-compose) .option + .option'))
+  })
+  it('makes only the tiles one height when an answer has a detail: each answer takes two rows, the details the second', () => {
+    const option = body('.nrow-card-compose > .options:has(> .option > .opt-detail) > .option')
+    expect(option).toMatch(/display: grid/)
+    expect(option).toMatch(/grid-row: span 2/)
+    expect(option).toMatch(/grid-template-rows: subgrid/)
+    // the detail's 4 px under its tile, across the grid's 8 px gap between the two rows
+    expect(body('.nrow-card-compose > .options:has(> .option > .opt-detail) > .option > .opt-detail')).toMatch(/margin-top: calc\(var\(--sp-1\) - var\(--sp-2\)\)/)
+    expect(body('.nrow-card-compose > .options')).toMatch(/gap: var\(--sp-2\)/)
   })
   it('opens More as a menu over the card and lets the answer area scroll, so the card’s fixed height clips nothing (L3, L14)', () => {
     expect(body('.ask-more')).toMatch(/position: relative/)

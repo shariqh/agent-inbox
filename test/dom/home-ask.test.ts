@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 // Release 6, pull request 2: Home, one ask at a time. The queue as lines, the ask in front, the folds as
 // footer lines, Priority, More, Enter in Home's reply field, row 1's height.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, pinItem, replyItem, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, click, freshDb, frontId, holdPast, navigateToHash, pollTick, queueLines, row, settle,
+  advanceClock, attachStylesheet, bootApp, buttonLabelled, click, freshDb, frontId, holdPast, navigateToHash, pollTick, queueLines, row, settle,
   setViewport, showInbox, type, useDomTest,
 } from './harness.js'
 
@@ -226,6 +226,44 @@ describe('the ask in front (L13, L18)', () => {
     expect(c.querySelector(':scope > .ask-meta .ask-pos b')!.textContent).toBe('1')
     expect(c.querySelector('.nrow-card-close, .nrow-card-head')).toBeNull()
     expect([...c.children].map((el) => el.className.split(' ')[0])).toEqual(['ask-meta', 'ask-title', 'nrow-card-scroll', 'nrow-card-compose', 'ask-foot'])
+  })
+
+  it('names the agent in its top line as the strip and Agents do, "Claude Code" for claude-code (sketches 01, 22)', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path', { agent: 'claude-code' })
+    await home(db)
+    const meta = card()!.querySelector(':scope > .ask-meta')!.textContent!
+    expect(meta).toContain('Claude Code · Asked')
+    expect(meta).not.toContain('claude-code')
+  })
+
+  it('gives the tiles in a row one height whatever detail each answer has, its detail in a row of its own', async () => {
+    db = freshDb()
+    ask(db, 'Which soil for the raised beds?', {
+      options: [
+        { label: 'Loam', recommended: true, detail: 'Drains well and holds nutrients. It costs more per bag than the compost mix does.' },
+        { label: 'Wait for the compost mix from the farm at the far end of the lane' },
+      ],
+    })
+    await home(db)
+    attachStylesheet()
+    // the sheet would stay for the tests after this one, whose layout reads assume none
+    const sheet = document.head.lastElementChild
+    onTestFinished(() => sheet?.remove())
+    const options = [...card()!.querySelectorAll<HTMLElement>('.nrow-card-compose > .options > .option')]
+    expect(options.map((o) => Boolean(o.querySelector(':scope > .opt-detail')))).toEqual([true, false])
+    // each answer spans two of the grid's rows and takes them as its own: the tiles share the first row's height
+    // and every detail sits in the second, so no tile is stretched to cover its neighbour's detail
+    for (const option of options) {
+      const style = getComputedStyle(option)
+      expect(style.display, option.textContent!).toBe('grid')
+      expect(style.getPropertyValue('grid-template-rows'), option.textContent!).toBe('subgrid')
+      expect(style.getPropertyValue('grid-row'), option.textContent!).toBe('span 2')
+    }
+    // the long one-line name keeps clear of the ↵ a focused tile shows at its foot: the gap before the cap holds it
+    const tile = options[1]!.querySelector<HTMLElement>(':scope > .opt-pill')!
+    expect(tile.textContent!.length).toBeGreaterThan(60)
+    expect(getComputedStyle(tile).getPropertyValue('column-gap')).toBe('calc(var(--sp-2) + var(--sp-4) + var(--sp-1))')
   })
 
   it('keeps the same ask in front through three polls that each bring a newer ask, under Newest (L9)', async () => {
@@ -453,6 +491,16 @@ describe('More (L14)', () => {
     expect(more().querySelector('[data-note-item]')!.textContent).toBe('Add a note')
   })
 
+  it('draws Add a note, Resolve and Dismiss as the rest of its items, not as the old action bar’s buttons', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path', { options: [{ label: 'North' }, { label: 'South' }] })
+    await home(db)
+    click(more().querySelector(':scope > summary')); await settle()
+    const buttons = [...more().querySelectorAll<HTMLElement>(':scope > .disposition-actions > button')]
+    for (const label of ['Add a note', 'Resolve', 'Dismiss']) expect(buttons.map((b) => b.textContent), label).toContain(label)
+    expect(buttons.filter((b) => !b.classList.contains('disposition-btn')).map((b) => b.textContent)).toEqual([])
+  })
+
   it('stays closed when a frame lands between the press that closes it and its toggle event (L10, L14)', async () => {
     db = freshDb()
     ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?')
@@ -473,6 +521,38 @@ describe('More (L14)', () => {
     expect(card()!.querySelector('details.ask-more[open]')).toBeNull()
     await settle()
     expect(card()!.querySelector('details.ask-more[open]')).toBeNull()
+  })
+
+  it('keeps its list’s scroll, its open state and focus through a frame, so the item under the pointer stays', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path', { options: [{ label: 'North' }, { label: 'South' }] })
+    await home(db)
+    click(more().querySelector(':scope > summary')); await settle()
+    const list = () => more().querySelector<HTMLElement>(':scope > .disposition-actions')!
+    // jsdom lays nothing out: More's items stand 44 px apart in a list that shows four, moved by its own scrollTop
+    const ITEM = 44
+    const at = (y: number): string => {
+      const shown = [...list().querySelectorAll<HTMLElement>(':scope > button, :scope > details > summary')]
+        .filter((el) => getComputedStyle(el).display !== 'none')
+      return shown[Math.floor((y + list().scrollTop) / ITEM)]?.textContent!.trim() ?? ''
+    }
+    const before = list()
+    const dismiss = buttonLabelled('Dismiss', before)!
+    const shown = [...before.querySelectorAll<HTMLElement>(':scope > button, :scope > details > summary')]
+      .filter((el) => getComputedStyle(el).display !== 'none')
+    // scrolled so Dismiss is the last of the four in sight, as scrollIntoView leaves it, and focused there
+    before.scrollTop = (shown.indexOf(dismiss) - 3) * ITEM
+    dismiss.focus()
+    const point = 3 * ITEM + ITEM / 2
+    expect(at(point)).toBe('Dismiss')
+    ask(db, 'Water the garden today?')
+    await pollTick(); await settle()
+    expect(list()).not.toBe(before)
+    expect(more().open).toBe(true)
+    expect(list().scrollTop).toBe(before.scrollTop)
+    expect(at(point)).toBe('Dismiss')
+    expect(document.activeElement?.textContent).toBe('Dismiss')
+    expect(more().contains(document.activeElement)).toBe(true)
   })
 
   it('makes a hand-off’s primary "I’ve done my part", keeping its press name', async () => {
@@ -654,6 +734,14 @@ describe('row 1’s height (L2, L3) and the fold class (L4)', () => {
     window.dispatchEvent(new window.Event('resize'))
     await settle()
     expect(document.body.classList.contains('home-one-line')).toBe(false)
+  })
+
+  it('writes the waiting count into the narrow line when the line is built, before any later paint', async () => {
+    db = freshDb()
+    for (const title of ['Pick the orchard path', 'Name the kitchen release', 'Choose the garden bed']) ask(db, title)
+    setViewport(1000)
+    await bootApp(db)
+    expect(document.querySelector('#needsYouList > .queue-compact > span')?.textContent).toBe('3 in the queue')
   })
 })
 

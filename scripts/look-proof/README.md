@@ -377,7 +377,9 @@ Lines in `TODAY`: 18.
 ### look-home-ask
 
 Home with twenty asks waiting and one answered, oldest first (`agent-inbox-default-sort` is stored as
-`oldest`, so the order does not rest on the default sort's tie rules): a short question (soil), a
+`oldest`, so the order does not rest on the default sort's tie rules): a short question (soil, whose first answer,
+Loam, has a two-sentence detail and whose second has none, so `answer` and `details` show two tiles of one height
+with the first sentence and then the whole detail under Loam), a
 question whose headline, its next step, is past 90 characters, with four answers, a plan step with answers and a task step come first,
 then sixteen plain questions (`q01` to `q16`), then `gate`, answered, which sits in the closed With
 the agent fold. The case counts twenty lines in the queue, sees soil in front and takes `fit`, which
@@ -819,13 +821,15 @@ Lines in `TODAY`: 6.
 
 ### look-calm
 
-A calm Home: two sessions at work, in garden and kitchen, and nothing that needs the reader. The case
+A calm Home: two sessions at work, in garden and kitchen, and nothing that needs the reader. Both claims are
+aged 2 minutes (`age`, as `home-today` ages `k1`), since the timeline steps once a minute: claims made seconds
+before the picture left it saying "No agent work in the last 30 minutes" beside two Working cards. The case
 takes the `home` picture, sees the calm line (`.calm-panel`, "Nothing needs you") and counts no ask
 in Needs you (`#needsYouList .nrow`), then measures the whole page. The three views find the same. It
 also counts no ask in front (`body.ask-front`) and proves the owner sees the kitchen session's card on
 both Macs and a guest, given garden only, does not, which `home-today` proved before release 6 hid the
 lanes while an ask waits. It also sees calm Home's lead line and the timeline at full size, with the last 24 hours on
-This Mac only.
+This Mac only, and last counts no shown `.tl-empty` in it.
 
 - **Clipping and contrast**: nothing.
 
@@ -1416,7 +1420,8 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
 - `storage`: keys set in the page's `localStorage` before it loads.
 - `seed`: what the store holds first, made through real MCP calls: `status` (a session at work,
   whose `agent` is `claude-code`, the default, `copilot` or `opencode`), `flag` (by `kind`: a
-  `question`, the default, is an ask with 2 to 4 options, named by `ref`, with its own `next_step`,
+  `question`, the default, is an ask with 2 to 4 options (each its label, or `{ label, detail }` for one with a
+  detail drawn under it), named by `ref`, with its own `next_step`,
   which the page shows as the row's headline, "Choose one option." when it has none; a `done` or
   `note` flag takes no options, its `ref` is optional, and its `next_step` is "No action" when it
   has none, so a `done` flag with its own next step is a handoff; a `done` flag with an `outcome` is

@@ -405,7 +405,7 @@ DOM tests (`test/dom`):
 - `test/dom/undo-held-elsewhere.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`
 - `test/dom/undo-hold.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-list`, `frontId(`, `queueLines(`
 - `test/dom/undo-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `frontId(`, `queueLines(`
-- `test/dom/undo-ways.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `frontId(`, `queueLines(`
+- `test/dom/undo-ways.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `.ask-title`, `frontId(`, `queueLines(`
 - `test/dom/updates.test.ts`: `rowTitles(`
 - `test/dom/ux-ask-keys.test.ts`: `.nrow-card`, `row(`, `frontId(`, `queueLines(`
 - `test/dom/ux-ask.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `row(`
@@ -560,7 +560,7 @@ Other tests:
 
 - `test/critical-fixes.test.ts`: `.write-error`
 - `test/editorial-shell.test.ts`: `.opt-pill`, `.reply-row`
-- `test/home-ask-css.test.ts`: `.opt-pill`
+- `test/home-ask-css.test.ts`: `.opt-pill`, `.opt-detail`
 - `test/look-controls.test.ts`: `.opt-pill`, `.compare-toggle`, `.reply-input`, `.reply-row`
 - `test/look-corners.test.ts`: `.opt-pill`, `.compare-toggle`, `.reply-row`
 - `test/look-ink.test.ts`: `.opt-pill`

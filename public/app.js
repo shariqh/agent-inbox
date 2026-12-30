@@ -4,7 +4,7 @@ import {
   RESULT_LIMIT, emptyState, goToEntries, launcherGroups, readRecent, rememberRecent, tilePictures,
 } from '/launcher.js'
 import { createLauncherPanel } from '/launcher-panel.js'
-import { cardForAsk, cardForKey, laneOf, sessionCards, stripModel } from '/sessions.js'
+import { cardForAsk, cardForKey, hostLabel as agentKindLabel, laneOf, sessionCards, stripModel } from '/sessions.js'
 import { HOME_GAP, buildTimeline, fitLabel, homeTimelineRoom, hourBand, installHomeTimeline, installTimelineHover, paintTimeline } from '/timeline.js'
 import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
@@ -485,6 +485,8 @@ let openRowScrollTop = 0 // the inspector's viewport survives the 3s DOM rebuild
 let openRowHeadScrollTop = 0
 let openRowComposeScrollTop = 0
 let openRowCardScrollTop = 0 // the wide card scrolls as a whole
+// More's list when it is open: a frame builds the card again, and the item under the pointer must stay
+let openRowMoreScrollTop = 0
 let homeOffsetsLost = false // Home was covered: the card on screen no longer holds the saved offsets
 let pendingFocusId = null // explicit deep link protected through filter + pagination reconciliation
 let pagedFocusId = null // non-Inbox focused card protected only for the current rebuild
@@ -593,6 +595,7 @@ function captureOpenRowOffsets(openCard) {
   openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
   openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
   openRowCardScrollTop = openCard.scrollTop
+  openRowMoreScrollTop = openCard.querySelector('.ask-more[open] > .disposition-actions')?.scrollTop ?? 0
 }
 
 function noteInspectorScroll(id, card) {
@@ -735,6 +738,7 @@ function setOpenRow(id, { resume = true } = {}) {
     openRowHeadScrollTop = 0
     openRowComposeScrollTop = 0
     openRowCardScrollTop = 0
+    openRowMoreScrollTop = 0
     clearScrollActivity()
     contextEditorFor = null // each ask opens at rest (answerEl)
   }
@@ -6040,7 +6044,7 @@ function deferAsk(entry, url, body, { refusal = '', onSaved = null, how = null }
     const send = entry.kind === 'row'
       ? () => rowHold(entry.board, entry.row, (pins) => deferAskNow({ ...entry, ...pins }, url, withPins(body, pins), { refusal: refusal || ROW_CHANGED_REFUSAL, onSaved }))
       : () => deferAskNow(entry, url, body, { refusal, onSaved })
-    holdAsk(ask.id, how, { title: ask.title ?? ask.label ?? '' }, send)
+    holdAsk(ask.id, how, { title: askHeadline(ask) }, send)
     return Promise.resolve()
   }
   return deferAskNow(entry, url, body, { refusal, onSaved })
@@ -6282,7 +6286,7 @@ function rowHandledEl(b, r) {
     // U3: "I've done my part" waits under the Undo line; "Not done after all" (set(false)) does not
     const markDone = () => {
       if (!holdable(r, 'row', url, b)) return set(true)
-      holdAsk(r.id, 'done', { title: r.label ?? '' }, () => rowHold(b, r, (pins) => set(true, pins)))
+      holdAsk(r.id, 'done', { title: askHeadline(r) }, () => rowHold(b, r, (pins) => set(true, pins)))
       return undefined
     }
     const mark = pressBtn(HANDLED_LABEL, r.id, 'handled', markDone)
@@ -6460,7 +6464,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
     const url = `/api/boards/${b.id}/rows/${r.id}/annotate`
     if (!typed.trim() || !holdable(r, 'row', url, b)) return saveNow(choice, typed)
     const how = choice?.kind === 'clarify' ? 'clarify' : choice?.kind === 'decline' ? 'declined' : choice ? 'answered' : 'sent'
-    holdAsk(r.id, how, { label: choice?.text ?? '', text: typed, title: r.label ?? '' }, () => rowHold(b, r, (pins) => saveNow(choice, typed, pins)))
+    holdAsk(r.id, how, { label: choice?.text ?? '', text: typed, title: askHeadline(r) }, () => rowHold(b, r, (pins) => saveNow(choice, typed, pins)))
     return undefined
   }
   const saveNow = (choice = null, typed = choice ? choice.text : input.value, pins = { board: b, row: r }) => withPendingResponse(async () => {
@@ -9205,6 +9209,11 @@ function holdable(entity, kind, url, macRecord = entity) {
   return !guestHub() || guestWriteAllowed(url)
 }
 
+// the Undo line names an ask as its card and queue line head it (a step by its next step, not its label)
+function askHeadline(entity) {
+  return actionPresentation(entity).headline ?? ''
+}
+
 // U2, U5: starts the hold. `run` is today's write, run at 5 s (or at a flush) with no press: the
 // press ended when the hold started, and a flush may run inside another press.
 // A press of the same way with the same answer on an ask still held or in flight (Plans and its Plan flow
@@ -9445,6 +9454,9 @@ function priorityLabel() {
 function syncNeedsYouHeader(head) {
   setHidden(head, queueWaitingAll === 0)
   setText(head.querySelector('.queue-count'), String(queueWaitingCount))
+  // the narrow line's count too: a first paint can come before the line is built
+  const compactCount = needsYouCompactNode?.querySelector('b')
+  if (compactCount) setText(compactCount, String(queueWaitingCount))
   const menu = head.querySelector('#priorityMenu')
   setText(menu, priorityLabel())
   menu.classList.toggle('on', changedOnly || actionFilter !== 'all')
@@ -9898,6 +9910,8 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
       if (head) head.scrollTop = openRowHeadScrollTop
       if (compose) compose.scrollTop = openRowComposeScrollTop
       restoredCard.scrollTop = openRowCardScrollTop
+      const more = restoredCard.querySelector('.ask-more[open] > .disposition-actions')
+      if (more) more.scrollTop = openRowMoreScrollTop
     }
     const anchor = openCard ? restoredCard : restoredRow
     if (anchor && openRowViewportTop !== null) {
@@ -10371,7 +10385,8 @@ function askMoreEl(card, entry, m) {
   }
   for (const selector of ['[data-note-item]', '[data-press-control="resolve"]', '[data-press-control="dismiss"]']) {
     const control = bar?.querySelector(`:scope > ${selector}`)
-    if (control) list.appendChild(control)
+    // drawn as the rest of More's items: out of the action bar, its look goes with it
+    if (control) list.appendChild(control).classList.add('disposition-btn')
   }
   // RE-CHECK 10: offered under the condition the card's old head used; the class stays for the launcher's act-18
   if (!m.stale?.lastRead && !m.later) {
@@ -10441,7 +10456,8 @@ function rowCardBodyEl(entry, m, nowMs, { place = null, fold = null, measure = f
   const shownProject = (entry.kind === 'row' ? displayProject(m.project) : itemProjectLabel(entry.item)) ?? ''
   const agent = entry.kind === 'row' ? entry.row.action_agent ?? entry.board.agent : entry.item.agent
   const asked = askTimeModel(m.askedAt, nowMs)
-  const when = [agent, asked?.text].filter(Boolean).join(' · ')
+  // the agent as the strip and Agents name it ("Claude Code"); a name the app does not know stays as reported
+  const when = [agent ? agentKindLabel(agent) : agent, asked?.text].filter(Boolean).join(' · ')
   meta.innerHTML = `${discHtml(m.project, 'pdot', shownProject)}<span>${esc(shownProject)}</span>${macChipHtml(m.mac)}${when ? `<span>${esc(when)}</span>` : ''}`
   const pos = document.createElement('span')
   pos.className = 'ask-pos'
@@ -13378,7 +13394,7 @@ function sendReply(...args) {
   if (!replay && String(args[1] ?? '').trim() && holdable(it, 'item', `/api/items/${it.id}/reply`)) {
     const [how, label] = replyHow(it, args[1], args[3])
     const known = knownAnswer(it.id)
-    holdAsk(it.id, how, { label, text: String(args[1]), title: it.title ?? '', more: String(args[2] ?? '') }, () => {
+    holdAsk(it.id, how, { label, text: String(args[1]), title: askHeadline(it), more: String(args[2] ?? '') }, () => {
       pressAnswers.set(it.id, known)
       try {
         return sendReplyNow(it, args)
@@ -14747,7 +14763,7 @@ const ACT_HOLDS = { resolve: 'resolved', dismiss: 'dismissed', acknowledge: 'don
 function act(id, action) {
   const it = freshItem(id)
   if (ACT_HOLDS[action] && holdable(it, 'item', `/api/items/${id}/${action}`)) {
-    holdAsk(id, ACT_HOLDS[action], { title: it.title ?? '' }, () => actNow(id, action))
+    holdAsk(id, ACT_HOLDS[action], { title: askHeadline(it) }, () => actNow(id, action))
     return Promise.resolve()
   }
   return actNow(id, action)

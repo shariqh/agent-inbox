@@ -308,7 +308,7 @@ describe('holds in All (part 4)', () => {
     await settle()
     press(row(id)?.querySelector('.opt-pill.rec'))
     await settle()
-    expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe('Answered “The pear” · Pick a tree')
+    expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe('Answered “The pear” · Pick the tree to prune first.')
     press(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
     const plan = document.querySelector<HTMLDetailsElement>('#boards details.board')

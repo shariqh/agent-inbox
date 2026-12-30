@@ -69,6 +69,16 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 2: flag needs 2 to 4 options'])
   })
 
+  it('accepts an answer with a detail under it, and refuses one with no label, an empty detail or another key', () => {
+    const c = base()
+    c.seed[1].options = [{ label: 'Loam', detail: 'Drains well.' }, 'Compost']
+    expect(validateCase(c)).toEqual([])
+    for (const bad of [{ detail: 'Drains well.' }, { label: 'Loam', detail: '' }, { label: 'Loam', detail: 'Drains well.', recommended: true }]) {
+      c.seed[1].options = [bad, 'Compost']
+      expect(validateCase(c), JSON.stringify(bad)).toEqual(['seed 2: flag needs 2 to 4 options'])
+    }
+  })
+
   it('accepts a flag with its own next step, and refuses one that is not text', () => {
     const c = base()
     c.seed[1].next_step = 'Pick the soil for the beds.'
@@ -1039,7 +1049,7 @@ describe('home-today.json', () => {
       { do: 'wait', polls: 1 },
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"] .nrow-card .opt-pill.rec' },
       // the answer waits 5 seconds under the Undo line, which names it
-      { do: 'see', selector: '#undoLine:not([hidden]) .undo-words', text: 'Answered “Loam” · Which soil for the raised beds?', exact: true },
+      { do: 'see', selector: '#undoLine:not([hidden]) .undo-words', text: 'Answered “Loam” · Pick the soil for the raised beds.', exact: true },
       { do: 'seed', op: 'status', session: 'k1', project: 'kitchen', doing: 'Labelling the jars' },
     ])
   })
@@ -1965,11 +1975,16 @@ describe('look-calm.json', () => {
 
   it('look-calm seeds no ask', () => {
     const c = loadCase(file)
-    // two sessions at work and nothing that needs the reader: no flag, no row
+    // two sessions at work and nothing that needs the reader: no flag, no row. Both claims start 2 minutes back, so
+    // the timeline, which steps once a minute, draws their work beside the Working cards (as home-today ages k1)
     expect(c.seed).toEqual([
       { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
       { op: 'status', session: 'k1', project: 'kitchen', doing: 'Sorting the spice rack' },
+      { op: 'age', session: 'g1', minutes: 2 },
+      { op: 'age', session: 'k1', minutes: 2 },
     ])
+    // and so calm Home's timeline never says "No agent work" beside two Working cards
+    expect(c.steps.at(-1)).toEqual({ do: 'count', selector: '#homeTimeline .tl-empty:not([hidden])', equals: 0 })
     expect(c.steps.slice(0, 8)).toEqual([
       { do: 'picture', name: 'home' },
       { do: 'see', selector: '.calm-panel' },
@@ -1989,7 +2004,7 @@ describe('look-calm.json', () => {
 
   it('counts no ask in front, and proves a guest sees no kitchen card by the selector the owner\'s views see one with', () => {
     const c = loadCase(file)
-    expect(c.steps.slice(8)).toEqual([
+    expect(c.steps.slice(8, 11)).toEqual([
       { do: 'count', selector: 'body.ask-front', equals: 0 },
       { do: 'see', selector: KITCHEN, views: ['this-mac', 'other-mac'] },
       { do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] },
@@ -2032,7 +2047,8 @@ describe('look-home-ask.json', () => {
       ['status', undefined], ['flag', 'soil'], ['flag', 'orchard'], ['row', 'Order seeds'], ['row', 'Water the beds'],
     ])
     // a short question, a question past 90 characters with four answers, a plan step with answers, a task step
-    expect(seed[1]).toMatchObject({ options: ['Loam', 'Compost mix'] })
+    // its first answer has a detail and its second none, so the pictures show two tiles of one height beside a detail
+    expect(seed[1]).toMatchObject({ options: [{ label: 'Loam', detail: 'Drains well and holds nutrients. It costs more per bag than the compost mix.' }, 'Compost mix'] })
     // the headline an open question shows is its next step, not its title (actionPresentation), so the next step is the
     // one past 90 characters, which draws `.ask-title.long`
     expect(String(seed[2]!.next_step).length).toBeGreaterThan(90)
@@ -2291,7 +2307,7 @@ describe('look-undo.json', () => {
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{q1}"] .nrow-card .opt-pill.rec' },
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{q2}"] .nrow-card #askTitle' },
       { do: 'measure', scope: '#undoLine', checks: ['overlap', 'clip', 'contrast', 'colours'] },
-      { do: 'see', selector: LINE, text: 'Answered “Loam” · Which soil for the raised beds?', exact: true },
+      { do: 'see', selector: LINE, text: 'Answered “Loam” · Choose one option.', exact: true },
     ])
   })
 
@@ -2342,7 +2358,7 @@ describe('look-undo.json', () => {
     // the draft typed and undone earlier is still in the field, so Send alone sends it (U6: Undo leaves the text intact)
     expect(still.during).toEqual([
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card .reply-row > button[data-press-control="send"]' },
-      { do: 'see', selector: LINE, text: 'Sent “Next week then” · Rake the leaves?', exact: true },
+      { do: 'see', selector: LINE, text: 'Sent “Next week then” · Choose one option.', exact: true },
     ])
   })
 

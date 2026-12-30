@@ -1,6 +1,6 @@
 {
   "name": "look-calm",
-  "about": "A calm Home, on this Mac and as the owner and a guest see studio's from another Mac: two sessions at work in garden and kitchen and nothing that needs the reader, so Needs you shows its calm line and no ask, with its title and lead line and the timeline at full size, the last 24 hours under it on this Mac only, measured over the whole page, and that the owner sees the kitchen session's card, on both Macs, and a guest, given garden only, does not.",
+  "about": "A calm Home, on this Mac and as the owner and a guest see studio's from another Mac: two sessions at work in garden and kitchen for the last 2 minutes and nothing that needs the reader, so Needs you shows its calm line and no ask, with its title and lead line and the timeline at full size, the last 24 hours under it on this Mac only, measured over the whole page, and that the owner sees the kitchen session's card, on both Macs, and a guest, given garden only, does not; the timeline draws their work, never \"No agent work\".",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".ht-rail", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-compact > :first-child::after", ".queue-words::before", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .sc-bar > span)[data-state=\"needs\"]"],
@@ -10,7 +10,9 @@
   },
   "seed": [
     { "op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds" },
-    { "op": "status", "session": "k1", "project": "kitchen", "doing": "Sorting the spice rack" }
+    { "op": "status", "session": "k1", "project": "kitchen", "doing": "Sorting the spice rack" },
+    { "op": "age", "session": "g1", "minutes": 2 },
+    { "op": "age", "session": "k1", "minutes": 2 }
   ],
   "steps": [
     { "do": "picture", "name": "home" },
@@ -23,6 +25,7 @@
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "count", "selector": "body.ask-front", "equals": 0 },
     { "do": "see", "selector": "#dashboard [data-session-card][aria-label*=\" in kitchen\"]", "views": ["this-mac", "other-mac"] },
-    { "do": "count", "selector": "#dashboard [data-session-card][aria-label*=\" in kitchen\"]", "equals": 0, "views": ["guest"] }
+    { "do": "count", "selector": "#dashboard [data-session-card][aria-label*=\" in kitchen\"]", "equals": 0, "views": ["guest"] },
+    { "do": "count", "selector": "#homeTimeline .tl-empty:not([hidden])", "equals": 0 }
   ]
 }

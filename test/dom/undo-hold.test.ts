@@ -185,7 +185,7 @@ describe('the hold under the Undo line', () => {
     await pollTick()
     click(document.querySelector('#needsYouList .queue-list > .nrow[data-open="1"] .nrow-card .opt-pill.rec'))
     await settle()
-    expect(words()).toBe('Answered “Order now” · Order seeds')
+    expect(words()).toBe('Answered “Order now” · Decide on the seeds.')
     // Plans still draws the held step, as a person opens it (test/dom/row-handled.test.ts)
     click(document.querySelector('#tabs [data-tab="boards"]'))
     await settle()

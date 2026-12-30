@@ -1551,7 +1551,11 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 .nrow-card .opt-rest { display: none; }
 .nrow-card:has(.card-context[open]) .opt-rest { display: inline; }
 .opt-enter { display: none; }
-.opt-pill:focus-visible .opt-enter { display: inline-grid; place-items: center; }
+/* the ↵ sits at the foot of the tile beside its key cap (padding, the 34 px cap and the gap), out of the tile's grid,
+   so it adds no row and moves nothing when focus comes; the gap before the cap is wide enough to hold it, so a name
+   that runs the width of its column never runs under it */
+.nrow-card-compose .opt-pill { position: relative; }
+.opt-pill:focus-visible .opt-enter { display: inline-grid; place-items: center; position: absolute; right: calc(var(--sp-3) + 34px + var(--sp-2)); bottom: var(--sp-6px); width: var(--sp-4); line-height: 1; }
 .opt-enter::before { content: "↵"; }
 .ask-foot { display: flex; flex: none; align-items: center; gap: var(--sp-2); margin-top: var(--sp-14px); padding-top: var(--sp-3); border-top: 1px solid var(--app-border); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .ask-foot > .ask-more { margin: 0 0 0 auto; }
@@ -1574,7 +1578,7 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 body.ask-front.home-one-line .queue { width: auto; height: auto; margin: 0; }
 body.home-one-line .queue-head { display: none; }
 body.home-one-line .queue-head:has(> .priority-panel:not([hidden])) { display: flex; }
-body.home-waits.home-one-line .queue-compact { display: flex; align-items: center; gap: var(--sp-4); height: var(--q-compact-h); margin: 0; padding: 0 var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
+body.home-waits.home-one-line .queue-compact { display: flex; align-items: center; gap: var(--sp-4); width: min(760px, 100%); height: var(--q-compact-h); margin: 0 auto; padding: 0 var(--sp-3); color: var(--app-muted); font-size: var(--fs-meta); }
 .queue-compact > :first-child { display: inline-flex; align-items: center; gap: var(--sp-6px); margin-right: auto; color: var(--app-text); }
 .queue-compact b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .queue-compact > :first-child::after { width: 6px; height: 6px; flex: none; border-radius: var(--radius-pill); background: var(--app-accent-mark); content: ""; }
@@ -3556,6 +3560,20 @@ body.hub-reconnecting #status { display: none; }
 
 /* Each answer and its detail read as a pair, with more room between pairs than inside one. */
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .option + .option { margin-top: var(--sp-1); }
+/* Home's answers in a row are one height, the row's (sketches 01, 02, 22): the grid stretches each answer's box, its
+   tile fills it, and what the tile holds sits in its middle; the grid's gap, not the stacked layout's margin, spaces
+   them. A name with no second line is centred beside its cap. */
+.nrow-card-compose > .options > .option { display: flex; flex-direction: column; margin-top: 0; }
+.nrow-card-compose > .options > .option > .opt-pill { flex: 1 0 auto; align-content: center; column-gap: calc(var(--sp-2) + var(--sp-4) + var(--sp-1)); }
+/* A plan step's answers sit inside its answer block and carry the same ↵, so they keep the same room before the cap. */
+.nrow-card-compose > .row-answer > .options > .option > .opt-pill { column-gap: calc(var(--sp-2) + var(--sp-4) + var(--sp-1)); }
+.nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag)) { grid-template-rows: auto; align-items: center; }
+.nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag))[data-shortcut]::after { grid-row: 1; }
+/* An answer with a detail under it: then each answer takes two of the grid's rows as its own, the tiles share the
+   first row's height and the details sit in the second, so no tile grows to cover its neighbour's detail, with Details
+   closed or open. The detail keeps its 4 px under the tile across the grid's 8 px gap. */
+.nrow-card-compose > .options:has(> .option > .opt-detail) > .option { display: grid; grid-row: span 2; grid-template-rows: subgrid; }
+.nrow-card-compose > .options:has(> .option > .opt-detail) > .option > .opt-detail { margin-top: calc(var(--sp-1) - var(--sp-2)); }
 /* Send waits quietly until there is something to send. */
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .reply-row > .reply-input:placeholder-shown ~ button:not(.handled-btn) { color: var(--app-muted); }
 /* In the open ask, Details is a quiet line under the question's one line; the only rule left is the one

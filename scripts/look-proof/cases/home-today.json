@@ -42,7 +42,7 @@
         { "do": "picture", "name": "open" },
         { "do": "wait", "polls": 1 },
         { "do": "press", "selector": "#needsYouList .queue-list > .nrow[data-card-id=\"{soil}\"] .nrow-card .opt-pill.rec" },
-        { "do": "see", "selector": "#undoLine:not([hidden]) .undo-words", "text": "Answered “Loam” · Which soil for the raised beds?", "exact": true },
+        { "do": "see", "selector": "#undoLine:not([hidden]) .undo-words", "text": "Answered “Loam” · Pick the soil for the raised beds.", "exact": true },
         { "do": "seed", "op": "status", "session": "k1", "project": "kitchen", "doing": "Labelling the jars" }
       ]
     },

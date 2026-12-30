@@ -78,6 +78,17 @@ describe('More\'s summary after Esc (K5, K7)', () => {
     expect(frontId()).toBe(front)
     expect(more().open).toBe(true)
     expect(card()!.querySelector('.note-editor textarea')).toBeNull()
+    // a closed menu inside the open More (I'll take a while) keeps every key but Esc, as before: X and N do nothing
+    const inner = more().querySelector<HTMLElement>('details:not(.ask-more) > summary')
+    expect(inner).not.toBeNull()
+    const words = document.querySelector('#undoLine .undo-words')!.textContent
+    inner!.focus()
+    key(inner!, 'x'); await settle()
+    key(inner!, 'n'); await settle()
+    expect(frontId()).toBe(front)
+    expect(more().open).toBe(true)
+    expect(card()!.querySelector('.note-editor textarea')).toBeNull()
+    expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe(words)
     // the answer still waits: nothing was sent
     expect(bridge.posts).toEqual([])
   })

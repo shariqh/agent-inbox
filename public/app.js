@@ -154,11 +154,9 @@ function nativeKeyOwner(event) {
   // release 4: the top bar's launcher button, where focus lands after the launcher closes from the page, keeps
   // only a button's own keys, so J, K and the page's other keys work at once
   if (owner.id === 'search') return event.key === 'Enter' || event.key === ' '
-  // a closed menu's summary keeps only its own keys, Enter and Space, which open it: Esc leaves focus on More's
-  // summary, and J, K, T, N and the numbers work there at once. An open menu's summary keeps every key but Escape.
-  if (owner.matches('summary') && owner.parentElement instanceof HTMLDetailsElement && !owner.parentElement.open) {
-    return event.key === 'Enter' || event.key === ' '
-  }
+  // More's summary, closed, keeps only its own keys, Enter and Space, which open it: Esc leaves focus there, and J, K,
+  // T, N and the numbers work at once. Every other summary, and More's while it is open, keeps every key but Escape.
+  if (owner.matches('details.ask-more:not([open]) > summary')) return event.key === 'Enter' || event.key === ' '
   return owner.matches('select') || event.key !== 'Escape'
 }
 

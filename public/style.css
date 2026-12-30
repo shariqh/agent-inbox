@@ -3565,6 +3565,8 @@ body.hub-reconnecting #status { display: none; }
    them. A name with no second line is centred beside its cap. */
 .nrow-card-compose > .options > .option { display: flex; flex-direction: column; margin-top: 0; }
 .nrow-card-compose > .options > .option > .opt-pill { flex: 1 0 auto; align-content: center; column-gap: calc(var(--sp-2) + var(--sp-4) + var(--sp-1)); }
+/* A plan step's answers sit inside its answer block and carry the same ↵, so they keep the same room before the cap. */
+.nrow-card-compose > .row-answer > .options > .option > .opt-pill { column-gap: calc(var(--sp-2) + var(--sp-4) + var(--sp-1)); }
 .nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag)) { grid-template-rows: auto; align-items: center; }
 .nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag))[data-shortcut]::after { grid-row: 1; }
 /* An answer with a detail under it: then each answer takes two of the grid's rows as its own, the tiles share the

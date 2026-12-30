@@ -217,6 +217,9 @@ describe('the card’s parts (L13, L14, L17) and the lanes (L16)', () => {
     expect(enter).toMatch(/right: calc\(var\(--sp-3\) \+ 34px \+ var\(--sp-2\)\)/)
     expect(enter).toMatch(/bottom: var\(--sp-6px\)/)
     expect(body('.nrow-card-compose .opt-pill')).toMatch(/position: relative/)
+    // the gap before the cap holds the ↵ (its width and 4 px clear of the name), so a long name never runs under it
+    expect(enter).toMatch(/width: var\(--sp-4\)/)
+    expect(body('.nrow-card-compose > .options > .option > .opt-pill')).toMatch(/column-gap: calc\(var\(--sp-2\) \+ var\(--sp-4\) \+ var\(--sp-1\)\)/)
   })
   it('lays the answers out as the mockup does: two across, three across for three, one alone full width (L13)', () => {
     expect(body('.nrow-card-compose > .options')).toMatch(/display: grid/)

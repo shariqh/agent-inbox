@@ -260,6 +260,10 @@ describe('the ask in front (L13, L18)', () => {
       expect(style.getPropertyValue('grid-template-rows'), option.textContent!).toBe('subgrid')
       expect(style.getPropertyValue('grid-row'), option.textContent!).toBe('span 2')
     }
+    // the long one-line name keeps clear of the ↵ a focused tile shows at its foot: the gap before the cap holds it
+    const tile = options[1]!.querySelector<HTMLElement>(':scope > .opt-pill')!
+    expect(tile.textContent!.length).toBeGreaterThan(60)
+    expect(getComputedStyle(tile).getPropertyValue('column-gap')).toBe('calc(var(--sp-2) + var(--sp-4) + var(--sp-1))')
   })
 
   it('keeps the same ask in front through three polls that each bring a newer ask, under Newest (L9)', async () => {

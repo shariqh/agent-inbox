@@ -1552,9 +1552,10 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 .nrow-card:has(.card-context[open]) .opt-rest { display: inline; }
 .opt-enter { display: none; }
 /* the ↵ sits at the foot of the tile beside its key cap (padding, the 34 px cap and the gap), out of the tile's grid,
-   so it adds no row and moves nothing when focus comes */
+   so it adds no row and moves nothing when focus comes; the gap before the cap is wide enough to hold it, so a name
+   that runs the width of its column never runs under it */
 .nrow-card-compose .opt-pill { position: relative; }
-.opt-pill:focus-visible .opt-enter { display: inline-grid; place-items: center; position: absolute; right: calc(var(--sp-3) + 34px + var(--sp-2)); bottom: var(--sp-6px); line-height: 1; }
+.opt-pill:focus-visible .opt-enter { display: inline-grid; place-items: center; position: absolute; right: calc(var(--sp-3) + 34px + var(--sp-2)); bottom: var(--sp-6px); width: var(--sp-4); line-height: 1; }
 .opt-enter::before { content: "↵"; }
 .ask-foot { display: flex; flex: none; align-items: center; gap: var(--sp-2); margin-top: var(--sp-14px); padding-top: var(--sp-3); border-top: 1px solid var(--app-border); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .ask-foot > .ask-more { margin: 0 0 0 auto; }
@@ -3563,7 +3564,7 @@ body.hub-reconnecting #status { display: none; }
    tile fills it, and what the tile holds sits in its middle; the grid's gap, not the stacked layout's margin, spaces
    them. A name with no second line is centred beside its cap. */
 .nrow-card-compose > .options > .option { display: flex; flex-direction: column; margin-top: 0; }
-.nrow-card-compose > .options > .option > .opt-pill { flex: 1 0 auto; align-content: center; }
+.nrow-card-compose > .options > .option > .opt-pill { flex: 1 0 auto; align-content: center; column-gap: calc(var(--sp-2) + var(--sp-4) + var(--sp-1)); }
 .nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag)) { grid-template-rows: auto; align-items: center; }
 .nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag))[data-shortcut]::after { grid-row: 1; }
 /* An answer with a detail under it: then each answer takes two of the grid's rows as its own, the tiles share the

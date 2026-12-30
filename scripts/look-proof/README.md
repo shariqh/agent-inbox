@@ -263,8 +263,8 @@ finding, and on any line in neither list. When a release fixes one, take it off 
 loosened for them. A case may list an exception only for a pair of colours the owner approved, or a
 kept dim (see "Dims kept on purpose"); each has its reason in the case file. No pull request may add
 a line to `TODAY` for a surface it builds: every `TODAY` list is empty since the step that named the
-kept dims, but look-strip's, which hold Home's Quiet rows as the app draws them today (see its part),
-and a test holds it.
+kept dims, but look-timeline's, which hold the Quiet rows as the app draws them today (see its part),
+and those that hold Home's queue as designed, and a test holds it.
 
 Each case has its part below, ending with the number of lines it has in `TODAY`: over every
 combination of the case, in every view, the number of different findings in each list. The live
@@ -380,7 +380,10 @@ footer fold opens, is 1440x900 only, since an open fold pushes the page down at 
 
 `writes` runs four times, each expecting 0: on load, before any key or press (a page that writes by
 itself fails here), after Enter on the card, after Space on an answer, and after a footer line brings
-the answered ask forward. Space on the first answer's focus opens Details and Escape closes it. At
+the answered ask forward. Tab puts focus on the first answer, which brings the context editor in (the
+step sees `.reply-context-row.shown`); the picture `answer`, at both sizes, shows the card that way: the
+card keeps its height (L2), the detail keeps three of its lines, or all of it when shorter, and the answer
+area scrolls for the rest; `fit` then proves Home still does not scroll (L3). Space on the first answer's focus opens Details and Escape closes it. At
 1440x900 only, Shift-Tab goes back from the answer to the front line and to Priority, Priority opens,
 a press on the words of the Oldest choice (a real press on a label, which the browser blurs the radio
 for) leaves the panel open on the same choice, the panel is measured alone and Escape closes it with
@@ -394,7 +397,7 @@ only, the queue's own list is scrolled with the wheel, the pointer is left on it
 line held still through a seeded poll and two more. The list is drawn 0 high and hidden at 1000x700
 (L12), so a wheel or the pointer cannot be put on it there.
 
-The pinned numbers: 20 queue lines; `fit` five times at 1440x900 and four at 1000x700; `writes` four
+The pinned numbers: 20 queue lines; `fit` six times at 1440x900 and five at 1000x700; `writes` four
 times; presses four at 1440x900 and two at 1000x700; `:focus` sees nine at 1440x900 and six at
 1000x700.
 
@@ -576,19 +579,18 @@ The dots of working items are marks, measured at 3 to 1 on their ground
 (`.ag[data-working="true"] .ag-dot`). A quiet item's dot is a ring drawn by a box shadow, which
 has no fill the tool can measure, so a person checks it in the pictures.
 
-- **Clipping, Home's Quiet rows**, in `strip`, in the owner's views, both themes and both sizes:
-  in each quiet row, the last caption (`span.sc-doing.was`), the place beside it (`span.sc-place`)
-  and the time since (`span.sc-when`). These are Home's Quiet rows as the app draws them today,
-  older than this release (issue 856, item 6, tracks the cut place). look-strip is the first case
-  with quiet sessions, so it is the first to measure them; `strip` is measured over the whole page.
-  When the rows are fixed these lines go. A guest is given garden's session alone and has no Quiet
-  row.
+- **No Quiet row on Home**: in `strip` the owner has kitchen's and attic's asks waiting, so Home
+  hides its lanes, Quiet rows included, and the page's measure finds none of their cuts (look-timeline
+  finds them on Agents). A guest is given garden's session alone and has no Quiet row.
 - **Contrast, the session page**, in `session`, light theme, in the owner's views: the message box's
   send button, disabled while the box is empty, 3.54 to 1. A kept dim (disabled control), listed in
   `KEPT_DIMS`, as in `look-agents`. A guest's page has no message box.
+- **Clipping, Home's queue as designed**: in `strip` at 1440x900, in the owner's views, the page is
+  measured with kitchen's and attic's asks waiting, so it finds the queue's figure as designed (see
+  home-today and look-rail-few): two lines. A guest has no ask, so no queue head.
 - **Contrast, clipping and overlaps**: nothing else, in every view.
 
-Lines in `TODAY`: 24.
+Lines in `TODAY`: 8.
 
 ### look-cards
 
@@ -796,9 +798,13 @@ Its one exception, with its reason in the case file, is an `overlap` one: the ar
 (`.rail-close`) sits inside the selected mark's row at its top right and shows only while that mark
 is hovered or focused, by design (R15).
 
-- **Contrast, clipping and overlaps**: nothing, in every view and state.
+- **Clipping, Home's queue as designed**: in `filtered` and `every` at 1440x900, in every view, the
+  page is measured with garden's ask waiting, so it finds the queue's figure as designed (see
+  home-today), its first two lines: `clip` on `h2#needsYouTitle.queue-figure` and on its
+  `b.queue-count`. The queue lines' titles fit, so the third line is not found.
+- **Contrast, clipping and overlaps**: nothing else, in every view and state.
 
-Lines in `TODAY`: 0.
+Lines in `TODAY`: 24.
 
 ### look-rail-many
 
@@ -819,15 +825,19 @@ Archived trigger and sees the launcher open on "Archived projects (1)", attic's 
 the launcher measured alone). It lists the archive
 cross as an overlap exception, as look-rail-few does.
 
-- **Contrast, clipping and overlaps**: nothing, in either view.
+- **Clipping, Home's queue as designed**: in `rail` and `last` at 1440x900, in either view, the page
+  is measured with an ask waiting in what it shows (every project, then the last mark's), so it finds
+  the queue's figure as designed (see home-today and look-rail-few): two lines in each.
+- **Contrast, clipping and overlaps**: nothing else, in either view.
 
-Lines in `TODAY`: 0.
+Lines in `TODAY`: 16.
 
 ### look-keys
 
 The keys in the new frame, in all three views, with the mesh on and an ask in garden. The case
-presses `G` and each destination key and sees where it lands: `D` Home, focused (Home shows from the
-start, so only its focus proves the key), `I` an ask in Needs you,
+presses `G` and each destination key and sees where it lands: `D` Home, with focus on the title of the
+ask in front (Home shows from the start, so only its focus proves the key; while an ask waits, Home hides
+its lanes, `#dashboard`, so `G D` lands on the ask, and on calm Home it lands on `#dashboard`), `I` an ask in Needs you,
 focused, `P` Plans, `F` Find's field, focused (Escape leaves it), `N`, `H` and `C` Find with its
 Notes, All or Chats chip pressed (a guest has no chats, so `C` leaves a guest on All, with no Chats
 chip), and after `C` Find's field focused in every view, `M` Agent cards and `S` Settings in this-mac only, `A` the agent
@@ -895,9 +905,11 @@ session opens its dialog there.
    app's own words) and Cancel closes it.
 7. Then it finds Later section (`launcher-setting`) and a General setting by name and lands on each,
    Settings' index naming Later section's group, Inbox, a poll later. It lists an Updates setting
-   only on this Mac, and offers Dismiss on an ask only to the owner, while a guest gets an option
-   answer and Note on the same ask (`launcher-action`). Each 0 is counted with the launcher seen
-   open, and each action row names the ask, Pick pear 1.
+   only on this Mac. It brings Pick pear 1 forward with a press on its row in the launcher, which
+   works at both sizes (at 1000x700 Home draws the queue as one line, with no line to press), and
+   sees it in front with its title focused. It offers Dismiss on that ask only to the owner, while a guest gets an
+   option answer and Note on the same ask (`launcher-action`). Each 0 is counted with the launcher
+   seen open, and each action row names the ask, Pick pear 1.
 
 Each picture is of the launcher, which lies over the page in the top layer, so each is measured
 alone (`#launcher`). Its one exception, with its reason in the case file, is a `colours` one: the
@@ -975,7 +987,7 @@ The case has no contrast exception: a run with no exception for the pills found 
 the floor, and the quiet tail's hatch holds no text, so an exception for it excepted nothing.
 
 - **Clipping, Home's Quiet rows**, in `agents`, in the owner's views: the case needs an ended session
-  (cellar's), so Agents shows a Quiet row, cut as `look-strip` finds it on Home (issue 856, item 6):
+  (cellar's), so Agents shows a Quiet row, cut as the app draws it today (issue 856, item 6):
   the last caption (`span.sc-doing.was`), the place beside it (`span.sc-place`, not on another Mac at
   1440x900, where it fits) and the time since (`span.sc-when`). When the rows are fixed these lines
   go. A guest is given garden alone and has no Quiet row.
@@ -1335,7 +1347,7 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   address, which the viewer marks invalid and never contacts, and waits up to 10 seconds for the
   viewer to read it). `status` takes `detail`, `children` and `done` as the MCP tool does; `age`
   takes `silent`, which also moves the open span's last activity.
-- `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
+- `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window, with the real pointer moved there first and left over it, as a person's is on what they scroll, until the reads settle; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move, or when the page built that scroller again during the reads, the pointer on it or not; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, `writes` (how many writes
   the page sent since the last `writes` step, in `equals`: every `fetch` whose method is not GET or

@@ -14,8 +14,13 @@ export type Page = {
   mouse(x: number, y: number): Promise<void>
   /** One `mouseMoved` to (x, y) and nothing else: the pointer stays there until the next `mouse`, which ends at the rest point. */
   hover(x: number, y: number): Promise<void>
-  /** One `mouseWheel` at (x, y), `{ deltaX: 0, deltaY: dy }` (CSS px, down when positive), then a `mouseMoved` to the rest point (2, 2). */
+  /**
+   * A `mouseMoved` to (x, y), then one `mouseWheel` there, `{ deltaX: 0, deltaY: dy }` (CSS px, down when positive). The
+   * pointer stays there, over what it wheels, until `rest` or the next `mouse`.
+   */
   wheel(x: number, y: number, dy: number): Promise<void>
+  /** One `mouseMoved` to the rest point (2, 2), so nothing stays hovered. */
+  rest(): Promise<void>
   key(spec: KeySpec): Promise<void>
   type(text: string): Promise<void>
   picture(file: string): Promise<void>

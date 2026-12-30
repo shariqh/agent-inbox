@@ -128,7 +128,7 @@ describe('the session focus panel (#307)', () => {
     return { ask, board }
   }
 
-  it("opens with the session's asks, plan, outcomes and links, and Escape returns to the card", async () => {
+  it("opens with the session's asks, plan, outcomes and links, and Escape goes back to Home", async () => {
     const d = open()
     const { ask } = seed(d)
     upsertSourceLink(d, {
@@ -165,8 +165,10 @@ describe('the session focus panel (#307)', () => {
     keydown(aside.querySelector('#dashFocusTitle')!, 'Escape')
     expect(aside.hidden).toBe(true)
     expect(document.querySelector('[data-session-card].sel')).toBeNull()
-    // back to the control that opened it (S2): here Open, the Working lane's main action (dashboard lanes design §3.3)
-    expect(document.activeElement).toBe(card('mine')!.querySelector('[data-ah-action="open"]'))
+    // back to Home (S2). Its ask waits, so Home hides the lanes that hold the Open it came from (W73), and focus lands
+    // on the ask in front's title; on calm Home it goes back to the opener (home-landing.test.ts)
+    expect(document.body.classList.contains('home-waits')).toBe(true)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
   })
 
   it('lists every ask of the session and opens one in its Inbox card', async () => {

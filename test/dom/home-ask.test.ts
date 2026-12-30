@@ -341,6 +341,41 @@ describe('the ask in front (L13, L18)', () => {
     await holdPast()
     expect(listBoards(db)[0]!.rows.filter((r) => r.handled_at !== null)).toHaveLength(1)
   })
+
+  it('keeps the control that takes keyboard focus in view inside the answer area when the context editor comes in (L2, L3)', async () => {
+    db = freshDb()
+    ask(db, 'Which soil for the raised beds?', { options: [{ label: 'Loam' }, { label: 'Compost mix' }] })
+    await home(db)
+    const compose = () => card()!.querySelector<HTMLElement>('.nrow-card-compose')!
+    const last = buttonLabelled('Compost mix', card()!)!
+    expect(compose().contains(last)).toBe(true)
+    // the card's height is fixed: once the editor is in, the answer area is 100 px high and this answer ends 40 px below it
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const [top, bottom] = this.matches('.nrow-card-compose') ? [400, 500] : this === last ? [492, 540] : [0, 0]
+      return { x: 0, y: top, top, left: 0, right: 0, bottom, width: 0, height: bottom - top, toJSON: () => ({}) } as DOMRect
+    })
+    last.focus()
+    expect(card()!.querySelector('.reply-context-row')!.classList.contains('shown')).toBe(true)
+    expect(compose().scrollTop).toBe(40)
+    // a control already in view moves nothing
+    compose().scrollTop = 0
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const [top, bottom] = this.matches('.nrow-card-compose') ? [400, 500] : this === last ? [420, 468] : [0, 0]
+      return { x: 0, y: top, top, left: 0, right: 0, bottom, width: 0, height: bottom - top, toJSON: () => ({}) } as DOMRect
+    })
+    last.blur()
+    last.focus()
+    expect(compose().scrollTop).toBe(0)
+    // a control above the area, scrolled past: the area scrolls back up by the 20 px it starts above
+    compose().scrollTop = 60
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const [top, bottom] = this.matches('.nrow-card-compose') ? [400, 500] : this === last ? [380, 428] : [0, 0]
+      return { x: 0, y: top, top, left: 0, right: 0, bottom, width: 0, height: bottom - top, toJSON: () => ({}) } as DOMRect
+    })
+    last.blur()
+    last.focus()
+    expect(compose().scrollTop).toBe(40)
+  })
 })
 
 describe('the footer lines (L7, L8)', () => {
@@ -416,6 +451,28 @@ describe('More (L14)', () => {
     expect(card()!.querySelector('.nrow-card-compose .options > .disposition-menu')).toBeNull()
     expect(card()!.querySelector('.nrow-card-compose > .actions [data-press-control="resolve"]')).toBeNull()
     expect(more().querySelector('[data-note-item]')!.textContent).toBe('Add a note')
+  })
+
+  it('stays closed when a frame lands between the press that closes it and its toggle event (L10, L14)', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path'); ask(db, 'Water the garden today?')
+    await home(db)
+    click(more().querySelector(':scope > summary')); await settle()
+    expect(more().open).toBe(true)
+    // the pointer over the queue through a poll that brings an ask: the list waits, and draws when the pointer leaves (L10)
+    queueLines()[1]!.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true }))
+    ask(db, 'Sweep the kitchen floor?')
+    await pollTick(); await settle()
+    expect(more().open).toBe(true)
+    // the press that closes More, then, a task later, the pointer leaving the list: its frame lands before the browser's
+    // toggle event, which comes a task after the press
+    click(more().querySelector(':scope > summary'))
+    await Promise.resolve()
+    document.getElementById('needsYouList')!.dispatchEvent(new window.PointerEvent('pointerleave'))
+    expect(queueLines().map((line) => line.querySelector('.nrow-title')!.textContent)).toContain('Sweep the kitchen floor?')
+    expect(card()!.querySelector('details.ask-more[open]')).toBeNull()
+    await settle()
+    expect(card()!.querySelector('details.ask-more[open]')).toBeNull()
   })
 
   it('makes a hand-off’s primary "I’ve done my part", keeping its press name', async () => {

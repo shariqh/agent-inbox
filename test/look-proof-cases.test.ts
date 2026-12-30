@@ -1844,6 +1844,9 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
     const DISMISS = '#searchResults [data-entry="action:act-02"]'
     const NOTE = '#searchResults [data-entry="action:act-03"]'
     const OPTION = '#searchResults [data-entry="action:act-15:0"]'
+    const PEAR = '#searchResults [data-entry="item:{pear1}"]'
+    // the ask in front is Pick pear 1, with focus on its title (the title draws the ask's headline, not its name)
+    const PEAR_FRONT = '#needsYouList .nrow[data-open="1"][data-card-id="{pear1}"] #askTitle:focus'
     const ROW = '.settings-row:has(:focus)'
     const OPEN = 'see #launcher:modal'
     const CHOSEN = '#setup .settings-tab[aria-current="true"]'
@@ -1857,7 +1860,9 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
       // a 0 is read only in an open the launcher is seen in, so it is the view's filter and never a launcher that did not open
       'key meta k', 'type Check for updates automatically', 'wait',
       ...(view === 'this-mac' ? [`see ${UPDATES}`] : [OPEN, `count ${UPDATES}`]),
-      'key Escape', 'press #needsYouList .nrow-item .nrow-title',
+      // the ask is brought forward from the launcher, as a person does at either size: at 1000x700 Home draws the
+      // queue as one line, with no line to press
+      'key Escape', 'key meta k', 'type Pick pear 1', 'wait', `press ${PEAR}`, `see ${PEAR_FRONT}`,
       'key meta k', 'type Dismiss', 'wait', ...(view === 'guest' ? [OPEN, `count ${DISMISS}`] : [`see ${DISMISS}`]), 'key Escape',
       // the guest's control for that 0: an option answer, which like Dismiss is listed only on an ask that is an item
       ...(view === 'guest' ? ['key meta k', 'type Answer with an option: Now', 'wait', `see ${OPTION}`, 'key Escape'] : []),
@@ -1892,8 +1897,10 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
         ...(view === 'guest' ? [[OPTION, 'Pick pear 1', undefined]] : [[DISMISS, 'Pick pear 1', undefined]]),
         [NOTE, 'Pick pear 1', undefined],
       ])
-      // the press aims at an ask's title, never a plan row's or anything inside an opened card
-      expect(tail.filter((s) => s.do === 'press').map((s) => s.selector), view).toEqual(['#tabs [data-tab="dashboard"]', '#needsYouList .nrow-item .nrow-title'])
+      // the press aims at the ask's row in the launcher, never a plan row's, and the ask comes forward with focus on its title
+      expect(tail.filter((s) => s.do === 'press').map((s) => s.selector), view).toEqual(['#tabs [data-tab="dashboard"]', PEAR])
+      expect(tail[tail.findIndex((s) => s.do === 'press' && s.selector === PEAR) + 1], view).toEqual({ do: 'see', selector: PEAR_FRONT })
+      expect(loadCase(file).seed.some((s) => (s as { ref?: string }).ref === 'pear1')).toBe(true)
       // the pictures sit right after the rows they show
       expect(tail[tail.findIndex((s) => s.do === 'see' && s.selector === LATER) + 1], view).toEqual({ do: 'picture', name: 'launcher-setting' })
       expect(tail[tail.findIndex((s) => s.do === 'see' && s.selector === NOTE) + 1], view).toEqual({ do: 'picture', name: 'launcher-action' })
@@ -2020,9 +2027,9 @@ describe('look-home-ask.json', () => {
     ])
   })
 
-  it('fits five times at 1440x900 and four at 1000x700, and checks writes four times', () => {
-    expect(steps(BIG).filter((s) => s.do === 'fit')).toHaveLength(5)
-    expect(steps(SMALL).filter((s) => s.do === 'fit')).toHaveLength(4)
+  it('fits six times at 1440x900 and five at 1000x700, and checks writes four times', () => {
+    expect(steps(BIG).filter((s) => s.do === 'fit')).toHaveLength(6)
+    expect(steps(SMALL).filter((s) => s.do === 'fit')).toHaveLength(5)
     for (const size of [BIG, SMALL] as const) expect(steps(size).filter((s) => s.do === 'writes').map((s) => s.equals), size).toEqual([0, 0, 0, 0])
     // the first writes step comes before any key or press, so a page that writes on load fails it (W65)
     const all = loadCase(file).steps as Loose[]
@@ -2049,6 +2056,23 @@ describe('look-home-ask.json', () => {
       '#needsYouList details[data-deferred-fold="with-agent"] .nrow[data-card-id="{gate}"] .nrow-title',
     ])
     expect(steps(BIG).filter((s) => s.do === 'press')).toHaveLength(4)
+  })
+
+  it('pictures the card with keyboard focus on an answer and the context editor in, at both sizes', () => {
+    const card = '#needsYouList .nrow[data-open="1"] .nrow-card'
+    for (const size of [BIG, SMALL] as const) {
+      const list = steps(size)
+      const at = list.findIndex((s) => s.do === 'picture' && s.name === 'answer')
+      // fit: with the context editor in, the card keeps its height and Home does not scroll (L2, L3)
+      expect(list.slice(at - 3, at + 3), size).toEqual([
+        { do: 'key', key: 'Tab' },
+        { do: 'see', selector: `${card} .opt-pill:focus` },
+        { do: 'see', selector: `${card} .reply-context-row.shown` },
+        { do: 'picture', name: 'answer' },
+        { do: 'fit' },
+        { do: 'key', key: 'Space' },
+      ])
+    }
   })
 
   it('moves the front ask with J, K and T, each time with focus on its title', () => {
@@ -2289,11 +2313,11 @@ describe('the rail and keys cases (release 2)', () => {
     expect(c.seed[0]).toEqual({ op: 'mesh' })
   })
 
-  it('look-keys sees Home focused after G D: Home shows from the start, so only the focus proves the key', () => {
+  it('look-keys sees the ask in front\'s title focused after G D: Home shows from the start, so only the focus proves the key, and with the ask waiting Home hides its lanes (#dashboard), so G D lands on the ask', () => {
     for (const view of ['this-mac', 'other-mac', 'guest'] as const) {
       const steps = stepsFor(at('look-keys'), view) as Array<Loose & { key?: string; selector?: string }>
       const d = steps.findIndex((s, i) => s.key === 'd' && steps[i - 1]?.key === 'g')
-      expect(steps[d + 1], view).toEqual({ do: 'see', selector: '#dashboard:focus' })
+      expect(steps[d + 1], view).toEqual({ do: 'see', selector: '#askTitle:focus' })
     }
   })
 

@@ -4669,6 +4669,8 @@ function closeSessionFocus() {
   window.scrollTo(0, from.scrollY)
   if (!document.hasFocus()) return
   const opener = findOpener(from.focusKey)
+  // an opener in Home's lanes is not drawn while an ask waits (W73): the ask in front's title instead
+  if (opener?.closest('#dashboard') && landOnAskInFront()) return
   if (opener) { opener.focus({ preventScroll: true }); return }
   // the page's heading, never its panel: a panel holding focus keeps Home's list keys from it (lanesHoldFocus)
   const heading = document.getElementById(from.tab === 'agents' ? 'agentsTitle' : 'pageTitle')
@@ -6200,10 +6202,7 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
   // one that only sets the ask aside holds nothing a guest may use (public/guest-view.js)
   menu.dataset.dispositions = onResponse ? 'respond' : 'set-aside'
   menu.open = openDispositionMenus.has(key)
-  menu.addEventListener('toggle', () => {
-    if (menu.open) openDispositionMenus.add(key)
-    else openDispositionMenus.delete(key)
-  })
+  trackMenuOpen(menu, key)
   const summary = document.createElement('summary')
   summary.textContent = label
   const wrap = document.createElement('div')
@@ -6393,10 +6392,7 @@ function waitStopEl(ask, { answered = false, pickedUp = false, key = '', onStop 
   const menu = document.createElement('details')
   menu.className = 'disposition-menu wait-menu'
   menu.open = openDispositionMenus.has(key)
-  menu.addEventListener('toggle', () => {
-    if (menu.open) openDispositionMenus.add(key)
-    else openDispositionMenus.delete(key)
-  })
+  trackMenuOpen(menu, key)
   const summary = document.createElement('summary')
   summary.textContent = 'I’ll take a while'
   const actions = document.createElement('div')
@@ -12378,6 +12374,18 @@ function toggleCompare(id) {
   else compactCompares.add(id)
 }
 const openDispositionMenus = new Set() // item/row keys with secondary responses expanded
+
+// A menu's key is in openDispositionMenus exactly while the drawn menu is open, from the moment its open attribute
+// changes. The browser's toggle event comes a task after the press, and a frame that lands in between (a poll, or the
+// queue drawn when the pointer leaves it, L10) would build the menu again from a set that still said open. A copy no
+// longer drawn (one a frame replaced, or a measure copy taken out) changes nothing.
+function trackMenuOpen(menu, key) {
+  new MutationObserver(() => {
+    if (!menu.isConnected) return
+    if (menu.open) openDispositionMenus.add(key)
+    else openDispositionMenus.delete(key)
+  }).observe(menu, { attributes: true, attributeFilter: ['open'] })
+}
 const draftReplies = {}          // item id → in-progress free-text answer
 const draftReplyContexts = {}    // item id → optional context attached to the answer
 const itemDraftMeta = {}         // item id → recovery labels if its answer surface disappears
@@ -13955,6 +13963,18 @@ function itemSetAsideEls(it, { surface = null, onResponse } = {}) {
   return waitStop && !surface ? [menu, waitStop] : [menu]
 }
 
+// Home's card (L2, L3): the context editor coming in shrinks the answer area, which scrolls; the control
+// that holds focus stays in view inside it, as revealQueueLine keeps a line inside the queue's box
+function keepFocusInAnswerArea(wrap) {
+  const box = wrap.closest('.nrow-card-compose')
+  const el = document.activeElement
+  if (!box || !el || !box.contains(el)) return
+  const area = box.getBoundingClientRect()
+  const at = el.getBoundingClientRect()
+  if (at.top < area.top) box.scrollTop -= area.top - at.top
+  else if (at.bottom > area.bottom) box.scrollTop += Math.min(at.bottom - area.bottom, at.top - area.top)
+}
+
 // the answer surface on an unanswered question: option pills (recommended
 // first) with their details in full, and a free-text answer
 // `surface: 'compact'`: the session panel's ask (#454), whose options start
@@ -14078,6 +14098,7 @@ function answerEl(it, { surface = null, home = false } = {}) {
   const showContextEditor = () => {
     contextEditorFor = it.id
     ctxRow.classList.add('shown')
+    keepFocusInAnswerArea(wrap)
   }
   if (contextEditorFor === it.id) ctxRow.classList.add('shown')
   // on the way down, so a control that repaints draws it shown; a click that sends or sets the ask
@@ -14610,8 +14631,23 @@ function keyboardActionScope() {
     ?? null
 }
 
+// Release 6 (W73): while an ask waits, Home hides its lanes (body.home-waits hides #dashboard), so a landing aimed
+// at #dashboard or a lane lands on the title of the ask in front instead, the place Home's own landing uses
+// (showFront). With none in front yet (a frame held it back while focus was elsewhere), the queue's first ask comes
+// forward, as T does. False on calm Home, or when no ask can come forward: the caller keeps its own landing.
+function landOnAskInFront() {
+  if (activeTab !== 'dashboard' || settingsOpen() || !document.body.classList.contains('home-waits')) return false
+  const id = frontCard() ? openRowId : queueIds()[0]
+  if (!id) return false
+  if (id !== openRowId) return showFront(id)
+  document.getElementById('askTitle')?.focus({ preventScroll: true })
+  return true
+}
+
 function focusKeyboardPanel(id) {
   if (window.scrollY !== 0) window.scrollTo(0, 0)
+  // G D, and the launcher's Home: the ask in front while one waits, else the panel
+  if (id === 'dashboard' && landOnAskInFront()) return
   // G I: Home's list of asks, its first operable row focused
   const firstRow = id === 'needsYou' ? rowEls()[0] : null
   if (firstRow) { firstRow.focus(); return }

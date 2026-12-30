@@ -1,6 +1,6 @@
 {
   "name": "look-keys",
-  "about": "The keys in the new frame, on this Mac and as the owner and a guest see studio's from another Mac, with the mesh on and an ask in garden: each G key lands where it should, Agent cards and Settings on this Mac only, and G C lands a guest, who has no chats, on All with no Chats chip; then F shows the keys, with the rail measured, Escape leaves them, since a key other than a letter goes to their codes while they show, and ? opens the keyboard sheet.",
+  "about": "The keys in the new frame, on this Mac and as the owner and a guest see studio's from another Mac, with the mesh on and an ask in garden: each G key lands where it should (G D, with the ask waiting, on the ask in front's title, since Home hides its lanes while an ask waits), Agent cards and Settings on this Mac only, and G C lands a guest, who has no chats, on All with no Chats chip; then F shows the keys, with the rail measured, Escape leaves them, since a key other than a letter goes to their codes while they show, and ? opens the keyboard sheet.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".ht-rail", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-compact > :first-child::after", ".queue-words::before", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .sc-bar > span)[data-state=\"needs\"]"],
@@ -16,7 +16,7 @@
   "steps": [
     { "do": "key", "key": "g" },
     { "do": "key", "key": "d" },
-    { "do": "see", "selector": "#dashboard:focus" },
+    { "do": "see", "selector": "#askTitle:focus" },
     { "do": "key", "key": "g" },
     { "do": "key", "key": "i" },
     { "do": "see", "selector": "#needsYouList :focus" },

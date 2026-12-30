@@ -136,6 +136,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-settings.test.ts`: `showInbox(`
 - `test/dom/home-keys-shift-space.test.ts`: `showInbox(`
 - `test/dom/home-keys-space.test.ts`: `showInbox(`
+- `test/dom/home-landing.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/home-launcher-dismiss.test.ts`: `showInbox(`
 - `test/dom/home-launcher-row.test.ts`: `showInbox(`
 - `test/dom/home-timeline.test.ts`: `.tab[data-tab=`
@@ -313,6 +314,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-panels.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-list`, `frontId(`
 - `test/dom/home-keys-shift-space.test.ts`: `frontId(`
 - `test/dom/home-keys-space.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
+- `test/dom/home-landing.test.ts`: `frontId(`
 - `test/dom/home-launcher-row.test.ts`: `#needsYouList`, `.nrow`
 - `test/dom/home-timeline.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.queue-list`, `.queue-footer`
 - `test/dom/hub-strip-keys.test.ts`: `row(`
@@ -574,6 +576,7 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/badge.test.ts`: `#boards`
+- `test/home-ask-css.test.ts`: `.row-panel`
 - `test/hub-view.test.ts`: `#boards`
 - `test/look-controls.test.ts`: `#boards`, `.row-panel`
 - `test/look-corners.test.ts`: `#boards`
@@ -630,6 +633,7 @@ DOM tests (`test/dom`):
 - `test/dom/guest-controls.test.ts`: `#dashFocus`, `showAgents(`
 - `test/dom/home-ask.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/home-keeps-place.test.ts`: `data-session-card`
+- `test/dom/home-landing.test.ts`: `data-session-card`, `.sp-back`
 - `test/dom/home-timeline.test.ts`: `data-session-card`, `data-tab="agents"`, `.lanes-slot`, `.tl-pill`, `.tl-rail`, `showAgents(`
 - `test/dom/idle-frame.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `#agents`, `.strip-quiet`, `showAgents(`
 - `test/dom/launcher-actions.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
@@ -802,6 +806,7 @@ DOM tests (`test/dom`):
 - `test/dom/guide-sheet.test.ts`: `data-tab="find"`
 - `test/dom/harness-strict.test.ts`: `data-tab="find"`, `searchFor(`, `findFor(`
 - `test/dom/history-ledger.test.ts`: `data-tab="find"`, `.find-row`, `findFor(`, `findRowFor(`
+- `test/dom/home-landing.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/home-launcher-dismiss.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/home-launcher-row.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/hub-mode.test.ts`: `#find`, `data-tab="find"`, `data-find-chip`

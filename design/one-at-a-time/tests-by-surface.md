@@ -397,7 +397,7 @@ DOM tests (`test/dom`):
 - `test/dom/toggle-row.test.ts`: `.nrow`, `.nrow-card`, `data-card-id`, `rows(`, `row(`, `rowTitles(`, `frontId(`
 - `test/dom/undo-guest.test.ts`: `.nrow-card`, `row(`, `frontId(`
 - `test/dom/undo-held-elsewhere.test.ts`: `#needsYouList`, `.nrow`, `data-card-id`
-- `test/dom/undo-hold.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `frontId(`, `queueLines(`
+- `test/dom/undo-hold.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.queue-list`, `frontId(`, `queueLines(`
 - `test/dom/undo-keys.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `frontId(`, `queueLines(`
 - `test/dom/undo-ways.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `frontId(`, `queueLines(`
 - `test/dom/updates.test.ts`: `rowTitles(`
@@ -511,7 +511,7 @@ DOM tests (`test/dom`):
 - `test/dom/toggle-row.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/undo-guest.test.ts`: `.opt-pill`, `data-press-control`
 - `test/dom/undo-held-elsewhere.test.ts`: `.opt-pill`, `data-press-control`, `answerInput(`, `sendButton(`
-- `test/dom/undo-hold.test.ts`: `.opt-pill`, `.reply-input`
+- `test/dom/undo-hold.test.ts`: `.opt-pill`, `.reply-input`, `answerInput(`
 - `test/dom/undo-keys.test.ts`: `answerInput(`, `sendButton(`
 - `test/dom/undo-ways.test.ts`: `.opt-pill`, `data-press-control`, `.write-error`, `answerInput(`, `sendButton(`
 - `test/dom/ux-ask-keys.test.ts`: `answerInput(`

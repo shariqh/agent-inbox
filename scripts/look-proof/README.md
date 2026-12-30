@@ -433,9 +433,11 @@ pressed with focus back on the ask's title (Escape leaves it on More's summary, 
 own), opens a note's editor, closed again with its Cancel. Then every way is undone, in turn, by the line's Undo button,
 Z or ⌘Z: the rail's count for garden drops by one while each hold waits and comes back with Undo, focus comes back to the
 ask's title, and More, left open when one of its items is undone, stays open over the ask that comes back, so its
-summary is pressed only the first time. Tomorrow is chosen by keys (M focuses More's first item, J the next, Enter
-presses it): More rises from the card's foot, and on `c1` its top items sat at the top of the window, under the top
-bar, where the pointer's press found Tomorrow covered, at both sizes. The picture `more-open` shows More there. After two polls the cancels count no write. Home then holds
+summary is pressed only the first time. Tomorrow is pressed by the pointer on `c1`, whose card is shorter than the
+first asks': the emptied Home measured row 1 again when the cancels' asks came, and More's list is taller than that card.
+The list stays on the card and scrolls what does not fit, so before the press the case measures the open list with the
+top bar (overlap and clip): a list that rose under the top bar would cross its field there, and the pointer's press
+would find Tomorrow covered. The picture `more-open` shows More there. After two polls the cancels count no write. Home then holds
 still through one more hold, with home-today's selectors and three polls: Send alone sends the draft typed and undone
 earlier, which Undo kept, and the still's span counts one write. Last, for the owner, the launcher's Dismiss holds the
 ask now in front, `c2`, and its span counts one write, with no press to time it from.

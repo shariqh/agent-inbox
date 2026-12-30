@@ -428,6 +428,12 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     expect(line.ok, combo.id).toBe(true)
     // the words and the button's Undo, at least
     expect(line.texts, combo.id).toBeGreaterThanOrEqual(2)
+    // More open on the short card: its list stays on the card, below the top bar (the measure crosses nothing), and
+    // Tomorrow is pressed by the pointer (every press landed, above)
+    const more = combo.steps.filter((s) => s.do === 'measure' && String(s.scope).startsWith('#topbar, '))
+    expect(more.map((s) => s.ok), combo.id).toEqual(view === 'guest' ? [] : [true])
+    // the top bar's field and at least More's first two items
+    if (view !== 'guest') expect(more[0]!.controls, combo.id).toBeGreaterThanOrEqual(3)
   },
   'look-sheets': (combo, view) => {
     const steps = combo.steps.slice(0, combo.steps.findIndex((s) => s.do === 'press' && s.selector === '#keyboardHelp'))

@@ -2241,6 +2241,22 @@ describe('look-undo.json', () => {
     expect(flat(top()).filter((s) => s.do === 'fit')).toEqual([])
   })
 
+  it('presses Tomorrow in More with the pointer on the short card a calm Home measured, after measuring the open list with the top bar', () => {
+    // row 1 is measured again when the emptied Home gains the cancels' asks, shorter than More's list: the pointer press
+    // fails when an item is under the top bar, and the measure finds the list crossing the top bar's field
+    const all = top()
+    const at = all.findIndex((s) => s.do === 'press' && String(s.selector).endsWith('[data-press-control="snooze:Tomorrow"]'))
+    expect(at).toBeGreaterThan(0)
+    expect(all[at - 1]).toEqual({
+      do: 'measure',
+      scope: '#topbar, #needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card details.ask-more[open] > .disposition-actions',
+      checks: ['overlap', 'clip'],
+      views: OWNER,
+    })
+    expect(all[at]!.views).toEqual(OWNER)
+    expect(all.filter((s) => s.do === 'key' && s.key === 'Enter')).toEqual([])
+  })
+
   it('undoes every way by the button, Z or Command-Z, in a fixed order in each view', () => {
     const all = top()
     const from = all.findIndex((s) => s.do === 'writes' && s.equals === 7)

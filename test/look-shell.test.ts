@@ -244,7 +244,8 @@ describe('surfaces over the frame (F15, F16, R9, R14)', () => {
   })
 
   it('dims the rail under Settings but never #gear', () => {
-    expect(rule(flat, 'body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #keyboardTools)')).toBe('opacity: .32;')
+    // Show names dims with Keys beside it: it still works, as every dimmed item does
+    expect(rule(flat, 'body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #railNames, #keyboardTools)')).toBe('opacity: .32;')
     // #railArchived holds the popover too, and opacity multiplies down (F15)
     for (const r of allRules(css).filter((r) => r.selector.includes('settings-open'))) {
       expect(r.selector).not.toMatch(/#gear|#agentSelect|\.agent-pick|#sessionsIndicator|#agentSlot|\.sidebar-shell|#railArchived|\.closed-projects-popover/)

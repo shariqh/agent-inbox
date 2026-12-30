@@ -1242,7 +1242,7 @@ what to look at and why the tool cannot.
     a real start's words and states are never drawn. The dialog at rest is the page's own HTML dialog
     and could be measured on this Mac; that is not yet a step of any case.
 13. **The page under Settings**: while Settings is open, the rail (the logo, the places, the project
-    marks, the Archived trigger and Keys, never Settings itself) is dimmed to a
+    marks, the Archived trigger, Show names and Keys, never Settings itself) is dimmed to a
     third of its opacity (`body.settings-open`) and still take a press; the agent menu and
     Sessions are not dimmed. The sticky index is part of Settings and is not dimmed. Look at them in
     both themes and both sizes: dimmed, but still there to find and press. Look also at the grey

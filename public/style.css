@@ -2078,7 +2078,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .sp-ask .nrow-owner:not(.owner-decision) { background: var(--app-surface); }
 .mission-root-column::after, .mission-path::before { background: var(--app-edge); }
 .mission-arrow { color: var(--app-text-soft); }
-body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #keyboardTools) { opacity: .32; }
+body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #railNames, #keyboardTools) { opacity: .32; }
 
 /* ── Live Operations Desk ─────────────────────────────────────────────────── */
 #dashboard { padding: 0 var(--sp-6) var(--page-end); }

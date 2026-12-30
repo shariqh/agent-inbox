@@ -3566,6 +3566,11 @@ body.hub-reconnecting #status { display: none; }
 .nrow-card-compose > .options > .option > .opt-pill { flex: 1 0 auto; align-content: center; }
 .nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag)) { grid-template-rows: auto; align-items: center; }
 .nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag))[data-shortcut]::after { grid-row: 1; }
+/* An answer with a detail under it: then each answer takes two of the grid's rows as its own, the tiles share the
+   first row's height and the details sit in the second, so no tile grows to cover its neighbour's detail, with Details
+   closed or open. The detail keeps its 4 px under the tile across the grid's 8 px gap. */
+.nrow-card-compose > .options:has(> .option > .opt-detail) > .option { display: grid; grid-row: span 2; grid-template-rows: subgrid; }
+.nrow-card-compose > .options:has(> .option > .opt-detail) > .option > .opt-detail { margin-top: calc(var(--sp-1) - var(--sp-2)); }
 /* Send waits quietly until there is something to send. */
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .reply-row > .reply-input:placeholder-shown ~ button:not(.handled-btn) { color: var(--app-muted); }
 /* In the open ask, Details is a quiet line under the question's one line; the only rule left is the one

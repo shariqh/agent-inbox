@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 // Release 6, pull request 2: Home, one ask at a time. The queue as lines, the ask in front, the folds as
 // footer lines, Priority, More, Enter in Home's reply field, row 1's height.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, pinItem, replyItem, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, click, freshDb, frontId, holdPast, navigateToHash, pollTick, queueLines, row, settle,
+  advanceClock, attachStylesheet, bootApp, buttonLabelled, click, freshDb, frontId, holdPast, navigateToHash, pollTick, queueLines, row, settle,
   setViewport, showInbox, type, useDomTest,
 } from './harness.js'
 
@@ -235,6 +235,31 @@ describe('the ask in front (L13, L18)', () => {
     const meta = card()!.querySelector(':scope > .ask-meta')!.textContent!
     expect(meta).toContain('Claude Code · Asked')
     expect(meta).not.toContain('claude-code')
+  })
+
+  it('gives the tiles in a row one height whatever detail each answer has, its detail in a row of its own', async () => {
+    db = freshDb()
+    ask(db, 'Which soil for the raised beds?', {
+      options: [
+        { label: 'Loam', recommended: true, detail: 'Drains well and holds nutrients. It costs more per bag than the compost mix does.' },
+        { label: 'Wait for the compost mix from the farm at the far end of the lane' },
+      ],
+    })
+    await home(db)
+    attachStylesheet()
+    // the sheet would stay for the tests after this one, whose layout reads assume none
+    const sheet = document.head.lastElementChild
+    onTestFinished(() => sheet?.remove())
+    const options = [...card()!.querySelectorAll<HTMLElement>('.nrow-card-compose > .options > .option')]
+    expect(options.map((o) => Boolean(o.querySelector(':scope > .opt-detail')))).toEqual([true, false])
+    // each answer spans two of the grid's rows and takes them as its own: the tiles share the first row's height
+    // and every detail sits in the second, so no tile is stretched to cover its neighbour's detail
+    for (const option of options) {
+      const style = getComputedStyle(option)
+      expect(style.display, option.textContent!).toBe('grid')
+      expect(style.getPropertyValue('grid-template-rows'), option.textContent!).toBe('subgrid')
+      expect(style.getPropertyValue('grid-row'), option.textContent!).toBe('span 2')
+    }
   })
 
   it('keeps the same ask in front through three polls that each bring a newer ask, under Newest (L9)', async () => {

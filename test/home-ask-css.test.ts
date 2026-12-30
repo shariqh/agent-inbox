@@ -241,6 +241,15 @@ describe('the card’s parts (L13, L14, L17) and the lanes (L16)', () => {
     // later than the stacked layout's rule, which has the same weight
     expect(css.indexOf('.nrow-card-compose > .options > .option {')).toBeGreaterThan(css.indexOf('.nrow-card-compose) .option + .option'))
   })
+  it('makes only the tiles one height when an answer has a detail: each answer takes two rows, the details the second', () => {
+    const option = body('.nrow-card-compose > .options:has(> .option > .opt-detail) > .option')
+    expect(option).toMatch(/display: grid/)
+    expect(option).toMatch(/grid-row: span 2/)
+    expect(option).toMatch(/grid-template-rows: subgrid/)
+    // the detail's 4 px under its tile, across the grid's 8 px gap between the two rows
+    expect(body('.nrow-card-compose > .options:has(> .option > .opt-detail) > .option > .opt-detail')).toMatch(/margin-top: calc\(var\(--sp-1\) - var\(--sp-2\)\)/)
+    expect(body('.nrow-card-compose > .options')).toMatch(/gap: var\(--sp-2\)/)
+  })
   it('opens More as a menu over the card and lets the answer area scroll, so the card’s fixed height clips nothing (L3, L14)', () => {
     expect(body('.ask-more')).toMatch(/position: relative/)
     const menu = body('.ask-more > .disposition-actions')

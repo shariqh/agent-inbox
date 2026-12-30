@@ -31,7 +31,7 @@ import type { RemoteUpdate } from './remote-update.js'
 import { FILE_PATH, remoteFileRoute } from './remote-file.js'
 import type { FileKind } from './remote-file.js'
 import { setOwnerName, upsertPerson } from './store.js'
-import { cacheControlFor } from './viewer-static.js'
+import { cacheControlFor, sandboxedPolicy } from './viewer-static.js'
 
 const LOOPBACK_HOST = '127.0.0.1'
 const REMOTE_FILE = 'remote.json'
@@ -605,9 +605,10 @@ export function remoteGate(opts: {
     await next()
     // a pairing refusal stays the bare 403, with no marker, like every refusal at the gate
     if (pairing && c.res.status !== 200) return
-    // as on the loopback entry: a file of the page says no-cache, everything else no-store
-    c.header('Cache-Control', cacheControlFor(c.req.raw, c.res.status))
-    c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY)
+    // as on the loopback entry: a route's own Cache-Control stays, else a file of the page says
+    // no-cache and everything else no-store; a route's policy stays only when it sandboxes the answer
+    if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', cacheControlFor(c.req.raw, c.res.status))
+    if (!sandboxedPolicy(c.res.headers.get('Content-Security-Policy'))) c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY)
     c.header('X-Frame-Options', 'DENY')
     c.header(BOUNDARY_HEADER, BOUNDARY_VERSION)
     // never the loopback marker, so a reuse probe can never take this port for a viewer

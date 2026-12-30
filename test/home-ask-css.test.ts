@@ -210,6 +210,14 @@ describe('the card’s parts (L13, L14, L17) and the lanes (L16)', () => {
     expect(body('.opt-pill:focus-visible .opt-enter')).toMatch(/display: inline-grid/)
     expect(body('.opt-enter::before')).toMatch(/content: "↵"/)
   })
+  it('puts the ↵ beside the answer’s key cap, at the tile’s foot, not on a third row of its own', () => {
+    // a grid item placed by nothing goes to a new row under the name, centred across the name's column
+    const enter = body('.opt-pill:focus-visible .opt-enter')
+    expect(enter).toMatch(/position: absolute/)
+    expect(enter).toMatch(/right: calc\(var\(--sp-3\) \+ 34px \+ var\(--sp-2\)\)/)
+    expect(enter).toMatch(/bottom: var\(--sp-6px\)/)
+    expect(body('.nrow-card-compose .opt-pill')).toMatch(/position: relative/)
+  })
   it('lays the answers out as the mockup does: two across, three across for three, one alone full width (L13)', () => {
     expect(body('.nrow-card-compose > .options')).toMatch(/display: grid/)
     expect(body('.nrow-card-compose > .options')).toMatch(/grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/)

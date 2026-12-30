@@ -1551,7 +1551,10 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 .nrow-card .opt-rest { display: none; }
 .nrow-card:has(.card-context[open]) .opt-rest { display: inline; }
 .opt-enter { display: none; }
-.opt-pill:focus-visible .opt-enter { display: inline-grid; place-items: center; }
+/* the ↵ sits at the foot of the tile beside its key cap (padding, the 34 px cap and the gap), out of the tile's grid,
+   so it adds no row and moves nothing when focus comes */
+.nrow-card-compose .opt-pill { position: relative; }
+.opt-pill:focus-visible .opt-enter { display: inline-grid; place-items: center; position: absolute; right: calc(var(--sp-3) + 34px + var(--sp-2)); bottom: var(--sp-6px); line-height: 1; }
 .opt-enter::before { content: "↵"; }
 .ask-foot { display: flex; flex: none; align-items: center; gap: var(--sp-2); margin-top: var(--sp-14px); padding-top: var(--sp-3); border-top: 1px solid var(--app-border); color: var(--app-text-soft); font-size: var(--fs-meta); }
 .ask-foot > .ask-more { margin: 0 0 0 auto; }

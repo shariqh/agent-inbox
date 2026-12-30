@@ -225,6 +225,22 @@ describe('the card’s parts (L13, L14, L17) and the lanes (L16)', () => {
     expect(body('.nrow-card-compose > .options:not(:has(> .option ~ .option))')).toMatch(/grid-template-columns: minmax\(0, 1fr\)/)
     expect(body('.nrow-card-compose > .options > :not(.option)')).toMatch(/grid-column: 1 \/ -1/)
   })
+  it('makes the answers in a row one height, with a one-line name in the middle beside its cap (sketches 01, 02, 22)', () => {
+    // the stacked layout's 4 px above a second answer would lower it in the row; the grid's gap spaces them here
+    const option = body('.nrow-card-compose > .options > .option')
+    expect(option).toMatch(/margin-top: 0/)
+    expect(option).toMatch(/display: flex/)
+    expect(option).toMatch(/flex-direction: column/)
+    const tile = body('.nrow-card-compose > .options > .option > .opt-pill')
+    expect(tile).toMatch(/flex: 1 0 auto/)
+    expect(tile).toMatch(/align-content: center/)
+    const plain = body('.nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag))')
+    expect(plain).toMatch(/grid-template-rows: auto;/)
+    expect(plain).toMatch(/align-items: center/)
+    expect(body('.nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag))[data-shortcut]::after')).toMatch(/grid-row: 1;/)
+    // later than the stacked layout's rule, which has the same weight
+    expect(css.indexOf('.nrow-card-compose > .options > .option {')).toBeGreaterThan(css.indexOf('.nrow-card-compose) .option + .option'))
+  })
   it('opens More as a menu over the card and lets the answer area scroll, so the card’s fixed height clips nothing (L3, L14)', () => {
     expect(body('.ask-more')).toMatch(/position: relative/)
     const menu = body('.ask-more > .disposition-actions')

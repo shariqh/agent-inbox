@@ -3559,6 +3559,13 @@ body.hub-reconnecting #status { display: none; }
 
 /* Each answer and its detail read as a pair, with more room between pairs than inside one. */
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .option + .option { margin-top: var(--sp-1); }
+/* Home's answers in a row are one height, the row's (sketches 01, 02, 22): the grid stretches each answer's box, its
+   tile fills it, and what the tile holds sits in its middle; the grid's gap, not the stacked layout's margin, spaces
+   them. A name with no second line is centred beside its cap. */
+.nrow-card-compose > .options > .option { display: flex; flex-direction: column; margin-top: 0; }
+.nrow-card-compose > .options > .option > .opt-pill { flex: 1 0 auto; align-content: center; }
+.nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag)) { grid-template-rows: auto; align-items: center; }
+.nrow-card-compose > .options > .option > .opt-pill:not(:has(> .rec-tag))[data-shortcut]::after { grid-row: 1; }
 /* Send waits quietly until there is something to send. */
 :is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .reply-row > .reply-input:placeholder-shown ~ button:not(.handled-btn) { color: var(--app-muted); }
 /* In the open ask, Details is a quiet line under the question's one line; the only rule left is the one

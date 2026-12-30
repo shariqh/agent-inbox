@@ -79,9 +79,10 @@ describe('General, Inbox and Updates', () => {
     click(document.getElementById('gear'))
     await settle()
 
-    expect(visibleText(pane('general'))).toBe('Appearance Light Dark System Motion Full Calm Copy text when I select it Count tokens in chats')
+    expect(visibleText(pane('general'))).toBe('Appearance Light Dark System Motion Full Calm Show names in the rail Copy text when I select it Count tokens in chats')
     expect(expectSwitch('Copy text when I select it', pane('general')).checked).toBe(true)
     expect(expectSwitch('Count tokens in chats', pane('general'))).toBeTruthy()
+    expect(expectSwitch('Show names in the rail', pane('general')).checked).toBe(false)
     for (const [name, values] of [['Appearance', ['light', 'dark', 'system']], ['Motion', ['full', 'calm']]] as const) {
       const group = pane('general').querySelector(`[role="radiogroup"][aria-label="${name}"]`)!
       expect(group, name).not.toBeNull()
@@ -469,6 +470,7 @@ describe('the word count', () => {
     click(document.getElementById('gear'))
     await settle()
     const total = ['general', 'inbox', 'updates'].reduce((sum, id) => sum + words(visibleText(pane(id))), 0)
-    expect(total).toBeLessThanOrEqual(47)
+    // release 7: General's Show names in the rail adds five
+    expect(total).toBeLessThanOrEqual(52)
   })
 })

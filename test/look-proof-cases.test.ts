@@ -2196,8 +2196,11 @@ describe('look-undo.json', () => {
     // each span is pressed in less than the 5 s hold, so no held write lands, and redraws the card, while a press is
     // under way
     expect(top().filter((s) => s.do === 'writes').map((s) => [s.equals, s.views])).toEqual([
-      [3, undefined], [3, OWNER], [2, ['guest']], [3, OWNER], [2, ['guest']], [0, undefined], [1, undefined], [1, OWNER],
+      [3, undefined], [3, OWNER], [2, ['guest']], [3, OWNER], [2, ['guest']], [0, undefined], [1, undefined], [1, OWNER], [0, undefined],
     ])
+    // the last count waits two polls after the case's last write, so a late second send is counted too, before the last picture
+    const all = top()
+    expect(all.slice(-3)).toEqual([{ do: 'wait', polls: 2 }, { do: 'writes', equals: 0 }, { do: 'picture', name: 'after' }])
   })
 
   it('counts each run of writes after a wait that outlasts every hold in its span, but the still\'s, which outlasts its own', () => {

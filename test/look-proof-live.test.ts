@@ -406,10 +406,13 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
   'look-undo': (combo, view) => {
     type Timed = { path: string; from: string | null; afterMs: number | null }
     const writes = combo.steps.filter((s) => s.do === 'writes') as unknown as Array<{ ok: boolean; count: number; writes: Timed[] }>
-    expect(writes.map((s) => s.ok), combo.id).toEqual(Array(view === 'guest' ? 5 : 6).fill(true))
+    expect(writes.map((s) => s.ok), combo.id).toEqual(Array(view === 'guest' ? 6 : 7).fill(true))
     // the let-throughs come in three spans; each write is timed from the press that started its hold, in order (the
     // k-th write of a span from its k-th press)
-    const [cancels, still, launcher] = writes.slice(3)
+    const [cancels, still] = writes.slice(3)
+    const launcher = view === 'guest' ? undefined : writes[5]
+    // two polls after the case's last write, nothing more was sent
+    expect(writes.at(-1)!.count, combo.id).toBe(0)
     const lets = writes.slice(0, 3).flatMap((s) => s.writes)
     // each press with the route its held write must take (public/app.js, src/viewer.ts): a question's answer, typed
     // answer, Needs clarification and Decline post its reply; a step's typed answer posts its note (annotate); a pin

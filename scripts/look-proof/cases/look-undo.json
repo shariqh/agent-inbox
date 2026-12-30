@@ -253,6 +253,8 @@
     { "do": "see", "selector": "#undoLine:not([hidden]) .undo-words", "text": "Dismissed · Sweep the path?", "exact": true, "views": ["this-mac", "other-mac"] },
     { "do": "wait", "polls": 2, "views": ["this-mac", "other-mac"] },
     { "do": "writes", "equals": 1, "views": ["this-mac", "other-mac"] },
+    { "do": "wait", "polls": 2 },
+    { "do": "writes", "equals": 0 },
     { "do": "picture", "name": "after" }
   ]
 }

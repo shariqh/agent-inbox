@@ -447,9 +447,10 @@ press step waits 150 ms after its click and a key step none, so the case puts th
 step that may bring another ask forward and the next press on its controls; the spare presses are on the title of the
 ask in front, which proves that ask is the one in front.
 
-The spans: the let-throughs (3, 3 and 3 for the owner; 3, 2 and 2 for a guest), the cancels (0), the still (1) and the
-launcher (1, the owner's views). The live test checks each let-through and the still's write against the band of 4,900
-to 6,500 ms, and that every press landed by real input.
+The spans: the let-throughs (3, 3 and 3 for the owner; 3, 2 and 2 for a guest), the cancels (0), the still (1), the
+launcher (1, the owner's views) and, two polls after the case's last write and before the last picture, a last count
+(0), so a late second send is counted too. The live test checks each let-through and the still's write against the band
+of 4,900 to 6,500 ms, each let-through's route by its press, and that every press landed by real input.
 
 Lines in `TODAY`: 0.
 

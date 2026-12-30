@@ -108,16 +108,15 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
 - The poll carries archived plans in brief (#299): `/api/boards/archived/summary`
   (`listArchivedSummary`) keeps every archived plan's fields and `progress`, only
   the rows that link an issue (identity and content times) or hold one of their
-  project's 4 newest outcomes plus ties (with the outcome, its stamps and what a
-  Handoffs outcome card shows: note, next step, owner, options), and per plan the
+  project's 4 newest outcomes plus ties (with the outcome, its stamps and its action's note, next step, owner and options, which no surface draws since release 6), and per plan the
   outcomes it omits with their newest stamp, so counts, the session cards, issue activity
-  labels, the Dashboard's default lens and Handoffs' cards read as the complete
+  labels, the Dashboard's default lens read as the complete
   list draws them; a surface that draws a row field from the brief needs it in the
   brief's select. Only `load()` reads the complete `/api/boards/archived`, while
   `archivedWanted()` says a surface needs it (the open archived fold, more than
   50 lingering plans, a focused plan just archived that does not linger, search,
   a waiting deep link, restored row drafts whose row no active plan holds,
-  Handoffs or Plan flow on an archived plan, an unproven Dashboard lens, a
+  Plan flow on an archived plan, an unproven Dashboard lens, a
   ribbon range past 24 hours its omitted outcomes fall in), judged on the brief,
   never on the complete list. `requestHistory()`/`requestHistoryPaint()` ask for
   either source; a failed read degrades to "Archived plans are unavailable right
@@ -316,8 +315,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   reads it: as an extra read when the previous frame needs older history
   (`historyWanted`: a search in use — open results, a pending query or one
   focused in an active window, not text left in a closed box, even one a
-  background window still reports as focused (#233) — the Handoffs overlay,
-  Find's Show more past its cut or a Find query under a chip that lists history (UX
+  background window still reports as focused (#233) — Find's Show more past its cut or a Find query under a chip that lists history (UX
   pass, slice 4: Find cuts a closed item by its OWN stamp against `before`, never by
   creation order), a Find landing on an item only the complete history holds, a pending
   deep link to an omitted item,
@@ -330,7 +328,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   under a lone "Show more"). Decide on a PAGE
   (`lastData.page`, or the tick's new one), never on merged data, or loading
   history would end the need for it. Explicit human entry points (tab select,
-  Find's Show more, its query and chips, rail project/agent picks, opening Handoffs, a deep link that
+  Find's Show more, its query and chips, rail project/agent picks, a deep link that
   found its target, the ribbon's range menu (#392), which is not saved, so boot
   always starts at 24 hours) call `requestHistoryPaint()`, which ends in `reloadAndPaint()`
   so an unrelated draft or a focused Dashboard control cannot hide the frame the
@@ -345,7 +343,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   on older history say "Older history is unavailable right now." The page stays
   authoritative for every item it carries when the two are merged. Surfaces still
   waiting show known entries and a loading state, never an incomplete list as if
-  complete: search stays busy, Find and Handoffs say older items are loading.
+  complete: search stays busy, Find says older items are loading.
   A deep link waiting on older history lands only if the human has not navigated
   since (`navigationKey`) and no pointer is held; otherwise it waits or is dropped.
 - **Archived plans are paged out of the poll like closed history (issue #299).**
@@ -357,12 +355,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   them: every row that links an issue, with its identity and content times, so
   issue activity labels ("Done here", `public/issues.js`) read the same; and each
   project's `RECENT_OUTCOMES` (4) newest outcome-bearing rows plus ties, with the
-  outcome, the stamps `public/relay.js` `stamp` orders it by and what a Handoffs
-  outcome card shows of its action (`note`, `next_step`, `action_owner` and
-  `options`, parsed as the complete list parses them), so the Dashboard's recent
-  outcomes are proven for every lens without an agent filter, and Handoffs draws
-  the same outcome cards from the brief as from the complete list (its outcome
-  lane reads the complete list only while the lens omits an outcome). A surface
+  outcome and the stamps `public/relay.js` `stamp` orders it by (and its action's note, next step, owner and options, which no surface draws since release 6), so the Dashboard's recent
+  outcomes are proven for every lens without an agent filter. A surface
   that draws an archived row's field from the brief must find that field in the
   brief: add it to the brief's select and `test/archived-summary.test.ts`'s field
   lists, never draw a field the brief does not carry. Ties matter: one upsert stamps all its outcomes alike, and a cut tie could
@@ -383,8 +377,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `archivedWanted()` says a surface needs it: a deep link to a plan the brief
   names (`archivedLookup`, waiting and dropped exactly as #184's),
   restored row drafts waiting on it (below), search in use (`searchInUse()`,
-  #184's rule), Plan flow open on an archived plan, Handoffs with omitted archived
-  outcomes, Plans with the archived fold open, more than 50 lingering plans or a
+  #184's rule), Plan flow open on an archived plan, Plans with the archived fold open, more than 50 lingering plans or a
   focused plan its agent just archived that does not linger (the focus follows it
   into the fold), and a Dashboard
   lens whose recent outcomes only the archived plans can prove
@@ -401,7 +394,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `toggle` that turns `showArchived` on, never one a rebuild fires) is an explicit
   entry point. A failed read degrades like older history: the brief still applies,
   the fold and lingering place say "Archived plans are unavailable right now.",
-  search stays busy with that line, and the Dashboard and Handoffs name whichever
+  search stays busy with that line, and the Dashboard names whichever
   source failed. An older viewer answers the brief with 404: the tick reads the
   complete list in its place, as such a viewer's page did, and fails only if that
   read fails too. Search is busy, never partial, while either source is omitted

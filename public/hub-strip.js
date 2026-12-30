@@ -96,8 +96,8 @@ export function installHubStrip({
   // ── this Mac's hidden page acts only through the strip ─────────────────
   function guardKey(event) {
     if (!covering()) return
-    // wherever the key is aimed: with the triage deck open the page's handler acts on a digit even
-    // when a button has focus, so `1` pressed on This Mac answered a hidden question
+    // wherever the key is aimed: the page's handler may act on a digit even when a button has focus,
+    // so `1` pressed on This Mac could answer a hidden question
     event.stopImmediatePropagation()
     // inside the strip the browser's own action stays: Enter and Space press This Mac
     if (strip.contains(event.target)) return

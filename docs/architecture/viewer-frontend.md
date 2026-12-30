@@ -250,7 +250,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   target moved (its row advanced, its question closed; a row whose ask is still the
   same keeps its draft, #636 below) is moved to the unsent responses by that poll frame, still durable, but the frame never navigates: `renderIfIdle()`
   sets `pollPaint`, so `reconcileDraftOwners()` and `recoverMismatchedRenderedRowDraft()`
-  skip `requestDraftRecovery()` (no tab switch, no closing the Review queue, no focus
+  skip `requestDraftRecovery()` (no tab switch, no focus
   move) and leave `recoveryNavPending` for the next frame the human asks for. `hasUnsentResponses()` reads every draft (`typedDrafts()`), so the
   viewer-restart hold is unchanged. `test/dom/advanced-row-repaint.test.ts` pins it. Expanded cards, the open inspector's scroll offset, and
   its focused control survive rebuilds; order pinning appends new work at the foot; the press
@@ -271,8 +271,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   hint claiming "paused" over data already on screen. Pinned in `test/shell.test.ts` +
   `test/issue-31-followups.test.ts`; the behavioural half (including both the protected draft and
   live ambient signals) is `test/dom/silent-send.test.ts`.
-  Answer editors have two hosts and one rule: the ask's card in Home's list (and the Review queue's
-  deck) and the session panel's Asking you section (`#dashFocus`, #454 A.2; #303's rail,
+  Answer editors have two hosts and one rule: the ask's card in Home's list
+  and the session panel's Asking you section (`#dashFocus`, #454 A.2; #303's rail,
   `#dashRail`, retired by #454's PR 6). Each mounts the same `answerEl`/`rowAnswerEl`, so
   a draft is one entry in `draftReplies`/`rowDrafts` whichever host holds it; a draft
   pauses only the panel's ask section, a forced paint rebuilds it, and
@@ -375,7 +375,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   approval, answered by the app or not, and its menu: `test/dom/driven-sessions.test.ts`. A held
   Send keeping the typed words: `test/dom/press-typed-draft.test.ts`; a reason dropped once its
   ask moves: `test/dom/press-reason-state.test.ts`. Not
-  pinned: the same states on the Review queue's lightbox and on a Find row (they share the
+  pinned: the same states on a Find row (they share the
   builders the tests exercise, but no test presses there).
 - **A viewer restart must not discard unsent responses.** A changed `x-inbox-boot`
   schedules a coherent frontend reload, but `load()` defers it while drafts, recovery
@@ -523,33 +523,6 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   and clearing site data. `test/drafts.test.ts` and `test/dom/durable-drafts.test.ts`
   pin it; the DOM file removes a closed page's unload listeners itself, because jsdom
   keeps every boot's on one window.
-- **An unsent response holds the Review queue back only when the deck would ask for
-  the same thing, and says so (#407).** The hold (bbc3d886) keeps an unsent response
-  from being hidden behind a deck that offers a second editor for its target; a row
-  recovery on the row's current revision is even copied into the deck's own editor.
-  `heldDraftRecoveries(deck)` is the one rule, read by `openTriage` over the deck it
-  is about to open: a question recovery or an unconfirmed Note attempt whose question
-  is in the deck, and a row recovery whose row is in the deck on the same action (the
-  same revision, or the same `action_version` when the entry recorded one). Anything
-  else (a closed, gone or since-advanced target) stays in the unsent responses and
-  the queue opens over it. `hasDraftRecovery()` still guards the viewer-restart
-  reload, which protects every entry. A held queue never moves focus to the
-  off-screen fold: every door (the list header's Review queue button and `t`)
-  selects Home, shows the header's tools (UX pass, slice 2: they rest out of sight)
-  and writes "Finish or discard the N unsent response(s) first." into the list
-  header's polite `role="status"` region, outside the tools' wrapper, with a Show
-  control that focuses it. That header node is never rebuilt, so
-  `paintTriageHold()` writes it in place (Discard calls it too, even while the list's
-  rebuild is held back); `triageHeld` is in `frameInputs()` and ends when the queue
-  opens, the held entries are gone or the human leaves Home. Show is an
-  explicit navigation: it opens the row (`requestDraftRecovery(target)`) for an
-  inline recovery, then `revealDetailsAncestors`, `revealControl` and a
-  `motion.scrollBehavior()` scroll of the in-flow row or line, and focuses the
-  editor or the line (`tabIndex = -1`, kept across rebuilds by the recovery focus
-  bookmark). The fold says what its buttons do, naming only those shown
-  (`staleDraftsHelp`, below). Nothing
-  here reaches attention, a badge or the dock. `test/dom/review-queue-hold.test.ts`
-  and `review-queue-hold-key.test.ts` pin it.
 - **A row draft follows its ask, not its revision (#636).** The server's guard stays:
   an annotate whose `expected_revision` or `expected_board_version` is stale is
   refused, so text never lands on an ask its writer did not see. The page decides what
@@ -589,8 +562,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
      goes to `staleRowDrafts` with its reason. `rowRecoveryEl` shows it beside the row
      while the row's open card is in Home's list (and in any other surface that draws
      the row's editor), and `renderOrphanedDrafts` lists it in the unsent responses only
-     when that card does not show it (Show it in the Review queue's hold line then focuses
-     it beside the editor). Both offer **Use this text** whenever the row
+     when that card does not show it. Both offer **Use this text** whenever the row
      still has an editor (`rowRecoveryUsable`: it is listed and its project is open; a
      blocked row's card opens on Home, a step that asks nothing opens in Plans;
      after anything already typed, focus to the editor, nothing sent), **Copy** and

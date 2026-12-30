@@ -171,7 +171,7 @@ describe('#38 · a board-row answer shows itself, with no collapse and no poll t
   // the board row's `save()` above — different endpoint (/api/items/:id/reply),
   // different state (draftReplies/draftReplyContexts, not rowDrafts) — and it is
   // the one the human hits most, since it is also where the option pills, Enter,
-  // the ★'s staged send and the triage card all land. It ended in a bare `load()`
+  // the ★'s staged send all land. It ended in a bare `load()`
   // too. At the time, the input's expanded card also participated in suspension,
   // so the gate was guaranteed to refuse. Reverting this one call site alone left
   // the rest of the suite green, which is why it gets its own test rather than

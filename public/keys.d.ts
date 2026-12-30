@@ -1,6 +1,5 @@
 export interface KeyContext {
   typing?: boolean
-  deckOpen?: boolean
   optionCount?: number
   priorityOpen?: boolean
   moreOpen?: boolean
@@ -27,9 +26,6 @@ export type KeyIntent =
   | { type: 'clearSelection' }
   | { type: 'blur' }
   | { type: 'search' }
-  | { type: 'deckPrev' }
-  | { type: 'deckNext' }
-  | { type: 'closeDeck' }
 
 export const KEYS: { next: string[]; prev: string[] }
 export interface KeyboardCommand {
@@ -45,4 +41,3 @@ export interface KeyboardCommand {
 export const KEYBOARD_COMMANDS: readonly KeyboardCommand[]
 export function keyAction(key: string, ctx?: KeyContext): KeyIntent | null
 export function rovingIndex(current: number, key: string, count: number): number
-export function deckEntryAt<T>(entries: readonly T[] | null | undefined, index: number): T | null

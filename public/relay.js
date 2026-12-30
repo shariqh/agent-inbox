@@ -3,7 +3,7 @@ import { isClosedFor } from './mac.js'
 
 const asSet = (values) => values instanceof Set ? values : new Set(values ?? [])
 
-// The instant an entry's latest step happened; Handoffs and the Dashboard order
+// The instant an entry's latest step happened; the Dashboard orders
 // by it, and public/closed-history.js bounds omitted history against it.
 export function stamp(entity) {
   for (const value of [

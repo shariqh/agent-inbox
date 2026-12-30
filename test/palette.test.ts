@@ -50,6 +50,8 @@ const NAMES: Array<[string, string, string]> = [
   ['act-19', 'Retry', 'ask'],
   ['act-20', 'Use this text', 'ask'],
   ['act-21', 'Discard', 'ask'],
+  ['act-23', 'With the agent', 'ask'],
+  ['act-24', 'Priority', 'ask'],
   ['act-25', 'Answer', 'plan'],
   ['act-26', 'Open plan', 'plan'],
   ['act-27', 'Plan flow', 'plan'],
@@ -140,9 +142,7 @@ describe('the action table (release 4)', () => {
     expect(actions.filter((id) => notBuilt.includes(id))).toEqual([])
     expect([...actions, ...notBuilt].sort()).toEqual(ALL_IDS)
     expect(NOT_BUILT).toEqual([
-      { id: 'act-22', why: 'Review queue: release 6b removes the dialog' },
-      { id: 'act-23', why: 'Handoffs: release 6b removes the dialog' },
-      { id: 'act-24', why: 'Filter: release 6 turns it into the Priority menu' },
+      { id: 'act-22', why: 'Review queue: Home is the review queue since release 6' },
       { id: 'act-68', why: 'Collapse sidebar: release 2 removed the control' },
     ])
     expect(Object.isFrozen(ACTIONS)).toBe(true)
@@ -388,5 +388,20 @@ describe('the action table (release 4)', () => {
     expect(entries.length).toBeGreaterThan(20)
     for (const entry of entries) expect(JSON.parse(JSON.stringify(entry.action)), entry.id).toEqual(entry.action)
     for (const a of ACTIONS) expect(JSON.parse(JSON.stringify(a.run)), a.id).toEqual(a.run)
+  })
+
+  it('With the agent and Priority are rows of their own, drawn only with their control, found by the old names (D3)', () => {
+    expect(row('act-23')).toMatchObject({ name: 'With the agent', kind: 'ask', key: '', guest: true, target: null, run: { type: 'queue', what: 'with-agent' }, writes: null })
+    expect(row('act-24')).toMatchObject({ name: 'Priority', kind: 'ask', key: '', guest: true, target: null, run: { type: 'queue', what: 'priority' }, writes: null })
+    // probed: nothing is listed while Home draws neither control
+    expect(ids(actionEntries(ctx()))).not.toContain('act-23')
+    expect(ids(actionEntries(ctx()))).not.toContain('act-24')
+    const queue = actionEntries(ctx({ drawn: ['act-23', 'act-24'] })).filter((entry) => ['act-23', 'act-24'].includes(actOf(entry)))
+    expect(queue.map((entry) => [entry.id, entry.title, entry.keywords, entry.sub, entry.keys, entry.guest, entry.action])).toEqual([
+      ['action:act-23', 'With the agent', ['Handoffs'], 'Action', '', true, { type: 'action', id: 'act-23' }],
+      ['action:act-24', 'Priority', ['Filter', 'Sort'], 'Action', '', true, { type: 'action', id: 'act-24' }],
+    ])
+    // Review queue has no row: Home is the review queue (D3)
+    expect(ACTIONS.some((a) => a.id === 'act-22')).toBe(false)
   })
 })

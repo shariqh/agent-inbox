@@ -141,6 +141,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-summary.test.ts`: `showInbox(`
 - `test/dom/home-landing.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/home-launcher-dismiss.test.ts`: `showInbox(`
+- `test/dom/home-launcher-queue.test.ts`: `.tab[data-tab=`
 - `test/dom/home-launcher-row.test.ts`: `showInbox(`
 - `test/dom/home-x-key.test.ts`: `showInbox(`
 - `test/dom/hub-mode.test.ts`: `.tab[data-tab=`
@@ -324,6 +325,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-space.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
 - `test/dom/home-keys-summary.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `frontId(`
 - `test/dom/home-landing.test.ts`: `frontId(`
+- `test/dom/home-launcher-queue.test.ts`: `#needsYouList`, `.queue-footer`
 - `test/dom/home-launcher-row.test.ts`: `#needsYouList`, `.nrow`
 - `test/dom/hub-strip-keys.test.ts`: `row(`
 - `test/dom/idle-frame.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `row(`, `rowTitles(`, `queueLines(`
@@ -495,7 +497,7 @@ DOM tests (`test/dom`):
 - `test/dom/multiline-responses.test.ts`: `answerInput(`, `holdPast(`
 - `test/dom/option-details.test.ts`: `.opt-detail`, `.compare-toggle`, `.reply-row`
 - `test/dom/phone-keyboard.test.ts`: `holdPast(`
-- `test/dom/pin-for-later.test.ts`: `.reply-input`, `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
+- `test/dom/pin-for-later.test.ts`: `.write-error`, `answerInput(`, `sendButton(`, `holdPast(`
 - `test/dom/plan-grouping.test.ts`: `answerInput(`
 - `test/dom/poll-concurrency.test.ts`: `answerInput(`
 - `test/dom/pr-preview.test.ts`: `answerInput(`
@@ -571,7 +573,7 @@ DOM tests (`test/dom`):
 - `test/dom/boot.test.ts`: `#boards`
 - `test/dom/card-links.test.ts`: `#boards`, `.board-row`, `.row-panel`
 - `test/dom/conditional-poll.test.ts`: `#boards`
-- `test/dom/css-cascade.test.ts`: `#boards`
+- `test/dom/css-cascade.test.ts`: `#boards`, `#missionbox`
 - `test/dom/deeplink-all-pages.test.ts`: `#boards`, `.board-row`, `.archived-fold`
 - `test/dom/durable-drafts.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/guest-controls.test.ts`: `#boards`, `.board-row`, `.archived-fold`
@@ -844,6 +846,7 @@ DOM tests (`test/dom`):
 - `test/dom/history-ledger.test.ts`: `data-tab="find"`, `.find-row`, `findFor(`, `findRowFor(`
 - `test/dom/home-landing.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/home-launcher-dismiss.test.ts`: `#searchResults`, `searchFor(`
+- `test/dom/home-launcher-queue.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/home-launcher-row.test.ts`: `#searchResults`, `searchFor(`
 - `test/dom/hub-mode.test.ts`: `#find`, `data-tab="find"`, `data-find-chip`
 - `test/dom/idle-frame.test.ts`: `data-tab="find"`
@@ -899,21 +902,18 @@ Other tests:
 
 Releases: 4, 6b
 
-Selectors: `.launch-dialog`, `#lightbox`, `#relaybox`, `.triage-btn`, `#closedProjectsTrigger`
+Selectors: `.launch-dialog`, `#closedProjectsTrigger`
 
 DOM tests (`test/dom`):
 
-- `test/dom/css-cascade.test.ts`: `#lightbox`, `#relaybox`
 - `test/dom/driven-sessions.test.ts`: `.launch-dialog`
-- `test/dom/home-ask.test.ts`: `.triage-btn`
 - `test/dom/launcher-actions.test.ts`: `.launch-dialog`
 - `test/dom/launcher.test.ts`: `.launch-dialog`
 - `test/dom/search-shortcut.test.ts`: `.launch-dialog`
 
 Other tests:
 
-- `test/editorial-shell.test.ts`: `.triage-btn`
-- `test/look-controls.test.ts`: `.launch-dialog`, `.triage-btn`
+- `test/look-controls.test.ts`: `.launch-dialog`
 - `test/look-corners.test.ts`: `.launch-dialog`
 - `test/look-depth.test.ts`: `.launch-dialog`
 - `test/look-forced.test.ts`: `.launch-dialog`

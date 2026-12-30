@@ -99,10 +99,9 @@ describe('markSeenIds', () => {
   })
 })
 
-// The triage deck survives (spec §15) but the old #now strip that used to open it
-// is gone, so the Needs-you header is now its ONLY entry point. Assert it exists
-// and that nothing opens the deck by itself (tenet 1: opt-in, never self-opening).
-describe('triage stays reachable from Needs-you', () => {
+// The old #now strip is gone, so the Needs-you header is the one place the queue is introduced.
+// Assert it exists and that nothing auto-opens (tenet 1: opt-in, never self-opening).
+describe('the Needs-you header is drawn', () => {
   const appJs = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
 
   it('renderNeedsYou renders that header', () => {

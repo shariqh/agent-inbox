@@ -389,11 +389,9 @@ These landed after v1 and still hold invariants; the release history itself is i
   offers snooze/wake, clarification and decline without changing agent-owned row status;
   answered work shows pickup/outcome/history and ages into a follow-up-due chip outside badge
   attention; board decisions and question items both expose native Electron response actions.
-  Inbox can filter Decisions, To do and Updates since the previous visit. Review queue is the
-  existing shared-attention deck: progress, action mix, ownership, always-visible option
-  tradeoffs, and the same underlying card/write paths. Handoffs is a read-only projection of
-  those same entities into Waiting on you → With the agent → Outcome; clicking a card routes
-  back to its existing action/receipt/plan. Plan flow is plan-scoped and draws only
+  Inbox can filter Decisions, To do and Updates since the previous visit. Home shows the asks
+  one at a time; Handoffs and the Review queue were removed in release 6. Plan flow is
+  plan-scoped and draws only
   plan → row → explicit `next_after`/`outcome` paths, plus (#103 slice 2 PR E) recorded
   `waits_on` steps and GitHub dependencies; `impact`/`next_after` prose never creates a
   dependency edge. Clicking a flow row opens a nested detail/action lightbox and keeps the graph mounted;

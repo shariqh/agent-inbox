@@ -485,6 +485,8 @@ let openRowScrollTop = 0 // the inspector's viewport survives the 3s DOM rebuild
 let openRowHeadScrollTop = 0
 let openRowComposeScrollTop = 0
 let openRowCardScrollTop = 0 // the wide card scrolls as a whole
+// More's list when it is open: a frame builds the card again, and the item under the pointer must stay
+let openRowMoreScrollTop = 0
 let homeOffsetsLost = false // Home was covered: the card on screen no longer holds the saved offsets
 let pendingFocusId = null // explicit deep link protected through filter + pagination reconciliation
 let pagedFocusId = null // non-Inbox focused card protected only for the current rebuild
@@ -593,6 +595,7 @@ function captureOpenRowOffsets(openCard) {
   openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
   openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
   openRowCardScrollTop = openCard.scrollTop
+  openRowMoreScrollTop = openCard.querySelector('.ask-more[open] > .disposition-actions')?.scrollTop ?? 0
 }
 
 function noteInspectorScroll(id, card) {
@@ -735,6 +738,7 @@ function setOpenRow(id, { resume = true } = {}) {
     openRowHeadScrollTop = 0
     openRowComposeScrollTop = 0
     openRowCardScrollTop = 0
+    openRowMoreScrollTop = 0
     clearScrollActivity()
     contextEditorFor = null // each ask opens at rest (answerEl)
   }
@@ -9906,6 +9910,8 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
       if (head) head.scrollTop = openRowHeadScrollTop
       if (compose) compose.scrollTop = openRowComposeScrollTop
       restoredCard.scrollTop = openRowCardScrollTop
+      const more = restoredCard.querySelector('.ask-more[open] > .disposition-actions')
+      if (more) more.scrollTop = openRowMoreScrollTop
     }
     const anchor = openCard ? restoredCard : restoredRow
     if (anchor && openRowViewportTop !== null) {

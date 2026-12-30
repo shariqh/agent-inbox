@@ -494,6 +494,38 @@ describe('More (L14)', () => {
     expect(card()!.querySelector('details.ask-more[open]')).toBeNull()
   })
 
+  it('keeps its list’s scroll, its open state and focus through a frame, so the item under the pointer stays', async () => {
+    db = freshDb()
+    ask(db, 'Pick the orchard path', { options: [{ label: 'North' }, { label: 'South' }] })
+    await home(db)
+    click(more().querySelector(':scope > summary')); await settle()
+    const list = () => more().querySelector<HTMLElement>(':scope > .disposition-actions')!
+    // jsdom lays nothing out: More's items stand 44 px apart in a list that shows four, moved by its own scrollTop
+    const ITEM = 44
+    const at = (y: number): string => {
+      const shown = [...list().querySelectorAll<HTMLElement>(':scope > button, :scope > details > summary')]
+        .filter((el) => getComputedStyle(el).display !== 'none')
+      return shown[Math.floor((y + list().scrollTop) / ITEM)]?.textContent!.trim() ?? ''
+    }
+    const before = list()
+    const dismiss = buttonLabelled('Dismiss', before)!
+    const shown = [...before.querySelectorAll<HTMLElement>(':scope > button, :scope > details > summary')]
+      .filter((el) => getComputedStyle(el).display !== 'none')
+    // scrolled so Dismiss is the last of the four in sight, as scrollIntoView leaves it, and focused there
+    before.scrollTop = (shown.indexOf(dismiss) - 3) * ITEM
+    dismiss.focus()
+    const point = 3 * ITEM + ITEM / 2
+    expect(at(point)).toBe('Dismiss')
+    ask(db, 'Water the garden today?')
+    await pollTick(); await settle()
+    expect(list()).not.toBe(before)
+    expect(more().open).toBe(true)
+    expect(list().scrollTop).toBe(before.scrollTop)
+    expect(at(point)).toBe('Dismiss')
+    expect(document.activeElement?.textContent).toBe('Dismiss')
+    expect(more().contains(document.activeElement)).toBe(true)
+  })
+
   it('makes a hand-off’s primary "I’ve done my part", keeping its press name', async () => {
     db = freshDb()
     // a hand-off is a done item with a next step (src/store.ts isHandoffInput)

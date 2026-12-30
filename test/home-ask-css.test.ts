@@ -148,6 +148,10 @@ describe('the 1180 fold (L4, L5, W4)', () => {
     expect(body('body.home-one-line .queue-compact')).toBe('')
     expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/display: flex/)
     expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/height: var\(--q-compact-h\)/)
+    // the line runs between the card's left and right edges (sketches 20 and 21): the card's width, centred as it is
+    expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/width: min\(760px, 100%\)/)
+    expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/margin: 0 auto/)
+    expect(body('body.home-waits.home-one-line .queue-compact')).toMatch(/padding: 0 var\(--sp-3\)/)
     expect(body('body.home-one-line .queue-list')).toMatch(/height: 0/)
     expect(body('body.home-one-line .queue-list')).toMatch(/visibility: hidden/)
     const card = body('body.ask-front.home-one-line #needsYouList .nrow[data-open="1"] > .nrow-card')

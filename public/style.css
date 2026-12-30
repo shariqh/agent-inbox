@@ -1574,7 +1574,7 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 body.ask-front.home-one-line .queue { width: auto; height: auto; margin: 0; }
 body.home-one-line .queue-head { display: none; }
 body.home-one-line .queue-head:has(> .priority-panel:not([hidden])) { display: flex; }
-body.home-waits.home-one-line .queue-compact { display: flex; align-items: center; gap: var(--sp-4); height: var(--q-compact-h); margin: 0; padding: 0 var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
+body.home-waits.home-one-line .queue-compact { display: flex; align-items: center; gap: var(--sp-4); width: min(760px, 100%); height: var(--q-compact-h); margin: 0 auto; padding: 0 var(--sp-3); color: var(--app-muted); font-size: var(--fs-meta); }
 .queue-compact > :first-child { display: inline-flex; align-items: center; gap: var(--sp-6px); margin-right: auto; color: var(--app-text); }
 .queue-compact b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .queue-compact > :first-child::after { width: 6px; height: 6px; flex: none; border-radius: var(--radius-pill); background: var(--app-accent-mark); content: ""; }

@@ -240,6 +240,34 @@ describe('the stored pictures and the search queue', () => {
     db.close()
   })
 
+  it('queues a root recorded while the project\'s search ran', async () => {
+    const { db, home: h } = setup()
+    flagIn(db, 'larder', folder({}))
+    const later = folder({ 'logo.png': png(48) })
+    const pause = () => {
+      for (const until = Date.now() + 3; Date.now() < until;) { /* the clock moves past the search's start */ }
+    }
+    let recorded = false
+    const open: typeof openRegularFile = (path, limit) => {
+      if (!recorded) {
+        recorded = true
+        pause()
+        flagIn(db, 'larder', later)
+        pause()
+      }
+      return openRegularFile(path, limit)
+    }
+    const search = createIconSearch(db, { home: h, open })
+    search.start()
+    await search.idle()
+    expect(recorded).toBe(true)
+    expect(getProjectIcon(db, 'larder')).toMatchObject({ search_result: 'none' })
+    search.check()
+    await search.idle()
+    expect(getProjectIcon(db, 'larder')).toMatchObject({ search_result: 'found', found_root: later })
+    db.close()
+  })
+
   it('searches again at start when a found file changed', async () => {
     const { db, home: h } = setup()
     const root = folder({ 'icon.svg': SVG })

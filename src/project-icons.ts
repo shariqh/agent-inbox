@@ -168,8 +168,9 @@ export type IconSearch = ReturnType<typeof createIconSearch>
 /**
  * The background search over this database, one project at a time: `queue` one project (a picked picture or
  * letters by choice is left alone); `start` every open project, once; `check`, from the icons read, queues a
- * project whose root was first seen after its last search, reading roots only once an item or plan moved;
- * `findAgain` ends letters by choice and queues; `idle` resolves once the queue is empty. `roots` is for tests.
+ * project whose root was first seen after its last search began, reading roots only once an item or plan
+ * moved; `findAgain` ends letters by choice and queues; `idle` resolves once the queue is empty. `roots` is for
+ * tests.
  */
 export function createIconSearch(db: Database.Database, opts: { home?: string; open?: Opener; roots?: typeof projectRoots } = {}) {
   const home = opts.home ?? homedir()
@@ -188,10 +189,11 @@ export function createIconSearch(db: Database.Database, opts: { home?: string; o
       pending.delete(project)
       const row = getProjectIcon(db, project)
       if (row?.picked || row?.letters) continue
+      const began = new Date().toISOString()
       const found = await findPicture(rootsOf(project, roots(db)), { home, ...(opts.open ? { open: opts.open } : {}) })
       const now = getProjectIcon(db, project)
       if (now?.picked || now?.letters) continue
-      recordIconSearch(db, project, 'root' in found ? found : null, found.result)
+      recordIconSearch(db, project, 'root' in found ? found : null, found.result, began)
     }
     running = null
   }

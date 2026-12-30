@@ -7699,11 +7699,14 @@ export const pickProjectIcon = (db: Database.Database, project: string, png: Buf
 export const useProjectLetters = (db: Database.Database, project: string): void => writeProjectIcon(db, project, { picked: null, letters: 1 })
 export const findProjectIconAgain = (db: Database.Database, project: string): void => writeProjectIcon(db, project, { letters: 0 })
 
-/** A finished search: what it found (kept relative to its root), or why nothing, and when. */
-export function recordIconSearch(db: Database.Database, project: string, found: FoundIcon | null, result: IconSearchResult): void {
+/**
+ * A finished search: what it found (kept relative to its root), or why nothing, and when it began, taken
+ * before it read the roots, so a root recorded while it ran is still newer than the search.
+ */
+export function recordIconSearch(db: Database.Database, project: string, found: FoundIcon | null, result: IconSearchResult, searchedAt = new Date().toISOString()): void {
   writeProjectIcon(db, project, {
     found_root: found?.root ?? null, found_file: found?.file ?? null, found_size: found?.size ?? null, found_mtime: found?.mtime ?? null,
-    found_bytes: found?.bytes ?? null, mime: found?.mime ?? null, searched_at: new Date().toISOString(), search_result: result,
+    found_bytes: found?.bytes ?? null, mime: found?.mime ?? null, searched_at: searchedAt, search_result: result,
   })
 }
 

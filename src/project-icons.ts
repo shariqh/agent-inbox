@@ -9,7 +9,7 @@
 // opened through openRegularFile (no link anywhere in its path, a regular file by its descriptor, at most
 // ICON_MAX), and kept only if checkPicture names its type. The search runs in the background, one project
 // and one file at a time, never on a request: at start, when a root is first seen, and on Find again.
-import { opendir } from 'node:fs/promises'
+import { lstat, opendir } from 'node:fs/promises'
 import { closeSync, readSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -88,7 +88,8 @@ const step = (): Promise<void> => new Promise((resolve) => setImmediate(resolve)
 
 // The walk: an Assets.xcassets at most WALK_DEPTH folders below the root, read with opendir, at most
 // WALK_ENTRIES entries in all; hidden folders, node_modules and anything not a plain folder are skipped.
-// Inside its AppIcon.appiconset, the largest PNG within the cap. Paths are relative to the root.
+// Inside its AppIcon.appiconset, itself a plain folder and not a link, the largest PNG within the cap.
+// Paths are relative to the root.
 async function walkAppIcon(real: string, open: Opener): Promise<{ file: string; read: Read }> {
   let entries = 0
   let large = false
@@ -112,6 +113,8 @@ async function walkAppIcon(real: string, open: Opener): Promise<{ file: string; 
       }
       let best: { file: string; read: Read } | null = null
       const set = `${path}/AppIcon.appiconset`
+      // opendir follows a link, so the set is opened only if it is a plain folder itself
+      if (!(await lstat(join(real, set)).catch(() => null))?.isDirectory()) continue
       for await (const icon of read(set)) {
         if (!icon.isFile() || !icon.name.toLowerCase().endsWith('.png')) continue
         await step()

@@ -96,6 +96,15 @@ describe('what counts as a picture', () => {
     expect(await findPicture([folder(large)], { home: home() })).toMatchObject({ result: 'too_large' })
   })
 
+  it('never lists an AppIcon.appiconset that is a link', async () => {
+    const elsewhere = folder({ 'only-elsewhere.png': png(256) })
+    const root = folder({ 'Mark/Assets.xcassets/Contents.json': '{}' })
+    symlinkSync(elsewhere, join(root, 'Mark/Assets.xcassets/AppIcon.appiconset'))
+    const open = vi.fn(openRegularFile)
+    expect(await findPicture([root], { home: home(), open })).toMatchObject({ result: 'none' })
+    expect(open.mock.calls.map(([path]) => path).filter((path) => path.includes('AppIcon.appiconset'))).toEqual([])
+  })
+
   it('reads at most 200 entries of a root in the walk', async () => {
     const files: Record<string, string> = {}
     for (let i = 0; i < 210; i++) files[`f${String(i).padStart(3, '0')}.txt`] = ''

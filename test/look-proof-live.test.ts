@@ -411,9 +411,23 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     // k-th write of a span from its k-th press)
     const [cancels, still, launcher] = writes.slice(3)
     const lets = writes.slice(0, 3).flatMap((s) => s.writes)
-    const OWNER = ['option:Loam', 'resolve', 'dismiss', 'snooze:Not now · 4h', 'pin', 'send', 'handled', 'snooze:Not now · 4h', 'pin']
-    const GUEST = ['option:Loam', 'clarify', 'decline', 'send', 'send', 'send', 'handled']
-    expect(lets.map((w) => w.from), combo.id).toEqual(view === 'guest' ? GUEST : OWNER)
+    // each press with the route its held write must take (public/app.js, src/viewer.ts): a question's answer, typed
+    // answer, Needs clarification and Decline post its reply; a step's typed answer posts its note (annotate); a pin
+    // posts Later; I've done my part posts the step's handled
+    const ITEM = (route: string) => new RegExp(`/items/[^/]+/${route}$`)
+    const ROW = (route: string) => new RegExp(`/rows/[^/]+/${route}$`)
+    const OWNER: Array<[string, RegExp]> = [
+      ['option:Loam', ITEM('reply')], ['resolve', ITEM('resolve')], ['dismiss', ITEM('dismiss')],
+      ['snooze:Not now · 4h', ITEM('snooze')], ['pin', ITEM('later')], ['send', ROW('annotate')],
+      ['handled', ROW('handled')], ['snooze:Not now · 4h', ROW('snooze')], ['pin', ROW('later')],
+    ]
+    const GUEST: Array<[string, RegExp]> = [
+      ['option:Loam', ITEM('reply')], ['clarify', ITEM('reply')], ['decline', ITEM('reply')],
+      ['send', ITEM('reply')], ['send', ITEM('reply')], ['send', ROW('annotate')], ['handled', ROW('handled')],
+    ]
+    const want = view === 'guest' ? GUEST : OWNER
+    expect(lets.map((w) => w.from), combo.id).toEqual(want.map(([from]) => from))
+    expect(lets.map((w, i) => [w.from, want[i]![1].test(w.path)]), combo.id).toEqual(want.map(([from]) => [from, true]))
     for (const w of [...lets, ...still!.writes]) {
       expect(w.afterMs, `${combo.id} ${w.path}`).toBeGreaterThanOrEqual(4_900)
       expect(w.afterMs, `${combo.id} ${w.path}`).toBeLessThanOrEqual(6_500)

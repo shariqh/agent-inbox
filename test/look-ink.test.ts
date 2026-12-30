@@ -8,7 +8,7 @@ import { allRules, blockBody, collapse, lookBlocks, readRepo, rule, stripComment
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
-const S = ':is(.plan-seg, .pl-bar > i, .sc-bar > span)'
+const S = ':is(.plan-seg, .sc-bar > span)'
 
 /** Each public/*.css, *.js and *.html file's name and raw text, comments included. */
 const publicText = (): [string, string][] => readdirSync(join(import.meta.dirname, '..', 'public'))

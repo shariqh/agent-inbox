@@ -190,7 +190,7 @@ describe('the Later section (#247)', () => {
     expect(badgeCount()).toBe(1)
   })
 
-  it('names the Later count when nothing else needs you', async () => {
+  it('says "Nothing needs you" when only Later holds asks, and the Later fold counts them (H6)', async () => {
     const d = open()
     const pinned = question(d, 'Pinned?')
     const snoozed = question(d, 'Snoozed?')
@@ -198,7 +198,8 @@ describe('the Later section (#247)', () => {
     snoozeItem(d, snoozed, new Date(Date.now() + HOUR).toISOString())
     await bootApp(d)
     await showInbox()
-    expect(calmHead()).toBe('Nothing needs you · 2 in Later')
+    expect(calmHead()).toBe('Nothing needs you')
+    expect(laterTitle()).toBe('Later · 2')
 
     // release 6 (L8): a Later line's way back is on its card
     click(row(pinned))
@@ -225,7 +226,8 @@ describe('the Later section (#247)', () => {
 
     pinItem(d, question(d), true)
     await pollTick()
-    expect(calmHead()).toBe('Nothing needs you · 1 in Later')
+    expect(calmHead()).toBe('Nothing needs you')
+    expect(laterTitle()).toBe('Later · 1')
     await chooseLater(false)
     await showInbox()
     expect(fold('pinned')).not.toBeNull()

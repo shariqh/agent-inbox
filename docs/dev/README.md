@@ -442,11 +442,7 @@ separate Inbox page.
   lane's heading. Click a card or row to open its session panel: its
   requests, its plan, its recent outcomes, PR and CI state, links, and a place to
   message it.
-- **Plans in progress** lists up to six plans that still have open steps, in the
-  projects you are looking at: each one's title, its project, a bar of steps done
-  ("7/15"), how many steps need you, in pink, and when it last changed. Plans with a
-  step waiting on you come first. Click a row, or press `Enter`, to open that plan in
-  Plans; **All plans ›** opens Plans.
+- **Agents, last 30 minutes** sits under the ask on Home and draws each session's last half hour; it gets smaller as the ask gets taller and goes when there is no room.
 - **Just landed** shows the four newest outcomes. An outcome on a pull request that
   is still waiting on you is counted there instead of shown.
 - **The Today ribbon**, last on the page, draws one line per project over the last
@@ -625,8 +621,8 @@ back first, then pinned requests, oldest first. Each row says why it waits, and
 **Back to inbox** returns it at once. You can still answer, clarify or decline a
 request inside Later. A snoozed request comes back by itself when its time
 passes. A pinned request comes back when you return it, or when the agent ends
-the request or starts a new one. When nothing else needs you, the queue says how
-many requests wait in Later ("Nothing needs you · 3 in Later"). Search still finds them: a question is listed under
+the request or starts a new one. When nothing else needs you, the queue says
+"Nothing needs you", and the Later fold shows how many requests wait there. Search still finds them: a question is listed under
 Open items with a Later label, and a plan row under Active plans with its plan.
 
 The Later section is on by default. Turn it off in **Settings → Inbox** to keep

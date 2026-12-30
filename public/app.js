@@ -5,7 +5,7 @@ import {
 } from '/launcher.js'
 import { createLauncherPanel } from '/launcher-panel.js'
 import { cardForAsk, cardForKey, laneOf, sessionCards, stripModel } from '/sessions.js'
-import { buildTimeline, fitLabel, installTimelineHover, paintTimeline } from '/timeline.js'
+import { HOME_GAP, buildTimeline, fitLabel, homeTimelineRoom, hourBand, installHomeTimeline, installTimelineHover, paintTimeline } from '/timeline.js'
 import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
 } from '/rail.js'
@@ -62,7 +62,6 @@ import { fileLinksCopy, initLinkOpening, linkFileActions, refreshLinkPermission 
 import { refreshLinkSettings, renderLinkSettings, renderTerminalSettings } from '/link-settings.js'
 import { HUB_APPROVAL, createLaunchUi } from '/launch-ui.js'
 import { GUEST_SESSIONS_EMPTY, SESSIONS_EMPTY, installAgentsHome, moveKeepingFocus } from '/agents-home.js'
-import { installPlansLane } from '/plans-lane.js'
 import { installMeshAgentPage } from '/mesh-agent-page.js'
 import { installMeshAgents } from '/mesh-section.js'
 import { installMeshSetup } from '/mesh-setup.js'
@@ -3770,11 +3769,39 @@ function timelineInput(view, cards) {
     all: allView.on(),
     grey: allView.on() ? (record) => macGrey(record) !== null : undefined,
     countable: (card) => !card.row || countable.has(card.row),
-    order: view === 'agents' ? timelineOrder : [],
+    order: view === 'agents' ? timelineOrder : view === 'home' ? homeOrder : [],
+    live: view === 'home' ? homeLive : null,
   }
 }
 
 const timelineDeps = { slotOf: (project) => pcolor(project).slot, toolShape }
+// Release 6 (H1, H5, H9): Home's timeline under the ask; painted with Home's polls, never by renderNeedsYou
+let homeOrder = []
+let homeLive = null // the key of the lane that carries the live line, kept like the order
+const homeTimeline = installHomeTimeline({
+  host: document.getElementById('homeTimeline'),
+  ...timelineDeps,
+  band: (nowMs) => {
+    const history = dashboardHistory()
+    // ctx as the Agents chart passes it (P5: the same solid time, held claims included)
+    const rows = Array.isArray(lastData?.activity) ? lastData.activity : []
+    return history.state === 'ready' ? hourBand(lensSpans(history), nowMs, null, { rows }) : null
+  },
+  laneOfAsk: (askId, model) => {
+    const card = agentsHome.cards().find((c) => c.asks.some((entry) => (entry?.kind === 'row' ? entry.row?.id : entry?.item?.id) === askId))
+    return card ? (model.lanes.find((lane) => lane.session === card.session)?.key ?? null) : null
+  },
+  onQuiet: () => showAgents(),
+  room: () => homeTimelineRoomNow(),
+  width: () => homeFoldWidth(), // the width Home folds by, so the guide sheet beside it counts (L4)
+  calm: () => !document.body.classList.contains('home-waits'),
+  // H5: the band on This Mac only, never in All, a guest's or the other Mac's view
+  canBand: () => hubMode.local() && !guestHub() && !allView.on(),
+  guest: () => Boolean(guestHub()),
+  macLabel: () => timelineMacLabel(),
+})
+// spec 4.3: the hover card opens over a pill or the open-ask rail on Home too; the one-line form has none (it is hidden)
+installTimelineHover(homeTimeline.element().querySelector('.ht-full'), timelineHoverDeps(homeTimeline.element()))
 // the hover card's Mac for a lane whose row names none: this Mac's page says This Mac, another Mac's page that Mac
 const timelineMacLabel = () => (hubMode.local() ? 'This Mac' : hubMode.name())
 
@@ -3811,6 +3838,14 @@ function paintSessionLane(aside, card) {
   installTimelineHover(host, timelineHoverDeps(host))
 }
 
+// the drawn order is kept for the next paint: an answer moves no lane
+function paintHomeTimeline() {
+  const homeModel = buildTimeline(timelineInput('home', agentsHome.cards()))
+  homeTimeline.paint(homeModel) // no `forced`: a paint never loosens the stage (T24)
+  homeOrder = homeModel.lanes.map((lane) => lane.key)
+  homeLive = homeModel.lanes.find((lane) => lane.live)?.key ?? null
+}
+
 function renderDashboardAmbient(model, { forced = false } = {}) {
   const host = document.querySelector('#dashboard .dashboard')
   if (!host?.querySelector('.dashboard-grid')) return
@@ -3826,10 +3861,8 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
     outside: launchesOn() ? launchesOutsideLens() : 0,
     nowMs: Date.now(), forced,
   })
-  // §3.5: the lens's plans with open steps, each naming its project only under All projects
-  // #787: two plans of one title on two Macs say whose each is
-  const planChips = chipsFor(model.plansInProgress, (plan) => plan.title)
-  plansLane.paint({ plans: model.plansInProgress.map((plan) => ({ ...plan, mac: planChips.get(plan) ?? null, lastRead: macGrey(plan)?.lastRead ?? null, stale: macGrey(plan) !== null })), showProject: !projectFilter, nowMs: Date.now() })
+  // Release 6 (H1): Home's timeline, under the ask; frontSession stays null so a new front changes nothing
+  paintHomeTimeline()
   renderDashFocus(focusPanelEl, model, { forced })
   renderDashRibbon(document.querySelector('#agents .dashboard-activity'), model)
   paintAgentsHead()
@@ -3946,18 +3979,6 @@ const agentsHome = installAgentsHome({
     requestHistoryPaint()
   },
 })
-
-// ── the Plans in progress lane (dashboard lanes design §3.5) ─────────────────
-// A row opens its plan the way every other link to a plan does (focusItem: its
-// project as the lens, the Plans tab, the card focused); "All plans ›" opens
-// Plans under the lens the Dashboard has.
-const plansLane = installPlansLane({
-  open: (id) => focusItem(id),
-  openAll: () => selectTab('boards'),
-  projectColor: (project) => pcolor(project),
-  scrollBehavior: () => motion.scrollBehavior(),
-})
-
 
 // One iteration of a CSS one-shot, restarted when it is still running and
 // removed when it ends or is cancelled (Calm switched on, the Dashboard left
@@ -5251,9 +5272,8 @@ function renderDashboard(model) {
   lanesSlot.dataset.tab = 'dashboard'
   grid.appendChild(lanesSlot)
   document.querySelector('#agents .agents-page').after(dashFocusEl())
-  // §3.5: then Plans in progress and Just landed, each a full-width lane; DOM order is the page's order, so Tab
+  // §3.5: then Just landed, a full-width lane; DOM order is the page's order, so Tab
   // follows it with no CSS order. Today is on Agents (A4).
-  grid.appendChild(plansLane.element())
 
   const outcomes = document.createElement('section')
   outcomes.className = 'dashboard-card dashboard-outcomes'
@@ -9600,16 +9620,21 @@ function renderNeedsYouExtras(host, notes) {
   host.appendChild(chip)
 }
 
-// the calm state: no red, no call to action, ambient counts as discrete chips.
-// With the Later section on (#247) it names what waits there, so nothing is out
-// of view without a number on screen.
-function renderEmptyState(host, laterCount = 0) {
+// the calm state: no red, no call to action. Calm Home's title and lead line; the folds below are the queue's own,
+// and the Later fold's line counts Later (#247), so the title does not.
+function renderEmptyState(host) {
   const panel = document.createElement('div')
   panel.className = 'calm-panel'
   const head = document.createElement('div')
   head.className = 'calm-head'
-  head.textContent = laterCount ? `Nothing needs you · ${laterCount} in Later` : 'Nothing needs you'
-  panel.appendChild(head)
+  head.textContent = 'Nothing needs you'
+  const lead = document.createElement('p')
+  lead.className = 'calm-lead'
+  // any filter that can empty the queue: the lens, and the Show choice (queueShow sets actionFilter and changedOnly)
+  lead.textContent = projectFilter || agentFilter || changedOnly || actionFilter !== 'all'
+    ? 'Nothing waits in this view. Clear the filter to see every ask.'
+    : 'New asks come to the front here as they arrive.'
+  panel.append(head, lead)
   // One calm line and nothing else (UX pass, slice 2): the counts it used to carry (plans,
   // milestones, answers awaiting pickup) are on the page under it or on Find.
   host.appendChild(panel)
@@ -9651,16 +9676,37 @@ function homeAskHeight() {
   }
   measure.replaceChildren()
   const px = (name) => parseFloat(getComputedStyle(list).getPropertyValue(name)) || 0
-  const room = homeAskRoom(window.innerHeight, {
+  const parts = {
     listTop: list.getBoundingClientRect().top + window.scrollY,
     slot: px('--slot-h'),
     undo: px('--undo-room'),
     compact: narrow ? px('--q-compact-h') : 0,
     foot: narrow ? px('--q-foot-h') : 0,
     endPad: parseFloat(getComputedStyle(section).paddingBottom) || 0,
-  })
+  }
+  const room = homeAskRoom(window.innerHeight, parts)
   list.style.setProperty('--home-ask-h', `${Math.round(Math.min(tallest, room))}px`)
+  // Release 6 (H2, L2): the timeline fits in what row 1 leaves; this runs only when homeAskHeight does, never on a poll
+  homeRoomParts = parts
+  homeAskPx = Math.round(Math.min(tallest, room)) // the value just written to --home-ask-h
+  homeTimeline.refit()
+  // the kept lane order goes where the stage does: the active band is ordered by state again, drawn now so that the
+  // order kept from here on is the one on screen
+  homeOrder = []
+  homeLive = null
+  paintHomeTimeline()
   homeAskStale = false
+}
+
+// Release 6 (H2, U9): the room under the ask for Home's timeline, from what homeAskHeight() last read (so a poll
+// never changes it) and the window's height now. The undo line's 60 px always come off (U9: "line shown or not"),
+// whichever pull request declares --undo-room and even where it reads 0 (jsdom)
+let homeRoomParts = null
+let homeAskPx = 0
+function homeTimelineRoomNow() {
+  if (!homeRoomParts) return 0
+  const gap = homeNarrow(homeFoldWidth()) ? HOME_GAP.narrow : HOME_GAP.wide
+  return homeTimelineRoom(window.innerHeight, { ...homeRoomParts, undo: homeRoomParts.undo || 60, askHeight: homeAskPx, gap })
 }
 
 // Release 6 (L4, W4): Home folds to one line at 1180 px and below, through one body class the CSS reads. The guide's
@@ -9770,7 +9816,7 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   if (queue.parentElement !== host) host.replaceChildren(needsYouCompactNode, queue)
   if (!entries.length) {
     // A demoted stale item is, by definition, not something that needs you.
-    renderEmptyState(queue, laterSection ? later.length : 0)
+    renderEmptyState(queue)
   }
   // Release 6 (L6, L19): every waiting ask is one line of the list; nothing pages
   let list = keptList
@@ -10489,6 +10535,7 @@ function rowCardBodyEl(entry, m, nowMs, { place = null, fold = null, measure = f
     // never answers the next ask unread; a key press is deliberate and goes through
     if (m.id !== frontPaintedId) {
       frontPaintedId = m.id
+      homeTimeline.setFront(frontPaintedId)
       frontShownAt = Date.now()
     }
     body.addEventListener('click', (event) => {

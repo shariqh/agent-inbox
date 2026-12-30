@@ -19,6 +19,12 @@
     "helpers": ["rows", "row", "rowTitles", "frontId", "queueLines"]
   },
   {
+    "surface": "Home's timeline",
+    "releases": ["6"],
+    "selectors": ["#homeTimeline", ".home-timeline", ".ht-line", ".ht-fold", ".ht-band", ".hb-col"],
+    "helpers": []
+  },
+  {
     "surface": "An ask's answer",
     "releases": ["6"],
     "selectors": [".opt-pill", ".opt-detail", ".compare-toggle", ".reply-input", ".reply-row", "data-press-control", ".write-error", "#undoLine"],

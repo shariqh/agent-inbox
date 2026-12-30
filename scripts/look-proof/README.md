@@ -292,7 +292,9 @@ stays in front, so the case counts no soil line in the queue and sees the fold's
 ask's line. It then brings the board row forward and opens its Details with the foot's own button, so
 each disclosure below is the board row's: at 1440x900 by pressing its line, at 1000x700 by T. T is
 pressed with focus still on the answered ask's card, where the answer left it. Since release 6 the kitchen session's card is proved in `look-calm`: Home hides the lanes
-while an ask waits. Its answer waits under the Undo line, seen inside the still, and one write lands after it:
+while an ask waits. The kitchen session is moved back 2 minutes as it is seeded, so its lane on Home's timeline is
+drawn from the first paint: the timeline's clock is the minute, and a fresh session's lane would join when the minute
+rolls, which could fall inside the still. The soil answer waits under the Undo line, seen inside the still, and one write lands after it:
 the three polls outlast the 5 s hold, so the case then sees the line gone and counts one write.
 
 The findings below hold in all three views.
@@ -316,7 +318,7 @@ alone would pass with both closed, since the card's own text and controls are al
 case sees each one `[open]` before its picture and counts Details closed again before it opens More,
 and More closed again before the hover.
 
-The hold keeps five boxes still through the answer and three polls, and the list's own box is the
+The hold keeps six boxes still through the answer and three polls, and the list's own box is the
 first: `#needsYouList` above 1180 px, or the compact line at or below, where the list's box grows by
 the footer's rows once an ask is answered (the compact line stays put); the queue's head above 1180 px or the compact line at or below (the head is
 hidden when Home folds); the queue's count above 1180 px or the compact line at or below; `#agentSlot`;
@@ -324,6 +326,11 @@ and, since release 5, the strip's first shown item's dot. It holds the dot, not 
 renames kitchen's task, so the item's width changes on purpose, while its dot, at the item's left
 edge after a count that stays `2 working`, does not move. The Home tab, the rail's first mark and the
 top bar are not held: Home has no tab strip of its own now, and the frame is held by the frame's cases.
+Since release 6 the sixth box is Home's timeline, `#homeTimeline`: an answer moves no lane and a poll never grows it.
+With the board row's card in the queue, row 1 leaves the timeline no room at 1000x700 and it is not drawn
+(`data-stage="gone"`), so there `#agentSlot`, which follows it in the page, stands in; a timeline that came back during
+the hold would read as a move. Before the still, at 1440x900, the case sees `#homeTimeline:not([data-stage="gone"])`,
+so the sixth box there is the timeline itself; at 1000x700 it is not drawn, as above.
 
 - **Contrast, clipping and holding still**: nothing, in every state, including the four the controls
   step added (`decline-hover`, `send-hover`, `rec-hover`, `keys-shown`), but Home's queue as the design draws it
@@ -407,6 +414,44 @@ designed (see home-today): three lines each, nine in each of those six combinati
 
 Lines in `TODAY`: 54.
 
+### look-home-timeline
+
+Home with an ask in front and its agents' last 30 minutes under it, on this Mac and as the owner and a guest see
+studio's from another Mac, oldest first (`agent-inbox-default-sort` is stored as `oldest`), so the soil ask is in front:
+garden has worked for twelve minutes and asks two things, about the soil and the tomatoes; kitchen has worked for eight;
+orchard worked for twenty minutes and finished, so its lane is quiet (its claim is moved back with `age`, silent, then
+closed with `status` done). The claims are moved back with `age` and the two asks with `back`, so each pill and rail has
+width: the timeline's now is the minute. Both asks are questions: a plan row's card is drawn taller, and with one in
+the queue row 1 leaves the timeline no room at 1000x700. A guest sees garden alone.
+
+The case takes the `home` picture and `fit`, which fails when the page scrolls (with the 36 px hub strip taken off the
+window in the remote views). At 1440x900 it sees a working lane's pill (on this Mac and the other Mac's view; a guest
+sees garden alone, which waits on its asks, so there it sees the waiting lane's pill) and the rail of an open ask on a
+lane drawn 6 px taller (`data-tall`), both with the timeline at full or tight size; at 1000x700, where Home folds into one
+line, it sees a pill in the timeline's one-line form (`data-stage="line"`). The last 24 hours show on This Mac only, so
+in the other Mac's view and a guest's the case counts no band. At 1440x900 it then reads the pills and the rails back
+against the server (`readback` modes `pills` and `rails` under `#homeTimeline`: each pill a span in history, inside the
+window and drawn at its time; each rail an open ask, starting at its time and reaching now, and no open ask on a drawn
+lane without one) and counts two rails, one for each of garden's asks. Then it measures the whole page.
+
+The hold keeps five boxes still while the soil ask's recommended answer is pressed and three polls follow: the record
+right after the press lands inside the answer's 5 s hold under the Undo line, and the second and third polls come after
+the answer is sent. The five boxes: `#needsYouList` at every size (at 1180 px and below its one-line footer row is
+reserved 32 px high, `--q-foot-h`, as tall as the fold the answer adds there, so the list does not grow), then
+home-today's next three (the queue's head, or the compact line at 1180 px and below; its count; `#agentSlot`) and
+`#homeTimeline`. After four more polls, well past the hold, the soil line has left the queue, and at 1440x900 the case
+reads the pills and the rails back again and counts one rail: garden still waits on the tomatoes ask, and the soil ask's
+rail is gone. It sees that rail with the timeline at full or tight size, then takes the `answered` picture and `fit`
+again. The band's
+sum is proved by `test/dom/home-timeline.test.ts` against the Agents page's own figure; the tool sees only that the band
+shows. The press on the quiet line, which opens Agents, is proved there too: no seed op makes a listed session that is
+quiet with nothing in the window.
+
+At 1440x900, in every view, the one measure finds Home's queue as designed (see home-today): three lines in each of
+those six combinations.
+
+Lines in `TODAY`: 18.
+
 ### look-undo
 
 Every way of handling an ask waits 5 seconds under the Undo line, on this Mac, as the owner sees studio's from another
@@ -438,7 +483,8 @@ first asks': the emptied Home measured row 1 again when the cancels' asks came, 
 The list stays on the card and scrolls what does not fit, so before the press the case measures the open list with the
 top bar (overlap and clip): a list that rose under the top bar would cross its field there, and the pointer's press
 would find Tomorrow covered. The picture `more-open` shows More there. After two polls the cancels count no write. Home then holds
-still through one more hold, with home-today's selectors and three polls: Send alone sends the draft typed and undone
+still through one more hold, with home-today's selectors and three polls (seeing at 1440x900, right before it, that
+Home's timeline is drawn, `#homeTimeline:not([data-stage="gone"])`; at 1000x700 the board rows' cards leave it no room): Send alone sends the draft typed and undone
 earlier, which Undo kept, and the still's span counts one write. Last, for the owner, the launcher's Dismiss holds the
 ask now in front, `c2`, and its span counts one write, with no press to time it from.
 
@@ -778,7 +824,8 @@ takes the `home` picture, sees the calm line (`.calm-panel`, "Nothing needs you"
 in Needs you (`#needsYouList .nrow`), then measures the whole page. The three views find the same. It
 also counts no ask in front (`body.ask-front`) and proves the owner sees the kitchen session's card on
 both Macs and a guest, given garden only, does not, which `home-today` proved before release 6 hid the
-lanes while an ask waits.
+lanes while an ask waits. It also sees calm Home's lead line and the timeline at full size, with the last 24 hours on
+This Mac only.
 
 - **Clipping and contrast**: nothing.
 
@@ -801,7 +848,8 @@ Lines in `TODAY`: 0.
 
 Home on an empty store: no session, no ask and no plan, so the Mac's folder holds the store alone.
 The case takes the `home` picture, counts no ask in Needs you and no session card on the dashboard
-(`#dashboard [data-session-card]`), then measures the whole page. Then it sees the strip's counts at
+(`#dashboard [data-session-card]`), and sees Home's timeline, drawn at full size (`#homeTimeline[data-stage="full"]`),
+say `No agent work in the last 30 minutes` (its empty line), then measures the whole page. Then it sees the strip's counts at
 0 (`0` working and `0 quiet`) with no item, goes to Agents with `G L` and sees its lead in each
 view's words: `0 working, 0 quiet on This Mac`, `on studio` in the other Mac's view, and `in shared
 projects` for a guest. Since release 5 it also sees the live picture there say `No agent work in the

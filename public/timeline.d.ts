@@ -128,7 +128,7 @@ export interface TimelineMessage {
 
 /** What `buildTimeline` reads (release 5). */
 export interface TimelineInput {
-  view: 'agents' | 'session'
+  view: 'agents' | 'session' | 'home'
   nowMs: number
   /** The lens's history spans; null when history has not been read or failed. */
   spans: readonly Span[] | null
@@ -152,6 +152,8 @@ export interface TimelineInput {
   countable?: (card: TimelineCard) => boolean
   /** The last paint's lane order, as lane keys. */
   order?: readonly string[]
+  /** Release 6, home view only: the key of the lane that carried the live line at the last paint. */
+  live?: string | null
 }
 
 /** How a past claim ended: a done note or an ask within a minute of its end. */
@@ -217,7 +219,13 @@ export interface TimelineLane {
   turn: string | null
   /** The live line, on the first working lane only. */
   live: { sentence: string; words: string } | null
-  /** The waiting line, on a waiting lane. */
+  /** Release 6, home view only: the lane is 6 px taller while its session has an open, held or answered ask (H3). */
+  tall?: boolean
+  /** Release 6, home view only: a quiet lane whose card holds an answer not picked up yet, or a held ask, stays in the active band. */
+  held?: boolean
+  /** The lane's session has an ask held under the Undo line (an item, or its card's plan row), or its card a plan row answered and not picked up yet. */
+  holding: boolean
+  /** The waiting line, on a waiting lane; none in the home view. */
   wait: { text: string; since: string } | null
   lastTask: string
   row: ActivityRow | null
@@ -229,7 +237,7 @@ export interface TimelineLane {
 }
 
 export interface TimelineModel {
-  view: 'agents' | 'session'
+  view: 'agents' | 'session' | 'home'
   startMs: number
   endMs: number
   all: boolean
@@ -295,6 +303,12 @@ export interface TimelineDeps {
   guest?: boolean
   /** The hover card's place for this Mac. Default "This Mac". */
   macLabel?: string
+  /** Release 6: the head's title, default "Last 30 minutes". */
+  title?: string
+  /** Release 6: an element appended to the head after the title when the head is built. */
+  headExtra?: Element
+  /** Release 6: the quiet words become a button that calls this. */
+  onQuiet?: () => void
 }
 
 /** What the hover card must keep clear of (spec 4.3), in px from the top of the window. */
@@ -324,3 +338,50 @@ export function laneStretches(input: {
 
 /** T4: the longest whole-word prefix of `text` that fits `widthPx` as `measure` reads it, with "…"; never fewer than `minWords` words (release 5). */
 export function fitLabel(text: string, widthPx: number, measure: (text: string) => number, options?: { minWords?: number }): string
+
+// ── Release 6: Home's timeline (H2-H4)
+/** H4: the band's height in px. */
+export declare const BAND_H: 74
+/** H2-H4: the rows' heights in px; the stage under the ask is arithmetic on these. */
+export declare const HOME_ROWS: Readonly<{ full: 26; tight: 24; tall: 6; live: 20; head: 36; headTight: 30; line: 24; empty: 26; axis: 20; lineNarrow: 36 }>
+export type HomeStage = 'full' | 'tight' | 'line' | 'gone'
+export interface HomeStagePick { stage: HomeStage; band: boolean; live: boolean }
+export interface HomeLane { state: 'working' | 'waiting' | 'quiet'; tall?: boolean; held?: boolean; live?: unknown }
+/** H3: Tight folds the lanes that neither work nor wait. */
+export declare function foldTight<L extends HomeLane>(lanes: L[]): { shown: L[]; folded: L[] }
+/** H2-H4: the height a stage takes; `narrow` is the window at 1180 or narrower. */
+export declare function homeTimelineHeight(input: { lanes: HomeLane[]; stage: HomeStage; band: boolean; live: boolean; narrow?: boolean }): number
+/** H2: the first stage that fits `room` wins; a paint (`loosen` false) never picks a looser stage than `previous`. */
+export declare function pickHomeStage(input: { room: number; lanes: HomeLane[]; width: number; calm: boolean; canBand: boolean; previous?: HomeStagePick | null; loosen?: boolean }): HomeStagePick
+/** LP: the one-line form; lanes that don't fit give way, the last working lane first and waiting lanes last. */
+export declare function lineForm<L extends HomeLane>(lanes: L[], budget: number): { shown: L[]; moreWorking: number; quiet: number }
+export interface HourBand { startMs: number; endMs: number; hours: { ms: number; parts: { project: string | null; ms: number }[] }[]; sum: number; max: number }
+/** LP: the last 24 hours, one column an hour, each project's share stacked; `sum` is the band's figure (P5). */
+export declare function hourBand(spans: readonly Span[] | null, nowMs: number, project?: string | null, ctx?: { rows?: readonly ActivityRow[]; listed?: Set<string> | null }): HourBand
+export declare const HOME_GAP: Readonly<{ wide: 32; narrow: 12 }>
+/** H2, U9: the room under the ask for the timeline: Home's room less row 1 and the gap. */
+export declare function homeTimelineRoom(viewportHeight: number, parts: { listTop: number; slot: number; undo: number; compact: number; foot: number; endPad: number; askHeight: number; gap: number }): number
+/** T18: the lanes the one-line form has room for, from the window's width. */
+export declare function homeLineBudget(windowWidth: number): number
+export interface HomeTimelineDeps {
+  host: HTMLElement
+  slotOf(project: string): string
+  toolShape(tool: string): string | null
+  measure?(text: string): number
+  /** The last 24 hours for the minute `nowMs`, or null when history is not ready. */
+  band(nowMs: number): HourBand | null
+  /** The lane key of the session that asked `askId`, or null. */
+  laneOfAsk(askId: string, model: TimelineModel): string | null
+  onQuiet(): void
+  /** The room under the ask, in px. */
+  room(): number
+  width(): number
+  calm(): boolean
+  canBand(): boolean
+  /** The hover card's words for a guest (spec 4.3); default false. */
+  guest?(): boolean
+  /** The hover card's place for a lane whose row names none; default "This Mac". */
+  macLabel?(): string
+}
+/** Release 6 (H1): Home's timeline, built once and painted in place; a paint never loosens the stage, only refit() does (T24). */
+export declare function installHomeTimeline(deps: HomeTimelineDeps): { element(): HTMLElement; paint(model: TimelineModel): void; setFront(askId: string | null): void; refit(): void }

@@ -143,6 +143,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-launcher-dismiss.test.ts`: `showInbox(`
 - `test/dom/home-launcher-queue.test.ts`: `.tab[data-tab=`
 - `test/dom/home-launcher-row.test.ts`: `showInbox(`
+- `test/dom/home-timeline.test.ts`: `.tab[data-tab=`
 - `test/dom/home-x-key.test.ts`: `showInbox(`
 - `test/dom/hub-mode.test.ts`: `.tab[data-tab=`
 - `test/dom/hub-strip-keys.test.ts`: `showInbox(`
@@ -176,7 +177,6 @@ DOM tests (`test/dom`):
 - `test/dom/plan-dependencies.test.ts`: `.tab[data-tab=`
 - `test/dom/plan-grouping.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/plans-keys.test.ts`: `.tab[data-tab=`, `showInbox(`
-- `test/dom/plans-lane.test.ts`: `.tab[data-tab=`, `#projectChip`
 - `test/dom/poll-concurrency.test.ts`: `.tab[data-tab=`, `showInbox(`
 - `test/dom/pr-preview.test.ts`: `showInbox(`
 - `test/dom/press-guard.test.ts`: `.tab[data-tab=`, `#pauseHint`
@@ -327,6 +327,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-landing.test.ts`: `frontId(`
 - `test/dom/home-launcher-queue.test.ts`: `#needsYouList`, `.queue-footer`
 - `test/dom/home-launcher-row.test.ts`: `#needsYouList`, `.nrow`
+- `test/dom/home-timeline.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `data-card-id`, `.nrow-title`, `.queue-list`, `.queue-footer`
 - `test/dom/hub-strip-keys.test.ts`: `row(`
 - `test/dom/idle-frame.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`, `.queue-list`, `row(`, `rowTitles(`, `queueLines(`
 - `test/dom/idle-panes.test.ts`: `data-card-id`
@@ -358,7 +359,6 @@ DOM tests (`test/dom`):
 - `test/dom/plan-dependencies.test.ts`: `data-card-id`
 - `test/dom/plan-grouping.test.ts`: `data-card-id`, `row(`
 - `test/dom/plans-keys.test.ts`: `.nrow-card`, `row(`
-- `test/dom/plans-lane.test.ts`: `data-card-id`
 - `test/dom/poll-concurrency.test.ts`: `.nrow-card`, `row(`
 - `test/dom/pr-preview.test.ts`: `#needsYouList`, `.nrow`, `row(`
 - `test/dom/press-guard.test.ts`: `.nrow-card`, `row(`, `rowTitles(`
@@ -437,6 +437,21 @@ Other tests:
 - `test/poll.test.ts`: `.nrow`
 - `test/theme.test.ts`: `.nrow`, `.nrow-title`, `.queue-list`
 
+## Home's timeline
+
+Releases: 6
+
+Selectors: `#homeTimeline`, `.home-timeline`, `.ht-line`, `.ht-fold`, `.ht-band`, `.hb-col`
+
+DOM tests (`test/dom`):
+
+- `test/dom/home-timeline.test.ts`: `#homeTimeline`, `.home-timeline`, `.ht-band`, `.hb-col`
+
+Other tests:
+
+- `test/look-shape.test.ts`: `.home-timeline`, `.ht-fold`
+- `test/look-timeline.test.ts`: `.home-timeline`, `.ht-line`, `.ht-band`, `.hb-col`
+
 ## An ask's answer
 
 Releases: 6
@@ -480,6 +495,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-keys-space.test.ts`: `.opt-pill`
 - `test/dom/home-keys-summary.test.ts`: `#undoLine`
 - `test/dom/home-launcher-dismiss.test.ts`: `holdPast(`
+- `test/dom/home-timeline.test.ts`: `.opt-pill`, `holdPast(`
 - `test/dom/home-x-key.test.ts`: `holdPast(`
 - `test/dom/hub-strip-keys.test.ts`: `holdPast(`
 - `test/dom/idle-frame.test.ts`: `.opt-pill`, `answerInput(`, `sendButton(`, `holdPast(`
@@ -591,7 +607,6 @@ DOM tests (`test/dom`):
 - `test/dom/option-details.test.ts`: `#boards`, `.board-row`, `.row-panel`
 - `test/dom/plan-dependencies.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/plan-grouping.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
-- `test/dom/plans-lane.test.ts`: `#boards`
 - `test/dom/poll-concurrency.test.ts`: `#boards`
 - `test/dom/press-guard.test.ts`: `#boards`, `.row-panel`
 - `test/dom/recovery-mission-visibility.test.ts`: `#boards`
@@ -671,6 +686,7 @@ DOM tests (`test/dom`):
 - `test/dom/home-ask.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/home-keeps-place.test.ts`: `data-session-card`
 - `test/dom/home-landing.test.ts`: `data-session-card`, `.sp-back`
+- `test/dom/home-timeline.test.ts`: `data-session-card`, `data-tab="agents"`, `.lanes-slot`, `.tl-pill`, `.tl-rail`, `showAgents(`
 - `test/dom/idle-frame.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `#agents`, `.strip-quiet`, `showAgents(`
 - `test/dom/launcher-actions.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/launcher.test.ts`: `#dashFocus`
@@ -678,7 +694,6 @@ DOM tests (`test/dom`):
 - `test/dom/mesh-agents.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`, `data-tab="agents"`
 - `test/dom/opencode-subagents.test.ts`: `#dashFocus`, `data-session-card`
 - `test/dom/option-details.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
-- `test/dom/plans-lane.test.ts`: `#agents`, `showAgents(`
 - `test/dom/press-panel.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`
 - `test/dom/relay-project-label.test.ts`: `#agents`, `showAgents(`
 - `test/dom/search-shortcut.test.ts`: `.sc-doing`, `#dashFocus`, `data-session-card`

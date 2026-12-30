@@ -106,6 +106,7 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
         <!-- Home: the ask in front and its queue, then the lanes (DOM order is reading and Tab order). #askMeasure is where app.js builds each waiting ask's card out of sight to size row 1. -->
         <section class="panel" id="needsYou" role="region" aria-labelledby="needsYouTitle">
           <div id="needsYouList" class="rows"></div>
+          <section id="homeTimeline" data-stage="gone" data-band="false" data-live="false"></section>
           <div id="askMeasure" inert aria-hidden="true"></div>
         </section>
         <section class="panel" id="dashboard" role="tabpanel"><div class="dashboard"></div></section>

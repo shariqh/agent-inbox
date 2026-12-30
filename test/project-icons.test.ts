@@ -132,6 +132,15 @@ describe('what counts as a picture', () => {
     expect(await findPicture(['/Volumes/x/garden'], { home: h, open })).toMatchObject({ result: 'skipped' })
     expect(open).not.toHaveBeenCalled()
   })
+
+  it('skips a recorded root in Documents before resolving it, even one that links out of the home', async () => {
+    const h = home()
+    mkdirSync(join(h, 'Documents'))
+    symlinkSync(folder({ 'icon.svg': SVG }), join(h, 'Documents', 'kitchen'))
+    const open = vi.fn(openRegularFile)
+    expect(await findPicture([join(h, 'Documents', 'kitchen')], { home: h, open })).toMatchObject({ result: 'skipped' })
+    expect(open).not.toHaveBeenCalled()
+  })
 })
 
 describe('the stored pictures and the search queue', () => {

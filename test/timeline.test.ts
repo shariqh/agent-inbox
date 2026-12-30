@@ -888,12 +888,14 @@ describe('the home view (release 6)', () => {
     it('keys the lane that carries the live line, so moving the line is drawn when it happens', () => {
       const order = ['session:s2', 'session:s1']
       const list = [cardOf('s1'), cardOf('s2')]
-      const onFirst = homeOf(list, order)
-      const onSecond = homeOf(list, order, { live: 'session:s1' })
+      // one set of spans for every build, so the live line is the only thing that differs between them
+      const spans = list.map((c) => span({ session: c.session, agent: 'claude-code', started: '14:35', active: '14:59' }))
+      const onFirst = homeOf(list, order, { spans })
+      const onSecond = homeOf(list, order, { spans, live: 'session:s1' })
       expect(onFirst.lanes.filter((l) => l.live).map((l) => l.session)).toEqual(['s2'])
       expect(onSecond.lanes.filter((l) => l.live).map((l) => l.session)).toEqual(['s1'])
       expect(onSecond.key).not.toBe(onFirst.key)
-      expect(homeOf(list, order, { live: 'session:s1' }).key).toBe(onSecond.key)
+      expect(homeOf(list, order, { spans, live: 'session:s1' }).key).toBe(onSecond.key)
     })
 
     it('keeps a lane in the active band while its answer waits to be picked up, though its agent ended its turn', () => {

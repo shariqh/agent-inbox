@@ -45,6 +45,8 @@ const MAX_CHILDREN = 32
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v) => typeof v === 'string' && v.trim() !== ''
 const isWhole = (v, min) => Number.isInteger(v) && v >= min
+// an answer: its label, or its label and the detail drawn under it
+const isOption = (v) => isText(v) || (isObject(v) && Object.keys(v).length === 2 && isText(v.label) && isText(v.detail))
 /**
  * The problem with a selector the page code reads a trailing ::before or ::after from, or null. The page code splits only
  * that suffix off, so a list before it ("a, b::after") would be read as a list whose last entry alone has the suffix, and
@@ -118,7 +120,7 @@ function seedProblems(op, state) {
       }
       if (kind === 'question') {
         needText('session', 'ref', 'title')
-        if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
+        if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isOption)) {
           out.push('flag needs 2 to 4 options')
         }
       } else {
@@ -151,7 +153,7 @@ function seedProblems(op, state) {
         if (op.action_owner === 'task') {
           // the store refuses options on a task (src/inbox-tools.ts requireActionShape)
           if (op.options !== undefined) out.push('a task row takes no options')
-        } else if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
+        } else if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isOption)) {
           out.push('row needs 2 to 4 options')
         }
       } else {

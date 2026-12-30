@@ -9,6 +9,8 @@ export const SIZES: readonly Size[]
 export const VIEWS: readonly View[]
 
 export type RowStatus = 'done' | 'partial' | 'missing' | 'tracked' | 'na' | 'blocked'
+/** A seeded answer: its label, or its label and the detail drawn under it */
+export type SeedOption = string | { label: string; detail: string }
 
 export type SeedOp =
   /**
@@ -31,7 +33,7 @@ export type SeedOp =
    * its `next_step` defaults to "No action"; a done flag with any other next step is a handoff. A done flag with an
    * `outcome` is resolved with it by its agent, so it has landed and Just landed lists it.
    */
-  | { op: 'flag'; session: string; kind?: 'question' | 'done' | 'note'; ref?: string; title: string; options?: string[]; next_step?: string; outcome?: string }
+  | { op: 'flag'; session: string; kind?: 'question' | 'done' | 'note'; ref?: string; title: string; options?: SeedOption[]; next_step?: string; outcome?: string }
   /** `status` defaults to blocked; only a blocked row takes `action_owner` and `options` (2 to 4, none for a `task`); `waits_on` names earlier rows of the board */
   | {
       op: 'row'
@@ -41,7 +43,7 @@ export type SeedOp =
       status?: RowStatus
       waits_on?: string[]
       action_owner?: 'decision' | 'approval' | 'task'
-      options?: string[]
+      options?: SeedOption[]
     }
   /** Archives a board the same project's earlier rows made. */
   | { op: 'archive'; session: string; board: string }

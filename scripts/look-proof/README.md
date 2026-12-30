@@ -1418,7 +1418,8 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
 - `storage`: keys set in the page's `localStorage` before it loads.
 - `seed`: what the store holds first, made through real MCP calls: `status` (a session at work,
   whose `agent` is `claude-code`, the default, `copilot` or `opencode`), `flag` (by `kind`: a
-  `question`, the default, is an ask with 2 to 4 options, named by `ref`, with its own `next_step`,
+  `question`, the default, is an ask with 2 to 4 options (each its label, or `{ label, detail }` for one with a
+  detail drawn under it), named by `ref`, with its own `next_step`,
   which the page shows as the row's headline, "Choose one option." when it has none; a `done` or
   `note` flag takes no options, its `ref` is optional, and its `next_step` is "No action" when it
   has none, so a `done` flag with its own next step is a handoff; a `done` flag with an `outcome` is

@@ -69,6 +69,16 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 2: flag needs 2 to 4 options'])
   })
 
+  it('accepts an answer with a detail under it, and refuses one with no label, an empty detail or another key', () => {
+    const c = base()
+    c.seed[1].options = [{ label: 'Loam', detail: 'Drains well.' }, 'Compost']
+    expect(validateCase(c)).toEqual([])
+    for (const bad of [{ detail: 'Drains well.' }, { label: 'Loam', detail: '' }, { label: 'Loam', detail: 'Drains well.', recommended: true }]) {
+      c.seed[1].options = [bad, 'Compost']
+      expect(validateCase(c), JSON.stringify(bad)).toEqual(['seed 2: flag needs 2 to 4 options'])
+    }
+  })
+
   it('accepts a flag with its own next step, and refuses one that is not text', () => {
     const c = base()
     c.seed[1].next_step = 'Pick the soil for the beds.'

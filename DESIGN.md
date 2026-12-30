@@ -364,7 +364,8 @@ with the message kept. Escape and Cancel close it and return focus to the row's 
 
 - **Every width:** the same frame. The rail stays a 64 px column of icons and letters down the
   left, or 220 px while names show (a window under 540 px draws it at 64 px and keeps the choice), and
-  the slot stays 48 px along the bottom; only the top bar changes. There is no phone
+  the slot stays 48 px along the bottom; only the top bar changes. Beside the open rail the bar keeps
+  the 1180 band's tighter spacing and narrower field at every width. There is no phone
   layout: a narrow window keeps the side rail.
 - **1280px and wider:** the page keeps 32px sides; the ask in front, 720px, and the 280px queue at its right, centred together; with nothing waiting, the lanes, Working cards three a row at 1440px and two at 1280px. Just landed
   spans the page, four across.

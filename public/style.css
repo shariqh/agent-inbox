@@ -3359,6 +3359,12 @@ body:has(#guideSheet:not([hidden])) main { padding-right: calc(var(--guide-width
   html[data-rail="open"] .rail-row:has(.rail-tab[aria-selected="true"]) .rail-badge { visibility: hidden; }
 }
 
+/* The open rail leaves the page 156 px less than the window, so beside it the bar takes the 1180 band's room at every
+   width: the title cell keeps the chip and another Mac's name whole. :where() leaves the bands below winning */
+:where(html[data-rail="open"]) #topbar { padding: 0 var(--sp-5); gap: var(--sp-3); }
+:where(html[data-rail="open"]) .floating-search { flex-basis: 300px; }
+:where(html[data-rail="open"]) .topbar-notices { flex: 0 1 auto; max-width: 240px; }
+
 @media (max-width: 1279px) {
   /* Settings: a narrower index column; under 900 the index is a row above the groups (the 899 band) */
   .settings-layout { grid-template-columns: 170px minmax(0, 1fr); gap: var(--sp-5); }

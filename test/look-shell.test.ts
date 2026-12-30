@@ -183,6 +183,16 @@ describe('the top bar (T1 to T3, T6 to T8, T10)', () => {
     expect(narrow).not.toMatch(/@container compact-masthead \(max-width: (620|520)px\)/)
   })
 
+  it('gives the bar beside the open rail the 1180 band\'s room at every width, the bands still winning', () => {
+    expect(rule(flat, ':where(html[data-rail="open"]) #topbar')).toBe('padding: 0 var(--sp-5); gap: var(--sp-3);')
+    expect(rule(flat, ':where(html[data-rail="open"]) .floating-search')).toBe('flex-basis: 300px;')
+    expect(rule(flat, ':where(html[data-rail="open"]) .topbar-notices')).toBe('flex: 0 1 auto; max-width: 240px;')
+    // after the bar's own rules, so they win over them at the same weight, and before the bands, so the bands win over them
+    const at = (text: string) => css.indexOf(text)
+    for (const base of ['\n#topbar {', '\n.floating-search {', '\n.topbar-notices {']) expect(at(base)).toBeLessThan(at(':where(html[data-rail="open"]) #topbar'))
+    expect(at(':where(html[data-rail="open"]) .topbar-notices')).toBeLessThan(at('@media (max-width: 1279px)'))
+  })
+
   it('hides the page name while #hubBrand shows', () => {
     expectRule(flat, '.page-heading:has(#hubBrand:not([hidden])) :is(#pageKicker, #pageTitle)', ['position: absolute;', 'width: 1px;', 'height: 1px;', 'overflow: hidden;', 'clip-path: inset(50%);'])
   })

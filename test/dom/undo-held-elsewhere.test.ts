@@ -128,7 +128,7 @@ describe('a held step stays drawn on Plans, at rest, and a second press of it se
   it('during the hold and the flight its options are drawn with no press state', async () => {
     const { r, link } = await boot()
     await pressOnHome(r, '.opt-pill.rec')
-    expect(undoWords()).toBe('Answered “Order now” · Order seeds')
+    expect(undoWords()).toBe('Answered “Order now” · Decide on the seeds.')
     await openStepOnPlans()
     for (const label of ['Order now', 'Wait']) {
       expect(planPill(label)!.getAttribute('data-press'), label).toBeNull()
@@ -147,7 +147,7 @@ describe('a held step stays drawn on Plans, at rest, and a second press of it se
     click(planPill('Order now'))
     await settle()
     expect(writesTo(bridge, '/annotate'), 'the press is the same decision: the hold keeps waiting').toBe(0)
-    expect(undoWords()).toBe('Answered “Order now” · Order seeds')
+    expect(undoWords()).toBe('Answered “Order now” · Decide on the seeds.')
     await drain(link)
     expect(writesTo(bridge, '/annotate')).toBe(1)
     expect(getBoard(d, 'garden', 'Spring plan')!.rows[0]!.annotation).toBe('Order now')
@@ -174,7 +174,7 @@ describe('a held step stays drawn on Plans, at rest, and a second press of it se
     type(answerInput(r), 'Order the heirloom seeds')
     click(sendButton(r))
     await settle()
-    expect(undoWords()).toBe('Sent “Order the heirloom seeds” · Order seeds')
+    expect(undoWords()).toBe('Sent “Order the heirloom seeds” · Decide on the seeds.')
     // the step is still drawn on Plans with its text; the person sends it again
     await openStepOnPlans()
     const field = () => document.querySelector<HTMLTextAreaElement>(`#boards [data-draft-focus-key="row:${r}"]`)!
@@ -194,7 +194,7 @@ describe('a held step stays drawn on Plans, at rest, and a second press of it se
     click(planPill('Wait'))
     await settle()
     expect(link.held.map((p) => p.url.split('/').at(-1)), 'the first goes at once').toEqual(['annotate'])
-    expect(undoWords()).toBe('Answered “Wait” · Order seeds')
+    expect(undoWords()).toBe('Answered “Wait” · Decide on the seeds.')
     await drain(link)
     expect(writesTo(bridge, '/annotate')).toBe(2)
     expect(getBoard(d, 'garden', 'Spring plan')!.rows[0]!.annotation).toBe('Wait')
@@ -209,7 +209,7 @@ describe('a held step stays drawn on Plans, at rest, and a second press of it se
     // the person's later decision is held as any press of the step is, not dropped behind the write still out
     click(planPill('Wait'))
     await settle()
-    expect(undoWords()).toBe('Answered “Wait” · Order seeds')
+    expect(undoWords()).toBe('Answered “Wait” · Decide on the seeds.')
     expect(writesTo(bridge, '/annotate'), 'nothing more goes during its hold').toBe(1)
     await drain(link)
     expect(writesTo(bridge, '/annotate')).toBe(2)
@@ -230,7 +230,7 @@ describe('a held step stays drawn on Plans, at rest, and a second press of it se
     click(pill())
     await settle()
     expect(writesTo(bridge, '/annotate')).toBe(0)
-    expect(undoWords()).toBe('Answered “Order now” · Order seeds')
+    expect(undoWords()).toBe('Answered “Order now” · Decide on the seeds.')
     await drain(link)
     expect(writesTo(bridge, '/annotate')).toBe(1)
     expect(getBoard(d, 'garden', 'Spring plan')!.rows[0]!.annotation).toBe('Order now')
@@ -247,7 +247,7 @@ describe('a held step stays drawn on Plans, at rest, and a second press of it se
     click(buttonLabelled('Send', field().closest('.row-answer')!))
     await settle()
     // a different decision on a held ask is held in its turn (U5): the option is already on its way
-    expect(undoWords()).toBe('Sent “Order the heirloom seeds” · Order seeds')
+    expect(undoWords()).toBe('Sent “Order the heirloom seeds” · Decide on the seeds.')
     expect(writesTo(bridge, '/annotate')).toBe(1)
     await drain(link)
     // the option landed first; the words went after it as a correction (H3), each write once

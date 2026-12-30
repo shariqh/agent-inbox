@@ -94,11 +94,11 @@ const WAYS = [
   { name: 'Tomorrow', make: question, press: () => more('Tomorrow'), words: 'Back tomorrow · Which soil for the raised beds?', route: /\/snooze$/ },
   { name: 'Next week', make: question, press: () => more('Next week'), words: 'Back next week · Which soil for the raised beds?', route: /\/snooze$/ },
   { name: 'Pin for later', make: question, press: () => more('Pin for later'), words: 'Pinned for later · Which soil for the raised beds?', route: /\/api\/items\/[^/]+\/later$/ },
-  { name: 'a hand-off’s I’ve done my part', make: handoff, press: () => click(buttonLabelled('I’ve done my part', card())), words: 'Marked done · Water the beds', route: /\/api\/items\/[^/]+\/acknowledge$/ },
-  { name: 'a row’s tile', make: (db: ReturnType<typeof open>) => row(db, false), press: () => click(card().querySelector('.opt-pill.rec')), words: 'Answered “Order now” · Order seeds', route: /\/api\/boards\/[^/]+\/rows\/[^/]+\/annotate$/ },
-  { name: 'a row’s I’ve done my part', make: (db: ReturnType<typeof open>) => row(db, true), press: () => click(card().querySelector('[data-press-control="handled"]')), words: 'Marked done · Order seeds', route: /\/rows\/[^/]+\/handled$/ },
-  { name: 'a row’s snooze', make: (db: ReturnType<typeof open>) => row(db, false), press: () => more('Not now · 4h'), words: 'Not now, back in 4 hours · Order seeds', route: /\/rows\/[^/]+\/snooze$/ },
-  { name: 'a row’s pin', make: (db: ReturnType<typeof open>) => row(db, false), press: () => more('Pin for later'), words: 'Pinned for later · Order seeds', route: /\/rows\/[^/]+\/later$/ },
+  { name: 'a hand-off’s I’ve done my part', make: handoff, press: () => click(buttonLabelled('I’ve done my part', card())), words: 'Marked done · Try it on the kitchen board', route: /\/api\/items\/[^/]+\/acknowledge$/ },
+  { name: 'a row’s tile', make: (db: ReturnType<typeof open>) => row(db, false), press: () => click(card().querySelector('.opt-pill.rec')), words: 'Answered “Order now” · Decide on the seeds.', route: /\/api\/boards\/[^/]+\/rows\/[^/]+\/annotate$/ },
+  { name: 'a row’s I’ve done my part', make: (db: ReturnType<typeof open>) => row(db, true), press: () => click(card().querySelector('[data-press-control="handled"]')), words: 'Marked done · Decide on the seeds.', route: /\/rows\/[^/]+\/handled$/ },
+  { name: 'a row’s snooze', make: (db: ReturnType<typeof open>) => row(db, false), press: () => more('Not now · 4h'), words: 'Not now, back in 4 hours · Decide on the seeds.', route: /\/rows\/[^/]+\/snooze$/ },
+  { name: 'a row’s pin', make: (db: ReturnType<typeof open>) => row(db, false), press: () => more('Pin for later'), words: 'Pinned for later · Decide on the seeds.', route: /\/rows\/[^/]+\/later$/ },
 ] as const
 
 describe('every way waits 5 s under the Undo line (U3)', () => {
@@ -112,6 +112,15 @@ describe('every way waits 5 s under the Undo line (U3)', () => {
     await holdPast()
     expect(page.posts().filter((u) => way.route.test(u))).toHaveLength(1)
     expect(document.getElementById('undoLine')!.hidden).toBe(true)
+  })
+
+  it('a plan step’s Undo line names the ask as its card and queue line head it, by its next step', async () => {
+    await bootWith((db) => row(db, false))
+    const heading = card().querySelector('.ask-title')!.textContent!.trim()
+    expect(heading).toBe('Decide on the seeds.')
+    click(card().querySelector('.opt-pill.rec'))
+    await settle()
+    expect(words()).toBe(`Answered “Order now” · ${heading}`)
   })
 
   it('"I’ll take a while" with Later on waits, and its write defers the ask', async () => {
@@ -199,7 +208,7 @@ describe('every way waits 5 s under the Undo line (U3)', () => {
     const page = await bootWith((db) => row(db, false))
     click(card().querySelector('.opt-pill.rec'))
     await settle()
-    expect(words()).toBe('Answered “Order now” · Order seeds')
+    expect(words()).toBe('Answered “Order now” · Decide on the seeds.')
     expect(rowWrites(page)).toEqual([])
     // another window answers the same step while this one's answer is held
     expect(annotateBoardRow(page.db, page.id, 'Wait', 'answer')).toBe(true)
@@ -296,7 +305,7 @@ describe('a held step whose world changed under the hold never lands (H20)', () 
   const pressTile = async () => {
     click(card().querySelector('.opt-pill.rec'))
     await settle()
-    expect(words()).toBe('Answered “Order now” · Order seeds')
+    expect(words()).toBe('Answered “Order now” · Decide on the seeds.')
   }
   const kept = () => [...document.querySelectorAll<HTMLElement>('#needsYouList .stale-drafts-fold .stale-draft-line')].map((l) => l.textContent)
 
@@ -341,7 +350,7 @@ describe('a held step whose world changed under the hold never lands (H20)', () 
     const page = await bootWith((db) => row(db, true))
     click(card().querySelector('[data-press-control="handled"]'))
     await settle()
-    expect(words()).toBe('Marked done · Order seeds')
+    expect(words()).toBe('Marked done · Decide on the seeds.')
     expect(closeProject(page.db, 'garden')).toBe(true)
     await pollTick()
     await holdPast()

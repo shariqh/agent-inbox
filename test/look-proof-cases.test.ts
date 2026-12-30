@@ -1039,7 +1039,7 @@ describe('home-today.json', () => {
       { do: 'wait', polls: 1 },
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"] .nrow-card .opt-pill.rec' },
       // the answer waits 5 seconds under the Undo line, which names it
-      { do: 'see', selector: '#undoLine:not([hidden]) .undo-words', text: 'Answered “Loam” · Which soil for the raised beds?', exact: true },
+      { do: 'see', selector: '#undoLine:not([hidden]) .undo-words', text: 'Answered “Loam” · Pick the soil for the raised beds.', exact: true },
       { do: 'seed', op: 'status', session: 'k1', project: 'kitchen', doing: 'Labelling the jars' },
     ])
   })
@@ -2291,7 +2291,7 @@ describe('look-undo.json', () => {
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{q1}"] .nrow-card .opt-pill.rec' },
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{q2}"] .nrow-card #askTitle' },
       { do: 'measure', scope: '#undoLine', checks: ['overlap', 'clip', 'contrast', 'colours'] },
-      { do: 'see', selector: LINE, text: 'Answered “Loam” · Which soil for the raised beds?', exact: true },
+      { do: 'see', selector: LINE, text: 'Answered “Loam” · Choose one option.', exact: true },
     ])
   })
 
@@ -2342,7 +2342,7 @@ describe('look-undo.json', () => {
     // the draft typed and undone earlier is still in the field, so Send alone sends it (U6: Undo leaves the text intact)
     expect(still.during).toEqual([
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card .reply-row > button[data-press-control="send"]' },
-      { do: 'see', selector: LINE, text: 'Sent “Next week then” · Rake the leaves?', exact: true },
+      { do: 'see', selector: LINE, text: 'Sent “Next week then” · Choose one option.', exact: true },
     ])
   })
 

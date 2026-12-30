@@ -163,7 +163,7 @@ describe('a hub that shares some projects with this Mac (#701)', () => {
     await settle()
     click(row(step.id)!.querySelector('[data-press-control="handled"]'))
     await settle()
-    expect(document.querySelector('#undoLine .undo-words')?.textContent).toBe('Marked done · Season the pan')
+    expect(document.querySelector('#undoLine .undo-words')?.textContent).toBe('Marked done · Season it')
     guest.share(['garden'])
     await pollTick()
     await settle()

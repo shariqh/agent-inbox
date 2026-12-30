@@ -6040,7 +6040,7 @@ function deferAsk(entry, url, body, { refusal = '', onSaved = null, how = null }
     const send = entry.kind === 'row'
       ? () => rowHold(entry.board, entry.row, (pins) => deferAskNow({ ...entry, ...pins }, url, withPins(body, pins), { refusal: refusal || ROW_CHANGED_REFUSAL, onSaved }))
       : () => deferAskNow(entry, url, body, { refusal, onSaved })
-    holdAsk(ask.id, how, { title: ask.title ?? ask.label ?? '' }, send)
+    holdAsk(ask.id, how, { title: askHeadline(ask) }, send)
     return Promise.resolve()
   }
   return deferAskNow(entry, url, body, { refusal, onSaved })
@@ -6282,7 +6282,7 @@ function rowHandledEl(b, r) {
     // U3: "I've done my part" waits under the Undo line; "Not done after all" (set(false)) does not
     const markDone = () => {
       if (!holdable(r, 'row', url, b)) return set(true)
-      holdAsk(r.id, 'done', { title: r.label ?? '' }, () => rowHold(b, r, (pins) => set(true, pins)))
+      holdAsk(r.id, 'done', { title: askHeadline(r) }, () => rowHold(b, r, (pins) => set(true, pins)))
       return undefined
     }
     const mark = pressBtn(HANDLED_LABEL, r.id, 'handled', markDone)
@@ -6460,7 +6460,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
     const url = `/api/boards/${b.id}/rows/${r.id}/annotate`
     if (!typed.trim() || !holdable(r, 'row', url, b)) return saveNow(choice, typed)
     const how = choice?.kind === 'clarify' ? 'clarify' : choice?.kind === 'decline' ? 'declined' : choice ? 'answered' : 'sent'
-    holdAsk(r.id, how, { label: choice?.text ?? '', text: typed, title: r.label ?? '' }, () => rowHold(b, r, (pins) => saveNow(choice, typed, pins)))
+    holdAsk(r.id, how, { label: choice?.text ?? '', text: typed, title: askHeadline(r) }, () => rowHold(b, r, (pins) => saveNow(choice, typed, pins)))
     return undefined
   }
   const saveNow = (choice = null, typed = choice ? choice.text : input.value, pins = { board: b, row: r }) => withPendingResponse(async () => {
@@ -9203,6 +9203,11 @@ function holdable(entity, kind, url, macRecord = entity) {
   if (kind === 'row' && isClosedFor(closedSet(), macRecord)) return false
   if (macGrey(macRecord)) return false
   return !guestHub() || guestWriteAllowed(url)
+}
+
+// the Undo line names an ask as its card and queue line head it (a step by its next step, not its label)
+function askHeadline(entity) {
+  return actionPresentation(entity).headline ?? ''
 }
 
 // U2, U5: starts the hold. `run` is today's write, run at 5 s (or at a flush) with no press: the
@@ -13381,7 +13386,7 @@ function sendReply(...args) {
   if (!replay && String(args[1] ?? '').trim() && holdable(it, 'item', `/api/items/${it.id}/reply`)) {
     const [how, label] = replyHow(it, args[1], args[3])
     const known = knownAnswer(it.id)
-    holdAsk(it.id, how, { label, text: String(args[1]), title: it.title ?? '', more: String(args[2] ?? '') }, () => {
+    holdAsk(it.id, how, { label, text: String(args[1]), title: askHeadline(it), more: String(args[2] ?? '') }, () => {
       pressAnswers.set(it.id, known)
       try {
         return sendReplyNow(it, args)
@@ -14750,7 +14755,7 @@ const ACT_HOLDS = { resolve: 'resolved', dismiss: 'dismissed', acknowledge: 'don
 function act(id, action) {
   const it = freshItem(id)
   if (ACT_HOLDS[action] && holdable(it, 'item', `/api/items/${id}/${action}`)) {
-    holdAsk(id, ACT_HOLDS[action], { title: it.title ?? '' }, () => actNow(id, action))
+    holdAsk(id, ACT_HOLDS[action], { title: askHeadline(it) }, () => actNow(id, action))
     return Promise.resolve()
   }
   return actNow(id, action)

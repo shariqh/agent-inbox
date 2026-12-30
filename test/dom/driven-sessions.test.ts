@@ -1381,7 +1381,7 @@ describe('an @sessions approval and the press look (#669)', () => {
     click(buttonLabelled('Deny', row(id)!))
     await settle()
     // U4: the answer waits under the Undo line, then main answers it once
-    expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe('Answered “Deny” · Allow copilot to run `npm test`?')
+    expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe('Answered “Deny” · Approve or decline in the Agent Inbox app.')
     expect(api.approve).not.toHaveBeenCalled()
     expect(pressedControls()).toEqual([])
     await holdPast()

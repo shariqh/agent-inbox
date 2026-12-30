@@ -276,7 +276,7 @@ describe('the other controls of a question (#669)', () => {
     const { bridge, link } = await openAsk(db, id)
     expectConsoleError(/\/acknowledge failed/)
 
-    await heldThenBack(id, link, () => click(buttonLabelled('I’ve done my part', card(id))), 'Marked done · Draft is ready', () => link.post('/acknowledge').drop())
+    await heldThenBack(id, link, () => click(buttonLabelled('I’ve done my part', card(id))), 'Marked done · Review the draft.', () => link.post('/acknowledge').drop())
     expect(pressedControls()).toEqual([])
     expect.soft(slotText(id), 'U6: today’s reason beside the ask').toBe(PRESS_FAILED)
     click(buttonLabelled('I’ve done my part', card(id)))
@@ -379,7 +379,7 @@ describe('a refusal with no sentence of its own (#669)', () => {
     otherAsk(db)
     const { bridge, link } = await openAsk(db, id)
 
-    await heldThenBack(id, link, () => click(buttonLabelled('I’ve done my part', card(id))), 'Marked done · Draft is ready', () => link.post('/acknowledge').refuse())
+    await heldThenBack(id, link, () => click(buttonLabelled('I’ve done my part', card(id))), 'Marked done · Review the draft.', () => link.post('/acknowledge').refuse())
     expect(pressedControls()).toEqual([])
     expect.soft(slotText(id), 'U6: today’s reason beside the ask').toBe(PRESS_FAILED)
     click(buttonLabelled('I’ve done my part', card(id)))

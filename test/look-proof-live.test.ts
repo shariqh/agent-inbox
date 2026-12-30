@@ -410,12 +410,12 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
   'look-home-timeline': (combo) => {
     // Home never scrolls, before and after the answer, with the 36 px inset in remote views (the tool applies it)
     expect(combo.steps.filter((s) => s.do === 'fit').map((s) => s.ok), combo.id).toEqual([true, true])
-    // the press on the soil ask's recommended answer, inside the still, landed by real input; the boxes before, after
-    // the press and its poll, and after each of two more polls, which outlast the answer's 5 s hold
+    // the press on the soil ask's recommended answer, inside the still, landed by real input; the boxes before, right
+    // after the press (inside the answer's 5 s hold), and after each of three polls, the second and third after the send
     const still = combo.steps.find((s) => s.do === 'still')!
     expect(still.ok, combo.id).toBe(true)
     expect((still.during ?? []).filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual([[true, true]])
-    expect(still.boxes, combo.id).toHaveLength(4)
+    expect(still.boxes, combo.id).toHaveLength(5)
   },
   'look-undo': (combo, view) => {
     type Timed = { path: string; from: string | null; afterMs: number | null }

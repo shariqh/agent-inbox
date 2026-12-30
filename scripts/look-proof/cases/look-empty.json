@@ -13,7 +13,7 @@
     { "do": "picture", "name": "home" },
     { "do": "count", "selector": "#needsYouList .nrow", "equals": 0 },
     { "do": "count", "selector": "#dashboard [data-session-card]", "equals": 0 },
-    { "do": "see", "selector": "#homeTimeline .tl-empty", "text": "No agent work in the last 30 minutes", "exact": true },
+    { "do": "see", "selector": "#homeTimeline[data-stage=\"full\"] .tl-empty", "text": "No agent work in the last 30 minutes", "exact": true },
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "see", "selector": "#sessionsIndicator .si-k", "text": "0", "exact": true },
     { "do": "see", "selector": "#agentSlot .strip-quiet", "text": "0 quiet", "exact": true },

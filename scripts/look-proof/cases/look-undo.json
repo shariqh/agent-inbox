@@ -228,6 +228,7 @@
     { "do": "press", "selector": "#needsYouList .queue-list > .nrow[data-open=\"1\"][data-card-id=\"{c1}\"] .nrow-card #askTitle" },
     { "do": "press", "selector": "#needsYouList .queue-list > .nrow[data-open=\"1\"][data-card-id=\"{c1}\"] .nrow-card #askTitle" },
     { "do": "press", "selector": "#needsYouList .queue-list > .nrow[data-open=\"1\"][data-card-id=\"{c1}\"] .nrow-card #askTitle" },
+    { "do": "see", "selector": "#homeTimeline:not([data-stage=\"gone\"])", "sizes": ["1440x900"] },
     {
       "do": "still",
       "polls": 3,

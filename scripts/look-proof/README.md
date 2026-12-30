@@ -327,7 +327,8 @@ top bar are not held: Home has no tab strip of its own now, and the frame is hel
 Since release 6 the sixth box is Home's timeline, `#homeTimeline`: an answer moves no lane and a poll never grows it.
 With the board row's card in the queue, row 1 leaves the timeline no room at 1000x700 and it is not drawn
 (`data-stage="gone"`), so there `#agentSlot`, which follows it in the page, stands in; a timeline that came back during
-the hold would read as a move.
+the hold would read as a move. Before the still, at 1440x900, the case sees `#homeTimeline:not([data-stage="gone"])`,
+so the sixth box there is the timeline itself; at 1000x700 it is not drawn, as above.
 
 - **Contrast, clipping and holding still**: nothing, in every state, including the four the controls
   step added (`decline-hover`, `send-hover`, `rec-hover`, `keys-shown`), but Home's queue as the design draws it
@@ -422,15 +423,24 @@ width: the timeline's now is the minute. Both asks are questions: a plan row's c
 the queue row 1 leaves the timeline no room at 1000x700. A guest sees garden alone.
 
 The case takes the `home` picture and `fit`, which fails when the page scrolls (with the 36 px hub strip taken off the
-window in the remote views). At 1440x900 it sees a working lane's pill and the rail of an open ask on a lane drawn 6 px
-taller (`data-tall`), both with the timeline at full or tight size; at 1000x700, where Home folds into one line, it sees a
-pill in the timeline's one-line form (`data-stage="line"`). The last 24 hours show on This Mac only, so in the other
-Mac's view and a guest's the case counts no band. Then it measures the whole page.
+window in the remote views). At 1440x900 it sees a working lane's pill (on this Mac and the other Mac's view; a guest
+sees garden alone, which waits on its asks, so there it sees the waiting lane's pill) and the rail of an open ask on a
+lane drawn 6 px taller (`data-tall`), both with the timeline at full or tight size; at 1000x700, where Home folds into one
+line, it sees a pill in the timeline's one-line form (`data-stage="line"`). The last 24 hours show on This Mac only, so
+in the other Mac's view and a guest's the case counts no band. At 1440x900 it then reads the pills and the rails back
+against the server (`readback` modes `pills` and `rails` under `#homeTimeline`: each pill a span in history, inside the
+window and drawn at its time; each rail an open ask, starting at its time and reaching now, and no open ask on a drawn
+lane without one) and counts two rails, one for each of garden's asks. Then it measures the whole page.
 
-The hold keeps five boxes still while the soil ask's recommended answer is pressed, a poll passes and two more follow,
-which outlast the answer's 5 s hold under the Undo line: home-today's first four (the list, or the compact line at 1180
-px and below; the queue's head; its count; `#agentSlot`) and `#homeTimeline`. Garden still waits on the tomatoes ask, so
-at 1440x900 the case sees its rail again after the answer, then takes the `answered` picture and `fit` again. The band's
+The hold keeps five boxes still while the soil ask's recommended answer is pressed and three polls follow: the record
+right after the press lands inside the answer's 5 s hold under the Undo line, and the second and third polls come after
+the answer is sent. The five boxes: `#needsYouList` at every size (at 1180 px and below its one-line footer row is
+reserved 32 px high, `--q-foot-h`, as tall as the fold the answer adds there, so the list does not grow), then
+home-today's next three (the queue's head, or the compact line at 1180 px and below; its count; `#agentSlot`) and
+`#homeTimeline`. After four more polls, well past the hold, the soil line has left the queue, and at 1440x900 the case
+reads the pills and the rails back again and counts one rail: garden still waits on the tomatoes ask, and the soil ask's
+rail is gone. It sees that rail with the timeline at full or tight size, then takes the `answered` picture and `fit`
+again. The band's
 sum is proved by `test/dom/home-timeline.test.ts` against the Agents page's own figure; the tool sees only that the band
 shows. The press on the quiet line, which opens Agents, is proved there too: no seed op makes a listed session that is
 quiet with nothing in the window.
@@ -471,7 +481,8 @@ first asks': the emptied Home measured row 1 again when the cancels' asks came, 
 The list stays on the card and scrolls what does not fit, so before the press the case measures the open list with the
 top bar (overlap and clip): a list that rose under the top bar would cross its field there, and the pointer's press
 would find Tomorrow covered. The picture `more-open` shows More there. After two polls the cancels count no write. Home then holds
-still through one more hold, with home-today's selectors and three polls: Send alone sends the draft typed and undone
+still through one more hold, with home-today's selectors and three polls (seeing at 1440x900, right before it, that
+Home's timeline is drawn, `#homeTimeline:not([data-stage="gone"])`; at 1000x700 the board rows' cards leave it no room): Send alone sends the draft typed and undone
 earlier, which Undo kept, and the still's span counts one write. Last, for the owner, the launcher's Dismiss holds the
 ask now in front, `c2`, and its span counts one write, with no press to time it from.
 
@@ -835,8 +846,8 @@ Lines in `TODAY`: 0.
 
 Home on an empty store: no session, no ask and no plan, so the Mac's folder holds the store alone.
 The case takes the `home` picture, counts no ask in Needs you and no session card on the dashboard
-(`#dashboard [data-session-card]`), and sees Home's timeline say `No agent work in the last 30 minutes` (its empty
-line), then measures the whole page. Then it sees the strip's counts at
+(`#dashboard [data-session-card]`), and sees Home's timeline, drawn at full size (`#homeTimeline[data-stage="full"]`),
+say `No agent work in the last 30 minutes` (its empty line), then measures the whole page. Then it sees the strip's counts at
 0 (`0` working and `0 quiet`) with no item, goes to Agents with `G L` and sees its lead in each
 view's words: `0 working, 0 quiet on This Mac`, `on studio` in the other Mac's view, and `in shared
 projects` for a guest. Since release 5 it also sees the live picture there say `No agent work in the

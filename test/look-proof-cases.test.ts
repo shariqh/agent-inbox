@@ -993,9 +993,12 @@ describe('home-today.json', () => {
     // and, in every view, the board row's Details and More open, its recommended answer's key cap, and Show keys on
     const open = ['details.card-context[open]', 'details.disposition-menu[open]', '.opt-pill.rec[data-shortcut]']
       .map((d) => `#needsYouList .nrow.nrow-row .nrow-card ${d}`).concat('html.keys-shown')
-    expect(sees('this-mac')).toEqual([answered, ...open])
-    expect(sees('guest')).toEqual([answered, 'html[data-guest]', ...open])
-    expect(sees('other-mac')).toEqual([answered, '#hubBrand', ...open])
+    // first, before the still, Home's timeline is drawn (at 1440x900 only: at 1000x700 the board row's card leaves it no room)
+    const drawn = '#homeTimeline:not([data-stage="gone"])'
+    expect(sees('this-mac')).toEqual([drawn, answered, ...open])
+    expect(sees('guest')).toEqual([drawn, answered, 'html[data-guest]', ...open])
+    expect(sees('other-mac')).toEqual([drawn, answered, '#hubBrand', ...open])
+    expect(c.steps.find((s) => s.do === 'see' && s.selector === drawn)).toEqual({ do: 'see', selector: drawn, sizes: ['1440x900'] })
     expect(stepsFor(c, 'other-mac').find((s) => s.do === 'see' && s.selector === '#hubBrand'))
       .toMatchObject({ text: 'studio\u2019s Inbox', exact: true })
   })
@@ -2188,15 +2191,35 @@ describe('look-home-timeline.json', () => {
     const steps = loadCase(file).steps as Loose[]
     expect(steps.filter((s) => s.do === 'fit')).toHaveLength(2)
     const still = steps.find((s) => s.do === 'still')!
-    // home-today's first four (the list, its head, its count, the slot), then the timeline, not the strip's dot
+    // the whole list at every size (the one-line footer row is reserved as tall as the fold an answer adds), then
+    // home-today's head, count and slot, then the timeline, not the strip's dot
     const today = (loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')).steps as Loose[]).find((s) => s.do === 'still')!
-    expect(still.selectors).toEqual([...today.selectors!.slice(0, 4), '#homeTimeline'])
-    expect(still.polls).toBe(2)
+    expect(still.selectors).toEqual(['#needsYouList', ...today.selectors!.slice(1, 4), '#homeTimeline'])
+    // the press alone, so the record after it lands inside the 5-second hold, and polls 2 and 3 come after the send
+    expect(still.polls).toBe(3)
     expect(still.during).toEqual([
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{soil}"] .nrow-card .opt-pill.rec' },
-      { do: 'wait', polls: 1 },
     ])
     expect(steps.filter((s) => s.do === 'press')).toEqual([])
+  })
+
+  it('reads the pills and rails back at 1440x900 before the answer and after its hold: two rails, then one', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const at = (pred: (s: Loose) => boolean) => steps.findIndex(pred)
+    const measure = at((s) => s.do === 'measure')
+    const still = at((s) => s.do === 'still')
+    const readbacks = steps.map((s, i) => [i, s] as const).filter(([, s]) => s.do === 'readback')
+    expect(readbacks.map(([, s]) => s)).toEqual([
+      { do: 'readback', mode: 'pills', selector: '#homeTimeline', sizes: ['1440x900'] },
+      { do: 'readback', mode: 'rails', selector: '#homeTimeline', sizes: ['1440x900'] },
+      { do: 'readback', mode: 'pills', selector: '#homeTimeline', sizes: ['1440x900'] },
+      { do: 'readback', mode: 'rails', selector: '#homeTimeline', sizes: ['1440x900'] },
+    ])
+    expect(readbacks.map(([i]) => (i < measure ? 'before' : i > still ? 'after' : 'between'))).toEqual(['before', 'before', 'after', 'after'])
+    const rails = steps.map((s, i) => [i, s] as const).filter(([, s]) => s.do === 'count' && s.selector === '#homeTimeline .tl-rail')
+    expect(rails.map(([i, s]) => [i < measure ? 'before' : 'after', s.equals, s.sizes])).toEqual([['before', 2, ['1440x900']], ['after', 1, ['1440x900']]])
+    // past the hold first, as look-timeline waits four polls after an answer
+    expect(steps[still + 1]).toEqual({ do: 'wait', polls: 4 })
   })
 
   it('sees the pills and the rail at 1440x900, the one line at 1000x700, and no band in a remote view', () => {
@@ -2204,9 +2227,13 @@ describe('look-home-timeline.json', () => {
     const sees = (size: string) => steps.filter((s) => s.do === 'see' && s.sizes?.includes(size)).map((s) => s.selector)
     expect(sees('1440x900')).toEqual([
       '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl[data-view="home"] .tl-row[data-state="working"] .tl-pill',
+      '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl[data-view="home"] .tl-row[data-state="waiting"] .tl-pill',
       '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl-row[data-tall="true"] .tl-rail',
       '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl-row[data-tall="true"] .tl-rail',
     ])
+    // the guest sees garden only, which waits on its asks, so no lane of theirs is working
+    const pills = steps.filter((s) => s.do === 'see' && String(s.selector).endsWith('.tl-pill'))
+    expect(pills.map((s) => [String(s.selector).match(/data-state="(\w+)"/)?.[1], s.views])).toEqual([['working', ['this-mac', 'other-mac']], ['waiting', ['guest']]])
     expect(sees('1000x700')).toEqual(['#homeTimeline[data-stage="line"] .ht-item .ht-pill'])
     expect(steps.filter((s) => s.do === 'count' && String(s.selector).includes('data-band'))).toEqual([
       { do: 'count', selector: '#homeTimeline[data-band="true"]', equals: 0, views: ['other-mac', 'guest'] },
@@ -2300,6 +2327,9 @@ describe('look-undo.json', () => {
     const today = (loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')).steps as Loose[]).find((s) => s.do === 'still')!
     expect(still.selectors).toEqual(today.selectors)
     expect(still.polls).toBe(3)
+    // right before it, Home's timeline is drawn at 1440x900 (at 1000x700 the board rows' cards leave it no room)
+    const all = top()
+    expect(all[all.findIndex((s) => s.do === 'still') - 1]).toEqual({ do: 'see', selector: '#homeTimeline:not([data-stage="gone"])', sizes: ['1440x900'] })
     // the draft typed and undone earlier is still in the field, so Send alone sends it (U6: Undo leaves the text intact)
     expect(still.during).toEqual([
       { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card .reply-row > button[data-press-control="send"]' },
@@ -2395,7 +2425,7 @@ describe('look-empty.json', () => {
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
       { do: 'count', selector: '#dashboard [data-session-card]', equals: 0 },
       // Home's timeline says there was no agent work
-      { do: 'see', selector: '#homeTimeline .tl-empty', text: 'No agent work in the last 30 minutes', exact: true },
+      { do: 'see', selector: '#homeTimeline[data-stage="full"] .tl-empty', text: 'No agent work in the last 30 minutes', exact: true },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
       { do: 'see', selector: '#sessionsIndicator .si-k', text: '0', exact: true },
       { do: 'see', selector: '#agentSlot .strip-quiet', text: '0 quiet', exact: true },

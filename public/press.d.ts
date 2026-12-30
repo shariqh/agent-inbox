@@ -19,6 +19,12 @@ export interface Presses {
   end(token: number): string | null
   /** How `control` of `scope` looks now. */
   look(scope: string, control: string): PressLook | null
+  /** The control the press `token` of `scope` was made with, or null. */
+  control(token: number | null, scope: string): string | null
+  /** Whether `scope` has a quiet press sending or sent. */
+  quiet(scope: string): boolean
+  /** A quiet press of `scope` draws its look from now on. */
+  show(scope: string): void
   /** Whether `scope` has a press sending or sent. */
   live(scope: string): boolean
   /** The reason a failed press of `scope` gives while its handler finishes, or ''. */

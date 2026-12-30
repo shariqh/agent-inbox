@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, upsertBoard } from '../../src/store.js'
-import { bootApp, buttonLabelled, choosePriority, click, freshDb, pollTick, row, settle, useDomTest } from './harness.js'
+import { bootApp, buttonLabelled, choosePriority, click, freshDb, holdPast, pollTick, row, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -163,6 +163,7 @@ describe('action-first attention cards', () => {
 
     click(merge)
     await settle()
+    await holdPast()
     expect(listBoards(d)[0]!.rows[0]!.annotation).toBe('Merge PR #582')
     expect(row(rowId)?.querySelector('.nrow-title')?.textContent).toBe('#334 PR-X0 spec (#582)')
   })

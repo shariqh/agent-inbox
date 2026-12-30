@@ -12,7 +12,7 @@ import {
 import { installRailTip } from '/rail-tip.js'
 import {
   attentionCount, attentionEntries, awaitingAgentRows, countsByProject,
-  countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
+  countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, isWaitingAsk, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
 } from '/attention.js'
 import { DEFAULT_TAB, TAB_IDS, tabCounts } from '/tabs.js'
 import { knownProjectColor, projectColor } from '/colors.js'
@@ -116,6 +116,7 @@ import { installAllView } from '/all-view.js'
 import { closedKey, isClosedFor, isThis, macChips, macClock, macOf, shortId, unprefixed } from '/mac.js'
 import { stallLimited } from '/stall.js'
 import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
+import { HOLD_MS, createHolds, holdWords, markOnHold } from '/star.js'
 import { mergeClosedHistory, olderHistory } from '/closed-history.js'
 import { DRAFTS_KEY, draftEntry, draftExpired, draftKey, mergeDrafts, readDrafts } from '/drafts.js'
 
@@ -152,6 +153,9 @@ function nativeKeyOwner(event) {
   // release 4: the top bar's launcher button, where focus lands after the launcher closes from the page, keeps
   // only a button's own keys, so J, K and the page's other keys work at once
   if (owner.id === 'search') return event.key === 'Enter' || event.key === ' '
+  // More's summary, closed, keeps only its own keys, Enter and Space, which open it: Esc leaves focus there, and J, K,
+  // T, N and the numbers work at once. Every other summary, and More's while it is open, keeps every key but Escape.
+  if (owner.matches('details.ask-more:not([open]) > summary')) return event.key === 'Enter' || event.key === ' '
   return owner.matches('select') || event.key !== 'Escape'
 }
 
@@ -450,7 +454,7 @@ function composerInUse() {
 
 function shouldDeferBootReload() {
   const now = Date.now()
-  return hasUnsentResponses() || pendingWrites > 0
+  return hasUnsentResponses() || pendingWrites > 0 || askHolds.size() > 0
     || launchUi?.held() === true
     || pressHeld(pressedAt, now) || scrollActive(lastInteractionScrollAt, now)
 }
@@ -498,6 +502,12 @@ let humanInputAt = null // the human's last pointerdown, click, key or input in 
 // True while the poll paints (renderIfIdle): a draft whose target moved is then
 // set aside without navigating, and the navigation waits for a human frame (#563).
 let pollPaint = false
+// True while the frame a held write's settling asked for paints (U6): it comes 5 s after the press, so a
+// draft it sets aside waits in the unsent responses, and no navigation waits for it either
+let settlePaint = false
+// Held writes started and not yet answered. Every frame painted while one settles (the one when it fires,
+// the one after its POST, the one when the hold lets go) is as quiet as settlePaint's
+let settlingRuns = 0
 let recoveryNavPending = false
 let launchUi = null     // driven sessions (#412 step 3), made at boot; inert unless the app's switch is on
 
@@ -849,17 +859,32 @@ function bringAskToFront({ steady = false, place = null, frontHadFocus = false }
   setOpenRow(id, { resume: false })
   first.dataset.open = '1'
   first.appendChild(readingListClock(() => rowCardBodyEl(build.entry, build.m, build.nowMs, { place: build.place, fold: build.fold })))
+  redrawOrphanedDrafts()
   syncLineRole(first)
   markSelectedRow(id)
   if (frontHadFocus) document.getElementById('askTitle')?.focus({ preventScroll: true })
   syncAskFront()
 }
 
+// #636: the unsent responses were drawn earlier in this frame, before the card brought forward showed its
+// step's kept text beside its editor; drawn again, they leave out what that card now shows
+function redrawOrphanedDrafts() {
+  const shown = document.querySelector('#needsYouList .queue-footer > .stale-drafts-fold')
+  if (!shown || shown.contains(document.activeElement)) return
+  const drawn = document.createDocumentFragment()
+  renderOrphanedDrafts(drawn)
+  shown.replaceWith(drawn)
+}
+
 // Existing rows keep their relative order for the session; genuinely new work
 // appends at the foot. The press guard, not hover state, protects active clicks.
+// U6: a held ask keeps its place in that order while it is out of the list, so Undo, or a held write
+// that fails, puts it back where it was, not at the foot.
 function orderedIds(ids) {
-  pinnedIds = pinOrder(pinnedIds, ids)
-  return pinnedIds
+  const shown = new Set(ids)
+  const held = new Set(askHolds.ids())
+  pinnedIds = pinOrder(pinnedIds, [...ids, ...pinnedIds.filter((id) => held.has(id) && !shown.has(id))])
+  return pinnedIds.filter((id) => shown.has(id))
 }
 
 // Promise.allSettled keeps every concurrent read's rejection observed; the tick
@@ -1503,6 +1528,7 @@ async function load() {
       ],
     }
     applyProjectMutationIntents()
+    applyHeldAsks({ afterLoad: true })
     // a restored ask is newer than any deep-link hash the window still carries
     if (placeReloadView()) bootFocusDone = true
     // #279: drafts restored at boot learn where they belong from the first data.
@@ -1614,8 +1640,14 @@ async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {
     onOutcome?.('refused')
     return null
   }
+  // U5: any write for an ask sends that ask's held write first: its fetch starts before this one's
+  // (order over separate connections is best effort, Ruling H5)
+  const heldFirst = heldIdOfWrite(url)
+  if (heldFirst !== null) askHolds.flushId(heldFirst)
   pendingWrites += 1
-  const limit = forPress === null ? null : new AbortController()
+  // a write for an ask whose hold is let go at PRESS_LIMIT_MS is given that time too (U2), or it would still be out after
+  // the ask came back and a second press of it would apply twice
+  const limit = forPress === null && heldFirst === null ? null : new AbortController()
   const timer = limit ? setTimeout(() => limit.abort(), PRESS_LIMIT_MS) : null
   // what the press is told: 'ok', 'refused' (an answer with ok: false), 'failed' or 'timeout'
   let outcome = 'failed'
@@ -1849,7 +1881,9 @@ function pressBtn(label, scope, control, onClick, shortcut = null) {
 // words (fix round 3, S1). Holding it lost them: that control's success cleared the draft and the
 // repaint erased the editor. A Send behind its own press, or with nothing typed, is held as any.
 function pressTypedSend(scope, typed, send) {
-  if (!typed.trim() || presses.look(scope, 'send') !== 'held') return press(scope, 'send', send)
+  // a held write of the ask still out is another control's press that draws no look (heldPress)
+  const heldOut = presses.live(scope) && heldTokens.has(pressAskStates.get(scope)?.token)
+  if (!typed.trim() || (presses.look(scope, 'send') !== 'held' && !heldOut)) return press(scope, 'send', send)
   const outer = pressing
   pressing = null // its write is no press's: no time limit, and it reports to none
   try {
@@ -1865,7 +1899,8 @@ function pressTypedSend(scope, typed, send) {
 // press the refused write was made for (review P3); a refusal of any other write ends no press.
 /** #701: whether item `id`'s project left this guest's list, read again from the hub. */
 async function unsharedNow(id) {
-  const project = freshItem(id)?.project
+  // a held ask a load no longer lists is read as it was at the press (heldAtPress)
+  const project = (freshItem(id) ?? heldAtPress.get(id))?.project
   if (!guestHub() || typeof project !== 'string') return false
   await refreshLiveVersion()
   return guestHub() && !liveVersion.scope.projects.includes(project)
@@ -5453,7 +5488,7 @@ function frameInputs() {
 // from besides the sessions it names and the clock (#747).
 function listInputs() {
   return [
-    ...lastData.reads, JSON.stringify(lastData.closed), navigationKey(), openRowId,
+    ...lastData.reads, JSON.stringify(lastData.closed), askHolds.ids().join(' '), navigationKey(), openRowId,
     focusSession, outsideChanges, liveVersion, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(),
     // a theme switch repaints the page: the sidebar's signature holds the theme too
     renderedTheme,
@@ -5740,8 +5775,8 @@ function rowDraftMetaFor(b, r) {
 function rowAskFate(owner, typedFor, held = null) {
   if (!owner) return 'removed'
   const { row } = owner
-  if (row.revision === typedFor.revision) return 'same'
   if (isClosedFor(closedSet(), owner.board)) return 'projectClosed'
+  if (row.revision === typedFor.revision) return 'same'
   const waiting = typedFor.blocked !== false
   if (waiting) {
     if (row.status !== 'blocked') return 'closed'
@@ -5849,6 +5884,8 @@ function recoverMismatchedRenderedRowDraft(b, r) {
   const text = rowDrafts[r.id]
   const meta = rowDraftMeta[r.id]
   if (!String(text ?? '').trim() || !meta || meta.revision === r.revision) return false
+  // U6: a held step's text stays with it until its held write answers (reconcileDraftOwners)
+  if (askHolds.ids().includes(r.id)) return false
   const fate = followRowAsk(r.id, { board: b, row: r }, meta, { text, kind: rowDraftKinds[r.id] ?? 'answer' })
   if (rowDraftStays(fate)) return false
   const revision = meta.revision ?? -1
@@ -5868,8 +5905,8 @@ function recoverMismatchedRenderedRowDraft(b, r) {
   delete rowDrafts[r.id]
   delete rowDraftKinds[r.id]
   delete rowDraftMeta[r.id]
-  if (pollPaint) {
-    // #563: a poll never navigates; the next tick paints the unsent response
+  if (pollPaint || settlePaint || settlingRuns > 0) {
+    // #563: a poll never navigates, nor does a held write settling; the next tick paints the unsent response
     recoveryNavPending = true
     renderDirty = true
     scheduleDraftSave()
@@ -5961,7 +5998,7 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
     wrap.appendChild(pin)
   }
   const snooze = (label, ms) => {
-    const button = pressBtn(label, press, `snooze:${label}`, () => onSnooze(new Date(Date.now() + ms).toISOString()))
+    const button = pressBtn(label, press, `snooze:${label}`, () => onSnooze(new Date(Date.now() + ms).toISOString(), label))
     button.className = 'disposition-btn'
     wrap.appendChild(button)
   }
@@ -5990,10 +6027,37 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
 // open card, and the fold that holds the open card always renders open
 // (renderNeedsYou), so the draft that pauses the list stays in view. Without a
 // draft the card closes (§2.1) and the ask waits in its closed fold.
-async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {}) {
+// U3: a snooze, a pin and "I'll take a while" with Later on wait under the Undo line; `how` names
+// which (its words), and a call with no `how` is sent at once
+function deferAsk(entry, url, body, { refusal = '', onSaved = null, how = null } = {}) {
+  const ask = entryEntity(entry)
+  if (how && holdable(ask, entry.kind, url, entry.kind === 'row' ? entry.board : ask)) {
+    // UA-1: a row's write is sent through rowHold, with the row and plan as they are then; a held
+    // row snooze, which has no words of its own and no press, says ROW_CHANGED_REFUSAL when refused
+    // (C71 item 3)
+    const send = entry.kind === 'row'
+      ? () => rowHold(entry.board, entry.row, (pins) => deferAskNow({ ...entry, ...pins }, url, withPins(body, pins), { refusal: refusal || ROW_CHANGED_REFUSAL, onSaved }))
+      : () => deferAskNow(entry, url, body, { refusal, onSaved })
+    holdAsk(ask.id, how, { title: ask.title ?? ask.label ?? '' }, send)
+    return Promise.resolve()
+  }
+  return deferAskNow(entry, url, body, { refusal, onSaved })
+}
+
+// UA-1: a row write's body with the revisions rowHold hands it; a body with no pins stays as it is
+function withPins(body, { board, row }) {
+  if (!('expected_revision' in body)) return body
+  return { ...body, expected_revision: row.revision, expected_board_version: board.revision }
+}
+
+const SNOOZE_HOLDS = { 'Not now · 4h': 'snoozed', Tomorrow: 'tomorrow', 'Next week': 'week' }
+
+async function deferAskNow(entry, url, body, { refusal = '', onSaved = null } = {}) {
   const ask = entryEntity(entry)
   const forPress = pressing // the press this write is made for, if any (#669, review P3)
-  const res = await postJSON(url, body)
+  const quiet = settlingHold(ask.id)
+  // rowHold: the project closed under the hold, refused here as the server refuses a moved step
+  const res = entry.closed ? { ok: false } : await postJSON(url, body)
   if (res === null) return
   if (refusal && !res.ok) showRefusal(ask.id, refusal, forPress)
   else if (refusal) showWriteError(ask.id, '')
@@ -6003,8 +6067,10 @@ async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {})
   // move to the unsent responses).
   let leftPage = false
   if (res.ok) {
-    if (holdsDraft(ask.id)) leftPage = keepDraftInView(entry)
-    else if (openRowId === ask.id) {
+    // a held deferral's draft stays with its ask, found beside its card when the person opens it
+    if (holdsDraft(ask.id)) {
+      if (!quiet) leftPage = keepDraftInView(entry)
+    } else if (openRowId === ask.id) {
       // release 6 (L9): on Home the ask in its place comes forward once it has left the queue (render)
       frontLeftId = ask.id
       setOpenRow(null, { resume: false })
@@ -6013,6 +6079,7 @@ async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {})
   }
   await reloadAndPaint()
   if (leftPage) focusMovedDraft(ask.id)
+  return res.ok === true
 }
 
 // The press that set the ask aside was on a session page, now hidden: focus goes to the
@@ -6030,7 +6097,7 @@ function focusMovedDraft(id) {
 // in the same write: "Stop waiting" pins it and "Back in …" snoozes it to the
 // same time. Through deferAsk, so a drafted ask stays in view.
 function deferWaitStop(entry, url, until, pins, options) {
-  return deferAsk(entry, url, { until, defer: true, ...pins }, options)
+  return deferAsk(entry, url, { until, defer: true, ...pins }, { ...options, how: 'later' })
 }
 
 const ROW_CHANGED_REFUSAL = 'This step changed before your click, so nothing was applied. Check it and try again.'
@@ -6038,21 +6105,22 @@ const ITEM_CHANGED_REFUSAL = 'This question changed before your click, so nothin
 
 // The snooze and pin writes for one ask, shared by every card that offers them:
 // the Inbox card, the plan panel and the session panel (#454).
-function snoozeAsk(entry, until, { onSaved = null } = {}) {
-  if (entry.kind === 'item') return deferAsk(entry, `/api/items/${entry.item.id}/snooze`, { until })
+function snoozeAsk(entry, until, { onSaved = null, label = 'Not now · 4h' } = {}) {
+  const how = SNOOZE_HOLDS[label] ?? 'snoozed'
+  if (entry.kind === 'item') return deferAsk(entry, `/api/items/${entry.item.id}/snooze`, { until }, { how })
   const { row: r, board: b } = entry
   return deferAsk(entry, `/api/boards/${b.id}/rows/${r.id}/snooze`,
-    { until, expected_revision: r.revision, expected_board_version: b.revision }, { onSaved })
+    { until, expected_revision: r.revision, expected_board_version: b.revision }, { onSaved, how })
 }
 
 function pinAsk(entry, { onSaved = null } = {}) {
   if (entry.kind === 'item') {
-    return deferAsk(entry, `/api/items/${entry.item.id}/later`, { pinned: true }, { refusal: ITEM_CHANGED_REFUSAL })
+    return deferAsk(entry, `/api/items/${entry.item.id}/later`, { pinned: true }, { refusal: ITEM_CHANGED_REFUSAL, how: 'pinned' })
   }
   const { row: r, board: b } = entry
   return deferAsk(entry, `/api/boards/${b.id}/rows/${r.id}/later`,
     { pinned: true, expected_revision: r.revision, expected_board_version: b.revision },
-    { onSaved, refusal: ROW_CHANGED_REFUSAL })
+    { onSaved, refusal: ROW_CHANGED_REFUSAL, how: 'pinned' })
 }
 
 // Pin for later is offered on an unanswered ask that is not pinned yet, and only
@@ -6176,11 +6244,12 @@ function rowHandledEl(b, r) {
   // Decision-shaped blockers are answered by choosing an option. "I've done my
   // part" is the task-shaped control and would be ambiguous beside Merge/Hold.
   if (r.options?.length) return null
-  const set = async (handled) => {
-    const res = await postJSON(`/api/boards/${b.id}/rows/${r.id}/handled`, {
+  const set = async (handled, pins = { board: b, row: r }) => {
+    // rowHold: the project closed under the hold, refused here as the server refuses a moved step
+    const res = pins.closed ? { ok: false, reason: 'version_mismatch' } : await postJSON(`/api/boards/${b.id}/rows/${r.id}/handled`, {
       handled,
-      expected_revision: r.revision,
-      expected_board_version: b.revision,
+      expected_revision: pins.row.revision,
+      expected_board_version: pins.board.revision,
     })
     if (res === null) return // network failure — postJSON already signaled it
     if (!res.ok) {
@@ -6204,9 +6273,17 @@ function rowHandledEl(b, r) {
     // CERTAIN to refuse: the mark would land in the DB and the screen would keep
     // showing the pre-click state until something unrelated collapsed.
     await reloadAndPaint()
+    return res.ok === true
   }
   if (!r.handled_at) {
-    const mark = pressBtn(HANDLED_LABEL, r.id, 'handled', () => set(true))
+    const url = `/api/boards/${b.id}/rows/${r.id}/handled`
+    // U3: "I've done my part" waits under the Undo line; "Not done after all" (set(false)) does not
+    const markDone = () => {
+      if (!holdable(r, 'row', url, b)) return set(true)
+      holdAsk(r.id, 'done', { title: r.label ?? '' }, () => rowHold(b, r, (pins) => set(true, pins)))
+      return undefined
+    }
+    const mark = pressBtn(HANDLED_LABEL, r.id, 'handled', markDone)
     mark.className = 'handled-btn'
     mark.title = 'takes this row out of your attention — the agent still has to acknowledge it'
     return mark
@@ -6270,7 +6347,7 @@ function rowSetAsideEls(b, r, { surface = null, onSaved, onResponse } = {}) {
     const mine = countsHere(r, b.project)
     const menu = dispositionEl(
       onResponse,
-      (until) => snoozeAsk(entry, until, { onSaved }),
+      (until, label) => snoozeAsk(entry, until, { onSaved, label }),
       `${keyPrefix}row:${r.id}`,
       surface || !pinOffered(r, 'row') ? null : () => pinAsk(entry, { onSaved }),
       { ...(surface ? { label: 'More…' } : {}), press: r.id, setAside: mine },
@@ -6374,10 +6451,20 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
   })
   // `choice`: an option or a disposition ({ text, kind }), sent as it is; the
   // editor and its draft are left as they were until the server takes it.
-  const save = (choice = null) => withPendingResponse(async () => {
+  // U3: a waiting row's answer waits under the Undo line with what was typed or chosen at the press;
+  // a note or a correction to a row that no longer waits is sent at once
+  const save = (choice = null) => {
+    const typed = choice ? choice.text : input.value
+    const url = `/api/boards/${b.id}/rows/${r.id}/annotate`
+    if (!typed.trim() || !holdable(r, 'row', url, b)) return saveNow(choice, typed)
+    const how = choice?.kind === 'clarify' ? 'clarify' : choice?.kind === 'decline' ? 'declined' : choice ? 'answered' : 'sent'
+    holdAsk(r.id, how, { label: choice?.text ?? '', text: typed, title: r.label ?? '' }, () => rowHold(b, r, (pins) => saveNow(choice, typed, pins)))
+    return undefined
+  }
+  const saveNow = (choice = null, typed = choice ? choice.text : input.value, pins = { board: b, row: r }) => withPendingResponse(async () => {
     // the press this save is part of (#669), so its resend after the re-read below is too
     const forPress = pressing
-    const typed = choice ? choice.text : input.value
+    const quiet = settlingHold(r.id)
     if (!typed.trim()) return
     // #787: nothing is sent to a Mac that can't be reached (Cmd+Enter and an option key too); the draft stays
     const grey = macGrey(b)
@@ -6392,14 +6479,18 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
       && rowSubmissionTokens[r.id] === submissionToken
     // #636: the ask as this editor shows it, so a refusal can say what became of it
     const typedFor = rowDraftMetaFor(b, r)
-    let target = { board: b, row: r }
+    let target = pins
     let res = null
     let fate = 'same'
     // the re-read after a refusal got nothing (so the refusal cannot be read), or
     // the person typed again meanwhile (so nothing more is sent, and nothing is said)
     let unread = false
     let superseded = false
-    for (let resent = false; ; resent = true) {
+    // rowHold: the project closed under the hold and the server would take the write, so it is refused here
+    if (pins.closed) {
+      res = { ok: false }
+      fate = 'projectClosed'
+    } else for (let resent = false; ; resent = true) {
       // Until the server answers, this text may or may not have landed (#279).
       unconfirmedRowSends.set(r.id, typed)
       // fix round 2 (C3): the draft used to be dropped BEFORE the POST, so a
@@ -6494,7 +6585,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
             context: r.context ?? '',
             reason: `Your choice "${choice.text}" was not applied: this ${fate === 'projectClosed' ? 'project' : 'step'} was closed first.`,
           }
-          requestDraftRecovery(null)
+          if (!quiet) requestDraftRecovery(null)
           showWriteError(r.id, '')
         } else {
           showRefusal(r.id, ROW_CHANGED_REFUSAL, forPress)
@@ -6513,7 +6604,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
         context: r.context ?? '',
         reason: rowRecoveryReason(fate),
       }
-      requestDraftRecovery({ rowId: r.id, revision: r.revision, project: b.project })
+      if (!quiet) requestDraftRecovery({ rowId: r.id, revision: r.revision, project: b.project })
       bumpDraftGeneration(rowDraftGenerations, r.id)
       delete rowDrafts[r.id]
       delete rowDraftKinds[r.id]
@@ -6540,6 +6631,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null, home = false } = {}) {
     // is global — one unrelated draft anywhere and this write showed the human
     // nothing at all, box still full, ready to send the same string twice.
     await reloadAndPaint()
+    return true
   })
   const options = r.status === 'blocked' ? optionOrder(r.options) : []
   // the parts of the answer area, appended in one place below
@@ -8992,9 +9084,269 @@ function initSessionsIndicator() {
 
 // a staged send must never be lost to a closing tab
 function initStagedFlush() {
-  const flushStaged = () => {} // pull request 4 flushes askHolds here
+  const flushStaged = () => askHolds.flush() // U7: hidden or closing sends every held write now
   window.addEventListener('beforeunload', flushStaged)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushStaged() })
+}
+
+// ── release 6: the hold under the Undo line (U1 to U7) ──────────────────────
+// Every way of handling an ask waits HOLD_MS here before its write is sent; Undo, Z or ⌘Z cancels
+// it with no request. While held, the ask is marked onHold in lastData after every load, so every
+// list, count and rail leaves it out (attention.js); its draft stays where it was.
+// each held ask's record as the page had it at the press, until its hold lets go: a load that no longer
+// lists it (a project no longer shared) leaves its refusal what it needs to say why
+const heldAtPress = new Map()
+// U6: the ids held at the last change, and the one Undo is taking: a change that lets a hold go without
+// Undo is a held write settling, and its frame navigates nowhere (reconcileDraftOwners)
+let holdIdsSeen = []
+let undoingHold = null
+const askHolds = createHolds({
+  delayMs: HOLD_MS,
+  onChange: () => {
+    const ids = askHolds.ids()
+    const settled = holdIdsSeen.some((id) => !ids.includes(id) && id !== undoingHold)
+    holdIdsSeen = ids
+    for (const id of heldAtPress.keys()) if (!ids.includes(id)) heldAtPress.delete(id)
+    applyHeldAsks()
+    paintUndoLine()
+    settlePaint = settled
+    try {
+      forceRender()
+    } finally {
+      settlePaint = false
+    }
+  },
+})
+
+// U1: marks the held records. After a load it also sends, at once, a hold whose ask no longer waits
+// (answered or handled from elsewhere), so the server's own rules decide; an ask the load does not
+// hold at all (its Mac greyed, a closed project) keeps its hold to its 5 s.
+function applyHeldAsks({ afterLoad = false } = {}) {
+  if (!lastData) return
+  if (afterLoad) {
+    // C71 item 1: forget what rowHold saw on a row that left, or whose plan moved it to a new action
+    for (const [id, seen] of rowHoldSeen) {
+      const now = currentRow(id)
+      if (!now || (now.row.action_version ?? null) !== seen.actionVersion) rowHoldSeen.delete(id)
+    }
+    const stopped = askHolds.ids().filter((id) => {
+      const found = heldRecord(id)
+      return found !== null && !isWaitingAsk(found.entity, found.kind)
+    })
+    if (stopped.length > 0) setTimeout(() => { for (const id of stopped) askHolds.flushId(id) }, 0)
+  }
+  const ids = new Set(askHolds.ids())
+  thawHeld(ids)
+  markOnHold({ g: lastData.g, boards: lastData.boards }, ids)
+}
+
+// The reads are frozen snapshots (snapshots.js), so a held record is marked on its own copy: the
+// lists that hold it are copied around it, and every other record keeps its frozen object. The
+// next load reads the snapshots again, so a copy lasts only until then.
+function thawHeld(ids) {
+  const thawed = (r) => r && ids.has(r.id) && !Object.isExtensible(r)
+  const list = (records) => (Array.isArray(records) && records.some(thawed) ? records.map((r) => (thawed(r) ? { ...r } : r)) : records)
+  const groups = (gs) => {
+    if (!Array.isArray(gs)) return gs
+    const next = gs.map((group) => {
+      const items = list(group?.items)
+      return items === group?.items ? group : { ...group, items }
+    })
+    return next.some((group, i) => group !== gs[i]) ? next : gs
+  }
+  const g = lastData.g
+  if (g) {
+    const needsYou = groups(g.needsYou)
+    const notes = groups(g.notes)
+    const done = list(g.done)
+    if (needsYou !== g.needsYou || notes !== g.notes || done !== g.done) lastData.g = { ...g, needsYou, notes, done }
+  }
+  if (Array.isArray(lastData.boards)) {
+    const boards = lastData.boards.map((b) => {
+      const rows = list(b?.rows)
+      return rows === b?.rows ? b : { ...b, rows }
+    })
+    if (boards.some((b, i) => b !== lastData.boards[i])) lastData.boards = boards
+  }
+}
+
+function heldRecord(id) {
+  const item = allItems(lastData.g).find((it) => it.id === id)
+  if (item) return { entity: item, kind: 'item' }
+  for (const b of lastData.boards ?? []) {
+    const r = (b.rows ?? []).find((row) => row.id === id)
+    if (r) return { entity: r, kind: 'row' }
+  }
+  return null
+}
+
+// U5: the ask a write is for, when that ask has a hold not yet let go
+function heldIdOfWrite(url) {
+  const m = /^\/api\/(?:items\/([^/]+)|boards\/[^/]+\/rows\/([^/]+))\//.exec(String(url))
+  const id = m ? (m[1] ?? m[2]) : null
+  return id !== null && askHolds.ids().includes(id) ? id : null
+}
+
+// U3 and Ruling H1: whether this way of handling `entity` waits under the Undo line. A greyed Mac's
+// ask is refused before this (macGrey), and a write a guest may not make is never held.
+function holdable(entity, kind, url, macRecord = entity) {
+  if (!entity || !isWaitingAsk(entity, kind)) return false
+  // a closed project's step waits on no one (attention.js), so its write goes at once, as before the hold
+  if (kind === 'row' && isClosedFor(closedSet(), macRecord)) return false
+  if (macGrey(macRecord)) return false
+  return !guestHub() || guestWriteAllowed(url)
+}
+
+// U2, U5: starts the hold. `run` is today's write, run at 5 s (or at a flush) with no press: the
+// press ended when the hold started, and a flush may run inside another press.
+// A press of the same way with the same answer on an ask still held or in flight (Plans and its Plan flow
+// draw a held step) is the same decision again: it sends nothing more (createHolds' `same`).
+function holdAsk(id, how, { label = '', text = '', title = '', more = '' }, run) {
+  const same = JSON.stringify([how, label, text, more])
+  const record = lastData ? heldRecord(id)?.entity : null
+  if (record) heldAtPress.set(id, record)
+  askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => settling(() => heldPress(id, how, run)), same })
+}
+
+// counts a held write from its start to its answer (settlingRuns)
+function settling(start) {
+  settlingRuns += 1
+  const done = () => { settlingRuns -= 1 }
+  let result
+  try {
+    result = start()
+  } catch (err) {
+    done()
+    throw err
+  }
+  Promise.resolve(result).then(done, done)
+  return result
+}
+
+// U6: a held write runs with no press (unpressed) while its ask is still in askHolds, and its result comes
+// 5 s after the press, when the person is somewhere else: it opens no page or card and takes no focus.
+// Read at the write's start, before its first await.
+function settlingHold(id) {
+  return (pressing === null || heldTokens.has(pressing)) && askHolds.ids().includes(id)
+}
+
+// `run` with `token` as the press it is made for (none by default: a flush may run inside another press)
+function unpressed(run, token = null) {
+  const outer = pressing
+  pressing = token
+  try {
+    return run()
+  } finally {
+    pressing = outer
+  }
+}
+
+// U6: a held write is a press of its ask that draws no look (the ask is in no list). Its write is given
+// PRESS_LIMIT_MS, and a write that fails, times out or is refused with no sentence of its own leaves the
+// reason beside the ask, as a press's does; it ends when the write's handler has finished. An ask with a
+// press live (a press of it on Plans, or an earlier held write still out) sends as it is.
+const heldTokens = new Set()
+function heldPress(scope, control, run) {
+  const token = presses.start(scope, control, true)
+  if (token === null) return unpressed(run)
+  heldTokens.add(token)
+  showWriteError(scope, '')
+  pressAskStates.set(scope, { token, state: askPressState(scope) })
+  let work
+  try {
+    work = unpressed(run, token)
+  } catch (err) {
+    work = Promise.reject(err)
+  }
+  const end = () => {
+    heldTokens.delete(token)
+    presses.end(token)
+    if (pressAskStates.get(scope)?.token === token) pressAskStates.delete(scope)
+    paintPresses(scope)
+  }
+  Promise.resolve(work).then(end, end)
+  return work
+}
+
+// UA-1: held row writes on one plan are sent one after another, each with its row's and plan's
+// revisions as the page knows them when it is sent. Every row write moves its plan's revision, so
+// pins read at the press go stale under the hold (two steps of one plan held together, a flush, an
+// agent's update meanwhile). The fresh pins are used only while the row still asks what the person
+// handled (same action_version and the same ask, rowAskSignature) and still holds the response
+// (rowResponseSignature: annotation, annotation_kind, handled_at) this page's own last write left on
+// it after the press, or, when it has written none since, the one at the press: a held row has no
+// response then (H1). Otherwise (C71 item 1: an answer given elsewhere) the press's pins stay and
+// the server refuses the write, as before the hold: an answer, a pin, a handled mark or a snooze
+// says so beside the step, and the step comes back with what changed.
+// A write that waits here behind an earlier one is dropped, never sent, when its own hold ends
+// first (U2: PRESS_LIMIT_MS after firing); its step is then waiting again (C71 item 2).
+const rowHoldChains = new Map() // plan id → the last held row write started for it, settled either way
+// C71 item 1: row id → { actionVersion, revision, response } as currentRow showed it after this
+// page's own last held write on that row landed; applyHeldAsks forgets it when the row leaves or
+// its action_version moves
+const rowHoldSeen = new Map()
+function rowHold(b, r, send) {
+  const held = pressing // the held write's press, kept for the write after the chain's wait
+  const before = rowHoldChains.get(b.id) ?? null
+  // C71 item 2: the hold that fired this write is let go PRESS_LIMIT_MS after firing (createHolds);
+  // this timer starts in the same turn, so it ends at the same tick
+  let ended = false
+  const end = before ? setTimeout(() => { ended = true }, PRESS_LIMIT_MS) : null
+  const sent = (async () => {
+    if (before) await before
+    clearTimeout(end)
+    if (ended) return false
+    const now = currentRow(r.id)
+    const seen = rowHoldSeen.get(r.id)
+    const left = seen && seen.revision > r.revision ? seen.response : rowResponseSignature(r)
+    // a project closed under the hold is not the same thing (holdable holds no step of a closed one): the
+    // press's revisions go, and where they are still current, so the server would take them, the
+    // page refuses the write itself (`closed`), with the words a refusal gives
+    const closed = now !== null && isClosedFor(closedSet(), now.board)
+    const same = now !== null && !closed && (now.row.action_version ?? null) === (r.action_version ?? null)
+      && rowAskSignature(now.row) === rowAskSignature(r)
+      && rowResponseSignature(now.row) === left
+    const current = closed && now.row.revision === r.revision && now.board.revision === b.revision
+    const landed = await unpressed(() => send(same ? now : { board: b, row: r, closed: current }), held)
+    const after = landed === true ? currentRow(r.id) : null
+    if (after) {
+      rowHoldSeen.set(r.id, { actionVersion: after.row.action_version ?? null, revision: after.row.revision, response: rowResponseSignature(after.row) })
+    }
+    return landed
+  })()
+  const settled = sent.then(() => {}, () => {})
+  rowHoldChains.set(b.id, settled)
+  settled.then(() => { if (rowHoldChains.get(b.id) === settled) rowHoldChains.delete(b.id) })
+  return sent
+}
+
+function paintUndoLine() {
+  const line = document.getElementById('undoLine')
+  if (!line) return
+  const last = askHolds.newest()
+  const words = line.querySelector('.undo-words')
+  if (words) words.textContent = last?.words ?? ''
+  line.hidden = !last
+}
+
+// U6: cancels the newest hold, with no request; on Home its ask comes back in front with focus on
+// its title. Elsewhere the page and the focus stay. True when a hold was cancelled (the button and
+// K9's Z and ⌘Z).
+function undoHold() {
+  const last = askHolds.newest()
+  if (last === null) return false
+  undoingHold = last.id
+  try {
+    if (!askHolds.undo(last.id)) return false
+  } finally {
+    undoingHold = null
+  }
+  if (activeTab === 'dashboard' && !settingsOpen()) showFront(last.id, { focus: true })
+  return true
+}
+
+function initUndoLine() {
+  document.querySelector('#undoLine .undo-line-btn')?.addEventListener('click', () => { undoHold() })
 }
 
 // Release 6 (L11, L12): Home's queue head, the figure ("8 waiting on you") and one Priority menu holding the
@@ -9991,7 +10343,7 @@ function askMoreEl(card, entry, m) {
   const project = entry.kind === 'row' ? entry.board.project : entry.item.project
   let menu = [...(compose?.querySelectorAll('.disposition-menu:not(.wait-menu)') ?? [])][0] ?? null
   if (!menu) {
-    menu = dispositionEl(null, (until) => snoozeAsk(entry, until), `${kind}:${ask.id}`,
+    menu = dispositionEl(null, (until, label) => snoozeAsk(entry, until, { label }), `${kind}:${ask.id}`,
       pinOffered(ask, kind) ? () => pinAsk(entry) : null, { label: 'More', press: ask.id, setAside: countsHere(ask, project) })
   }
   menu.classList.add('ask-more')
@@ -10169,7 +10521,7 @@ function rowCardBodyEl(entry, m, nowMs, { place = null, fold = null, measure = f
       host.addEventListener('wheel', trackScroll, { passive: true })
       host.addEventListener('scroll', trackScroll, { passive: true })
     }
-    // L18 (W9): a pointer press on a new front ask's answers within FRONT_GUARD_MS is dropped, so a double-click
+    // L18 (W9): a pointer press on a new front ask's answers or controls within FRONT_GUARD_MS is dropped, so a double-click
     // never answers the next ask unread; a key press is deliberate and goes through
     if (m.id !== frontPaintedId) {
       frontPaintedId = m.id
@@ -10177,7 +10529,7 @@ function rowCardBodyEl(entry, m, nowMs, { place = null, fold = null, measure = f
       frontShownAt = Date.now()
     }
     body.addEventListener('click', (event) => {
-      if (event.detail > 0 && event.target.closest?.('.opt-pill') && Date.now() - frontShownAt < FRONT_GUARD_MS) {
+      if (event.detail > 0 && event.target.closest?.('.opt-pill, [data-press-control]') && Date.now() - frontShownAt < FRONT_GUARD_MS) {
         event.preventDefault()
         event.stopPropagation()
       }
@@ -12208,11 +12560,15 @@ function itemDraftOwned(item) {
 // focus (#563). Returns whether the caller must repaint.
 function reconcileDraftOwners() {
   let recovered = false
+  const held = new Set(askHolds.ids())
   const itemIds = new Set([...Object.keys(draftReplies), ...Object.keys(draftReplyContexts)])
   for (const id of itemIds) {
     const text = draftReplies[id] ?? ''
     const context = draftReplyContexts[id] ?? ''
     if (!text.trim() && !context.trim()) continue
+    // U6: a held ask's text stays with it until its held write answers, whatever a load showed meanwhile
+    // (the ask gone from the list, answered elsewhere); that write then says what became of it
+    if (held.has(id)) continue
     const item = freshItem(id)
     if (itemDraftOwned(item)) continue
     const generation = itemDraftGenerations[id] ?? 0
@@ -12248,6 +12604,9 @@ function reconcileDraftOwners() {
   for (const [id, text] of Object.entries(rowDrafts)) {
     const meta = rowDraftMeta[id]
     if (!String(text).trim()) continue
+    // U6: a held step's text stays with it until its held write answers, as a pressed write's does; that
+    // write then says what became of it (refused, not confirmed), and Undo finds it where it was
+    if (held.has(id)) continue
     const owner = currentRow(id)
     const fate = meta ? followRowAsk(id, owner, meta, { text, kind: rowDraftKinds[id] ?? 'answer' }) : 'changed'
     if (meta && rowDraftStays(fate)) continue
@@ -12279,12 +12638,13 @@ function reconcileDraftOwners() {
     itemNoteDrafts[id] = { title: editor.title, text: editor.text, pending: false, error: NOTE_REFUSED }
     recovered = true
   }
-  if (recovered && pollPaint) {
-    recoveryNavPending = true
+  const quiet = settlePaint || settlingRuns > 0
+  if (recovered && (pollPaint || quiet)) {
+    if (pollPaint) recoveryNavPending = true
     scheduleDraftSave()
     return false
   }
-  if (!recovered && !recoveryNavPending) return false
+  if (quiet || (!recovered && !recoveryNavPending)) return false
   recoveryNavPending = false
   requestDraftRecovery()
   return true
@@ -12560,12 +12920,17 @@ function savedIntentRule(id, intent, response) {
 // which is newer than the last poll until a poll that started after it has
 // applied. Derived view state: the poll's snapshot itself is never changed.
 const reportedAnswers = {} // item id → { answer, before: the last load started when it arrived }
+// A held reply is the person's decision about the answer they saw at the press: while its write
+// decides what to send (synchronously, before its POST), the answer this window knew then stands
+// in for what a load showed meanwhile, and the server's guard judges the rest (sendReply)
+const pressAnswers = new Map() // item id → the answer known at the press
 
 function noteReportedAnswer(id, answer) {
   if (answer && typeof answer === 'object') reportedAnswers[id] = { answer, before: loadGeneration }
 }
 
 function knownAnswer(id) {
+  if (pressAnswers.has(id)) return pressAnswers.get(id)
   const report = reportedAnswers[id]
   if (report && appliedLoadGeneration <= report.before) return report.answer
   delete reportedAnswers[id]
@@ -12997,8 +13362,36 @@ function sendReply(...args) {
     showWriteError(it.id, refusal)
     return Promise.resolve()
   }
+  // U3, U4: an answer waits under the Undo line; a Retry or a kept draft's replay (an intent or a
+  // recovery key) goes at once
+  const replay = args[5] != null || args[8] != null
+  if (!replay && String(args[1] ?? '').trim() && holdable(it, 'item', `/api/items/${it.id}/reply`)) {
+    const [how, label] = replyHow(it, args[1], args[3])
+    const known = knownAnswer(it.id)
+    holdAsk(it.id, how, { label, text: String(args[1]), title: it.title ?? '', more: String(args[2] ?? '') }, () => {
+      pressAnswers.set(it.id, known)
+      try {
+        return sendReplyNow(it, args)
+      } finally {
+        pressAnswers.delete(it.id)
+      }
+    })
+    return undefined
+  }
+  return sendReplyNow(it, args)
+}
+
+function sendReplyNow(it, args) {
   if (isLaunchAskItem(it) && launchUi?.granted()) return withPendingResponse(() => approveLaunchAsk(it, args[1], args[3]))
   return withPendingResponse(() => submitItemReply(...args))
+}
+
+// the Undo line's words for an answer: an option's label, a typed text, or More's two replies
+function replyHow(it, text, kind) {
+  if (kind === 'clarify') return ['clarify', '']
+  if (kind === 'decline') return ['declined', '']
+  const label = (it.options ?? []).find((o) => o.label === text)?.label
+  return label ? ['answered', label] : ['sent', '']
 }
 
 async function approveLaunchAsk(it, label, kind = 'answer') {
@@ -13078,6 +13471,7 @@ async function submitItemReply(
 ) {
   const reply = text.trim()
   if (!reply) return
+  const quiet = settlingHold(id)
   const hadDraft = draftReplies[id] !== undefined || draftReplyContexts[id] !== undefined
   // A Retry of an entry already taken by an earlier click does nothing.
   if (recoveryKey && !sameItemDraftRecoveryOwner(staleItemDrafts[recoveryKey]?.owner, recoveryOwner)) {
@@ -13138,7 +13532,7 @@ async function submitItemReply(
     text: reply,
     context: context.trim() || undefined,
     kind,
-    expect_answer: known ? expectedAnswerOf(known) : undefined,
+    expect_answer: known ? expectedAnswerOf(known) : pressAnswers.get(id) ? expectedAnswerOf(pressAnswers.get(id)) : undefined,
   }, intent)
   const latestIntent = sameItemIntent(itemLatestIntents[id], intent)
   const ownsSubmission = latestIntent
@@ -13162,7 +13556,7 @@ async function submitItemReply(
           expectedOwner: submittedRecoveryOwner,
           generation: submittedGeneration,
         })
-        requestDraftRecovery()
+        if (!quiet) requestDraftRecovery()
         showWriteError(id, '')
         await reloadAndPaint()
       } else {
@@ -13205,7 +13599,7 @@ async function submitItemReply(
         expectedOwner: submittedRecoveryOwner,
         generation: submittedGeneration,
       })
-      requestDraftRecovery()
+      if (!quiet) requestDraftRecovery()
       showWriteError(id, WRITE_FAILED)
       await reloadAndPaint()
       return
@@ -13234,7 +13628,7 @@ async function submitItemReply(
       key: recoveryKey, title: recoveryTitle, text, context, kind, reason: NO_LONGER_SHARED,
       expectedOwner: recoveryKey ? submittedRecoveryOwner : null, generation: submittedGeneration,
     })
-    requestDraftRecovery()
+    if (!quiet) requestDraftRecovery()
     showWriteError(id, `${NO_LONGER_SHARED}.`)
     await reloadAndPaint()
     return
@@ -13267,7 +13661,7 @@ async function submitItemReply(
       generation: submittedGeneration,
     })
     if (recoveryKey) retireItemDraftSubmissionIntent(id, intent)
-    requestDraftRecovery()
+    if (!quiet) requestDraftRecovery()
     showWriteError(id, '')
     await reloadAndPaint()
     return
@@ -13303,7 +13697,7 @@ async function submitItemReply(
           expectedOwner: submittedRecoveryOwner,
           generation: submittedGeneration,
         })
-        requestDraftRecovery()
+        if (!quiet) requestDraftRecovery()
         showWriteError(id, '')
         await reloadAndPaint()
       } else {
@@ -13340,7 +13734,7 @@ async function submitItemReply(
       generation: submittedGeneration,
     })
     retireItemDraftSubmission(id, submittedGeneration, intent)
-    requestDraftRecovery()
+    if (!quiet) requestDraftRecovery()
     bumpDraftGeneration(itemDraftGenerations, id)
     delete draftReplies[id]
     delete draftReplyContexts[id]
@@ -13362,7 +13756,7 @@ async function submitItemReply(
       submission: trackedSubmission,
       ownsDraft: hadDraft && submissionUsesDraft && ownsSubmission,
     })
-    if (kept) requestDraftRecovery()
+    if (kept && !quiet) requestDraftRecovery()
     showWriteError(id, '')
     await reloadAndPaint()
     return
@@ -13433,7 +13827,7 @@ function itemSetAsideEls(it, { surface = null, onResponse } = {}) {
   const mine = countsHere(it, it.project)
   const menu = dispositionEl(
     onResponse,
-    (until) => snoozeAsk(entry, until),
+    (until, label) => snoozeAsk(entry, until, { label }),
     `${keyPrefix}item:${it.id}`,
     surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
     { ...(surface ? { label: 'More…' } : {}), press: it.id, setAside: mine },
@@ -13529,7 +13923,7 @@ function answerEl(it, { surface = null, home = false } = {}) {
     const keyPrefix = surface ? `${surface}:` : ''
     wrap.appendChild(dispositionEl(
       null,
-      (until) => snoozeAsk(entry, until),
+      (until, label) => snoozeAsk(entry, until, { label }),
       `${keyPrefix}item:${it.id}`,
       surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
       // the same scope as its pills: none when the app's own bridge answers it (review N3)
@@ -13780,7 +14174,7 @@ function itemCardEl(it, {
     // #701: another person's hand-off is not set aside from here
     if (countsHere(it, it.project)) actions.appendChild(dispositionEl(
       null,
-      (until) => snoozeAsk(entry, until),
+      (until, label) => snoozeAsk(entry, until, { label }),
       `item:${it.id}`,
       pinOffered(it, 'item') ? () => pinAsk(entry) : null,
       { label: 'Snooze or pin', press: it.id },
@@ -14061,6 +14455,7 @@ function runIntent(intent) {
     case 'blur':
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur()
       return
+    case 'undo': break // K9: initKeys's branch above takes Z and ⌘Z
   }
 }
 
@@ -14174,6 +14569,17 @@ function initKeys() {
     if (e.repeat && e.key === ',' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
       e.preventDefault()
       return
+    }
+    // K9: Z and ⌘Z undo the newest hold before a focused control or the modifier return takes the
+    // key; preventDefault only when one was undone, so otherwise ⌘Z reaches the Edit menu or field
+    if (e.key === 'z' && !e.repeat && !e.altKey && !e.shiftKey && !e.defaultPrevented) {
+      const target = e.target
+      const typingHere = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
+        || target.tagName === 'SELECT' || target.isContentEditable)
+      if (keyAction('z', { typing: typingHere })?.type === 'undo') {
+        if (keyboardScope() === document && undoHold()) e.preventDefault()
+        return
+      }
     }
     if (e.repeat && !['j', 'k', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
     const t = e.target
@@ -14325,9 +14731,20 @@ function moreButton(section, remaining) {
 // render() is what reconciles that (reconcileOpenRow), and the render never ran —
 // so the poll stayed suspended, the row stayed on screen and the badge kept
 // counting a resolved item. A badge that outlives its subject is a badge nobody
-// trusts (tenet 2). Also reached by the 5s staged dismiss.
-async function act(id, action) {
-  const forPress = pressing // the press this write is made for; none for the staged dismiss (#669, review P3)
+// trusts (tenet 2). A held one runs actNow at its 5 s (U3).
+// U3: E, X, Resolve, Dismiss and "I've done my part" on a hand-off wait under the Undo line
+const ACT_HOLDS = { resolve: 'resolved', dismiss: 'dismissed', acknowledge: 'done' }
+function act(id, action) {
+  const it = freshItem(id)
+  if (ACT_HOLDS[action] && holdable(it, 'item', `/api/items/${id}/${action}`)) {
+    holdAsk(id, ACT_HOLDS[action], { title: it.title ?? '' }, () => actNow(id, action))
+    return Promise.resolve()
+  }
+  return actNow(id, action)
+}
+
+async function actNow(id, action) {
+  const forPress = pressing // the press this write is made for; none for a held write (#669, review P3)
   const res = await postJSON(`/api/items/${id}/${action}`)
   if (res === null) return // network failure — postJSON already signaled it
   if (res.ok === false && res.reason === 'launch_ask') {
@@ -15707,6 +16124,7 @@ initLauncher()
 initKeys()
 initFocusHash()
 initStagedFlush()
+initUndoLine()
 initDraftPersistence()
 initPressGuard()
 initScrollGuard()

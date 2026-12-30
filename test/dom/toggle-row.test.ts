@@ -15,7 +15,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listItems, markReplySeen, replyItem } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, frontId, holdPast,
   pollTick, row, rowTitles, rows, sendButton, settle, setViewport, showInbox, type, useDomTest,
 } from './harness.js'
 
@@ -186,6 +186,8 @@ describe('I5 · every write must survive page teardown', () => {
     type(answerInput(), 'yes, ship it')
     click(sendButton())
     await settle()
+    // the answer waits 5 s under the Undo line (release 6, U3); a hold's write is sent with keepalive too
+    await holdPast()
 
     const post = bridge.posts.find((p) => p.url.endsWith('/reply'))
     expect(post, 'no reply POST was made').toBeTruthy()
@@ -209,6 +211,8 @@ describe('C4 · a non-2xx write must not read as success', () => {
     type(answerInput(), 'yes, ship it')
     click(sendButton())
     await settle()
+    // the answer waits 5 s under the Undo line (release 6, U3), then its write fails
+    await holdPast()
 
     expect(document.getElementById('status')?.textContent).toBe('write failed (500)')
     expect(listItems(d)[0]?.reply, 'nothing may have been written').toBeNull()
@@ -229,6 +233,13 @@ describe('C3 · a failed write must not discard the typed answer', () => {
     await settle()
     type(answerInput(), 'yes, ship it')
     click(sendButton())
+    await settle()
+    // release 6 (U3, U6): the answer waits 5 s under the Undo line with the next ask in front; its write then
+    // fails, and the ask goes back to its place in the queue, where its line brings it forward
+    expect(frontId()).toBe(other)
+    await holdPast()
+    expect(frontId()).toBe(other)
+    click(row(id))
     await settle()
 
     // the reason parks beside Send — never the auto-clearing status line

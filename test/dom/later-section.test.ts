@@ -13,7 +13,7 @@ import {
   closeProject, getBoard, getItem, insertItem, pinBoardRow, pinItem, snoozeItem, updateBoardRow, upsertBoard,
 } from '../../src/store.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, choosePriority, click, expectConsoleError, freshDb, navigateToHash,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, choosePriority, click, expectConsoleError, freshDb, holdPast, navigateToHash,
   pollTick, row, rows, searchFor, sendButton, settle, showInbox, tabCount, type, useDomTest, reach,
 } from './harness.js'
 
@@ -335,6 +335,7 @@ describe('the Later section (#247)', () => {
 
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(getItem(d, id)).toMatchObject({ reply: 'Hold until Friday', pinned_at: null })
     expect(laterSection()).toBeNull()
     expect(row(id)?.classList.contains('answered')).toBe(true)
@@ -770,12 +771,17 @@ describe('"I’ll take a while" with the Later section on (#247)', () => {
     type(answerInput(id), 'Half an answer')
     click(waitChoice(id, 'Stop waiting'))
     await settle()
+    await holdPast()
 
     const posted = bridge.posts.filter((post) => post.url.endsWith('/stop-waiting'))
     expect(posted.map((post) => JSON.parse(String(post.init?.body)))).toEqual([{ until: null, defer: true }])
     expect(getItem(d, id)).toMatchObject({ watch_stopped_at: expect.any(String), watch_stopped_until: null, pinned_at: expect.any(String) })
     expect(badgeCount()).toBe(0)
     expect(inLater(id)).toBe(true)
+    // the held write lands 5 s after the press and opens nothing (U6): the person opens the ask in Later
+    expect(laterSection()?.open).toBe(false)
+    click(await reach(() => row(id)))
+    await settle()
     expect(laterSection()?.open).toBe(true)
     expect(row(id)?.dataset.open).toBe('1')
     expect(answerInput(id)?.value).toBe('Half an answer')
@@ -799,6 +805,7 @@ describe('"I’ll take a while" with the Later section on (#247)', () => {
     await settle()
     click(waitChoice(rowId, 'Back in ~3 h'))
     await settle()
+    await holdPast()
 
     const posted = bridge.posts.filter((post) => post.url.endsWith('/stop-waiting'))
     const body = JSON.parse(String(posted[0]?.init?.body))
@@ -830,6 +837,7 @@ describe('"I’ll take a while" with the Later section on (#247)', () => {
     })
     click(waitChoice(rowId, 'Stop waiting'))
     await settle()
+    await holdPast()
     expect(getBoard(d, 'alpha', 'Release')!.rows[0]).toMatchObject({ watch_stopped_at: null, pinned_at: null })
     expect(inQueue(rowId)).toBe(true)
     expect(row(rowId)?.querySelector('.write-error')?.textContent)
@@ -932,6 +940,7 @@ describe('a drafted ask deferred from a plan panel lands in view (#247)', () => 
     type(panel()!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Half an answer')
     click(await reach(() => buttonLabelled('Pin for later', panel()!)))
     await settle()
+    await holdPast()
 
     expect(getBoard(d, 'alpha', 'Release')!.rows[0]!.pinned_at).not.toBeNull()
     expect(document.getElementById('boards')?.hidden).toBe(false)

@@ -1,6 +1,6 @@
 {
   "name": "home-today",
-  "about": "Today's Home, on this Mac and as the owner and a guest see studio's from another Mac: three asks and one board row waiting, two working sessions. Bring the soil ask forward and answer it, and check that Home holds still while the page polls; then bring the board row forward, open its Details and More and measure what they show, measure More's contrast with the pointer on Decline, then close More and measure the card's contrast with the pointer on a plain answer, then the reply row's with the pointer on Send, the card's with the pointer on the recommended answer, whose key cap shows with keys hidden, and last the card's with keys shown.",
+  "about": "Today's Home, on this Mac and as the owner and a guest see studio's from another Mac: three asks and one board row waiting, two working sessions. Bring the soil ask forward and answer it, see the answer wait under the Undo line and land once, and check that Home holds still while the page polls; then bring the board row forward, open its Details and More and measure what they show, measure More's contrast with the pointer on Decline, then close More and measure the card's contrast with the pointer on a plain answer, then the reply row's with the pointer on Send, the card's with the pointer on the recommended answer, whose key cap shows with keys hidden, and last the card's with keys shown.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".ht-rail", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-compact > :first-child::after", ".queue-words::before", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .sc-bar > span)[data-state=\"needs\"]"],
@@ -39,9 +39,12 @@
         { "do": "picture", "name": "open" },
         { "do": "wait", "polls": 1 },
         { "do": "press", "selector": "#needsYouList .queue-list > .nrow[data-card-id=\"{soil}\"] .nrow-card .opt-pill.rec" },
+        { "do": "see", "selector": "#undoLine:not([hidden]) .undo-words", "text": "Answered “Loam” · Which soil for the raised beds?", "exact": true },
         { "do": "seed", "op": "status", "session": "k1", "project": "kitchen", "doing": "Labelling the jars" }
       ]
     },
+    { "do": "gone", "selector": "#undoLine:not([hidden]) .undo-words" },
+    { "do": "writes", "equals": 1 },
     { "do": "count", "selector": "#needsYouList .queue-list > .nrow[data-card-id=\"{soil}\"]", "equals": 0 },
     { "do": "see", "selector": "#needsYouList .queue-footer details[data-deferred-fold=\"with-agent\"] > summary" },
     { "do": "see", "selector": "html[data-guest]", "views": ["guest"] },

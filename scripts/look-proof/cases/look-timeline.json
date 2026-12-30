@@ -72,7 +72,7 @@
     { "do": "hover", "selector": "#dashFocus .sp-lane .tl-log", "views": ["this-mac", "other-mac"], "sizes": ["1000x700"] },
     { "do": "picture", "name": "session-asks", "views": ["this-mac", "other-mac"] },
     { "do": "key", "key": "1", "views": ["this-mac", "other-mac"] },
-    { "do": "wait", "polls": 1 },
+    { "do": "wait", "polls": 4 },
     { "do": "count", "selector": "#dashFocus .tl-rail", "equals": 0, "views": ["this-mac", "other-mac"] },
     { "do": "readback", "mode": "rails", "selector": "#dashFocus .sp-lane", "views": ["this-mac", "other-mac"] },
     { "do": "press", "selector": "#dashFocus .sp-lane-head", "views": ["this-mac", "other-mac"] },

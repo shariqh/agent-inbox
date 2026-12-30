@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { archiveBoard, getBoard, getItem, insertItem, listBoards, markRowHandled, setOwnerName, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
-import { badgeCount, bootApp, click, freshDb, pollTick, row, rows, settle, showAgents, tabCount, useDomTest } from './harness.js'
+import { badgeCount, bootApp, click, freshDb, holdPast, pollTick, row, rows, settle, showAgents, tabCount, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
 
 useDomTest()
@@ -218,7 +218,7 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
     expect(styledAway(mark as Element)).toBe(false)
     click(mark)
     await settle()
-    await settle()
+    await holdPast()
     const undo = shownIn('.handled-btn.undo-btn')
     expect(undo, 'its undo is drawn').toBeTruthy()
     expect(styledAway(undo as Element)).toBe(true)

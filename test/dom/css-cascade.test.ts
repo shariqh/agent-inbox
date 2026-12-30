@@ -19,7 +19,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { closeProject, insertItem, upsertBoard } from '../../src/store.js'
-import { attachStylesheet, bootApp, click, freshDb, settle, useDomTest } from './harness.js'
+import { attachStylesheet, bootApp, click, freshDb, holdPast, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -96,6 +96,7 @@ describe('answered card layering', () => {
     await settle()
     click(document.querySelector('.nrow-card .handled-btn'))
     await settle()
+    await holdPast()
 
     // the handled line is under With the agent; pressing it brings it forward (L8)
     click(document.querySelector('details[data-deferred-fold="with-agent"] > summary'))

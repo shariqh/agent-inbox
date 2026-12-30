@@ -38,13 +38,14 @@ export const KEYBOARD_COMMANDS = [
   { id: 'send', key: 'Enter', display: 'Enter', label: 'Send the ask’s answer; Shift Enter makes a new line', group: 'Work through items', legacy: true },
   { id: 'submit', key: 'mod+Enter', display: 'Mod Enter', label: 'Send from Plans, Find and other editors; plain Enter keeps a new line', group: 'Work through items', legacy: true },
   { id: 'resolve', key: 'e', display: 'E', label: 'Resolve the current item', group: 'Work through items', legacy: true },
-  { id: 'dismiss', key: 'x', display: 'X', label: 'Dismiss the current item', group: 'Work through items', legacy: true },
+  { id: 'dismiss', key: 'x', display: 'X', label: 'Dismiss the current item with its undo window', group: 'Work through items', legacy: true },
   { id: 'first', key: 't', display: 'T', label: 'Go back to the first ask', group: 'Work through items', legacy: true },
   { id: 'snooze', key: 's', display: 'S', label: 'Snooze the ask in front for 4 hours', group: 'Work through items', legacy: true },
   { id: 'pin', key: 'p', display: 'P', label: 'Pin the ask in front for later', group: 'Work through items', legacy: true },
   { id: 'details', key: ' ', display: 'Space', label: 'Show or hide the ask’s details', group: 'Work through items', legacy: true },
   { id: 'more', key: 'm', display: 'M', label: 'Open More for the ask in front', group: 'Work through items', legacy: true },
   { id: 'note', key: 'n', display: 'N', label: 'Add a note to the ask in front', group: 'Work through items', legacy: true },
+  { id: 'undo', key: 'z', display: 'Z', label: 'Undo the newest held action', group: 'Work through items', legacy: true },
   // #307, #454 A.2: the keys of Home's lanes, listed here only (legacy: the
   // lanes and the session page handle them where
   // focus is, so they never collide with the list of asks').
@@ -88,6 +89,7 @@ export function keyAction(key, ctx = {}) {
     return { type: 'clearSelection' }
   }
   if (typing) return null // an input owns every other keystroke
+  if (key === 'z') return { type: 'undo' } // initKeys takes Z and the Command-Z chord before this, so this is the plain key's name
   if (KEYS.next.includes(key)) return { type: 'move', delta: 1 }
   if (KEYS.prev.includes(key)) return { type: 'move', delta: -1 }
   const home = { t: 'first', s: 'snooze', p: 'pin', ' ': 'details', m: 'more', n: 'note' }[key]

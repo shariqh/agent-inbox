@@ -256,6 +256,11 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
     </section>
   </div>
   <span id="keyboardStatus" class="keyboard-status" role="status" aria-live="polite"></span>
+  <!-- release 6 (U8): the newest hold's words and Undo, above the slot; app.js paints it, Z and ⌘Z press it -->
+  <div id="undoLine" class="undo-line" role="status" aria-live="polite" hidden>
+    <span class="undo-words"></span>
+    <button type="button" class="undo-line-btn" aria-keyshortcuts="Z"><svg class="undo-line-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M11.5 5l-5 5 5 5"></path></svg>Undo <kbd>Z</kbd></button>
+  </div>
   <script src="/ufuzzy.iife.min.js"></script>
   <script type="module" src="/app.js"></script>
 </body>

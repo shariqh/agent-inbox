@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem } from '../../src/store.js'
-import { answerInput, attachStylesheet, bootApp, click, freshDb, frontId, queueLines, row, settle, showInbox, type, useDomTest } from './harness.js'
+import { answerInput, attachStylesheet, bootApp, click, freshDb, frontId, holdPast, queueLines, row, settle, showInbox, type, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -54,6 +54,7 @@ describe('shortcut tiles (UX ask, point 7)', () => {
     await openCard(choose)
     press('2')
     await settle()
+    await holdPast()
     expect(getItem(db, choose)?.reply).toBe('Full rollout')
 
     await openCard(write)
@@ -63,17 +64,21 @@ describe('shortcut tiles (UX ask, point 7)', () => {
     type(editor, 'Canary, then the rest')
     press('Enter', editor, { ctrlKey: true })
     await settle()
+    await holdPast()
     expect(getItem(db, write)?.reply).toBe('Canary, then the rest')
 
     await openCard(resolve)
     press('e')
     await settle()
+    await holdPast()
     expect(getItem(db, resolve)?.status).not.toBe('open')
 
     await openCard(dismiss)
     press('x')
-    // release 6 (U10): X posts its dismiss at once
+    // release 6 (U10, U3): X posts its dismiss after its 5 s hold
     await settle()
+    expect(getItem(db, dismiss)?.status).toBe('open')
+    await holdPast()
     expect(getItem(db, dismiss)?.status).not.toBe('open')
 
     ;(document.activeElement as HTMLElement | null)?.blur?.()

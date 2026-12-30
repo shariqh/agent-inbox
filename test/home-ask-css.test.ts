@@ -209,6 +209,12 @@ describe('the card’s parts (L13, L14, L17) and the lanes (L16)', () => {
     expect(menu).toMatch(/position: absolute/)
     expect(menu).toMatch(/bottom: calc\(100% \+ var\(--sp-1\)\)/)
     expect(menu).toMatch(/background: var\(--app-surface\)/)
+    // the list rises from More's button and stays on the card: never above the card's top, so never under the top bar,
+    // whatever row 1's height (a calm Home that gains a short ask measures row 1 again, shorter than More's list); what
+    // does not fit scrolls inside the list
+    expect(menu).toMatch(/max-height: calc\(var\(--home-ask-h\) - var\(--sp-4\) - 30px - var\(--sp-1\)\)/)
+    expect(menu).toMatch(/overflow-y: auto/)
+    expect(menu).toMatch(/overscroll-behavior: contain/)
     expect(body('.nrow-card')).not.toMatch(/overflow: hidden/)
     expect(body('.nrow-card-compose')).toMatch(/min-height: 0/)
     expect(body('.nrow-card-compose')).toMatch(/overflow-y: auto/)

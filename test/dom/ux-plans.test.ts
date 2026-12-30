@@ -17,7 +17,7 @@ import {
   upsertBoard, upsertPerson,
 } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, navigateToHash, pollTick, reach, repaint, row,
+  advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, holdPast, navigateToHash, pollTick, reach, repaint, row,
   searchFor, settle, showInbox, type, useDomTest,
 } from './harness.js'
 
@@ -356,6 +356,7 @@ describe('holding a plan in place under the hand (D5)', () => {
     type(panelRow(rowId)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Thursday.')
     click(buttonLabelled('Send', panelRow(rowId)!))
     await settle()
+    await holdPast()
     expect(getBoard(db, 'alpha', 'Older ask')!.rows[0]!.annotation).toBe('Thursday.')
     expect(activePlanIds()).toEqual([newer.id, older.id, moving.id])
     expect(card(older.id)!.dataset['section']).toBe('needs')
@@ -812,6 +813,7 @@ describe('ways in land on a visible step (D5, D9)', () => {
     rewrite(db, 'Release', [{ label: 'Install test', status: 'done', note: 'Done by hand.' }, tracked()])
     click(buttonLabelled('Send', row(rowId)!))
     await settle()
+    await holdPast()
     const fold = document.querySelector<HTMLDetailsElement>('#needsYouList .stale-drafts-fold')!
     click(buttonLabelled('Use this text', fold))
     await settle()
@@ -1217,6 +1219,7 @@ describe('review fixes: held steps, paging, View, keys, count', () => {
     type(panelRow(ask)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Approved.')
     click(buttonLabelled('Send', panelRow(ask)!))
     await settle()
+    await holdPast()
     expect(card(b.id)!.dataset['section']).toBe('needs')
     expect(shown(stepRow(ask))).toBe(true)
     click(stepRow(ask)!.querySelector('.row-expand'))

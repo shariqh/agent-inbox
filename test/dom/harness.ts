@@ -32,6 +32,7 @@ import { openDb, upsertActivity } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import type { ViewerOpts } from '../../src/viewer.js'
 import { scratchDir } from '../scratch.js'
+import { HOLD_MS } from '../../public/star.js'
 
 // NOT `new URL('../../public/x', import.meta.url)`. The rest of test/ uses that form
 // happily, but those files run in the NODE environment (ssr transform mode). A jsdom
@@ -362,6 +363,7 @@ export function useDomTest(): void {
   })
 
   afterEach(async () => {
+    undoLeftHolds()
     // let anything already in flight settle against THIS test's fetch bridge rather
     // than resolving into the next test's DOM
     await vi.advanceTimersByTimeAsync(0)
@@ -373,6 +375,22 @@ export function useDomTest(): void {
       expect(consoleErrors.some((e) => re.test(e)), `expected a console.error matching ${re}, got: ${JSON.stringify(consoleErrors)}`).toBe(true)
     }
   })
+}
+
+/**
+ * Undo every hold this test's page still has (release 6, U2), sending nothing. jsdom's window lives
+ * for the whole file and so do each booted page's hide and close listeners, so a hold left by a
+ * test that ended or failed inside the 5 s would be sent by a later test's hide or close, through
+ * that test's fetch. The Undo line names the newest hold; its button undoes it, so it is pressed
+ * until the line hides.
+ */
+function undoLeftHolds(): void {
+  for (let i = 0; i < 100; i += 1) {
+    const line = document.getElementById('undoLine')
+    const undo = line?.querySelector<HTMLButtonElement>('.undo-line-btn')
+    if (!line || line.hidden || !undo) return
+    undo.click()
+  }
 }
 
 /** Flush microtasks first, then timers and one jsdom rAF frame within 20ms. */
@@ -391,6 +409,16 @@ export async function settle(): Promise<void> {
  */
 export async function pollTick(): Promise<void> {
   await vi.advanceTimersByTimeAsync(3000)
+}
+
+/**
+ * Let every hold started so far send (release 6, U2): the clock moves exactly HOLD_MS, then the
+ * page settles. A test that presses a way of handling an ask and then reads its write calls this
+ * between the two.
+ */
+export async function holdPast(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(HOLD_MS)
+  await settle()
 }
 
 /**

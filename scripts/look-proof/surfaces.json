@@ -21,8 +21,8 @@
   {
     "surface": "An ask's answer",
     "releases": ["6"],
-    "selectors": [".opt-pill", ".opt-detail", ".compare-toggle", ".reply-input", ".reply-row", "data-press-control", ".write-error"],
-    "helpers": ["answerInput", "sendButton"]
+    "selectors": [".opt-pill", ".opt-detail", ".compare-toggle", ".reply-input", ".reply-row", "data-press-control", ".write-error", "#undoLine"],
+    "helpers": ["answerInput", "sendButton", "holdPast"]
   },
   {
     "surface": "Plans",

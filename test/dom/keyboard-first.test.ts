@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { advanceBoardRow, closeProject, getBoard, getItem, insertItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, click, freshDb, pollTick, queueLines, row, settle, showInbox, type, useDomTest, frontId } from './harness.js'
+  advanceClock, answerInput, bootApp, click, freshDb, holdPast, pollTick, queueLines, row, settle, showInbox, type, useDomTest, frontId } from './harness.js'
 import { agent, fakeMesh } from './agent-cards-fake.js'
 
 useDomTest()
@@ -162,6 +162,7 @@ describe('keyboard-first workspace', () => {
     after.closest<HTMLElement>('.nrow-card')!.focus()
     press('2')
     await settle()
+    await holdPast()
     expect(getBoard(d, scope.project, 'Keyboard plan')!.rows[0]!.annotation).toBe('Hold')
   })
 
@@ -255,6 +256,7 @@ describe('keyboard-first workspace', () => {
     choices[1]!.focus()
     press('2')
     await settle()
+    await holdPast()
     expect(getItem(d, id)?.reply).toBe('Hold')
   })
 
@@ -267,6 +269,7 @@ describe('keyboard-first workspace', () => {
     row(id)!.querySelector<HTMLButtonElement>('.opt-pill')!.focus()
     press('2')
     await settle()
+    await holdPast()
     expect(getItem(d, id)?.reply).toBe('Hold')
   })
 
@@ -288,6 +291,7 @@ describe('keyboard-first workspace', () => {
     expect(getItem(d, id)?.reply).toBeNull()
     press('Enter', reply, { ctrlKey: true })
     await settle()
+    await holdPast()
     expect(getItem(d, id)?.reply).toBe('Use a canary\nThen expand')
   })
 

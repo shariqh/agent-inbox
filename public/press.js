@@ -78,6 +78,21 @@ export function createPresses() {
       if (!press || press.phase === 'over' || press.quiet) return null
       return press.control === control ? press.phase : 'held'
     },
+    /** The control the press `token` of `scope` was made with, or null. */
+    control(token, scope) {
+      const hit = byToken(token)
+      return hit?.scope === scope ? hit.press.control : null
+    },
+    /** Whether `scope` has a quiet press sending or sent. */
+    quiet(scope) {
+      const press = presses.get(scope)
+      return Boolean(press && press.phase !== 'over' && press.quiet)
+    },
+    /** A quiet press of `scope` draws its look from now on: its ask is back in the lists while its write is out. */
+    show(scope) {
+      const press = presses.get(scope)
+      if (press) press.quiet = false
+    },
     /** Whether `scope` has a press sending or sent. */
     live(scope) {
       const press = presses.get(scope)

@@ -1812,7 +1812,9 @@ const pressAskStates = new Map()
 async function press(scope, control, run) {
   if (scope == null) return run()
   const token = presses.start(scope, control)
-  if (token === null) return undefined
+  // a held write of the ask still out (heldPress) draws no look where the ask is still drawn (Plans): the
+  // press runs with no press of its own, so the hold's correction and its same-decision guard decide
+  if (token === null) return presses.quiet(scope) ? unpressed(run) : undefined
   try {
     showWriteError(scope, '') // a new press clears the last reason
     pressAskStates.set(scope, { token, state: askPressState(scope) }) // what its reason will be about
@@ -9578,6 +9580,12 @@ const askHolds = createHolds({
   onChange: () => {
     const ids = askHolds.ids()
     const settled = holdIdsSeen.some((id) => !ids.includes(id) && id !== undoingHold)
+    // a hold let go while its write is still out: the ask is back in the lists, so its press shows and locks
+    for (const id of holdIdsSeen) {
+      if (ids.includes(id)) continue
+      presses.show(id)
+      paintPresses(id)
+    }
     holdIdsSeen = ids
     for (const id of heldAtPress.keys()) if (!ids.includes(id)) heldAtPress.delete(id)
     applyHeldAsks()
@@ -9678,7 +9686,8 @@ function holdAsk(id, how, { label = '', text = '', title = '', more = '' }, run)
   const same = JSON.stringify([how, label, text, more])
   const record = lastData ? heldRecord(id)?.entity : null
   if (record) heldAtPress.set(id, record)
-  askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => settling(() => heldPress(id, how, run)), same })
+  const control = presses.control(pressing, id) ?? how // the pressed control reads sending once the hold lets go
+  askHolds.hold(id, { how, words: holdWords(how, { label, text, title }), run: () => settling(() => heldPress(id, control, run)), same })
 }
 
 // counts a held write from its start to its answer (settlingRuns)
@@ -9714,7 +9723,8 @@ function unpressed(run, token = null) {
   }
 }
 
-// U6: a held write is a press of its ask that draws no look (the ask is in no list). Its write is given
+// U6: a held write is a press of its ask that draws no look while it is held (the ask is in no list), and the
+// usual look once the hold is let go with the write still out (askHolds' onChange). Its write is given
 // PRESS_LIMIT_MS, and a write that fails, times out or is refused with no sentence of its own leaves the
 // reason beside the ask, as a press's does; it ends when the write's handler has finished. An ask with a
 // press live (a press of it on Plans, or an earlier held write still out) sends as it is.

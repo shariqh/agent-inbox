@@ -952,7 +952,7 @@ describe('the home view (release 6)', () => {
   })
 })
 
-// One rule (H3 with T5's held asks): an answered plan row the agent has not picked up yet counts wherever a held one
+// One rule (H3 with the held asks): an answered plan row the agent has not picked up yet counts wherever a held one
 // does, so neither the press, the hold, the write landing nor Undo moves a lane, and the idle card keeps its joined plan
 describe('Home through a press, its hold, the write and Undo: one lane drawn only by its rail (release 6)', () => {
   const activity = [

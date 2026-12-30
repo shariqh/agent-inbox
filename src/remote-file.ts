@@ -215,7 +215,7 @@ export function linkedFiles(db: Database.Database): (kind: FileKind, id: string)
   }
 }
 
-export type OpenedFile = { ok: true; fd: number; size: number } | { ok: false; reason: Exclude<FileRefusal, 'bad_request' | 'not_linked' | 'busy'> }
+export type OpenedFile = { ok: true; fd: number; size: number; mtimeMs: number } | { ok: false; reason: Exclude<FileRefusal, 'bad_request' | 'not_linked' | 'busy'> }
 
 const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants
 // macOS: O_NOFOLLOW_ANY (sys/fcntl.h, not in fs.constants) fails with ELOOP on a link in ANY component,
@@ -253,6 +253,15 @@ export function openLinkedFile(path: string, home: string, seam: { beforeOpen?: 
   if (!allowedPath(real, realHome) || appDataPath(real, realHome) || hiddenPath(real)) return { ok: false, reason: 'not_found' }
   if (!documentName(lastSegment(real))) return { ok: false, reason: 'not_a_document' }
   seam.beforeOpen?.()
+  return openRegularFile(real, FILE_MAX)
+}
+
+/**
+ * Opens `real`, a path already resolved, with no link allowed anywhere in it (macOS: O_NOFOLLOW_ANY;
+ * elsewhere the last component only) and without waiting on a pipe. Its type and size are those of the
+ * opened descriptor: a regular file of at most `max` bytes, else `not_found` or `too_large`.
+ */
+export function openRegularFile(real: string, max: number): OpenedFile {
   let fd: number
   try {
     fd = openSync(real, OPEN_FLAGS)
@@ -265,11 +274,11 @@ export function openLinkedFile(path: string, home: string, seam: { beforeOpen?: 
       closeSync(fd)
       return { ok: false, reason: 'not_found' }
     }
-    if (opened.size > FILE_MAX) {
+    if (opened.size > max) {
       closeSync(fd)
       return { ok: false, reason: 'too_large' }
     }
-    return { ok: true, fd, size: opened.size }
+    return { ok: true, fd, size: opened.size, mtimeMs: opened.mtimeMs }
   } catch {
     closeSync(fd)
     return { ok: false, reason: 'unreadable' }

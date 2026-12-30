@@ -275,11 +275,11 @@ export function sessionCards({ activity, launches = null, boards = [], attention
     })
   }
   for (const card of cards) card.subsessions.sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : a.session < b.session ? -1 : 1))
-  // an ask no card holds (its session ended, or it names none) shows only in Needs you
-  const owners = attributeAsks(cards, { asks, boards, working, nowMs, viewer })
   // this session's answers the agent has not picked up yet: shown in its panel, never counted
-  for (const entry of answered ?? []) {
-    if (entry.kind === 'item' ? entry.item?.reply_seen_at : rowPickup(entry.row ?? {}).pickedUp) continue
+  const unread = (answered ?? []).filter((entry) => !(entry.kind === 'item' ? entry.item?.reply_seen_at : rowPickup(entry.row ?? {}).pickedUp))
+  // an ask no card holds (its session ended, or it names none) shows only in Needs you
+  const owners = attributeAsks(cards, { asks, unread, boards, working, nowMs, viewer })
+  for (const entry of unread) {
     const session = entry.kind === 'item' ? entry.item?.session : null
     const owner = entry.kind === 'item' ? owners.bySession.get(session) : owners.planOwner.get(entry.board?.id)
     owner?.answered.push(entry)
@@ -325,14 +325,18 @@ function doingLine(card, nowMs, withAge = true) {
 // else to the newest WORKING card the lanes' join links it to (`linkedPlan`),
 // else (step 2, #454 A.1) to the newest idle or dormant card the same join
 // matches, so an idle session never looks ended. What is left no card holds.
-function attributeAsks(cards, { asks, boards, working, nowMs, viewer = null }) {
+function attributeAsks(cards, { asks, unread, boards, working, nowMs, viewer = null }) {
   const bySession = new Map()
   for (const card of cards) if (card.session && !bySession.has(card.session)) bySession.set(card.session, card)
   for (const card of cards) for (const session of card.sessions) if (session && !bySession.has(session)) bySession.set(session, card)
   const planOwner = new Map()
   const byActivity = [...cards].sort((a, b) => b.activeAt - a.activeAt || (a.id < b.id ? -1 : 1))
-  // a plan row held under the Undo line has left `asks`; its card still holds it (`held`), and owns its plan
-  const heldRows = boards.flatMap((board) => (board.rows ?? []).filter((row) => row?.onHold === true).map((row) => ({ kind: 'row', row, board })))
+  // a plan row held under the Undo line, or answered and not picked up yet, has left `asks` but is still its card's
+  // (`held`): the join gives its plan to the same card, and the timeline counts it as it counts a held ask
+  const heldRows = [
+    ...boards.flatMap((board) => (board.rows ?? []).filter((row) => row?.onHold === true).map((row) => ({ kind: 'row', row, board }))),
+    ...unread.filter((entry) => entry.kind === 'row' && entry.board),
+  ]
   for (const card of byActivity) {
     card.asks = []
     card.answered = []

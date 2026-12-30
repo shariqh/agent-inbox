@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { BAND_H, HOME_GAP, HOME_ROWS, WINDOW_MS, buildLane, buildTimeline, childIsRunning, claimEnds, clockTime, describeTimeline, foldTight, graceMs, homeLineBudget, homeTimelineHeight, homeTimelineRoom, hourBand, hoverCard, laneStretches, lineForm, liveWords, pickHomeStage, sessionLog, solidMs, solidSegments } from '../public/timeline.js'
 import { agentTimeSeries } from '../public/dash-tokens.js'
+import { buildRelay } from '../public/relay.js'
+import { sessionCards } from '../public/sessions.js'
 
 const DAY = '2026-03-04'
 const at = (hm: string): number => Date.parse(`${DAY}T${hm.length === 5 ? `${hm}:00` : hm}Z`)
@@ -822,7 +824,9 @@ describe('the home view (release 6)', () => {
 
   it('keeps a lane tall while its card holds an answered plan row, which has no answer mark (H3)', () => {
     const plain = cardOf('s3')
-    const rowCard = { ...cardOf('s4'), answered: [{ kind: 'row', row: { id: 'r1' } }] }
+    // as sessionCards gives it: the row not picked up yet is in the panel's `answered` and among the card's `held`
+    const entry = { kind: 'row', row: { id: 'r1' } }
+    const rowCard = { ...cardOf('s4'), answered: [entry], held: [entry] }
     const withRow = { ...(input('home') as object), cards: [cards[0], plain, rowCard], items: [] } as never
     const lanes = buildTimeline(withRow).lanes.filter((lane) => lane.key.startsWith('session:'))
     expect(Object.fromEntries(lanes.map((lane) => [lane.session, lane.tall]))).toEqual({ s1: true, s3: false, s4: true })
@@ -945,5 +949,91 @@ describe('the home view (release 6)', () => {
   it('gives the one-line form its lanes from the window\u2019s width (T18)', () => {
     // the section is no wider than 760 px at 1180 or narrower and 1048 above (it sits under the ask and the queue)
     expect([300, 1000, 1180, 1440, 2000].map(homeLineBudget)).toEqual([0, 2, 2, 3, 3])
+  })
+})
+
+// One rule (H3 with T5's held asks): an answered plan row the agent has not picked up yet counts wherever a held one
+// does, so neither the press, the hold, the write landing nor Undo moves a lane, and the idle card keeps its joined plan
+describe('Home through a press, its hold, the write and Undo: one lane drawn only by its rail (release 6)', () => {
+  const activity = [
+    { session: 's1', project: 'garden', stream: 'main', agent: 'claude-code', doing: 'Weeding the beds', detail: '', started_at: iso('14:35'), updated_at: iso('14:59'), last_call_at: iso('14:59') },
+    // s4 ended its turn at 13:00 and asked then, before the window: its only mark in the last 30 minutes is the rail
+    { session: 's4', project: 'garden', stream: 'dev', agent: 'copilot', doing: 'open', idle: true, last_doing: 'Pick', detail: '', started_at: iso('12:30'), updated_at: iso('14:59'), last_call_at: iso('13:00') },
+  ]
+  const spans = [
+    span({ session: 's1', agent: 'claude-code', started: '14:35', active: '14:59' }),
+    span({ session: 's4', agent: 'copilot', started: '12:30', active: '12:59', ended: '13:00' }),
+  ]
+  const row = { id: 'r1', label: 'Pick a bed', status: 'blocked', revision: 1, created_at: iso('13:00') }
+  const plan = (session: string | null, rowNow: Record<string, unknown>) =>
+    ({ id: 'beds', title: 'Beds', project: 'garden', stream: 'dev', agent: 'copilot', session, revision: 1, updated_at: iso('13:00'), rows: [rowNow] })
+  const item = { id: 'q9', kind: 'question', status: 'open', title: 'Keep the hedge?', project: 'garden', stream: 'dev', agent: 'copilot', session: 's4', created_at: iso('13:00') }
+  const rowPhases = {
+    before: row,
+    held: { ...row, onHold: true },
+    landed: { ...row, annotation: 'Bed 2' },
+    pickedUp: { ...row, annotation: 'Bed 2', annotation_seen_at: iso('14:59:30') },
+    undone: row,
+  }
+  const itemPhases = {
+    before: item,
+    held: { ...item, onHold: true },
+    landed: { ...item, reply: 'Yes', replied_at: iso('14:59') },
+    pickedUp: { ...item, reply: 'Yes', replied_at: iso('14:59'), reply_seen_at: iso('14:59:30') },
+    undone: item,
+  }
+  const modelOf = (items: unknown[], boards: unknown[]) => {
+    const relay = buildRelay(items as never, boards as never, [], nowMs, ['s1', 's4'])
+    const cards = sessionCards({ activity: activity as never, boards: boards as never, attention: relay.human as never, answered: relay.agent as never, nowMs })
+    const model = buildTimeline({
+      view: 'home', nowMs, cards, rows: activity, items, messages: { open: [], closed: [] }, spans, order: ['session:s1', 'session:s4'],
+    } as never)
+    return { model, s4: cards.find((card) => card.id === 'session:s4')! }
+  }
+  // what moves on Home: which lanes are drawn and in what order, their 6 px, their band, and where the quiet ones go
+  const look = ({ model, s4 }: ReturnType<typeof modelOf>) => ({
+    lanes: model.lanes.map((lane) => [lane.session, lane.tall, lane.state !== 'quiet' || lane.held === true]),
+    quiet: model.quiet.map((q) => q.session),
+    plan: s4.plan?.id ?? null,
+  })
+  const still = { lanes: [['s1', false, true], ['s4', true, true]], quiet: [], plan: 'beds' }
+  const gone = { lanes: [['s1', false, true]], quiet: ['s4'], plan: null }
+
+  for (const [name, session] of [['a stamped plan', 's4'], ['a plan its idle card took by the join', null]] as const) {
+    it(`holds the lane still for a row of ${name} until the agent picks the answer up`, () => {
+      const phase = (rowNow: Record<string, unknown>) => modelOf([], [plan(session, rowNow)])
+      const before = phase(rowPhases.before)
+      expect(look(before)).toEqual(still)
+      expect(before.model.lanes[1]!.state).toBe('waiting')
+      for (const [step, rowNow] of [['held', rowPhases.held], ['landed', rowPhases.landed]] as const) {
+        const now = phase(rowNow)
+        expect(look(now), step).toEqual(still)
+        expect(now.model.lanes[1]!.held, step).toBe(true)
+        expect(now.s4.held.map((entry) => (entry as { row: { id: string } }).row.id), step).toEqual(['r1'])
+      }
+      // the write landed: the panel shows the answer, and the plan keeps its owner
+      expect(phase(rowPhases.landed).s4.answered).toHaveLength(1)
+      // Undo gives back exactly the lanes before the press
+      expect(phase(rowPhases.undone).model.lanes).toEqual(before.model.lanes)
+      expect(phase(rowPhases.undone).model.key).toBe(before.model.key)
+      // picked up, the row is the agent's again: the lane follows the rules for a quiet lane with nothing in the window
+      const picked = phase(rowPhases.pickedUp)
+      expect(look(picked)).toEqual(session ? { ...gone, plan: 'beds' } : gone)
+      expect([picked.s4.held, picked.s4.answered]).toEqual([[], []])
+    })
+  }
+
+  it('holds the lane still for a question until the agent picks the answer up, as for a plan row', () => {
+    const phase = (now: Record<string, unknown>) => modelOf([now], [])
+    const before = phase(itemPhases.before)
+    const noPlan = { ...still, plan: null }
+    expect(look(before)).toEqual(noPlan)
+    for (const step of ['held', 'landed'] as const) {
+      expect(look(phase(itemPhases[step])), step).toEqual(noPlan)
+      expect(phase(itemPhases[step]).model.lanes[1]!.held, step).toBe(true)
+    }
+    expect(phase(itemPhases.undone).model.lanes).toEqual(before.model.lanes)
+    // picked up: its answer mark is in the window, so the lane is still drawn and tall, but quiet
+    expect(look(phase(itemPhases.pickedUp))).toEqual({ lanes: [['s1', false, true], ['s4', true, false]], quiet: [], plan: null })
   })
 })

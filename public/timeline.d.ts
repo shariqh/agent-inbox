@@ -223,7 +223,7 @@ export interface TimelineLane {
   tall?: boolean
   /** Release 6, home view only: a quiet lane whose card holds an answer not picked up yet, or a held ask, stays in the active band. */
   held?: boolean
-  /** The lane's session has an ask held under the Undo line (an item, or its card's plan row). */
+  /** The lane's session has an ask held under the Undo line (an item, or its card's plan row), or its card a plan row answered and not picked up yet. */
   holding: boolean
   /** The waiting line, on a waiting lane; none in the home view. */
   wait: { text: string; since: string } | null

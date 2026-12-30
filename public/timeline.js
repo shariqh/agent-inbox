@@ -400,7 +400,8 @@ export function buildTimeline(input) {
     const parts = laneParts({ sessions, card, laneRow, ctx })
     const mac = macOf(record)
     const state = parts.rails.length ? 'waiting' : card && laneOf(card) === 'working' ? 'working' : 'quiet'
-    // an ask held under the Undo line (an item or its card's plan row) has left the rails, but is still the lane's
+    // an ask held under the Undo line (an item, or its card's plan row) has left the rails, but is still the lane's; so
+    // is a plan row answered and not picked up yet, which has no answer mark (`card.held` carries both kinds of row)
     const holding = (card?.held ?? []).length > 0 || items.some((item) => item.onHold === true && sessions.has(item.session))
     let latest = null
     for (const span of parts.laneSpans) if (latest == null || (ms(span.started_at) ?? -Infinity) > (ms(latest.started_at) ?? -Infinity)) latest = span
@@ -431,7 +432,7 @@ export function buildTimeline(input) {
       messages: parts.messages,
     }
   }
-  // Home keeps a lane whose ask is held, so its box does not leave during the hold
+  // Home keeps a lane whose ask is held (or a plan row answered and not picked up yet), so its box does not leave
   const drawn = (lane) => lane.pills.length > 0 || lane.rails.length > 0 || lane.marks.length > 0 || (view === 'home' && lane.holding)
 
   const lanes = []
@@ -487,10 +488,8 @@ export function buildTimeline(input) {
   }
   if (view === 'home') {
     // H3: 6 px taller while the session has an open (a rail), answered (an answer mark) or held ask, so nothing jumps on an answer
-    // a plan row has no answer mark: its card's answered entry (not picked up yet) keeps the lane tall instead
-    const rowAnswered = new Set(cards.filter((card) => (card.answered ?? []).some((entry) => entry?.kind === 'row')).map((card) => card.id))
     for (const lane of ordered) {
-      lane.tall = lane.rails.length > 0 || lane.marks.some((mark) => mark.mark === 'answer') || rowAnswered.has(lane.key) || lane.holding
+      lane.tall = lane.rails.length > 0 || lane.marks.some((mark) => mark.mark === 'answer') || lane.holding
       lane.wait = null
     }
   }

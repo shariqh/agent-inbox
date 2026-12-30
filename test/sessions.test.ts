@@ -404,6 +404,25 @@ describe('every ask once: in the lane, on at most one card', () => {
     expect(withHolds['session:quiet']!.plan?.id).toBe('joined')
     expect(cards.every((card) => card.held.length === 0)).toBe(true)
   })
+
+  it('keeps a plan row answered and not picked up yet on its card as a held one, stamped or joined, until it is picked up', () => {
+    const landedRow = (row: Record<string, unknown>, more: Record<string, unknown> = {}) => (['stamped-r0', 'joined-r0'].includes(row.id as string) ? { ...row, annotation: 'Yes', ...more } : row)
+    const cardsWith = (more: Record<string, unknown>) => {
+      const landed = boards.map((board) => ({ ...board, rows: board.rows.map((row) => landedRow(row, more)) }))
+      const answered = landed.flatMap((board) => board.rows.filter((row) => row.annotation).map((row) => ({ kind: 'row', row, board })))
+      const left = attention.filter((entry) => !['stamped-r0', 'joined-r0'].includes(needsId(entry as never)))
+      return by(sessionCards({ activity, boards: landed as never, attention: left as never, answered, nowMs: NOW }))
+    }
+    const landed = cardsWith({})
+    expect(ids(landed['session:live']!.held as never)).toEqual(['stamped-r0'])
+    expect(ids(landed['session:quiet']!.held as never)).toEqual(['joined-r0'])
+    expect(ids(landed['session:quiet']!.answered as never)).toEqual(['joined-r0'])
+    expect(landed['session:quiet']!.plan?.id).toBe('joined')
+    // picked up: the row is no card's any more, and the idle card has no plan to join it to
+    const picked = cardsWith({ annotation_seen_at: at(MIN) })
+    expect(picked['session:quiet']).toMatchObject({ held: [], answered: [], plan: null })
+    expect(ids(picked['session:live']!.held as never)).toEqual([])
+  })
 })
 
 const needsId = (entry: { kind: string; item?: { id: string }; row?: { id: string } }) => (entry.kind === 'item' ? entry.item!.id : entry.row!.id)

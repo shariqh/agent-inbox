@@ -41,7 +41,7 @@ export interface SessionCard {
   asks: AttentionEntry[]
   /** this session's answers the agent has not picked up yet: shown in the panel, never counted */
   answered: Array<Record<string, any>>
-  /** its plan rows held under the Undo line, which have left `asks` until the hold lets go */
+  /** its plan rows held under the Undo line, or answered and not picked up yet: out of `asks`, still its card's */
   held: AttentionEntry[]
   place: SessionPlace
   activeAt: number

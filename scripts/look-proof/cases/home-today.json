@@ -28,7 +28,8 @@
         "body:not(.home-one-line) #needsYouList .queue-head, body.home-one-line #needsYouList .queue-compact",
         "body:not(.home-one-line) #needsYouList .queue-count, body.home-one-line #needsYouList .queue-compact",
         "#agentSlot",
-        "#agentSlot .strip-items > .ag:not([hidden]) .ag-dot"
+        "#agentSlot .strip-items > .ag:not([hidden]) .ag-dot",
+        "#homeTimeline:not([data-stage=\"gone\"]), #agentSlot"
       ],
       "polls": 3,
       "during": [

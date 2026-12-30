@@ -1018,6 +1018,10 @@ describe('home-today.json', () => {
       '#agentSlot',
       // the first shown item's dot, not its box: the hold renames k1's task, so an item's width changes on purpose
       '#agentSlot .strip-items > .ag:not([hidden]) .ag-dot',
+      // the last 30 minutes under the ask: an answer moves no lane and a poll never grows the box. With the board row's
+      // card in the queue, row 1 leaves the timeline no room at 1000x700 (data-stage "gone", drawn nothing), so there the
+      // slot, which follows it, stands in; a stage that comes back during the hold reads as a move
+      '#homeTimeline:not([data-stage="gone"]), #agentSlot',
     ])
     expect(still?.polls).toBe(3)
     // a pointer press on a new front ask's answers is ignored for 400 ms (L18), so one poll passes before the answer; at
@@ -1954,9 +1958,14 @@ describe('look-calm.json', () => {
       { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
       { op: 'status', session: 'k1', project: 'kitchen', doing: 'Sorting the spice rack' },
     ])
-    expect(c.steps.slice(0, 4)).toEqual([
+    expect(c.steps.slice(0, 8)).toEqual([
       { do: 'picture', name: 'home' },
       { do: 'see', selector: '.calm-panel' },
+      { do: 'see', selector: '.calm-panel .calm-lead', text: 'New asks come to the front here as they arrive.', exact: true },
+      // calm Home draws the timeline at full size at any width, and the last 24 hours under it on This Mac only
+      { do: 'see', selector: '#homeTimeline[data-stage="full"] .tl[data-view="home"]' },
+      { do: 'see', selector: '#homeTimeline[data-band="true"] .ht-band .hb-cols', views: ['this-mac'] },
+      { do: 'count', selector: '#homeTimeline[data-band="true"]', equals: 0, views: ['other-mac', 'guest'] },
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
@@ -1968,7 +1977,7 @@ describe('look-calm.json', () => {
 
   it('counts no ask in front, and proves a guest sees no kitchen card by the selector the owner\'s views see one with', () => {
     const c = loadCase(file)
-    expect(c.steps.slice(4)).toEqual([
+    expect(c.steps.slice(8)).toEqual([
       { do: 'count', selector: 'body.ask-front', equals: 0 },
       { do: 'see', selector: KITCHEN, views: ['this-mac', 'other-mac'] },
       { do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] },
@@ -2143,6 +2152,64 @@ describe('look-home-ask.json', () => {
       { do: 'scroll', selector: '#needsYouList .queue-list', dy: 200 },
       { do: 'hover', selector: '#needsYouList .queue-list' },
       { do: 'still', selectors: ['#needsYouList .queue-list > .nrow[data-card-id="{q08}"]'], polls: 2 },
+    ])
+  })
+})
+
+describe('look-home-timeline.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-home-timeline.json')
+  type Loose = { do: string; selector?: string; selectors?: string[]; polls?: number; sizes?: string[]; views?: string[]; equals?: number; during?: Loose[] }
+
+  it('look-home-timeline.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-home-timeline'))
+  })
+
+  it('runs in all three views, oldest first, so the soil ask is in front, with home-today\'s colour allowances', () => {
+    const c = loadCase(file)
+    expect(c.views).toBeUndefined()
+    expect(c.storage).toEqual({ 'agent-inbox-default-sort': 'oldest' })
+    expect(c.allow).toEqual(loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')).allow)
+  })
+
+  it('seeds a working session, one that asks twice, and a quiet lane, each moved back so its pill and rails have width', () => {
+    const c = loadCase(file)
+    expect(c.seed.map((s) => s.op)).toEqual(['status', 'status', 'status', 'flag', 'age', 'status', 'flag', 'flag', 'age', 'age', 'back', 'back'])
+    expect(c.seed.filter((s) => s.op === 'age').map((s) => [s.session, s.minutes, s.silent])).toEqual([['o1', 20, true], ['g1', 12, undefined], ['k1', 8, undefined]])
+    // a plan row's card is drawn taller than a question's: with one, row 1 leaves no room for the one line at 1000x700
+    expect(c.seed.filter((s) => s.op === 'row')).toEqual([])
+    expect(c.seed.filter((s) => s.op === 'back')).toEqual([{ op: 'back', ref: 'soil', minutes: 6 }, { op: 'back', ref: 'tomatoes', minutes: 4 }])
+  })
+
+  it('checks Home does not scroll twice and holds five boxes still through the answer', () => {
+    const steps = loadCase(file).steps as Loose[]
+    expect(steps.filter((s) => s.do === 'fit')).toHaveLength(2)
+    const still = steps.find((s) => s.do === 'still')!
+    // home-today's first four (the list, its head, its count, the slot), then the timeline, not the strip's dot
+    const today = (loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')).steps as Loose[]).find((s) => s.do === 'still')!
+    expect(still.selectors).toEqual([...today.selectors!.slice(0, 4), '#homeTimeline'])
+    expect(still.polls).toBe(2)
+    expect(still.during).toEqual([
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{soil}"] .nrow-card .opt-pill.rec' },
+      { do: 'wait', polls: 1 },
+    ])
+    expect(steps.filter((s) => s.do === 'press')).toEqual([])
+  })
+
+  it('sees the pills and the rail at 1440x900, the one line at 1000x700, and no band in a remote view', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const sees = (size: string) => steps.filter((s) => s.do === 'see' && s.sizes?.includes(size)).map((s) => s.selector)
+    expect(sees('1440x900')).toEqual([
+      '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl[data-view="home"] .tl-row[data-state="working"] .tl-pill',
+      '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl-row[data-tall="true"] .tl-rail',
+      '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl-row[data-tall="true"] .tl-rail',
+    ])
+    expect(sees('1000x700')).toEqual(['#homeTimeline[data-stage="line"] .ht-item .ht-pill'])
+    expect(steps.filter((s) => s.do === 'count' && String(s.selector).includes('data-band'))).toEqual([
+      { do: 'count', selector: '#homeTimeline[data-band="true"]', equals: 0, views: ['other-mac', 'guest'] },
     ])
   })
 })
@@ -2327,6 +2394,8 @@ describe('look-empty.json', () => {
       { do: 'picture', name: 'home' },
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
       { do: 'count', selector: '#dashboard [data-session-card]', equals: 0 },
+      // Home's timeline says there was no agent work
+      { do: 'see', selector: '#homeTimeline .tl-empty', text: 'No agent work in the last 30 minutes', exact: true },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
       { do: 'see', selector: '#sessionsIndicator .si-k', text: '0', exact: true },
       { do: 'see', selector: '#agentSlot .strip-quiet', text: '0 quiet', exact: true },

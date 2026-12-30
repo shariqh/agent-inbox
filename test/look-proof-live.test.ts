@@ -58,7 +58,7 @@ const MIN_IDLE_MS = 2000
 
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
-  'home-today', 'look-home-ask', 'look-undo', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
+  'home-today', 'look-home-ask', 'look-home-timeline', 'look-undo', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
   'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
@@ -112,6 +112,9 @@ const HOME: Record<string, string[]> = { 'dark-1440x900': HOME_QUEUE, 'dark-1000
 // look-home-ask: twenty asks, four shapes in front in turn (queue, long, step, task), an answer focused by Tab with the context editor in (answer), Details open by Space (details), Priority measured alone (priority, 1440x900 only), a footer line's ask in front (fold) and More open as a menu (more); at 1440x900 the three states measured over the queue (queue, fold, more) find the queue as designed (QUEUE_AS_DESIGNED), and nothing else is found
 const HOME_ASK_QUEUE = inStates(['queue', 'fold', 'more'], ...QUEUE_AS_DESIGNED)
 const HOME_ASK: Record<string, string[]> = { 'dark-1440x900': HOME_ASK_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_ASK_QUEUE, 'light-1000x700': [] }
+// look-home-timeline: the ask in front with its agents' last 30 minutes under it (home), and the answer held still (answered);
+// at 1440x900 its one measure, over Home with an ask, finds the queue as designed (QUEUE_AS_DESIGNED), as home-today's does
+const HOME_TIMELINE: Record<string, string[]> = { 'dark-1440x900': HOME_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_QUEUE, 'light-1000x700': [] }
 // look-undo: the only measure is of the Undo line inside its first hold, over the ask that came forward, and it finds nothing
 const UNDO: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
@@ -236,6 +239,7 @@ const AGENT_TIME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x7
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', () => HOME),
   ...listsOf('look-home-ask', () => HOME_ASK),
+  ...listsOf('look-home-timeline', () => HOME_TIMELINE),
   ...listsOf('look-undo', () => UNDO),
   ...listsOf('look-plans', () => PLANS),
   ...listsOf('look-find', () => FIND),
@@ -402,6 +406,16 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     const held = combo.steps.filter((s) => s.do === 'scroll' || s.do === 'hover' || s.do === 'still')
     expect(held.map((s) => [s.do, s.ok]), combo.id).toEqual(big ? [['scroll', true], ['hover', true], ['still', true]] : [])
     if (big) expect(combo.steps.find((s) => s.do === 'still')!.boxes, combo.id).toHaveLength(4)
+  },
+  'look-home-timeline': (combo) => {
+    // Home never scrolls, before and after the answer, with the 36 px inset in remote views (the tool applies it)
+    expect(combo.steps.filter((s) => s.do === 'fit').map((s) => s.ok), combo.id).toEqual([true, true])
+    // the press on the soil ask's recommended answer, inside the still, landed by real input; the boxes before, after
+    // the press and its poll, and after each of two more polls, which outlast the answer's 5 s hold
+    const still = combo.steps.find((s) => s.do === 'still')!
+    expect(still.ok, combo.id).toBe(true)
+    expect((still.during ?? []).filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual([[true, true]])
+    expect(still.boxes, combo.id).toHaveLength(4)
   },
   'look-undo': (combo, view) => {
     type Timed = { path: string; from: string | null; afterMs: number | null }
@@ -1435,7 +1449,8 @@ describe('TODAY', () => {
     const timeline = expandCase(LOADED['look-timeline']!).filter((x) => x.view !== 'guest')
     expect(timeline).toHaveLength(8)
     // Home's queue at 1440x900 as the design draws it: home-today and the guest's look-dialogs in home, look-home-ask
-    // in the three states measured over the queue; the queue's figure alone (its first two lines) in look-rail-few's
+    // in the three states measured over the queue, look-home-timeline in home; the queue's figure alone (its first two
+    // lines) in look-rail-few's
     // filtered and every, look-rail-many's rail and last, and the owner's look-strip in strip, whose queue lines' titles fit
     const figure = (states: string[]) => states.flatMap((state) => [
       `${state}: clip div#needsYouList.rows > div.queue > div.queue-head > h2#needsYouTitle.queue-figure`,
@@ -1448,12 +1463,14 @@ describe('TODAY', () => {
     const wide = (name: string, views?: string[]) => expandCase(LOADED[name]!).filter((x) => x.width === 1440 && (!views || views.includes(x.view)))
     expect(wide('home-today')).toHaveLength(6)
     expect(wide('look-home-ask')).toHaveLength(6)
+    expect(wide('look-home-timeline')).toHaveLength(6)
     expect(wide('look-dialogs', ['guest'])).toHaveLength(2)
     expect(wide('look-rail-few')).toHaveLength(6)
     expect(wide('look-rail-many')).toHaveLength(4)
     expect(Object.fromEntries(Object.entries(TODAY).filter(([, list]) => list.length > 0))).toEqual({
       ...Object.fromEntries(wide('home-today').map((x) => [x.id, queue(['home'])])),
       ...Object.fromEntries(wide('look-home-ask').map((x) => [x.id, queue(['queue', 'fold', 'more'])])),
+      ...Object.fromEntries(wide('look-home-timeline').map((x) => [x.id, queue(['home'])])),
       ...Object.fromEntries(wide('look-dialogs', ['guest']).map((x) => [x.id, queue(['home'])])),
       ...Object.fromEntries(wide('look-rail-few').map((x) => [x.id, figure(['filtered', 'every'])])),
       ...Object.fromEntries(wide('look-rail-many').map((x) => [x.id, figure(['rail', 'last'])])),

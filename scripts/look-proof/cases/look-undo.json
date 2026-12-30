@@ -236,7 +236,8 @@
         "body:not(.home-one-line) #needsYouList .queue-head, body.home-one-line #needsYouList .queue-compact",
         "body:not(.home-one-line) #needsYouList .queue-count, body.home-one-line #needsYouList .queue-compact",
         "#agentSlot",
-        "#agentSlot .strip-items > .ag:not([hidden]) .ag-dot"
+        "#agentSlot .strip-items > .ag:not([hidden]) .ag-dot",
+        "#homeTimeline:not([data-stage=\"gone\"]), #agentSlot"
       ],
       "during": [
         { "do": "press", "selector": "#needsYouList .queue-list > .nrow[data-open=\"1\"][data-card-id=\"{c1}\"] .nrow-card .reply-row > button[data-press-control=\"send\"]" },

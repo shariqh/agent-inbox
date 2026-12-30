@@ -1,6 +1,6 @@
 {
   "name": "look-calm",
-  "about": "A calm Home, on this Mac and as the owner and a guest see studio's from another Mac: two sessions at work in garden and kitchen and nothing that needs the reader, so Needs you shows its calm line and no ask, measured over the whole page, and that the owner sees the kitchen session's card, on both Macs, and a guest, given garden only, does not.",
+  "about": "A calm Home, on this Mac and as the owner and a guest see studio's from another Mac: two sessions at work in garden and kitchen and nothing that needs the reader, so Needs you shows its calm line and no ask, with its title and lead line and the timeline at full size, the last 24 hours under it on this Mac only, measured over the whole page, and that the owner sees the kitchen session's card, on both Macs, and a guest, given garden only, does not.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".ht-rail", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-compact > :first-child::after", ".queue-words::before", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .sc-bar > span)[data-state=\"needs\"]"],
@@ -15,6 +15,10 @@
   "steps": [
     { "do": "picture", "name": "home" },
     { "do": "see", "selector": ".calm-panel" },
+    { "do": "see", "selector": ".calm-panel .calm-lead", "text": "New asks come to the front here as they arrive.", "exact": true },
+    { "do": "see", "selector": "#homeTimeline[data-stage=\"full\"] .tl[data-view=\"home\"]" },
+    { "do": "see", "selector": "#homeTimeline[data-band=\"true\"] .ht-band .hb-cols", "views": ["this-mac"] },
+    { "do": "count", "selector": "#homeTimeline[data-band=\"true\"]", "equals": 0, "views": ["other-mac", "guest"] },
     { "do": "count", "selector": "#needsYouList .nrow", "equals": 0 },
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "count", "selector": "body.ask-front", "equals": 0 },

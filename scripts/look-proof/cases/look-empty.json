@@ -1,6 +1,6 @@
 {
   "name": "look-empty",
-  "about": "Home on an empty store, on this Mac and as the owner and a guest see studio's from another Mac: no session, no ask and no plan, so Needs you holds no ask and the dashboard no session card, measured over the whole page. Then Agents: no agent work in the last 30 minutes, 0m, on this Mac a Tokens tile with no tokens counted, and no pill.",
+  "about": "Home on an empty store, on this Mac and as the owner and a guest see studio's from another Mac: no session, no ask and no plan, so the timeline says there was no agent work, Needs you holds no ask and the dashboard no session card, measured over the whole page. Then Agents: no agent work in the last 30 minutes, 0m, on this Mac a Tokens tile with no tokens counted, and no pill.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".ht-rail", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-compact > :first-child::after", ".queue-words::before", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .sc-bar > span)[data-state=\"needs\"]"],
@@ -13,6 +13,7 @@
     { "do": "picture", "name": "home" },
     { "do": "count", "selector": "#needsYouList .nrow", "equals": 0 },
     { "do": "count", "selector": "#dashboard [data-session-card]", "equals": 0 },
+    { "do": "see", "selector": "#homeTimeline .tl-empty", "text": "No agent work in the last 30 minutes", "exact": true },
     { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
     { "do": "see", "selector": "#sessionsIndicator .si-k", "text": "0", "exact": true },
     { "do": "see", "selector": "#agentSlot .strip-quiet", "text": "0 quiet", "exact": true },

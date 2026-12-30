@@ -655,6 +655,14 @@ describe('row 1’s height (L2, L3) and the fold class (L4)', () => {
     await settle()
     expect(document.body.classList.contains('home-one-line')).toBe(false)
   })
+
+  it('writes the waiting count into the narrow line when the line is built, before any later paint', async () => {
+    db = freshDb()
+    for (const title of ['Pick the orchard path', 'Name the kitchen release', 'Choose the garden bed']) ask(db, title)
+    setViewport(1000)
+    await bootApp(db)
+    expect(document.querySelector('#needsYouList > .queue-compact > span')?.textContent).toBe('3 in the queue')
+  })
 })
 
 describe('the guide sheet beside Home (W4)', () => {

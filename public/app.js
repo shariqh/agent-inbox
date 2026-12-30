@@ -9445,6 +9445,9 @@ function priorityLabel() {
 function syncNeedsYouHeader(head) {
   setHidden(head, queueWaitingAll === 0)
   setText(head.querySelector('.queue-count'), String(queueWaitingCount))
+  // the narrow line's count too: a first paint can come before the line is built
+  const compactCount = needsYouCompactNode?.querySelector('b')
+  if (compactCount) setText(compactCount, String(queueWaitingCount))
   const menu = head.querySelector('#priorityMenu')
   setText(menu, priorityLabel())
   menu.classList.toggle('on', changedOnly || actionFilter !== 'all')

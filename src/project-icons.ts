@@ -167,8 +167,8 @@ export type IconSearch = ReturnType<typeof createIconSearch>
 
 /**
  * The background search over this database, one project at a time: `queue` one project (a picked picture or
- * letters by choice is left alone); `start` every open project, once; `check`, from the icons read, queues a
- * project whose root was first seen after its last search began, reading roots only once an item or plan
+ * letters by choice is left alone); `start` every open project, once; `check`, from the icons read, queues an
+ * open project whose root was first seen after its last search began, reading roots only once an item or plan
  * moved; `findAgain` ends letters by choice and queues; `idle` resolves once the queue is empty. `roots` is for
  * tests.
  */
@@ -214,9 +214,10 @@ export function createIconSearch(db: Database.Database, opts: { home?: string; o
       if (seen && seen.items === domains.items && seen.boards === domains.boards) return
       seen = domains
       const states = projectIconStates(db)
+      const closed = new Set(closedProjects(db))
       for (const { project, first_at } of roots(db)) {
         const state = states.get(project)
-        if (!state?.picked && !state?.letters && (!state?.searched_at || first_at > state.searched_at)) queue(project)
+        if (!closed.has(project) && !state?.picked && !state?.letters && (!state?.searched_at || first_at > state.searched_at)) queue(project)
       }
     },
     findAgain(project: string) {

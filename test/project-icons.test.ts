@@ -6,7 +6,7 @@ import { mkdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { openDb, insertItem, getProjectIcon, projectIconRevisions, projectRoots, pickProjectIcon, useProjectLetters } from '../src/store.js'
+import { openDb, insertItem, closeProject, closedProjects, getProjectIcon, projectIconRevisions, projectRoots, pickProjectIcon, useProjectLetters } from '../src/store.js'
 import { FIXED_PATHS, checkPicture, createIconSearch, findPicture } from '../src/project-icons.js'
 import { openRegularFile } from '../src/remote-file.js'
 import { createViewer } from '../src/viewer.js'
@@ -265,6 +265,20 @@ describe('the stored pictures and the search queue', () => {
     search.check()
     await search.idle()
     expect(getProjectIcon(db, 'larder')).toMatchObject({ search_result: 'found', found_root: later })
+    db.close()
+  })
+
+  it('queues open projects only when a root is first seen, as at start', async () => {
+    const { db, home: h } = setup()
+    flagIn(db, 'cellar', folder({ 'icon.svg': SVG }))
+    closeProject(db, 'cellar')
+    flagIn(db, 'garden', folder({ 'icon.svg': SVG }))
+    expect(closedProjects(db)).toEqual(['cellar'])
+    const search = createIconSearch(db, { home: h })
+    search.check()
+    await search.idle()
+    expect(getProjectIcon(db, 'garden')).toMatchObject({ search_result: 'found' })
+    expect(getProjectIcon(db, 'cellar')).toBeNull()
     db.close()
   })
 

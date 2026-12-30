@@ -1540,6 +1540,10 @@ body.ask-front #needsYouList .nrow[data-open="1"] > .nrow-card { position: absol
 .ask-title { flex: none; margin: var(--sp-3) 0 0; color: var(--app-text); font-size: var(--fs-ask-title); font-weight: 500; line-height: 1.2; letter-spacing: -.02em; overflow-wrap: anywhere; outline-offset: 2px; }
 .ask-title.long { font-size: var(--fs-field); }
 .nrow-card-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: var(--sp-2); }
+/* the card's height is fixed at the tallest card at rest (L2), and the context editor comes in on keyboard focus:
+   while it is open the detail keeps three of its lines (15 px on a 1.45 line), or all of it when shorter, and the
+   answer area scrolls for the rest. At rest nothing changes. */
+.nrow-card:is(:has(.reply-context-row.shown), :has(.reply-context-input:not(:placeholder-shown))) > .nrow-card-scroll { min-height: calc-size(max-content, min(size, calc(3 * 1.45 * var(--fs-lead)))); }
 .nrow-card-scroll .card-tldr-body { max-width: 60ch; color: var(--app-muted); font-size: var(--fs-lead); }
 .nrow-card .card-context > summary { display: none; }
 /* the answer area scrolls when the Note editor or a long reply outgrows the card's fixed height (L3) */

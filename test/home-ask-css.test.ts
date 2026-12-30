@@ -67,6 +67,23 @@ describe('row 1 and the ask in front (L1, L2, L3)', () => {
     expect(token('--body-end')).toBeLessThanOrEqual(token('--undo-room'))
     expect(body('body')).toMatch(/padding: 0 0 calc\(var\(--slot-h\) \+ var\(--body-end\)\)/)
   })
+  it('keeps three lines of the detail, or all of it when shorter, while the context editor is open, and the answer area scrolls for the rest (L2, L3)', () => {
+    // the card's height is fixed at the tallest card at rest; the editor (about 93 px) comes in on keyboard focus, and
+    // with no floor the detail area gave all its height up: the detail and an open Details drawn at 0 px, and the
+    // empty overflowing box a Tab stop of its own
+    const open = '.nrow-card:is(:has(.reply-context-row.shown), :has(.reply-context-input:not(:placeholder-shown))) > .nrow-card-scroll'
+    expect(body(open)).toMatch(/min-height: calc-size\(max-content, min\(size, calc\(3 \* 1\.45 \* var\(--fs-lead\)\)\)\)/)
+    // the floor counts lines of the detail as it is drawn: 15 px type on a 1.45 line
+    expect(body('.nrow-card-scroll .card-tldr-body')).toMatch(/font-size: var\(--fs-lead\)/)
+    expect(body(':where(.nrow-card-scroll, .lb-card, .row-panel) .card-tldr-body')).toMatch(/line-height: 1\.45/)
+    // at rest the card is drawn as before: the detail area has no floor of its own, and nothing else sets one
+    expect(body('.nrow-card-scroll')).toMatch(/min-height: 0/)
+    const floors = allRules(css).filter((r) => /\.nrow-card-scroll(?![\w-])/.test(r.selector) && /min-height/.test(r.body))
+    expect(floors.map((r) => r.selector).sort()).toEqual(['.nrow-card-scroll', open].sort())
+    // the answer area gives way and scrolls
+    expect(body('.nrow-card-compose')).toMatch(/flex: 0 1 auto/)
+    expect(body('.nrow-card-compose')).toMatch(/overflow-y: auto/)
+  })
   it('measures out of sight', () => {
     expect(html).toMatch(/<div id="askMeasure" inert aria-hidden="true"><\/div>/)
     expect(body('#askMeasure')).toMatch(/visibility: hidden/)

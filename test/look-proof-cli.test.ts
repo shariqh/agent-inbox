@@ -681,6 +681,8 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
   const mice: Array<[number, number]> = []
   // a wheel is input, not a page function: it goes to `wheels`, never to `calls`
   const wheels: Array<[number, number, number]> = []
+  // each move of the pointer back to rest, as the number of page calls made before it
+  const rests: number[] = []
   const sizes: Array<[number, number]> = []
   const page = {
     evaluate: async (fn: { name: string }, ...args: unknown[]) => {
@@ -690,11 +692,12 @@ function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
     hover: async (x: number, y: number) => { hovers.push([x, y]) },
     mouse: async (x: number, y: number) => { mice.push([x, y]) },
     wheel: async (x: number, y: number, dy: number) => { wheels.push([x, y, dy]) },
+    rest: async () => { rests.push(calls.length) },
     size: async (w: number, h: number) => { sizes.push([w, h]) },
     picture: async () => {},
     vision: async () => {},
   } as unknown as Page
-  return { page, calls, hovers, mice, wheels, sizes }
+  return { page, calls, hovers, mice, wheels, rests, sizes }
 }
 
 // what pollsIn answers on each ask: a count, or 'gone' for the old document going away under the ask
@@ -786,13 +789,27 @@ describe('STEPS', () => {
     const f = fakePage({ twoFrames: () => true, ...answers })
     const ctx = { page: f.page, refs: {}, hovering }
     const r = await STEPS.scroll!({ do: 'scroll', selector, dy: 400 } as never, ctx as never)
-    return { r, wheels: f.wheels, hovering: ctx.hovering }
+    return { r, wheels: f.wheels, hovering: ctx.hovering, calls: f.calls, rests: f.rests }
   }
   it('scroll wheels at the aim, reads the scroller again, and clears the hover', async () => {
     const tops = [0, 0, 160, 160]
-    expect(await scrolled({ aimScroll: aim('aside > nav#rail', 0), scrollTopNow: () => tops.shift() }, '#rail', '#gear')).toEqual({
+    expect(await scrolled({ aimScroll: aim('aside > nav#rail', 0), scrollTopNow: () => tops.shift() }, '#rail', '#gear')).toMatchObject({
       r: { selector: '#rail', dy: 400, scroller: 'aside > nav#rail', before: 0, after: 160, hit: true, problems: [] },
       wheels: [[32, 300, 400]], hovering: null })
+  })
+  it('scroll keeps the pointer on the scroller until its reads settle, and only then rests it, a pass or not', async () => {
+    const tops = [0, 0, 160, 160]
+    const passed = await scrolled({ aimScroll: aim('nav#rail', 0), scrollTopNow: () => tops.shift() })
+    expect(passed.calls).toEqual(['aimScroll', 'twoFrames', 'scrollTopNow', 'twoFrames', 'scrollTopNow', 'twoFrames', 'scrollTopNow', 'twoFrames', 'scrollTopNow'])
+    expect(passed.rests).toEqual([passed.calls.length])
+    // the page built the scroller again while the pointer was on it: still reported, and the pointer still rests after
+    const rebuilt = await scrolled({ aimScroll: aim('nav#rail', 0), scrollTopNow: () => null })
+    expect(rebuilt.r.problems).toEqual(['nav#rail left the page during the wheel'])
+    expect(rebuilt.rests).toEqual([rebuilt.calls.length])
+    expect(rebuilt.hovering).toBeNull()
+    // no wheel, no pointer moved, nothing to rest
+    const covered = await scrolled({ aimScroll: aim('nav#rail', 0, false) })
+    expect([covered.wheels, covered.rests]).toEqual([[], []])
   })
   it('scroll proves nothing it did not see', async () => {
     expect(await scrolled({ aimScroll: aim('nav#rail', 0, false) })).toMatchObject(

@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  archiveBoard, closeProject, getBoard, getItem, insertItem, listActivitySpans, listBoards, listItems, listOpenAsks, openDb, resolveItem,
-  sendSessionMessage, setActivityPlace, setOwnerName, upsertActivity, upsertBoard, upsertPerson, upsertSourceLink,
+  archiveBoard, closeProject, getBoard, getItem, insertItem, listActivitySpans, listBoards, listItems, listOpenAsks, openDb, pickProjectIcon,
+  projectIconRevisions, resolveItem, sendSessionMessage, setActivityPlace, setOwnerName, upsertActivity, upsertBoard, upsertPerson, upsertSourceLink,
 } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { remoteGuestOf, startRemoteEntry } from '../src/viewer-remote.js'
@@ -233,6 +233,77 @@ describe('a hub whose only work is kitchen\'s', () => {
     expect((await read(hub, `/api/boards/archived/plans?ids=${planIds(hub.db).archived.join(',')}`)).json).toEqual([])
     expect((await read(hub, '/api/messages')).json).toEqual({ open: [], closed: [] })
     expect((await read(hub, '/api/issues')).body).not.toMatch(/kitchen/)
+  })
+})
+
+// Project pictures: the hub's, read only. A guest's list and bytes cover the shared projects alone; an
+// unshared name, sent as base64url as the page sends every name, answers as a name with no picture.
+describe('a guest\'s project pictures', () => {
+  let hub: Hub
+  /** A PNG's signature and IHDR, `width` px square: all the hub reads of a picked picture. */
+  const png = (width: number) => {
+    const head = Buffer.alloc(33)
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(head, 0)
+    head.writeUInt32BE(13, 8)
+    head.write('IHDR', 12, 'latin1')
+    head.writeUInt32BE(width, 16)
+    head.writeUInt32BE(width, 20)
+    return head
+  }
+  const icon = (project: string, v = '') => `/api/projects/icon?p=${Buffer.from(project).toString('base64url')}&v=${v}`
+  beforeAll(async () => {
+    hub = await startHub((db) => {
+      seedProject(db, 'garden')
+      seedProject(db, 'kitchen')
+      pickProjectIcon(db, 'garden', png(64))
+      pickProjectIcon(db, 'kitchen', png(128))
+    })
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  it('lists garden\'s picture alone, while the owner\'s device lists both, each with its own ETag', async () => {
+    const all = projectIconRevisions(hub.db, undefined)
+    expect(Object.keys(all).sort()).toEqual(['garden', 'kitchen'])
+    const guest = await read(hub, '/api/projects/icons')
+    const owner = await read(hub, '/api/projects/icons', 'owner')
+    expect([guest.status, guest.json]).toEqual([200, { garden: all['garden'] }])
+    expect([owner.status, owner.json]).toEqual([200, all])
+    expect(guest.etag).toBeTruthy()
+    expect(guest.etag).not.toBe(owner.etag)
+    expect((await read(hub, '/api/projects/icons', 'guest', [['If-None-Match', owner.etag!]])).status).toBe(200)
+    expect((await read(hub, '/api/projects/icons', 'guest', [['If-None-Match', guest.etag!]])).status).toBe(304)
+  })
+
+  it('serves garden\'s bytes, and answers kitchen\'s as a name with no picture, even under its current revision', async () => {
+    const all = projectIconRevisions(hub.db, undefined)
+    const garden = await rawRequest(hub.port, { target: icon('garden', all['garden']), headers: as(lab, FRIEND) })
+    expect(garden.status).toBe(200)
+    expect(garden.headers['content-type']).toBe('image/png')
+    expect(garden.headers['x-content-type-options']).toBe('nosniff')
+    expect(garden.body).toContain('IHDR')
+    const kitchen = await read(hub, icon('kitchen', all['kitchen']))
+    const unknown = await read(hub, icon('cellar'))
+    expect(kitchen.status).toBe(404)
+    expect([kitchen.status, kitchen.body]).toEqual([unknown.status, unknown.body])
+    // the owner's device reads kitchen's
+    expect((await rawRequest(hub.port, { target: icon('kitchen', all['kitchen']), headers: as(owner, LOGIN) })).status).toBe(200)
+  })
+
+  it('refuses the guest and the owner\'s device the picture\'s source and every change, writing nothing', async () => {
+    const before = projectIconRevisions(hub.db, undefined)
+    for (const who of ['guest', 'owner'] as const) {
+      expect((await read(hub, '/api/projects/icons/detail', who)).status, who).toBe(403)
+      const writes: Array<[string, unknown]> = [
+        ['/api/projects/icon', { project: 'garden', png: png(48).toString('base64') }],
+        ['/api/projects/icon/letters', { project: 'garden' }],
+        ['/api/projects/icon/find-again', { project: 'garden' }],
+      ]
+      for (const [target, body] of writes) expect([target, who, await post(hub, target, body, who)]).toEqual([target, who, { status: 403, body: 'Forbidden' }])
+    }
+    expect(projectIconRevisions(hub.db, undefined)).toEqual(before)
   })
 })
 

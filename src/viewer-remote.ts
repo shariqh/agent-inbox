@@ -360,6 +360,8 @@ export const REMOTE_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string
     '/api/boards/archived', '/api/boards/archived/summary', '/api/boards/archived/plans',
     '/api/activity', '/api/activity/history', '/api/version', '/api/links', '/api/issues', '/api/messages',
     '/api/projects/closed', '/api/chats', '/api/usage', '/api/mesh/agents', '/api/mesh/agents/runs',
+    // the projects' pictures, read only: the hub alone picks one or reads where it came from
+    '/api/projects/icons', '/api/projects/icon',
     // the shared location's copies, and its status and setup (src/shared-location.ts)
     '/api/shared-location/files', '/api/shared-location',
   ].map((path) => ({ method: 'GET' as const, path })),
@@ -393,6 +395,8 @@ export const GUEST_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string 
     '/api/boards', '/api/boards/tags', '/api/boards/plans',
     '/api/boards/archived', '/api/boards/archived/summary', '/api/boards/archived/plans',
     '/api/activity', '/api/activity/history', '/api/version', '/api/links', '/api/issues', '/api/messages', '/api/projects/closed',
+    // the shared projects' pictures alone: the scoped viewer answers another project's as one with none
+    '/api/projects/icons', '/api/projects/icon',
     '/api/shared/asks',
   ].map((path) => ({ method: 'GET' as const, path })),
   ...[

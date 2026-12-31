@@ -221,7 +221,7 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
 /** The quiet pills that had no hover step of their own: each takes the quiet hover, and never while disabled. */
 export const QUIET_HOVER: readonly string[] = [
   '.msg-withdraw', '.msg-lost-actions button', '.copy-btn', '.secondary-btn', '.closed-reopen', '.nrow-wake',
-  '.undo-btn', '.link-add-open', '.link-add-type button',
+  '.undo-btn', '.link-add-open', '.project-row-actions button', '.link-add-type button',
   '.remote-settings button:not(.copy-btn, .remote-primary, .remote-guest-back, .remote-device button)', '.shared-settings button',
   '.ask-icon', '.dash-focus-close', '.ma-refresh', '.ms-btn', '.map-refresh', '.mar-more', '.mar-copy', '.chats-copy',
   '.chats-resume', '.chats-continue', '.chats-show', '.chats-jump', '.relay-settings button:not(.connect-primary, .connect-danger)',

@@ -1,6 +1,6 @@
 // Types for public/settings-index.js: every setting on the Settings page, named by where it is drawn.
 
-export type SettingsGroupId = 'general' | 'inbox' | 'drive' | 'files' | 'macs' | 'agents' | 'updates'
+export type SettingsGroupId = 'general' | 'inbox' | 'projects' | 'drive' | 'files' | 'macs' | 'agents' | 'updates'
 
 export interface SettingEntry {
   /** `<group>.<slug>` */

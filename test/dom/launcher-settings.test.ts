@@ -58,7 +58,7 @@ function otherMac(openSettings?: () => Promise<unknown>) {
 
 type View = 'this' | 'other' | 'guest'
 const GROUPS: Record<View, string[]> = {
-  this: ['general', 'inbox', 'drive', 'files', 'macs', 'agents', 'updates'],
+  this: ['general', 'inbox', 'projects', 'drive', 'files', 'macs', 'agents', 'updates'],
   other: ['general', 'inbox', 'drive'],
   guest: ['general', 'inbox'],
 }
@@ -128,6 +128,7 @@ const DRAWN_FROM_DATA = [
   '.shared-projects .settings-row-label', // a project's name
   '.link-rule-added .settings-row-label', // a file type the person added
   '.remote-device-list .settings-row-label', // a paired Mac's name and its projects
+  '.project-row .settings-row-label', // a project's name, beside its picture (release 7)
 ]
 // the heading of the added file types; its control is "Add a type"
 const DRAWN_FROM_DATA_TEXT = ['Other file types']

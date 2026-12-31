@@ -61,7 +61,7 @@ async function surfaces() {
 // reads no plan. Settings → Shared location reads its status once at boot. Today's token figures are read only on
 // Agents (#693; release 5, A9), so Home's boot reads none.
 const POLL = ['/api/items', '/api/boards/tags', '/api/boards/archived/summary', '/api/activity',
-  '/api/activity/history?since_ms=1781949600000', '/api/projects/closed', '/api/links', '/api/issues', '/api/messages', '/api/shared-location/files']
+  '/api/activity/history?since_ms=1781949600000', '/api/projects/closed', '/api/projects/icons', '/api/links', '/api/issues', '/api/messages', '/api/shared-location/files']
 const bootRequests = (d: Database.Database) =>
   ['/api/version', '/api/setup', ...POLL, '/api/shared-location', `/api/boards/plans?ids=${getBoard(d, 'agent-inbox', 'Mesh metrics')!.id}`, ...POLL]
 const SURFACES = {

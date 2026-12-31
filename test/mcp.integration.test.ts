@@ -2469,7 +2469,7 @@ describe('the guide tool', () => {
 
       const all = JSON.parse(text(await copilot.callTool({ name: 'guide', arguments: {} }))) as { pages: { page: string; title: string; summary: string }[] }
       expect(all.pages.map((entry) => entry.page)).toEqual([...GUIDE_ORDER])
-      expect(all.pages).toHaveLength(13)
+      expect(all.pages).toHaveLength(14)
 
       const macs = JSON.parse(text(await copilot.callTool({ name: 'guide', arguments: { page: 'macs' } }))) as { page: string; title: string; text: string }
       expect(macs).toMatchObject({ page: 'macs', title: 'Macs' })

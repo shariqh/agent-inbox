@@ -8,10 +8,10 @@ export interface SettingsGroup {
   guide: string
 }
 
-/** The seven groups, in order. */
+/** The eight groups, in order. */
 export const SETTINGS_GROUPS: readonly SettingsGroup[]
 
-/** Seven on this Mac; General, Inbox and Google Drive on another Mac's page; General and Inbox on a guest's. */
+/** Eight on this Mac, Projects among them; General, Inbox and Google Drive on another Mac's page; General and Inbox on a guest's. */
 export function groupsForView(view: { local: boolean; guest: boolean }): SettingsGroup[]
 
 export interface SettingsGroups {

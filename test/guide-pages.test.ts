@@ -79,7 +79,7 @@ function drawnTexts(): string[] {
 
 describe('guide pages', () => {
   it('every page in GUIDE_ORDER exists and no other file is in docs/guide', () => {
-    expect(GUIDE_ORDER).toHaveLength(13)
+    expect(GUIDE_ORDER).toHaveLength(14)
     expect(readdirSync(guideDir).sort()).toEqual(GUIDE_ORDER.map((id: string) => `${id}.md`).sort())
   })
 

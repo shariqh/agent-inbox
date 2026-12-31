@@ -192,7 +192,11 @@ The rail runs, from top to bottom:
    name (cellar and cottage read "ce" and "co"); archive one and the other goes back to one
    letter. A project's count of waiting asks is grey. A tip beside the rail shows the name and the
    count on hover and focus. Choosing a project filters the page; the chip in the top bar names
-   it, and its × shows every project again.
+   it, and its × shows every project again. A project with a picture (release 7: one found in its
+   git folder, or one chosen in Settings → Projects) draws it in place of the letters, in the rail
+   and in the chip, as a rounded square on a light tile that stays light in both themes, so a dark
+   picture still shows; it has no colour ring and takes no colour slot. A picture that fails to
+   load draws the letters. Lanes, the timeline, Find and the launcher keep the coloured disc.
 4. Archived, one icon with the number of archived projects. It opens the archived projects in the
    launcher, where Enter looks at one and ⌘Enter or Reopen brings it back.
 5. At the foot, Show names (it widens the rail with every name drawn, until Hide names, [ or

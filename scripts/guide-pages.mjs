@@ -9,6 +9,7 @@ export const GUIDE_ORDER = Object.freeze([
   'get-started',
   'general',
   'inbox',
+  'projects',
   'google-drive',
   'opening-files',
   'macs',

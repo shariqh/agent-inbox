@@ -890,8 +890,9 @@ Lines in `TODAY`: 0.
 
 The rail with three projects, in all three views: sessions in garden, kitchen and orchard and an
 ask in garden. The case counts three marks in the owner's views and one for a guest, given garden
-only, and no mark of two characters, since no two of the three share a first letter. It moves the
-pointer onto garden's mark and sees the name tip read `garden · 1 waiting` (`tip`), presses the mark
+only, and no mark of two characters, since no two of the three share a first letter. G O focuses
+garden's mark, the first, and the case sees the name tip read `garden · 1 waiting` (`tip`). Since release 7 a
+pointer resting on the closed rail pops it out after 300 ms (look-rail-peek), so the tip is reached by focus. It presses the mark
 and sees the chip beside the title name garden (`filtered`, measured over the whole page), then
 presses the chip's cross and counts the chip gone (`every`, measured over the whole page again).
 Since release 7 it then presses Show names, sees the rail open with garden's name drawn (`names`,

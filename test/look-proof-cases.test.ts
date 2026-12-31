@@ -2659,7 +2659,9 @@ describe('the rail and keys cases (release 2)', () => {
     expect(counts('guest')).toEqual([['#rail .rail-tab', 1], ['#rail .project-disc[data-chars]', 0]])
     const flow = (c.steps as Loose[]).filter((s) => s.do !== 'count').map((s) => `${s.do} ${s.selector ?? ''}`.trim())
     expect(flow).toEqual([
-      'hover #rail .rail-tab[data-project="garden"]', 'see #railTip:not([hidden])', 'picture',
+      // the tip on focus: a pointer resting on the closed rail pops it out after 300 ms (look-rail-peek), so G O reaches
+      // garden's mark, the first in the rail
+      'key', 'key', 'see #rail .rail-tab[data-project="garden"]:focus', 'see #railTip:not([hidden])', 'picture',
       'press #rail .rail-tab[data-project="garden"]', 'see #projectChip:not([hidden])', 'picture', 'measure',
       'press .project-chip-clear', 'gone #projectChip:not([hidden])', 'picture', 'measure',
       // release 7: Show names opens the rail, garden's name drawn, and Hide names closes it

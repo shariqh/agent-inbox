@@ -10,14 +10,19 @@ import { endActivity, getBoard, getItem, insertItem, listActivitySpans, recordAc
 import { createViewer } from '../../src/viewer.js'
 import { scratchDir } from '../scratch.js'
 import { freshDb as allDb, session } from '../all-fixtures.js'
-import { advanceClock, bootApp, click, freshDb, holdPast, pollTick, settle, setViewport, showAgents, T0, useDomTest } from './harness.js'
+import { advanceClock, attachStylesheet, bootApp, click, freshDb, holdPast, pollTick, settle, setViewport, showAgents, T0, useDomTest } from './harness.js'
 import { bootAll, useAllBridges } from './all-page.js'
 
 useDomTest()
 useAllBridges() // removes the All, guest and other-Mac bridges after each test
 
 let db: Database.Database | null = null
-afterEach(() => { db?.close(); db = null; vi.restoreAllMocks() })
+afterEach(() => {
+  db?.close()
+  db = null
+  vi.restoreAllMocks()
+  document.head.querySelectorAll('style').forEach((style) => style.remove())
+})
 
 const MIN = 60_000
 const G = { project: 'garden', stream: 'main', agent: 'claude-code' } as const
@@ -521,6 +526,30 @@ describe('the one-line form (T18)', () => {
       expect(item.querySelector('.ht-name')?.textContent).toBe(who)
     }
     expect(items.map((item) => item.querySelector('.ht-name')?.textContent).sort()).toEqual(['garden · main', 'kitchen · main'])
+  })
+
+  it('draws a lane whose work and ask just began as the full form does: a straight now-edge and the ask\u2019s dot, never a lone bracket', async () => {
+    attachStylesheet()
+    setViewport(1000)
+    const d = open()
+    claim(d, 'f1', T0 - 1000, 'Stacking the jars')
+    question(d, 'Which shelf?', { session: 'f1', options: [{ label: 'Top' }, { label: 'Bottom' }] })
+    vi.setSystemTime(T0)
+    await bootApp(d)
+    expect(section().dataset.stage).toBe('line')
+    const item = section().querySelector<HTMLElement>('.ht-item[data-lane="session:f1"]')!
+    expect(item.dataset.state).toBe('waiting')
+    const lane = item.querySelector<HTMLElement>('.ht-lane')!
+    // the 1.5 px now-edge is an inset shadow on the lane's right side: a rounded lane bends it into a ")"
+    expect(['', '0px']).toContain(getComputedStyle(lane).borderRadius)
+    expect(['', 'visible']).toContain(getComputedStyle(lane).overflow)
+    // the segments carry the corner instead
+    expect(getComputedStyle(item.querySelector('.ht-pill')!).borderRadius).toBe('var(--radius-seg)')
+    // the open ask's rail, 0 wide while the ask is new, shows its 6 px dot under the lane (jsdom computes no ::before)
+    const rail = lane.querySelector<HTMLElement>('.ht-rail')!
+    expect(rail.style.width).toBe('0%')
+    const dot = /\n\.ht-rail::before \{([^}]*)\}/.exec(readRepo('public/style.css'))?.[1] ?? ''
+    expect(dot).toMatch(/width: 6px; height: 6px;[^}]*content: "";/)
   })
 })
 

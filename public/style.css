@@ -2325,9 +2325,13 @@ body.home-one-line .ht-line { box-sizing: content-box; padding-top: calc(var(--s
 .ht-item { display: flex; align-items: center; gap: var(--sp-6px); }
 .ht-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--slot, var(--app-p-stone)); }
 .ht-name { flex: none; max-width: 88px; overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; }
-.ht-lane { position: relative; flex: none; width: 120px; height: 10px; overflow: hidden; border-radius: var(--radius-seg); box-shadow: inset -1.5px 0 0 var(--app-text); }
-.ht-pill { position: absolute; top: 0; bottom: 0; background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 0 0 0 1px var(--slot, var(--app-p-stone)); }
-.ht-rail { position: absolute; bottom: 0; height: 2px; background: var(--app-accent-mark); }
+/* the lane is square, so its 1.5 px now-edge stays straight (a rounded lane bent it into a ")" beside a lane with nothing
+   drawn yet); its segments take the corner. The open ask is a rail under it with a 6 px dot where the ask began, so an
+   ask that has just come shows as the full form's dot does */
+.ht-lane { position: relative; flex: none; width: 120px; height: 10px; box-shadow: inset -1.5px 0 0 var(--app-text); }
+.ht-pill { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-seg); background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 0 0 0 1px var(--slot, var(--app-p-stone)); }
+.ht-rail { position: absolute; top: calc(100% + 2px); height: 2px; background: var(--app-accent-mark); }
+.ht-rail::before { position: absolute; top: 50%; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--app-accent-mark); content: ""; transform: translate(-50%, -50%); }
 .ht-more { color: var(--app-muted); }
 .ht-quiet, .ht-empty { color: var(--app-text-soft); }
 .ht-quiet { margin-left: auto; }

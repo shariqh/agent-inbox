@@ -75,6 +75,10 @@ describe('what counts as a picture', () => {
     symlinkSync(real, join(linked, 'public'))
     writeFileSync(join(real, 'favicon.svg'), SVG)
     expect(await findPicture([linked], { home: home() }), 'a link in a folder of the path').toMatchObject({ result: 'none' })
+    // the open without macOS's O_NOFOLLOW_ANY, as on Linux, refuses it too
+    const plain: typeof openRegularFile = (path, limit) => openRegularFile(path, limit, { anyLink: false })
+    expect(await findPicture([linked], { home: home(), open: plain }), 'a link in a folder, without O_NOFOLLOW_ANY').toMatchObject({ result: 'none' })
+    expect(await findPicture([root], { home: home(), open: plain }), 'the rest, without O_NOFOLLOW_ANY').toMatchObject({ result: 'found', file: 'public/favicon.svg' })
     expect(await findPicture([folder({ 'icon.png': png(64, 64, 70 * 1024) })], { home: home() })).toMatchObject({ result: 'too_large' })
   })
 

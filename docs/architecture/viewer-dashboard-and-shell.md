@@ -301,7 +301,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (one agent's page, `public/mesh-agent-page.js`), one shown at a time, both painted by
   `paintAgentCards()` in `public/app.js` from `paintAmbient()` (so from `load()` and
   `reloadAndPaint()` only) and when a `/api/version` read lands. The tab is `hidden`
-  (`.tab[hidden]` beats `.tab`'s `display`) unless the last `/api/version` carried `mesh` and no
+  (the rail items' `[hidden]` rule beats `.tab`'s `display`) unless the last `/api/version` carried `mesh` and no
   `on: false` body came since (`meshWanted()`), or the local window's mesh bridge says it is
   available on this Mac's own page (`meshSetup.usable()`, step 2b), or it is the current tab, so a passive read that
   turns the mesh off never takes the page from under the person: the grid goes, "The mesh is off

@@ -58,7 +58,8 @@ describe('shell markup', () => {
     expect(cards).toMatch(/data-tab="cards"[^>]* hidden>/)
     expect(cards).not.toContain('tab-count')
     expect(cards).toContain('<span class="tab-name">Agent cards</span>')
-    expect(css).toContain('.tab[hidden] { display: none; }')
+    // the rail items' own [hidden] rule, which beats .tab's display, open rail or closed
+    expect(css).toContain(':is(.tab, .rail-tab, .closed-projects-trigger, .gear, .rail-names)[hidden], #keyboardHelp[hidden] { display: none; }')
     // the agent's page folds into the tab's panel (D3): no panel or tab of its own
     expect(html).toMatch(/<section class="panel" id="cards" role="tabpanel"[^>]* hidden>/)
     expect(html).toMatch(/<div id="agentPage" class="agent-cards-agent" hidden><\/div>/)

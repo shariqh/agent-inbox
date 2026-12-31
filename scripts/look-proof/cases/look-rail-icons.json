@@ -11,7 +11,7 @@
   },
   "exceptions": {
     "overlap": [
-      {"selector": ".rail-close", "reason": "The archive cross (R15) sits at the selected mark's top right, inside its 40 px row, and shows only on that mark while it is hovered or focused, by design: a person presses the letter to choose the project and the small cross to archive it."}
+      {"selector": ".rail-close", "reason": "The archive cross sits at the selected mark's top right, inside its 40 px row, and shows only on that mark while it is hovered or focused, by design: a person presses the letter to choose the project and the small cross to archive it."}
     ]
   },
   "seed": [

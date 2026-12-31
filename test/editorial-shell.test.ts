@@ -82,25 +82,19 @@ describe('the editorial desk shell', () => {
     expect(compact).not.toMatch(/\.nrow-card-compose \.options\.comparing/)
   })
 
-  it('keeps compact plan rows inside the viewport', () => {
-    const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
-    expect(compact).toMatch(/\.board-table\.matrix\s*\{[^}]*table-layout:\s*fixed/s)
-    expect(compact).toMatch(/\.board-table\.matrix \.row-note\s*\{[^}]*display:\s*none/s)
-    expect(compact).toMatch(/\.board-table\.matrix \.row-label\s*\{[^}]*text-overflow:\s*ellipsis/s)
+  it('keeps plan labels and summaries readable in a narrow pane', () => {
+    expect(css).toMatch(/\.plan-page \.row-label-text\s*\{[^}]*white-space:\s*normal[^}]*overflow-wrap:\s*anywhere/s)
+    expect(css).toMatch(/\.plan-row-summary\s*\{[^}]*flex-wrap:\s*wrap/s)
+    expect(css).toMatch(/\.plan-row-summary \.note-line\s*\{[^}]*min-width:\s*0[^}]*overflow-wrap:\s*anywhere/s)
   })
 
   // #103 slice 2: fixed layout sizes columns from the first row unless <col>s say
   // otherwise, and a plan's first row may be a full-width "Part of #N" header.
-  it('sizes compact plan columns from a colgroup, never from the first row', () => {
-    const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
+  it('sizes plan columns from a colgroup, even when the first row is a group heading', () => {
     expect(app).toContain('<colgroup><col class="col-num"><col class="col-glyph"><col class="col-label"><col class="col-4"><col class="col-5"></colgroup>')
-    // UX pass, slice 3: the number column takes no width; its cell stays, so no cell shifts a column
-    expect(compact).toMatch(/\.board-table\.matrix col\.col-num\s*\{[^}]*width:\s*0/s)
-    expect(compact).toMatch(/\.board-table\.matrix col\.col-glyph\s*\{[^}]*width:\s*30px/s)
-    expect(compact).toMatch(/\.board-table\.matrix col\.col-4\s*\{[^}]*width:\s*72px/s)
-    expect(compact).toMatch(/\.board-table\.matrix col\.col-5\s*\{[^}]*width:\s*0/s)
-    // the wide layout sizes columns from its cells, as before
-    expect(css.slice(0, css.indexOf('@media (max-width: 1279px)'))).not.toMatch(/col\.col-/)
+    expect(css).toMatch(/\.plan-page \.board-table\s*\{[^}]*width:\s*100%[^}]*table-layout:\s*fixed/s)
+    expect(css).toMatch(/\.plan-page \.board-table col\.col-num\s*\{\s*width:\s*0;/)
+    expect(css).toMatch(/\.plan-page \.board-table col\.col-5\s*\{\s*width:\s*66px;/)
   })
 
   it('reflows queue controls by queue width instead of scrolling them under adjacent panes', () => {

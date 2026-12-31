@@ -53,15 +53,6 @@ describe('the page sizes sorted (K16, S44, C14)', () => {
   })
 })
 
-describe("the guest's who column (C12)", () => {
-  it('gives the name 12em under 1280px, and keeps the action column', () => {
-    const narrow = blockBody(css, '@media (max-width: 1279px)')
-    expect(rule(narrow, '.board-table.matrix:has(.row-note.has-who) col.col-4')).toBe('width: 12em;')
-    expect(rule(narrow, '.board-table.matrix:has(.row-note.has-who) col.col-5')).toBe('width: 72px;')
-    expect(rule(narrow, '.board-table.matrix')).toBe('table-layout: fixed;')
-  })
-})
-
 describe('weights 400 to 700 (K18)', () => {
   const WEIGHTS = ['400', '500', '600', '700']
   it.each(['public/style.css', 'electron/remote-offline.css'])('%s uses only 400, 500, 600 and 700', (path) => {

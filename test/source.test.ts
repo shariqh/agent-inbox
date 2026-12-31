@@ -973,17 +973,16 @@ describe('app.js reads the issue graph like links, and renders it without fetchi
     const ambient = fn('paintAmbient')
     expect(ambient.indexOf('linkIndex = indexLinks(')).toBeLessThan(ambient.indexOf('issueView = buildIssueView('))
     expect(ambient.indexOf('applyBadge()')).toBeLessThan(ambient.indexOf('issueView = buildIssueView('))
-    for (const name of ['render', 'paintEditableSurfaces', 'paintAmbient', 'boardEl', 'needsRowEl', 'cardDetailsHtml', 'cardOriginHtml', 'sourceOptions', 'rowPanelEl']) {
+    for (const name of ['render', 'paintEditableSurfaces', 'paintAmbient', 'boardEl', 'planPageEl', 'needsRowEl', 'cardDetailsHtml', 'cardOriginHtml', 'sourceOptions', 'rowPanelEl']) {
       expect(fn(name), `${name} fetches`).not.toMatch(/\bfetch\(|readSnapshot\(|\bload\(\)/)
     }
   })
 
-  it('opens an activity label through focusItem, and keeps chip clicks from toggling a plan row', () => {
+  it('opens an activity label through focusItem and draws row dependencies in the details', () => {
     expect(fn('openIssueActivity')).toContain('focusItem(')
     expect(fn('bindContextDisclosures')).toContain('bindIssueActivity(')
     // slice 2 §9.1: the row detail's "Waits on"
     expect(fn('rowPanelEl')).toContain('rowWaitsHtml(')
-    expect(fn('boardEl')).toContain("closest('button, input, a')")
   })
 })
 

@@ -124,15 +124,8 @@ const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>)
   (LOADED[name]!.views ?? VIEWS).flatMap((view) => Object.entries(byLook(view)).map(([look, list]) => [`${name}-${view}-${look}`, list])),
 )
 
-// look-plans: the plan full (plans), a step's detail open (step), a waiting step's answers open too (answers), the
-// pointer on its plain answer (answer-hover, contrast only), then on its recommended answer (rec-hover) and keys shown
-// with F (keys-shown), each measuring the open panel alone for contrast, the archived plans open (archived), and Plan
-// flow (flow). Every state but rec-hover, keys-shown and flow is measured over the whole page, and a panel once open stays
-// open, so most findings repeat from state to state; flow measures Plan flow alone (#missionbox), which covers the page
-// with a scrim. Since step 13 a step's open button, the archived plan's summary and Plan flow's empty result are solid
-// grey steps and pass, since step 15 a guest's step note, which names whose step it is, fits its 12em column at
-// 1000x700, and since step 22 the open panel's reply field counts its border and is not clipped, so every view finds
-// nothing
+// look-plans: the list, the plan with its first answer open, step details, option hovers, Plan flow,
+// a held numbered answer, and Archived plans. Plan flow is measured alone under its scrim.
 const PLANS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-find: the three searches (answer, plan, done) find the same, in every view: nothing, now that the quiet

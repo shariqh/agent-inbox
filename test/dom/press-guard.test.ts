@@ -34,7 +34,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, badgeCount, bootApp, click, freshDb, pollTick, row, rowTitles, settle, useDomTest,
+  advanceClock, badgeCount, bootApp, click, freshDb, openPlan, pollTick, row, rowTitles, settle, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -77,7 +77,7 @@ function pointer(el: Element | null, type: 'pointerdown' | 'pointerup' | 'pointe
   el.dispatchEvent(new window.PointerEvent(type, { bubbles: true }))
 }
 
-/** A board with one blocked row — its Answer button is the CDP transcript's target. */
+/** A plan with one blocked row, its page open: the step waiting on the reader is drawn open, and its Hide button is the press target. */
 async function boardWithAnswerButton(): Promise<Database.Database> {
   const d = freshDb()
   db = d
@@ -85,6 +85,7 @@ async function boardWithAnswerButton(): Promise<Database.Database> {
   await bootApp(d)
   document.querySelector<HTMLElement>('.tab[data-tab="boards"]')!.click()
   await settle()
+  await openPlan()
   return d
 }
 
@@ -291,8 +292,6 @@ describe('#38 · D2 — the 3s rebuild must not land inside a press', () => {
 describe('#38 · D2 — the REJECTED fix: an expanded matrix row must never suspend the poll', () => {
   it('a row left open in the matrix freezes nothing — not the list, not the badge, not the hint', async () => {
     const d = await boardWithAnswerButton()
-    answerBtn()!.click()
-    await settle()
     expect(document.querySelector('#boards .row-panel'), 'the row must really be expanded').not.toBeNull()
     expect(badgeCount(), 'one blocked row is waiting on the human').toBe(1)
 

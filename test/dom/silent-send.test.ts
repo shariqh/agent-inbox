@@ -31,7 +31,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, upsertActivity, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, pollTick,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, openPlan, pollTick,
   row, rowTitles, searchFor, sendButton, settle, tabCount, type, useDomTest, reach, writeItemNote,
 } from './harness.js'
 
@@ -97,12 +97,24 @@ function panelSend(): HTMLButtonElement | null {
   return buttonLabelled('Send', document.querySelector('#boards .row-panel') ?? document.createElement('div'))
 }
 
-/** Expand a matrix row by its Answer button and type into the panel it opens. */
+/** Open the plan's page, which draws its first waiting step open, and type into the panel. */
 async function answerInMatrix(text: string): Promise<void> {
-  click(document.querySelector('#boards .answer-btn'))
-  await settle()
+  await openPlan()
   type(panelInput(), text)
   await settle()
+}
+
+/** Archive a plan from its own page by the two-step button, then go Back to the list. */
+async function archivePlan(title: string): Promise<void> {
+  await openPlan(title)
+  click(await reach(() => buttonLabelled('Archive', document.querySelector('#boards .plan-page') ?? undefined)))
+  await settle()
+  click(buttonLabelled('Really archive?', document.querySelector('#boards .plan-page')!))
+  await settle()
+  if (document.querySelector('#boards .plan-back')) {
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
+  }
 }
 
 /** An open question used to park a draft before testing a write on another tab. */
@@ -281,17 +293,13 @@ describe('#38 · archiving a board takes the board off the screen', () => {
     expect(boardTitles('active').join(' ')).toContain('BOARD A')
 
     // park a draft on B — a draft anywhere suspends every editable surface
-    click(boardCard('BOARD B')!.querySelector('.answer-btn'))
-    await settle()
+    await openPlan('BOARD B')
     type(document.querySelector<HTMLInputElement>('#boards .row-panel .reply-input'), 'half a thought')
     await settle()
     expect(pauseHint(), 'a draft really is a pause — that part is not the bug').toBe('')
 
     // now archive A: two-click inline confirm, no tick in between
-    click(await reach(() => buttonLabelled('Archive', boardCard('BOARD A')!)))
-    await settle()
-    click(buttonLabelled('Really archive?', boardCard('BOARD A')!))
-    await settle()
+    await archivePlan('BOARD A')
 
     expect(listBoards(d, { status: 'active' }).map((b) => b.title), 'the server took it').toEqual(['BOARD B'])
     expect(boardTitles('active').filter((t) => t.includes('BOARD A')),
@@ -304,6 +312,7 @@ describe('#38 · archiving a board takes the board off the screen', () => {
     fold!.dispatchEvent(new window.Event('toggle'))
     await settle()
     expect(boardTitles('archived').join(' '), 'and it must be reachable in the fold, not gone').toContain('BOARD A')
+    await openPlan('BOARD B')
     expect(document.querySelector<HTMLInputElement>('#boards .row-panel .reply-input')?.value).toBe('half a thought')
   })
 
@@ -315,10 +324,7 @@ describe('#38 · archiving a board takes the board off the screen', () => {
     await bootApp(d)
     await showBoards()
 
-    click(await reach(() => buttonLabelled('Archive', boardCard('BOARD A')!)))
-    await settle()
-    click(buttonLabelled('Really archive?', boardCard('BOARD A')!))
-    await settle()
+    await archivePlan('BOARD A')
 
     // open the archived fold, then keep a non-empty draft while un-archiving
     const fold = document.querySelector<HTMLDetailsElement>('#boards .archived-fold')
@@ -327,13 +333,17 @@ describe('#38 · archiving a board takes the board off the screen', () => {
     fold!.dispatchEvent(new window.Event('toggle'))
     await settle()
 
-    click(row(rowId))
-    await settle()
+    await openPlan('BOARD B')
     type(answerInput(rowId), 'unfinished elsewhere')
     await settle()
 
-    click(buttonLabelled('Un-archive', document.querySelector('#boards .archived-fold')!))
+    await openPlan('BOARD A')
+    click(buttonLabelled('Un-archive', document.querySelector('#boards .plan-page')!))
     await settle()
+    if (document.querySelector('#boards .plan-back')) {
+      click(document.querySelector('#boards .plan-back'))
+      await settle()
+    }
 
     expect(listBoards(d, { status: 'active' }).map((b) => b.title).sort()).toEqual(['BOARD A', 'BOARD B'])
     expect(boardTitles('active').join(' '), 'un-archived on the server, still filed away on screen').toContain('BOARD A')

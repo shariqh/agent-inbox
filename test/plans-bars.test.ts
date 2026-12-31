@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { planBar, planBarLabel, planSegments, planStepStates } from '../public/lanes.js'
 import type { StepState } from '../public/lanes.js'
-import { STALL_MS, planForm, planSections } from '../public/boards.js'
+import { STALL_MS, planSections } from '../public/boards.js'
 import { pinOrder } from '../public/poll.js'
 
 const NOW = Date.parse('2026-11-20T12:00:00.000Z')
@@ -179,20 +179,6 @@ describe('planSections', () => {
     // the next frame's server order puts m2 first and adds m3 on top; the pin keeps the drawn order, new ids at the foot
     const pinned = pinOrder(['m1', 'm2'], ['m3', 'm2', 'm1'])
     expect(pinned).toEqual(['m1', 'm2', 'm3'])
-  })
-})
-
-describe('planForm', () => {
-  it('an opened plan is full; any other plan is brief when it waits on the person or has a kept step, else closed', () => {
-    for (const section of ['needs', 'moving', 'stalled', null] as const) {
-      for (const kept of [true, false]) {
-        expect(planForm({ choice: true, section, kept })).toBe('full')
-        // collapsed by the person, or no choice at all: the same form
-        const collapsed = section === 'needs' || kept ? 'brief' : 'closed'
-        expect(planForm({ choice: false, section, kept })).toBe(collapsed)
-        expect(planForm({ choice: undefined, section, kept })).toBe(collapsed)
-      }
-    }
   })
 })
 

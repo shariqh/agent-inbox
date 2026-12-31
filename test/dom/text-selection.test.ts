@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, replyItem, resolveItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, pollTick, repaint, row,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, openPlan, pollTick, repaint, row,
   settle, showInbox, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -173,6 +173,7 @@ describe('#223 · a text selection survives the 3-second rebuild', () => {
     await bootApp(d)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
+    await openPlan()
     selectText(document.querySelector('#boards .note-line'), 'eu-west canary')
     expect(selected()).toBe('eu-west canary')
     const board = listBoards(d)[0]!
@@ -198,6 +199,7 @@ describe('#223 · a text selection survives the 3-second rebuild', () => {
     await bootApp(d)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
+    await openPlan()
     const start = locate(document.getElementById('pageTitle'), document.getElementById('pageTitle')!.textContent!)
     const end = locate(document.querySelector('#boards .note-line'), 'eu-west')
     document.getSelection()!.setBaseAndExtent(start.node, 0, end.node, end.offset + 'eu-west'.length)

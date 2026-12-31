@@ -12,7 +12,7 @@ import { insertItem, upsertBoard, upsertIssueSnapshot } from '../../src/store.js
 import type { IssueFacts } from '../../src/store.js'
 import { facts, snapshot } from '../issue-fixtures.js'
 import type { SnapshotOpts } from '../issue-fixtures.js'
-import { advanceClock, badgeCount, bootApp, click, freshDb, pollTick, rows, settle, showInbox, tabCount, useDomTest, reach } from './harness.js'
+import { advanceClock, badgeCount, bootApp, click, freshDb, pollTick, rows, settle, showInbox, tabCount, useDomTest, reach, openPlan } from './harness.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -208,6 +208,7 @@ describe('attention with and without relationship data (#103 PR3)', () => {
       await pollTick()
       click(document.querySelector('.tab[data-tab="boards"]'))
       await settle()
+      await openPlan('Adapter work')
       expect([...document.querySelectorAll('#boards [data-waits-on]')].map((el) => el.textContent))
         .toEqual(expect.arrayContaining(['waits on 2', 'waits on step Waits on the adapter', 'waits on 2 steps']))
       expect(document.querySelector('#boards .src-deps')).not.toBeNull()
@@ -221,8 +222,8 @@ describe('attention with and without relationship data (#103 PR3)', () => {
       // labels add nothing the badge, title, tabs or dock could count
       click(document.querySelector('.tab[data-tab="boards"]'))
       await settle()
-      const adapter = () => [...document.querySelectorAll<HTMLElement>('#boards .board')].find((card) => card.textContent?.includes('Adapter work'))!
-      click(await reach(() => [...adapter().querySelectorAll('button')].find((b) => b.textContent === 'Plan flow')))
+      const adapter = await openPlan('Adapter work')
+      click([...adapter.querySelectorAll('button')].find((b) => b.textContent === 'Plan flow'))
       await settle()
       const flow = document.getElementById('missionbox')!
       expect(flow.querySelectorAll('.mission-step-link').length).toBeGreaterThan(0)

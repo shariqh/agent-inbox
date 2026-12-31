@@ -55,9 +55,9 @@ describe('deep link to an archived plan (issue #299)', () => {
     expect(reads).toEqual([200])
     expect(document.getElementById('boards')?.hidden).toBe(false)
     expect(document.querySelector('#rail button.rail-tab[data-project="retired"]')?.getAttribute('aria-selected')).toBe('true')
-    const card = () => document.querySelector<HTMLDetailsElement>(`#boards .archived-fold [data-card-id="${target}"]`)
-    expect(card()?.closest<HTMLDetailsElement>('.archived-fold')?.open).toBe(true)
-    expect(document.activeElement).toBe(card()?.querySelector(':scope > summary'))
+    const card = () => document.querySelector<HTMLElement>(`#boards .plan-page[data-card-id="${target}"]`)
+    expect(card()).not.toBeNull()
+    expect(document.activeElement).toBe(card()?.querySelector('.plan-page-title'))
 
     await pollTick()
     expect(card()).not.toBeNull()

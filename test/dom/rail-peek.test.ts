@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, upsertBoard } from '../../src/store.js'
-import { attachStylesheet, bootApp, buttonLabelled, click, freshDb, settle, setViewport, useDomTest } from './harness.js'
+import { attachStylesheet, bootApp, buttonLabelled, click, freshDb, openPlan, settle, setViewport, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -203,9 +203,8 @@ describe('closing the popped-out rail', () => {
     await bootApp(d)
     click(document.querySelector('#tabs .tab[data-tab="boards"]'))
     await settle()
-    const card = () => document.querySelector<HTMLDetailsElement>('#boards [data-card-id]')!
-    click(card().querySelector(':scope > summary'))
-    await settle()
+    const card = () => document.querySelector<HTMLElement>('#boards [data-card-id]')!
+    await openPlan()
     click(buttonLabelled('Plan flow', card()))
     await settle()
     const flow = document.getElementById('missionbox')!

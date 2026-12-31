@@ -114,6 +114,7 @@ const SMALL_TYPE: Record<string, SmallKind> = {
   '.ht-fold': 'picture line',
   '.hb-cap': 'picture line',
   '.hb-axis': 'picture axis',
+  '.plan-chip': 'picture line',
 }
 const SMALL_SIZE: Record<SmallKind, string> = { count: 'var(--fs-count)', 'count pill': 'var(--fs-small)', 'hint key': 'var(--fs-small)', mark: 'var(--fs-count)', 'picture axis': 'var(--fs-count)', 'picture line': 'var(--fs-small)' }
 

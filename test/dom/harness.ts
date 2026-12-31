@@ -563,14 +563,23 @@ export function click(el: Element | null | undefined): void {
 }
 
 /**
- * Do first what a person does to reach a control on the Plans page: open the fold, press
- * the plan's summary (a collapsed plan opens in full), press View. `locate` finds the control
+ * Do first what a person does to reach a control on the Plans page: open the fold, open the
+ * only listed plan's page, press View. `locate` finds the control
  * afresh, because every press rebuilds the page; the control found last is returned.
  * Throws when pressing those would not reach it.
  */
 export async function reach<T extends Element>(locate: () => T | null | undefined): Promise<T> {
   for (let step = 0; step < 6; step++) {
-    const el = locate()
+    let el = locate()
+    if (!el && step === 0) {
+      // a plan's steps are drawn only on its own page: with exactly one plan listed, open it as a person would
+      const lines = document.querySelectorAll('#boards .plan-line')
+      if (lines.length === 1) {
+        click(lines[0])
+        await settle()
+        el = locate()
+      }
+    }
     if (!el) throw new Error('reach(): nothing to reach — the selector matched nothing')
     if (!el.closest(REACHABILITY_SCOPE)) return el
     const blocker = blockerOf(el)
@@ -578,16 +587,27 @@ export async function reach<T extends Element>(locate: () => T | null | undefine
     let press: Element | null = null
     if (blocker.kind === 'closed') press = [...blocker.node.children].find((c) => c.tagName === 'SUMMARY') ?? null
     else if (blocker.node.closest('#plansTools')) press = document.getElementById('plans-view-toggle')
-    else {
-      const plan = blocker.node.closest('details.board')
-      // a hidden part of a collapsed plan shows when the person opens it in full
-      if (plan && plan.getAttribute('data-form') !== 'full') press = plan.querySelector(':scope > summary')
-    }
     if (!press) throw new Error(`reach(): ${describeNode(el)} cannot be reached by opening anything: ${blocker.why}`)
     click(press)
     await settle()
   }
   throw new Error('reach(): still not reachable after pressing everything a person would')
+}
+
+/** Open a plan's own page from the Plans list by its card id or its title (the first card without one), as a click on its line does; Back first when another plan's page is open. */
+export async function openPlan(idOrTitle?: string): Promise<HTMLElement> {
+  const page = (): HTMLElement | null => document.querySelector<HTMLElement>('#boards .plan-page')
+  const named = (el: Element | null): boolean =>
+    idOrTitle === undefined || el?.getAttribute('data-card-id') === idOrTitle || el?.querySelector('.board-title')?.textContent === idOrTitle
+  if (page() && named(page())) return page()!
+  if (page()) {
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
+  }
+  click([...document.querySelectorAll<HTMLElement>('#boards .board[data-card-id] > .plan-line')].find((el) => named(el.parentElement)))
+  await settle()
+  if (!page()) throw new Error(`openPlan(): no plan page opened for ${idOrTitle ?? 'the first plan'}`)
+  return page()!
 }
 
 /** Select Home, where the list of asks lives (the Inbox tab folded into it); the name stays for its callers. */

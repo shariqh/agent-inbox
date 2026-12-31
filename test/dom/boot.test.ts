@@ -8,7 +8,7 @@ import type Database from 'better-sqlite3'
 import { insertItem, upsertBoard, listBoards, annotateBoardRow } from '../../src/store.js'
 import {
   advanceClock, badgeCount, bootApp, click, freshDb, pollTick, rowTitles, rows,
-  setViewport, settle, tabCount, useDomTest,
+  setViewport, settle, tabCount, useDomTest, openPlan,
 } from './harness.js'
 
 useDomTest()
@@ -199,7 +199,11 @@ describe('agent-authored text is escaped end-to-end', () => {
     // …and the payload survived as literal text, so escaping is not silent deletion
     expect(document.querySelector('#needsYouList .nrow-title')?.textContent).toBe(XSS)
     expect(document.querySelector('#boards .board-title')?.textContent).toContain(XSS)
-    expect(document.querySelector('#boards .row-label')?.textContent).toBe(XSS)
+    // the row, its note and its annotation are drawn on the plan's own page
+    await openPlan(XSS)
+    expect(document.querySelectorAll('#boards img, #boards script').length, 'agent-authored markup became live DOM on the plan page').toBe(0)
+    expect(document.querySelector('#boards .plan-page-title')?.textContent).toBe(XSS)
+    expect(document.querySelector('#boards .row-label-text')?.textContent).toBe(XSS)
   })
 })
 

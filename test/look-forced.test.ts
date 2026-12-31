@@ -17,7 +17,7 @@ const LOST: Record<'surface' | 'card' | 'held' | 'switch' | 'offline', string[]>
   // cards, insets and floating things
   surface: [
     '.settings-list', '.item', '.dash-focus', '.ma-card', '.ms-rows', '.ms-review', '.ms-card', '.chats-usage-block', '.sc',
-    '.stalled-fold',
+    '.stalled-fold', '.plan-line', '.plan-page .board-table',
     '.card-context', '.connect-confirm', '.ma-json-text', '.mac-approval', '.rs-confirm', '.rs-made', '.sp-appr', '.sp-ask',
     '.sp-transcript-box', '.structured-code',
     '.launch-dialog', '.mission-panel', '.mission-detail-panel', '.launcher', '.dash-ribbon-tip',
@@ -38,7 +38,7 @@ const LOST: Record<'surface' | 'card' | 'held' | 'switch' | 'offline', string[]>
 
 /** Selectors the finder prints that keep the edge they had on main, with the reason. */
 const EXCLUDED: Record<string, string> = {
-  '.board': 'the full board, `#boards .board[data-form="full"]`, keeps the 1 px top border it had on main, transparent, which forced colours paint, and had no side edges there either',
+  '.board': 'the Plans list wrapper is flat; its plan button has the edge',
   '.dashboard-card': '`.dashboard .dashboard-card` set `border: 0` on main',
 }
 

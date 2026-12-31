@@ -379,7 +379,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .mission-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
 .mission-panel { position: relative; width: min(1060px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); }
 .mission-head { display: flex; align-items: flex-start; gap: var(--sp-3); margin-bottom: var(--sp-3); }
-.mission-head h2 { margin: 1px 0 0; font-size: var(--fs-title); letter-spacing: -.02em; }
+.mission-head h2 { margin: 1px 0 0; font-size: var(--fs-page); font-weight: 600; letter-spacing: -.02em; }
 .mission-kicker { color: var(--app-muted); font-size: var(--fs-meta); font-weight: 700; text-transform: uppercase; letter-spacing: .11em; }
 .mission-subtitle { margin: var(--sp-1) 0 0; color: var(--app-text-soft); font-size: var(--fs-meta); }
 .mission-close { margin-left: auto; border: none; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); cursor: pointer; font-size: var(--fs-lead); }
@@ -396,7 +396,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .mission-path { position: relative; display: grid; grid-template-columns: minmax(220px, 1fr) 28px minmax(190px, .9fr); align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
 .mission-path::before { content: ''; position: absolute; left: -20px; width: 20px; height: 2px; background: var(--app-edge); }
 .mission-node { min-height: 86px; padding: var(--sp-2) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-tile); color: inherit; text-align: left; cursor: pointer; }
-.mission-node:hover { border-color: var(--app-text-soft); transform: translateY(-1px); }
+.mission-node:hover { border-color: var(--app-text-soft); }
 .mission-node-meta { display: block; margin-bottom: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
 .mission-node strong { display: block; font-size: var(--fs-meta); }
 .mission-node-summary { margin-top: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
@@ -1938,7 +1938,7 @@ a.link-file-action { text-decoration: none; }
 @media (forced-colors: active) {
   .settings-switch-row > input[type="checkbox"] { appearance: auto; width: 18px; height: 18px; }
   /* Forced colours: each surface that lost its border gets a 1 px edge; nothing moves (issue 830). */
-  :where(.settings-list, .item, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc, .stalled-fold, .card-context,
+  :where(.settings-list, .item, .dash-focus, .ma-card, .ms-rows, .ms-review, .ms-card, .chats-usage-block, .sc,   .stalled-fold, .plan-line, .plan-page .board-table, .card-context,
     .connect-confirm, .ma-json-text, .mac-approval, .rs-confirm, .rs-made, .sp-appr, .sp-ask, .sp-transcript-box, .structured-code, .launch-dialog,
     .mission-panel, .mission-detail-panel, .launcher, .dash-ribbon-tip, .keyboard-status, .selection-copy-status,
     .link-open-status, .guide-sheet, .rail-tip):not(:focus-visible) {
@@ -3427,21 +3427,7 @@ body:has(#guideSheet:not([hidden])) main { padding-right: calc(var(--guide-width
   .board-table.matrix .row-num { width: 0; }
   .board-table.matrix .row-glyph { width: 30px; padding-right: var(--sp-1); }
   .board-table.matrix .row-label { width: auto; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .board-table.matrix .row-note { display: none; }
   .board-table.matrix .row-action { width: 72px; }
-  /* The columns come from the colgroup: a first row that is a full-width "Part of #N"
-     header must not size them. The note cell is hidden here, so a row's action cell
-     sits in the fourth column and the fifth only holds full-width rows. */
-  /* UX pass, slice 3: the number takes no width (its cell stays, so no cell shifts a column) */
-  .board-table.matrix col.col-num { width: 0; }
-  .board-table.matrix col.col-glyph { width: 30px; }
-  .board-table.matrix col.col-4 { width: 72px; }
-  .board-table.matrix col.col-5 { width: 0; }
-  /* Shared project (#701): a plan whose steps name their person shows the note cell, so it takes the
-     fourth column and the action the fifth. The column holds a guest's "the owner · Claude Code" at
-     13 px (161 px with its padding): 12em of the table's 14 px is 168, the smallest whole em that fits. */
-  .board-table.matrix:has(.row-note.has-who) col.col-4 { width: 12em; }
-  .board-table.matrix:has(.row-note.has-who) col.col-5 { width: 72px; }
 
   .mission-panel { width: 96vw; height: 92vh; }
   .mission-graph { grid-template-columns: 180px minmax(620px, 1fr); overflow-x: auto; }
@@ -3683,42 +3669,48 @@ body.hub-reconnecting #status { display: none; }
 #needsYouList .calm-panel .calm-head { color: var(--app-text); font-size: var(--fs-title); font-weight: 600; opacity: 1; }
 #needsYouList .calm-panel .calm-lead { margin: var(--sp-2) 0 0; color: var(--app-muted); font-size: var(--fs-body); }
 
-/* UX pass, slice 3: Plans as bars. A plan is one line, its summary: the project dot, the title, the
-   segmented bar, "3 of 7" and a chevron. Below it a plan is closed, brief or full (app.js planForm).
-   Sections are quiet headings; an open plan sits on a card, closed ones on the page. Narrow widths
-   follow the list's own width (a container query), never a second @media. Nothing shows on hover. */
-#boards .boards { container-type: inline-size; }
+/* The list and the single plan keep the same reading measure. */
+#boards .boards { container-type: inline-size; max-width: 780px; margin: var(--sp-5) auto 0; }
 .boards > .plans-header { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 .plans-head { display: flex; min-width: 0; align-items: baseline; gap: var(--sp-2); }
+.plans-head h2, .plan-page-title { margin: 0; color: var(--app-text); font-size: var(--fs-page); font-weight: 600; letter-spacing: -.02em; }
+.plans-head p { margin: var(--sp-2) 0 0; color: var(--app-text-soft); font-size: var(--fs-lead); }
 .plans-view-toggle { margin-left: auto; padding: var(--sp-1) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .plans-view-toggle:hover, .plans-view-toggle[aria-expanded="true"] { background: var(--app-inset); color: var(--app-text); }
 .plans-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
 .plans-tools[hidden] { display: none; }
-.plans-notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin: 0; color: var(--app-text-soft); font-size: var(--fs-body); }
+.plans-notice { display: flex; align-items: baseline; gap: var(--sp-2); margin: 0; color: var(--app-text-soft); font-size: var(--fs-body); }
+.plans-notice > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plans-notice-dismiss { padding: 0 var(--sp-1); border: 0; background: none; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); text-decoration: underline; cursor: pointer; }
 .plan-section-head { margin: var(--sp-5) 0 var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-body); font-weight: 600; line-height: 1.3; }
-.plans-head > .plan-section-head { margin: 0; }
 .plan-section-count { color: var(--app-on-mark); font-size: var(--fs-small); font-variant-numeric: tabular-nums; background: var(--app-accent-mark); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
-#boards .board { margin: 0; padding: 0 var(--sp-5); border: 0; border-top: 1px solid var(--app-border); border-radius: 0; background: none; box-shadow: none; }
-/* collapsed (closed, or brief with its asks showing) a plan sits on the page; expanded it sits on a card.
-   The summary keeps its place either way: no margin changes between the two. */
-#boards .board[open] { padding-bottom: var(--sp-2); }
-#boards .board[data-form="full"] { padding-bottom: var(--sp-4); border-top-color: transparent; border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); }
-#boards .board[data-form="full"] + .board { border-top-color: transparent; }
-/* grouped by parent issue: a member keeps its indent and the group's rule */
-#boards .board.in-group { margin-left: var(--sp-3); border-left: 3px solid var(--app-edge); }
-#boards :is(.plan-section-head, .tab-header, .show-more) + .board { border-top-color: transparent; }
+#boards .board { margin: 0 0 var(--sp-2); padding: 0; border: 0; background: none; box-shadow: none; }
+#boards .board.in-group { margin-left: var(--sp-3); }
 #boards .board [hidden] { display: none; }
-.plan-line { display: flex; min-width: 0; min-height: 46px; align-items: center; gap: var(--sp-4); }
-.plan-line .proj-dot { flex: none; margin: 0; }
-.plan-line .board-title { flex: 0 1 36%; min-width: 0; overflow: hidden; color: var(--app-text); font-size: var(--fs-lead); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-#boards .board[data-section="needs"] .board-title { font-weight: 600; }
+.plan-line {
+  display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center;
+  width: 100%; gap: var(--sp-3) var(--sp-4); padding: var(--sp-4);
+  border: 0; border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring);
+  color: var(--app-text); font: inherit; text-align: left; cursor: pointer;
+}
+.plan-line:hover { background: var(--app-inset); }
+.plan-line .proj-dot, .plan-page .proj-dot { margin: 0; }
+.plan-line-main { display: block; min-width: 0; }
+.plan-line .board-title { display: block; color: var(--app-text); font-size: var(--fs-lead); font-weight: 500; overflow-wrap: anywhere; }
+.plan-identity { display: inline-block; color: var(--app-text-soft); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.plan-line-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
+.plan-chips { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-1); }
+.plan-chip { display: grid; align-content: start; gap: var(--sp-1); flex: 1 1 84px; min-width: 0; color: var(--app-text-soft); font-size: var(--fs-small); }
+.plan-chip[data-state="needs"] { flex-grow: 1.5; flex-basis: 126px; color: var(--app-text); font-weight: 500; }
+.plan-chip[data-state="na"] { color: var(--app-muted); }
+.plan-chip > .plan-seg { height: 10px; }
+.plan-step-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-chip > .step-missing-word { margin: 0; font-size: inherit; }
 .plan-bar { display: flex; min-width: 48px; height: 8px; flex: 1 1 0; gap: var(--sp-1); }
 .plan-bar:empty, .plan-bar.runs { overflow: hidden; border-radius: var(--radius-control); }
 .plan-count { flex: none; min-width: 4.5em; color: var(--app-text-soft); font-size: var(--fs-body); font-variant-numeric: tabular-nums; text-align: right; }
 .plan-line .complete-badge, .plan-line .linger-badge { min-width: 0; flex: 0 1 auto; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-chevron { width: 7px; height: 7px; flex: none; margin: 0 var(--sp-1); border-right: 2px solid var(--app-text-soft); border-bottom: 2px solid var(--app-text-soft); transform: rotate(-45deg); }
-#boards .board[data-form="full"] > .plan-line .plan-chevron { transform: rotate(45deg); }
 /* the six states, one look each wherever a plan's bar is drawn (Plans, Find, the session card);
    a step another person sees to (#701) is drawn as to do, and the hairline track lies only under an empty bar */
 :is(.plan-seg, .sc-bar > span) { min-width: 0; height: 100%; flex: 1 1 0; border-radius: var(--radius-seg); }
@@ -3731,26 +3723,54 @@ body.hub-reconnecting #status { display: none; }
 :is(.plan-seg, .sc-bar > span):is([data-state="todo"], [data-state="others"]) { border: 1.5px solid var(--app-edge); }
 :is(.plan-seg, .sc-bar > span)[data-state="na"] { background: var(--app-na-line); }
 :is(.plan-seg, .sc-bar > span)[data-state="missing"] { border: 1.5px solid var(--app-danger); background: var(--app-missing-dots); }
-#boards .board-meta { margin-block: var(--sp-1) var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); opacity: 1; }
-#boards .board-meta .board-id { margin: 0; }
-#boards .board-meta .prog-secondary { margin: 0; font-size: inherit; opacity: 1; }
-#boards .board-meta .hidden-hint { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; opacity: 1; }
-/* a step at rest: its mark, its label and, at the right, Answer or the expander. The note is the first
-   line of its panel; the number keeps its cell (so no cell shifts a column) and takes no width. */
-.board-table.matrix .row-note { display: none; }
+.plan-back { padding: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-2); border: 0; border-radius: var(--radius-control); color: var(--app-muted); background: none; font: inherit; cursor: pointer; }
+.plan-back:hover { background: var(--app-inset); color: var(--app-text); }
+.plan-page-head { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-3); }
+.plan-page-heading { min-width: 0; overflow-wrap: anywhere; }
+.plan-page-head .actions { margin: 0; }
+.plan-page .board-meta { margin: var(--sp-2) 0 0; color: var(--app-text-soft); font-size: var(--fs-meta); opacity: 1; }
+.plan-page .board-meta .proj-dot { margin-right: var(--sp-1); }
+.plan-page .board-meta .board-id { margin: 0; }
+.plan-page-progress { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-5) 0 var(--sp-4); }
+.plan-page-progress .plan-bar { height: 12px; gap: calc(var(--sp-1) - 1px); }
+.plan-page-progress .plan-bar.runs { gap: 0; }
+.plan-page-progress .hidden-hint { color: var(--app-text-soft); opacity: 1; }
+.plan-pill { display: inline-flex; align-items: center; justify-content: end; gap: var(--sp-6px); color: var(--app-text-soft); font-size: var(--fs-meta); line-height: 1.3; }
+.plan-pill:is(.settled, .needs) { min-height: 22px; padding: 0 var(--sp-2); border-radius: var(--radius-pill); color: var(--app-text); }
+.plan-pill.settled { background: var(--app-success-soft); }
+.plan-pill.needs { background: var(--app-accent-soft); white-space: nowrap; }
+.plan-pill:is(.settled, .needs)::before { content: ''; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--app-muted); }
+.plan-pill.settled::before { background: var(--app-success); }
+.plan-pill.needs::before { background: var(--app-accent-mark); }
+.plan-pill[data-state="progress"]::before { width: 7px; height: 7px; border: 1px solid var(--app-success); background: var(--app-half); }
 .board-table.matrix .row-num { width: 0; padding: 0; overflow: hidden; font-size: 0; }
-:where(.board-table.matrix .row-label) { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.board-table.matrix .row-label { font-weight: 500; }
-.board-table.matrix tr.needs-answer .row-label { font-weight: 600; }
-/* steps sit under the plan's title, with no rules between them and no tinted rows: the mark, the bold
-   label and the filled Answer button say which step waits on the person. Done steps step back. */
-#boards .board > :not(summary) { margin-left: calc(var(--sp-2) + var(--sp-4)); }
-#boards .board .board-table { width: calc(100% - var(--sp-2) - var(--sp-4)); }
-#boards .board-table td { border-top: 0; background: none; vertical-align: middle; }
-#boards .board-table tr.board-row > td { padding-block: var(--sp-1); }
-#boards .board-table tr:has(.blocked) .row-label { color: inherit; font-weight: 500; }
-#boards .board-table tr.needs-answer .row-label { color: var(--app-text); font-weight: 600; }
-#boards .board-table tr:has(> .row-glyph.step-done) .row-label { color: var(--app-text-soft); }
+.plan-page .board-table { width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: separate; margin: var(--sp-3) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); }
+.plan-page .board-table col.col-num { width: 0; }
+.plan-page .board-table col.col-glyph { width: 34px; }
+.plan-page .board-table col.col-4 { width: 27%; }
+.plan-page .board-table col.col-5 { width: 72px; }
+.plan-page .board-table tr.board-row > td { padding-block: var(--sp-3); vertical-align: top; }
+.plan-page .board-table tr:first-of-type > td { border-top: 0; }
+.plan-page .board-table.matrix .row-label { max-width: none; overflow: visible; white-space: normal; color: var(--app-text); font-size: var(--fs-lead); font-weight: 500; }
+.plan-page .row-label-text { display: block; white-space: normal; overflow-wrap: anywhere; }
+.plan-page .board-row.needs-answer.open .row-label-text { font-size: var(--fs-ask); }
+.plan-page .row-end { text-align: right; overflow-wrap: anywhere; }
+.plan-row-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); color: var(--app-muted); font-size: var(--fs-meta); font-weight: 400; }
+.plan-row-summary:not(:empty) { margin-top: var(--sp-1); }
+.plan-row-summary .note-line { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.plan-row-summary .row-src { flex-wrap: wrap; }
+.plan-page .board-table.matrix .board-row.open > td { background: var(--app-inset); border-top-color: transparent; }
+.plan-page .board-row.open > :nth-child(2) { border-top-left-radius: var(--radius-control); }
+.plan-page .board-row.open > :last-child { border-top-right-radius: var(--radius-control); }
+.plan-page .row-panel-row > td { border-top: 0; border-radius: 0 0 var(--radius-control) var(--radius-control); background: var(--app-inset); }
+.plan-page .row-panel .row-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: var(--sp-2); padding: 0; background: none; box-shadow: none; }
+.plan-page .row-panel .option { margin: 0; }
+.plan-page .opt-pill[data-plan-key] { grid-template-columns: 34px minmax(0, 1fr); align-items: center; justify-items: start; padding: var(--sp-2); }
+.plan-option-key { display: grid; place-items: center; grid-row: 1 / span 2; width: 34px; height: 34px; border-radius: var(--radius-key); color: var(--app-text); background: var(--app-key); box-shadow: var(--app-key-shadow); font-size: var(--fs-title); }
+.plan-page .opt-pill.rec .plan-option-key { color: var(--app-key-rec-ink); background: var(--app-key-rec); box-shadow: var(--app-key-rec-shadow); }
+.plan-option-label { overflow-wrap: anywhere; }
+.plan-page .opt-pill[data-plan-key] .rec-tag { grid-column: 2; }
+.plan-page .opt-pill[data-plan-key]::after { display: none; }
 /* a step's mark (M20): a 16 px ring for to do, others and not needed; done, partly done, needs you and
    missing fill it. A missing step also says Missing in red after its label (M21). */
 .step-mark { display: inline-grid; width: 16px; height: 16px; place-items: center; border: 1.5px solid var(--app-edge); border-radius: 50%; vertical-align: middle; }
@@ -3761,10 +3781,8 @@ body.hub-reconnecting #status { display: none; }
 .step-mark[data-state="missing"] { border-color: var(--app-danger); background: var(--app-missing-dots); }
 .mission-node-meta .step-mark { margin-right: var(--sp-1); }
 .step-missing-word { margin-left: var(--sp-2); color: var(--app-danger); font-size: var(--fs-meta); font-weight: 500; flex: none; }
-/* a missing step's label takes the ellipsis, so Missing keeps its place */
-.row-label-line { display: flex; align-items: baseline; min-width: 0; }
 .row-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#boards .answer-btn { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
+#boards .answer-btn { border-color: transparent; background: var(--app-quiet); color: var(--app-text); }
 .stalled-fold { margin-top: var(--sp-5); padding: 0 var(--sp-5); border: 0; border-radius: var(--radius-panel); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .stalled-fold > summary { display: flex; min-height: 52px; align-items: center; gap: var(--sp-2); cursor: pointer; }
 .stalled-title { margin: 0; color: var(--app-muted); font-size: var(--fs-body); font-weight: 600; }
@@ -3775,18 +3793,15 @@ body.hub-reconnecting #status { display: none; }
 .archive-stalled { min-width: 14em; padding: var(--sp-2) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-body); text-align: center; cursor: pointer; }
 .archive-stalled.confirm { border-color: transparent; color: var(--app-danger); }
 .archive-stalled[aria-disabled="true"] { color: var(--app-text-soft); cursor: default; }
-#boards .stalled-fold > .board { padding-inline: 0; }
-#boards .stalled-fold > .board[open] { padding-inline: var(--sp-4); }
-/* the Stalled fold is a card, so an expanded plan in it takes the second step: an inset, which also marks
-   where it ends now that the rules on either side of it are transparent */
-#boards .stalled-fold > .board[data-form="full"] { border-radius: var(--radius-tile); background: var(--app-inset); box-shadow: none; }
+#boards .stalled-fold > .board > .plan-line { border-radius: var(--radius-tile); background: var(--app-inset); box-shadow: none; }
+#boards .stalled-fold > .board > .plan-line:hover { background: var(--app-quiet-hover); }
 @container (max-width: 560px) {
   .plan-line { gap: var(--sp-2); }
-  .plan-line .board-title { min-width: 6em; flex: 1 1 0; }
-  /* a short bar has no room for gaps: the steps share it edge to edge, in order, with 1 px rings and square ends */
-  .plan-bar { flex: 0 0 64px; gap: 0; overflow: hidden; border-radius: var(--radius-control); }
-  .plan-bar > .plan-seg[data-state] { border-width: 1px; border-radius: 0; }
-  #boards .board { padding-inline: var(--sp-3); }
+  .plan-line-end { max-width: 7em; }
+  .plan-line-end .plan-chevron { display: none; }
+  .plan-chips { grid-column: 1 / -1; }
+  .plan-page .board-table col.col-4 { width: 23%; }
+  .plan-page .board-table col.col-5 { width: 66px; }
   .stalled-fold { padding-inline: var(--sp-3); }
   .archive-stalled { min-width: 0; }
 }
@@ -3944,22 +3959,6 @@ body.hub-reconnecting #status { display: none; }
   .chats-usage-part { white-space: normal; }
 }
 
-/* Shared project (#701, task 4.1): whose each card, plan and step is (1-plan.png). A step names its
-   person in bold and its agent at the right of its line, in the note cell, so the five-column
-   colgroup stays; nothing else of that cell shows on a plan's line. */
-.board-table.matrix .row-note.has-who { display: table-cell; width: auto; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--app-text-soft); font-size: var(--fs-meta); opacity: 1; }
-.board-table.matrix .row-note.has-who[hidden] { display: none; }
-.board-table.matrix .row-note.has-who > :not(.row-who) { display: none; }
-/* PR 4 pictures: at 390 the who cell took the width and cut the step labels to a few letters. Where the
-   plan list is narrow (the plans' own container query, as above), the who line goes under the label
-   instead: the label cell's copy shows, the note cell goes, and the columns are those of a plan without one */
-.board-table.matrix .row-label-who { display: none; }
-@container (max-width: 560px) {
-  .board-table.matrix .row-label-who { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 400; }
-  .board-table.matrix .row-note.has-who { display: none; }
-  .board-table.matrix:has(.row-note.has-who) col.col-4 { width: 72px; }
-  .board-table.matrix:has(.row-note.has-who) col.col-5 { width: 0; }
-}
 :is(.row-who, .card-who, .find-row-origin) b { color: var(--app-text); font-weight: 600; }
 /* an answer someone else gave: who gave it, on its own line above the words */
 .reply-by { display: block; }

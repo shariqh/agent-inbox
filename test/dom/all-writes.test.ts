@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { claimDriverSlot, closedProjects, createLaunch, getBoard, getItem, holdDriverLeases, insertItem, markDriverTurn, recordActivityCall, upsertActivity, upsertBoard } from '../../src/store.js'
 import { HUB, ask, freshDb } from '../all-fixtures.js'
-import { advanceClock, answerInput, badgeCount, buttonLabelled, changedPollTick, holdPast, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
+import { advanceClock, answerInput, badgeCount, buttonLabelled, changedPollTick, holdPast, pollTick, row, sendButton, settle, type, useDomTest, openPlan } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
 useDomTest()
@@ -311,11 +311,7 @@ describe('holds in All (part 4)', () => {
     expect(document.querySelector('#undoLine .undo-words')!.textContent).toBe('Answered “The pear” · Pick the tree to prune first.')
     press(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    const plan = document.querySelector<HTMLDetailsElement>('#boards details.board')
-    if (plan && !plan.open) {
-      press(plan.querySelector('summary'))
-      await settle()
-    }
+    await openPlan()
     const pill = () => document.querySelector<HTMLElement>('#boards .opt-pill[data-press-control="option:The pear"]')
     const expand = document.querySelector('#boards .board-row .row-expand')
     if (expand && !pill()) {

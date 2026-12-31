@@ -5,7 +5,7 @@ import type Database from 'better-sqlite3'
 import { getBoard, insertItem, replyItem, touchActivity, upsertActivity, upsertBoard } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, click, expectConsoleError, freshDb, pollTick, row,
+  advanceClock, answerInput, badgeCount, bootApp, click, expectConsoleError, freshDb, openPlan, pollTick, row,
   settle, showInbox, type, useDomTest,
 } from './harness.js'
 import type { BootOptions } from './harness.js'
@@ -80,7 +80,8 @@ describe('conditional snapshot polling', () => {
     expect(document.title).toBe('Agent Inbox')
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    expect(document.querySelector('#boards .row-note')?.textContent).toContain('Updated')
+    await openPlan()
+    expect(document.querySelector('#boards .note-line')?.textContent).toContain('Updated')
   })
 
   it('checks a changed boot on a 304 before deciding whether a draft permits reload', async () => {

@@ -16,7 +16,13 @@ Inbox settings control how your asks and plans are ordered, grouped and aged.
 ## Group plans
 
 1. In Inbox, turn on **Group plans by their GitHub parent issue** to put each plan under the issue it belongs to.
-2. On the Plans page, the button beside the heading shows or hides finished rows. They start hidden, and the button says **Show completed rows**. When they are shown, it says **Hide completed rows**.
+2. In Plans, open **View** and choose **Show completed rows** to see finished rows on each plan's page. Choose **Hide completed rows** to hide them again. The Plans list names every step either way.
+
+## Read and answer a plan
+
+1. Click a plan to see its steps. The first step waiting on you opens with its answer options.
+2. Press an option's number or click it. The Undo line names your choice and gives you a moment to take it back. Typing a number in the reply field does not choose an option.
+3. Use **Back to Plans** or press Escape outside a text field to return to the list. Focus returns to the plan you opened.
 
 ## Know when things change
 

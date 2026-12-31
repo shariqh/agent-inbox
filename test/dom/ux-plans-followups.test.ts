@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, getBoardByTitle, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, pollTick, reach, settle, showInbox, type, useDomTest,
+  advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, openPlan, pollTick, settle, type, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -37,8 +37,7 @@ async function showPlans(): Promise<void> {
   click(document.querySelector('.tab[data-tab="boards"]'))
   await settle()
 }
-const card = (id: string) => document.querySelector<HTMLDetailsElement>(`#boards [data-card-id="${id}"]`)
-const summary = (id: string) => card(id)!.querySelector<HTMLElement>(':scope > summary')!
+const card = (id: string) => document.querySelector<HTMLElement>(`#boards [data-card-id="${id}"]`)
 const stepRow = (rowId: string) => document.querySelector<HTMLElement>(`#boards tr.board-row[data-row-id="${rowId}"]`)
 const panelRow = (rowId: string) => document.querySelector<HTMLElement>(`#boards tr.row-panel-row[data-row-id="${rowId}"]`)
 const shown = (el: Element | null | undefined): boolean => {
@@ -64,14 +63,12 @@ describe('a step keeps its place when its panel closes', () => {
     await bootApp(db)
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     await showPlans()
-    click(buttonLabelled('Answer', stepRow(ask)!))
-    await settle()
+    // the page draws the first waiting step open already
+    await openPlan(b.id)
     type(panelRow(ask)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Approved.')
     click(buttonLabelled('Send', panelRow(ask)!))
     await settle()
-    // a look at Home, then back: a new visit, and the step's panel is still open
-    await showInbox()
-    await showPlans()
+    // the sent step's panel stays open on its page (leaving the page closes the steps, by design)
     expect(shown(stepRow(ask))).toBe(true)
     expect(shown(panelRow(ask))).toBe(true)
     const expand = stepRow(ask)!.querySelector<HTMLButtonElement>('.row-expand')!
@@ -123,14 +120,13 @@ describe('the single Archive button', () => {
     const bridge = await bootApp(db)
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     await showPlans()
-    click(summary(b.id))
-    await settle()
+    await openPlan(b.id)
     click(singleArchive(b.id))
     expect(singleArchive(b.id)!.textContent).toBe('Really archive?')
     // inside the 4 seconds its agent adds an ask the person has not seen
     rewrite(db, 'Docs', [tracked('One'), asks('New question')], 1)
     await pollTick()
-    expect(card(b.id)!.dataset['section']).toBe('needs')
+    expect(card(b.id)!.querySelector('.answer-btn')).not.toBeNull()
     expect(singleArchive(b.id)!.textContent).toBe('Archive')
     click(singleArchive(b.id))
     await settle()
@@ -149,18 +145,19 @@ describe('the single Archive button', () => {
     await showPlans()
     click(stalledFold()!.querySelector('summary'))
     await settle()
-    click(summary(a.id))
-    await settle()
-    click(singleArchive(a.id))
-    expect(singleArchive(a.id)!.textContent).toBe('Really archive?')
-    await vi.advanceTimersByTimeAsync(100)
+    // Archive all stands on the list and the single Archive on a plan's page, so never both in view:
+    // opening the page lets go of an armed Archive all, and Back lets go of the page's armed Archive
     click(archiveAll())
     expect(archiveAll()!.textContent).toBe('Really archive 2 plans?')
+    await openPlan(a.id)
     expect(singleArchive(a.id)!.textContent).toBe('Archive')
-    await vi.advanceTimersByTimeAsync(100)
     click(singleArchive(a.id))
     expect(singleArchive(a.id)!.textContent).toBe('Really archive?')
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
     expect(archiveAll()!.textContent).toBe('Archive all 2 plans')
+    await openPlan(a.id)
+    expect(singleArchive(a.id)!.textContent).toBe('Archive')
   })
 
   it('and Archive all ignore a held key: only a fresh press activates them', async () => {
@@ -171,13 +168,15 @@ describe('the single Archive button', () => {
     await showPlans()
     click(stalledFold()!.querySelector('summary'))
     await settle()
-    click(summary(a.id))
-    await settle()
     expect(heldKey(archiveAll()!, 'Enter').defaultPrevented).toBe(true)
-    expect(heldKey(singleArchive(a.id)!, 'Enter').defaultPrevented).toBe(true)
     const fresh = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     archiveAll()!.dispatchEvent(fresh)
     expect(fresh.defaultPrevented).toBe(false)
+    await openPlan(a.id)
+    expect(heldKey(singleArchive(a.id)!, 'Enter').defaultPrevented).toBe(true)
+    const freshSingle = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    singleArchive(a.id)!.dispatchEvent(freshSingle)
+    expect(freshSingle.defaultPrevented).toBe(false)
   })
 })
 
@@ -201,9 +200,12 @@ describe('a plan Archive all archived and the person un-archived', () => {
     await settle()
     await pollTick()
     await settle()
-    click(await reach(() => buttonLabelled('Un-archive', card(a.id)!)))
+    await openPlan(a.id)
+    click(buttonLabelled('Un-archive', card(a.id)!))
     await settle()
     expect(getBoardByTitle(db, 'alpha', 'Quiet A')!.status).toBe('active')
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
     expect(document.querySelector(`#boards .boards > [data-card-id="${a.id}"]`)).not.toBeNull()
     // its agent finishes it: the store archives a complete plan, and it lingers on the page
     rewrite(db, 'Quiet A', [{ label: 'A step', status: 'done' }])

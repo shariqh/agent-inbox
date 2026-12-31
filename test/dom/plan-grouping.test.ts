@@ -8,7 +8,7 @@ import { getBoard, insertItem, upsertBoard, upsertIssueSnapshot } from '../../sr
 import { facts, snapshot } from '../issue-fixtures.js'
 import type { SnapshotOpts } from '../issue-fixtures.js'
 import {
-  advanceClock, answerInput, bootApp, click, freshDb, pollTick, reach, row, settle, showInbox, type, useDomTest,
+  advanceClock, answerInput, bootApp, click, freshDb, openPlan, pollTick, reach, row, settle, showInbox, type, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -266,7 +266,7 @@ describe('grouping plans by parent issue (slice 2 §7)', () => {
     await showPlans()
     expect(planIds()).toEqual([c121, spacer, c120])
 
-    const pressed = document.querySelector(`#boards [data-card-id="${spacer}"] summary`)!
+    const pressed = document.querySelector(`#boards [data-card-id="${spacer}"] > .plan-line`)!
     cache(db, 121, { issue: { title: 'Sub-issue 121' }, ancestors: [parent117] })
     // press 100ms before the next tick, then cross it inside the press grace
     await vi.advanceTimersByTimeAsync(lastPoll + 3000 - Date.now() - 100)
@@ -296,8 +296,8 @@ describe('grouping plans by parent issue (slice 2 §7)', () => {
     await boot(db)
     await showPlans()
     const rowId = getBoard(db, 'agent-inbox', 'Child 120')!.rows[0]!.id
-    click(document.querySelector(`#boards .board-row[data-row-id="${rowId}"]`))
-    await settle()
+    // the plan's page draws its first waiting step open; a draft there holds the frame while the list regroups behind it
+    await openPlan(c120)
     const draft = () => document.querySelector<HTMLTextAreaElement>(`#boards .row-panel-row[data-row-id="${rowId}"] textarea`)
     const input = draft()!
     input.focus()
@@ -310,22 +310,26 @@ describe('grouping plans by parent issue (slice 2 §7)', () => {
     expect(draft()).toBe(input)
     expect(input.value).toBe('Half-typed')
     expect(document.activeElement).toBe(input)
-    expect(planIds()).toEqual([c121, spacer, c120])
 
     type(draft(), '')
     await settle()
-    expect(planIds()).toEqual([c121, c120, spacer])
-    expect(heads()).toHaveLength(1)
     expect(document.querySelector(`#boards .row-panel-row[data-row-id="${rowId}"]`)).not.toBeNull()
     expect(document.activeElement).toBe(draft())
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
+    expect(planIds()).toEqual([c121, c120, spacer])
+    expect(heads()).toHaveLength(1)
 
-    // without a draft, a poll that dissolves the group still keeps the row open
+    // without a draft, a poll that dissolves the group still keeps the row open on the page
+    await openPlan(c120)
     advanceClock(60_000)
     cache(db, 121, { issue: { title: 'Sub-issue 121' }, ancestors: [facts(K(116), { title: 'Moved' })] })
     await pollTick()
+    expect(document.querySelector(`#boards .row-panel-row[data-row-id="${rowId}"]`)).not.toBeNull()
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
     expect(heads()).toEqual([])
     expect(planIds()).toEqual([c121, spacer, c120])
-    expect(document.querySelector(`#boards .row-panel-row[data-row-id="${rowId}"]`)).not.toBeNull()
   })
 
   it('marks runs of a plan\'s rows under two parents, without reordering them, only while grouping', async () => {
@@ -337,11 +341,15 @@ describe('grouping plans by parent issue (slice 2 §7)', () => {
     const id = plan(db, 'Mixed', null, [link('one', 120), link('two', 121), link('three', 130), link('four', null)] as never)
     await boot(db)
     await showPlans()
+    await openPlan(id)
     const table = document.querySelector(`#boards [data-card-id="${id}"] table.board-table`)!
     const lines = [...table.querySelectorAll('tr')].map((tr) => tr.classList.contains('row-parent-run')
-      ? `> ${tr.textContent}` : tr.querySelector('.row-label')?.textContent)
+      ? `> ${tr.textContent}` : tr.querySelector('.row-label-text')?.textContent)
     expect(lines).toEqual(['> Part of #117', 'one', 'two', '> Part of #116', 'three', 'four'])
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
     await toggle(headerSwitch())
+    await openPlan(id)
     expect(document.querySelectorAll('#boards .row-parent-run')).toHaveLength(0)
   })
 })

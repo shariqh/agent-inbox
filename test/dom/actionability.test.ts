@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, upsertBoard } from '../../src/store.js'
-import { bootApp, buttonLabelled, choosePriority, click, freshDb, holdPast, pollTick, row, settle, useDomTest } from './harness.js'
+import { bootApp, buttonLabelled, choosePriority, click, freshDb, holdPast, openPlan, pollTick, row, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -124,8 +124,7 @@ describe('action-first attention cards', () => {
 
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(document.querySelector('#boards .board-row'))
-    await settle()
+    await openPlan()
     background = document.querySelector<HTMLDetailsElement>('#boards .row-panel .card-context')
     background!.open = true
     background!.dispatchEvent(new window.Event('toggle'))

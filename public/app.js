@@ -90,7 +90,7 @@ import { installHubStrip } from '/hub-strip.js'
 import { createThisMacSettings } from '/this-mac-settings.js'
 import { installViewPreferences } from '/view-preferences.js'
 import {
-  boardRowsView, boardRowLine, progressLabel, hiddenDoneCount, lingeringBoards, omittedOutcomes, planForm, planSections,
+  boardRowsView, boardRowLine, progressLabel, hiddenDoneCount, lingeringBoards, omittedOutcomes, planSections,
 } from '/boards.js'
 import { titleWithBadge, focusHashFor, parseFocusHash } from '/badge.js'
 import { layoutMode, railLabel, NARROW_MAX, homeNarrow, homeAskRoom, railDrawnOpen } from '/layout.js'
@@ -233,7 +233,7 @@ function macGrey(record) {
 }
 // #787: the controls of a greyed record that only open or show something; every other control writes, and is off
 // release 6: the ask's Details button reads, it writes nothing, so a greyed Mac's ask keeps it
-const GREY_KEEPS = '.ask-details, .find-row-main, .hidden-hint, .row-expand, [data-ah-action="open"], .sc-asking, ' +
+const GREY_KEEPS = '.ask-details, .find-row-main, .hidden-hint, .row-expand, .plan-line, .plan-back, [data-ah-action="open"], .sc-asking, ' +
   '.plan-flow-open, .ask-icon-open'
 function greyControls(root, reason) {
   for (const el of root.querySelectorAll('button, select, input[type="checkbox"], input[type="radio"]')) {
@@ -2100,7 +2100,7 @@ function restorePlansControlFocus(id) {
     next = document.getElementById('plans-stalled-summary') ?? document.getElementById('plans-archived-summary')
       ?? document.getElementById('plans-view-toggle')
   } else if (id === 'plans-moving-more' && revealed) {
-    next = document.querySelector(`#boards [data-card-id="${CSS.escape(revealed)}"] > summary`)
+    next = document.querySelector(`#boards [data-card-id="${CSS.escape(revealed)}"] > .plan-line`)
   }
   next?.focus({ preventScroll: true })
 }
@@ -2115,14 +2115,10 @@ function restorePagedCardFocus(bookmark) {
     ? targets.filter((target) => cardFocusKey(target) === bookmark.key)
     : []
   const exact = matches[bookmark.ordinal] ?? (bookmark.rowId ? targets[0] : null)
-  const fallback = card.querySelector(':scope > summary, :scope > .find-row-main') ?? card
+  const fallback = card.querySelector(':scope > summary, :scope > .plan-line, .plan-page-title, :scope > .find-row-main') ?? card
   for (const target of [exact, fallback]) {
     if (!target) continue
-    // a passive restore never opens a closed plan (that would record the open as
-    // the person's choice): a step control inside one falls back to its summary
-    if (target !== fallback && target.closest('#boards details.board:not([open])')) continue
-    // a summary shows while its own <details> is closed: restoring focus to a
-    // closed plan's summary must not open the plan under the person
+    // A summary shows even while its own <details> is closed.
     const shownFrom = target.matches('details > summary') ? target.parentElement.parentElement : target
     if (shownFrom) revealDetailsAncestors(shownFrom)
     if (shownFrom?.closest('[hidden], details:not([open])')) continue
@@ -2181,17 +2177,10 @@ function focusItem(id, source = null) {
   if (hasSearchSource) searchJumpSource = { targetId: id, ...source }
   else if (searchJumpSource?.targetId !== id) searchJumpSource = null
   pendingFocusId = id
-  // a search hit on a plan itself (its title, project, stream or agent) draws the full
-  // form, so the meta line holds the highlight in plain sight
-  if (board && hasSearchSource && !source?.rowId) planOpen.set(board.id, true)
   if (source?.rowId) {
     openRows.add(source.rowId)
     if (board) visitRows.add(source.rowId)
-    if (board) {
-      showDoneBoards.add(board.id)
-      // UX pass, slice 3: a way in that targets a step opens its plan in full, over an earlier close
-      planOpen.set(board.id, true)
-    }
+    if (board) showDoneBoards.add(board.id)
   }
   // UX pass, slice 1: Why it matters, Then and who acts sit inside Details too
   if (['context', 'impact', 'next', 'owner'].includes(source?.field)) {
@@ -2211,7 +2200,8 @@ function focusItem(id, source = null) {
     changedOnly = false
     closeLauncher({ restoreFocus: false })
   }
-  selectTab(tab, { paint: false }) // the explicit forceRender below paints the target
+  selectTab(tab, { paint: false, keepPlan: Boolean(board) }) // the explicit forceRender below paints the target
+  if (board) showPlanPage(board, { rowId: source?.rowId })
   const hash = focusHashFor(id)
   if (location.hash !== hash) {
     // the hashchange this write fires runs focusItem again with no source; a
@@ -2260,7 +2250,7 @@ function focusItem(id, source = null) {
       askTitle.focus({ preventScroll: true })
       return
     }
-    const focusTarget = contextSummary
+    const focusTarget = contextSummary ?? el.querySelector('.plan-page-title')
       ?? (el.matches('details') ? el.querySelector(':scope > summary')
         : el.matches('.find-row') ? el.querySelector(':scope > .find-row-main') : el)
     if (focusTarget) {
@@ -2827,7 +2817,7 @@ function captureActionTargets() {
   const recovery = (active instanceof Element ? active.closest('[data-recovery-line]') : null)
     ?? (ask ? actionScopes('ask', t).map((scope) => scope.querySelector('[data-recovery-line]')).find(Boolean) : null)
   if (recovery) t.unsent = { id: recovery.dataset.recoveryLine, title: 'unsent response' }
-  const planId = (active instanceof Element ? active.closest('#boards details.board[data-card-id]')?.dataset.cardId : null) ?? missionBoardId
+  const planId = (active instanceof Element ? active.closest('#boards .board[data-card-id]')?.dataset.cardId : null) ?? missionBoardId
   const plan = planId ? (lastData?.boards ?? []).find((board) => board.id === planId) : null
   if (plan) t.plan = { id: plan.id, title: plan.title ?? null }
   if (focusSession) {
@@ -2860,7 +2850,7 @@ function actionScopes(target, t) {
       scopes = [one(`[data-recovery-line="${CSS.escape(id)}"]`)]
       break
     case 'plan':
-      scopes = [one(`#boards details.board[data-card-id="${CSS.escape(id)}"]`)]
+      scopes = [one(`#boards .board[data-card-id="${CSS.escape(id)}"]`)]
       break
     case 'page':
       scopes = [...document.querySelectorAll('main > .panel:not([hidden])')]
@@ -3513,7 +3503,7 @@ function archivedWanted(view = lastData) {
     const lingering = lingeringPlans(lens.boards, lens.archived)
     const ownRead = lingeringIds(view).length <= LINGERING_READ_LIMIT
     const lingers = new Set(ownRead ? lingering.map((plan) => plan.id) : [])
-    const focused = activeFocusElement()?.closest?.('#boards [data-card-id]')?.dataset.cardId
+    const focused = planPage?.id ?? activeFocusElement()?.closest?.('#boards [data-card-id]')?.dataset.cardId
     return (lingering.length > 0 && !ownRead) || (showArchived && lens.archived.length > lingering.length)
       || lens.archived.some((plan) => plan.id === focused && !lingers.has(plan.id))
   }
@@ -5517,7 +5507,7 @@ function frameInputs() {
 function listInputs() {
   return [
     ...lastData.reads, JSON.stringify(lastData.closed), askHolds.ids().join(' '), navigationKey(), openRowId,
-    focusSession, outsideChanges, liveVersion, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(),
+    focusSession, planPage?.id, outsideChanges, liveVersion, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(),
     // a theme switch repaints the page: the sidebar's signature holds the theme too
     renderedTheme,
     // an ask held back while the lanes were in use comes forward on the tick after they no longer are
@@ -6800,10 +6790,10 @@ function showPlanRow(owner) {
   openRows.add(owner.row.id)
   visitRows.add(owner.row.id)
   showDoneBoards.add(owner.board.id)
-  planOpen.set(owner.board.id, true)
   if (projectFilter && projectFilter !== owner.board.project) projectFilter = owner.board.project
   if (agentFilter && agentFilter !== owner.board.agent) agentFilter = null
-  selectTab('boards', { paint: false })
+  selectTab('boards', { paint: false, keepPlan: true })
+  showPlanPage(owner.board, { rowId: owner.row.id })
 }
 
 // Use this text (#636): the kept text goes to the editor of the row's current
@@ -7110,14 +7100,13 @@ function historyHtml(r, identity) {
 }
 
 // the inline expansion under a matrix row: long context + existing annotation + answer
-function rowPanelEl(b, r, readOnly = false) {
+function rowPanelEl(b, r, readOnly = false, { inPlan = false } = {}) {
   const wrap = document.createElement('div')
   wrap.className = 'row-panel'
   setHintOwner(wrap, r, b)
   const presentation = actionPresentation(r, { done: readOnly })
   wrap.innerHTML = `
-    ${cardHeadingHtml(presentation, textContext(b, r))}
-    ${cardOriginHtml(r, b)}
+    ${inPlan ? '' : cardHeadingHtml(presentation, textContext(b, r)) + cardOriginHtml(r, b)}
     ${actionBlocksHtml(presentation, textContext(b, r))}
     ${cardLinksHtml(r, b)}
     ${rowHumanStateHtml(r, b.project)}
@@ -7425,9 +7414,10 @@ let activeTab = DEFAULT_TAB
 
 // single routing entry point: state + DOM together, so no caller can set one
 // without the other
-function selectTab(id, { paint = true, open = true, keepSession = false } = {}) {
+function selectTab(id, { paint = true, open = true, keepSession = false, keepPlan = false } = {}) {
   // the Agent cards tab exists only while it shows (agentCardsShown): a key, link or stale caller does nothing
   if (!TAB_IDS.includes(id) || (id === 'cards' && !agentCardsShown())) return
+  if (!keepPlan && planPage) clearPlanPage()
   // S3: any other choice closes the session page quietly, moving no focus; openSessionFocus keeps it
   if (!keepSession && focusSession) {
     focusSession = null
@@ -10233,14 +10223,8 @@ const openDeferredFolds = new Set()
 function revealDetailsAncestors(target) {
   for (let node = target; node; node = node.parentElement) {
     if (node.tagName !== 'DETAILS') continue
-    const wasOpen = node.open
     node.open = true
     if (node.dataset.contextKey) openContexts.add(node.dataset.contextKey)
-    // UX pass, slice 3: a plan or the Stalled fold this opens records the open, so
-    // the next frame keeps it; one already open keeps the form it was drawn in
-    if (node.matches('#boards details.board')) {
-      if (!wasOpen) planOpen.set(node.dataset.cardId, true)
-    }
     if (node.classList.contains('stalled-fold')) stalledOpen = true
     if (node.dataset.deferredFold) openDeferredFolds.add(node.dataset.deferredFold)
     else if (node.classList.contains('stale-fold')) staleFoldOpen = true
@@ -11605,6 +11589,7 @@ function stepMark(r, needs, archived, waitingOn = null) {
   if (r.status === 'blocked' && !archived) {
     if (needs && waitingOn !== null) return { state: 'others', label: `Waiting on ${waitingOn}` }
     if (needs) return { state: 'needs', label: 'Needs you' }
+    if (r.onHold) return { state: 'todo', label: 'Answer held' }
     const later = laterReason(r)
     const why = later === 'pinned' ? 'Pinned for later'
       : later === 'snoozed' ? `Set aside until ${new Date(r.snoozed_until).toLocaleString()}`
@@ -11634,13 +11619,59 @@ const showDoneBoards = new Set()
 let showArchived = false            // session-only: the archived fold is not persisted
 const sessionActiveBoards = new Set() // board ids seen active at some point this session (§9)
 
-// ── UX pass, slice 3: Plans as bars ──
-// Every open or armed state lives here: the list is rebuilt on every painted frame.
+// The list and the selected plan are rebuilt on every painted frame.
 const PLAN_BAR_STEPS = 24 // one segment per step up to this many counted steps, then runs
-// The person's own choice for a plan, from a click on its summary or a way in
-// that targets it: true is the full plan, false the summary alone (session only).
-// A default form is never written here.
-const planOpen = new Map()
+let planPage = null // { id, askId, scroll }: navigation, not a result of a poll
+
+function showPlanPage(board, { rowId = null } = {}) {
+  if (planPage?.id === board.id && rowId === null) return
+  const scroll = planPage?.scroll ?? window.scrollY
+  if (planPage && planPage.id !== board.id) clearPlanPage()
+  const now = Date.now()
+  const askId = board.status === 'archived' ? null : board.rows.find((row) =>
+    (!rowId || row.id === rowId) && isBlockedRowAttention(row, now) && countsHere(row, board.project))?.id ?? null
+  if (askId) openRows.add(askId)
+  if (board.status === 'archived' && !lingeringIds().includes(board.id)) showArchived = true
+  planPage = { id: board.id, askId, scroll }
+  disarmStalled()
+}
+
+function clearPlanPage() {
+  if (!planPage) return
+  const { id } = planPage
+  const boards = [...(lastData?.boards ?? []), ...wholeArchived()]
+  closePlanSteps(boards.filter((plan) => plan.id === id))
+  disarmArchive()
+  planPage = null
+  if (location.hash === focusHashFor(id)) history.replaceState(history.state, '', location.pathname + location.search)
+}
+
+function backToPlans() {
+  if (!planPage) return
+  const { id, scroll } = planPage
+  clearPlanPage()
+  const pending = pendingFocusId
+  pendingFocusId = id
+  forceRender()
+  const selector = `#boards [data-card-id="${CSS.escape(id)}"] .plan-line`
+  if (document.querySelector(selector)?.closest('.stalled-fold:not([open])')) {
+    stalledOpen = true
+    forceRender()
+  }
+  pendingFocusId = pending
+  const opener = document.querySelector(selector)
+  const target = opener && !opener.closest('details:not([open])') ? opener : document.getElementById('plans-view-toggle')
+  target?.focus({ preventScroll: true })
+  if (window.scrollY !== scroll) window.scrollTo(0, scroll)
+}
+
+function planBackButton() {
+  const back = btn('‹ Plans', backToPlans)
+  back.type = 'button'
+  back.className = 'plan-back'
+  back.setAttribute('aria-label', 'Back to Plans')
+  return back
+}
 let stalledOpen // the Stalled fold: undefined (no choice), true or false
 // A plan the person writes to from Plans keeps its section for the visit, and
 // the order pin keeps its slot, so nothing moves under the hand.
@@ -11744,15 +11775,17 @@ function planSectionHead(name, count) {
   return head
 }
 
-// the Plans header: the list's first heading and View on one line, the tools
+// the Plans header: the title, active count and View, the tools
 // under View (out of sight until used, forced open while grouping), then the
 // notice Archive all leaves. Built on every paint; the shell ships an empty panel.
-function boardsHeader(firstHead) {
+function boardsHeader(firstHead, active, asking) {
   const bar = document.createElement('div')
   bar.className = 'tab-header plans-header'
   const line = document.createElement('div')
   line.className = 'plans-head'
-  if (firstHead) line.appendChild(firstHead)
+  const title = document.createElement('div')
+  title.innerHTML = `<h2>Plans</h2><p>${active} active${asking ? `, ${asking} ${asking === 1 ? 'needs' : 'need'} you` : ''}</p>`
+  line.appendChild(title)
   const shown = () => plansViewOpen || groupByParent
   const tools = document.createElement('div')
   tools.className = 'plans-tools'
@@ -11799,6 +11832,7 @@ function boardsHeader(firstHead) {
   tools.append(group, t)
   bar.append(line, tools)
   if (plansNotice && plansNotice.lens === plansVisit) bar.appendChild(plansNoticeEl())
+  if (firstHead) bar.appendChild(firstHead)
   return bar
 }
 
@@ -11808,6 +11842,7 @@ function plansNoticeEl() {
   notice.setAttribute('role', 'status')
   const text = document.createElement('span')
   text.textContent = plansNotice.text
+  text.title = plansNotice.text
   const dismiss = btn('Dismiss', () => {
     const hadFocus = notice.contains(document.activeElement)
     plansNotice = null
@@ -11848,6 +11883,22 @@ function renderBoards(boards, archived) {
   const sectionOf = new Map()
   for (const name of ['needs', 'moving', 'stalled']) for (const b of sections[name]) sectionOf.set(b.id, name)
   const frame = new Map()
+  if (activeTab === 'boards' && planPage) {
+    const active = boards.find((board) => board.id === planPage.id)
+    const archivedPlan = archived.find((board) => board.id === planPage.id)
+    const board = active ?? (archivedPlan && lingerWhole.get(archivedPlan.id))
+    if (board) {
+      if (active) frame.set(active.id, { section: sectionOf.get(active.id), board: active })
+      plansDrawn = frame
+      host.appendChild(planPageEl(board))
+      return
+    }
+    if (archivedPlan) {
+      host.append(planBackButton(), archivedWaitEl())
+      return
+    }
+    clearPlanPage()
+  }
   const planEl = (b) => {
     frame.set(b.id, { section: sectionOf.get(b.id), board: b })
     return boardEl(b, false, false, sectionOf.get(b.id))
@@ -11858,12 +11909,11 @@ function renderBoards(boards, archived) {
   const needs = grouping ? [] : pinnedSection('needs', sections.needs)
   const moving = grouping ? [] : pinnedSection('moving', sections.moving)
   const stalled = grouping ? [] : pinnedSection('stalled', sections.stalled)
-  const asking = needs.filter((b) => (b.rows ?? []).some((r) => isBlockedRowAttention(r, nowMs) && countsHere(r, b.project))).length
+  const asking = sections.needs.filter((b) => b.rows.some((r) => isBlockedRowAttention(r, nowMs) && countsHere(r, b.project))).length
   const heads = []
   if (needs.length) heads.push(planSectionHead('needs', asking))
   if (moving.length) heads.push(planSectionHead('moving', 0))
-  // the first heading sits in the header's line, beside View: no almost-empty row above it
-  host.appendChild(boardsHeader(heads[0] ?? null))
+  host.appendChild(boardsHeader(heads[0] ?? null, boards.length, asking))
   if (!boards.length && !lingering.length && !rest.length) host.insertAdjacentHTML('beforeend', '<p class="empty">No plans yet.</p>')
   if (grouping) {
     const page = paginateWithPending(grouping.plans, 'boards')
@@ -11948,12 +11998,14 @@ function stalledFoldEl(plans, planEl) {
   count.className = 'stalled-count'
   count.textContent = `${plansWord(plans.length)}, a week without a step`
   summary.append(title, count)
-  // the person's own click is the only writer of its open state (as a plan's summary is)
   summary.addEventListener('click', (e) => {
     if (e.defaultPrevented) return
     e.preventDefault()
     stalledOpen = !fold.open
-    if (!stalledOpen) closePlanSteps(plans)
+    if (!stalledOpen) {
+      if (fold.contains(document.activeElement)) summary.focus({ preventScroll: true })
+      closePlanSteps(plans)
+    }
     forceRender()
   })
   const actions = document.createElement('div')
@@ -12130,48 +12182,78 @@ function planBarHtml({ runs, segments }, label) {
   return `<span class="plan-bar${runs ? ' runs' : ''}" role="img" aria-label="${esc(label)}">${parts.join('')}</span>`
 }
 
-// A plan is one line (its summary) and, below it, one of three forms (planForm):
-// closed, brief (only the steps in hand) or full (the meta line, chips, every
-// step and the actions). Its steps are built in every form.
 // #787: two plans of one title on two Macs say whose each is (renderBoards)
 let boardChips = new Map()
 
+function planIdentityHtml(b) {
+  const mac = boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null)
+  return `<span class="plan-identity"><span>${esc(displayProject(b.project))}</span> · ${esc(b.agent)} · updated ${esc(rel(b.updated_at))}</span>${macChipHtml(mac)}`
+}
+
 function boardEl(b, archived = false, lingering = false, section = null) {
-  const el = document.createElement('details')
   const p = progressLabel(b.progress)
+  const el = document.createElement('div')
   const grey = macGrey(b)
   el.className = `board${p.complete ? ' complete' : ''}${archived ? ' archived' : ''}${lingering ? ' lingering' : ''}${grey ? ' mac-stale' : ''}`
   el.dataset.cardId = b.id
-  const kept = keptRowIds(b, archived)
-  const form = planForm({ choice: planOpen.get(b.id), section, kept: kept.size > 0 })
-  el.dataset.form = form
   if (section) el.dataset.section = section
-  el.open = form !== 'closed'
-  const brief = form === 'brief'
+  const now = Date.now()
+  const { states } = planStepStates(b, now, countReader())
+  const steps = b.rows.map((r, i) => {
+    const state = states[i]
+    const mark = stepMark(r, state === 'needs' || state === 'others', archived, state === 'others' ? personName(r.person) : null)
+    return `<span class="plan-chip" data-state="${state}" title="${esc(`${r.label} · ${mark.label}`)}"><span class="plan-seg" data-state="${state}" aria-hidden="true"></span><span class="plan-step-name">${esc(r.label)}<span class="visually-hidden">: ${esc(mark.label)}</span></span>${state === 'missing' ? '<span aria-hidden="true" class="step-missing-word">Missing</span>' : ''}</span>`
+  }).join('')
+  const open = btn('', () => {
+    showPlanPage(b)
+    forceRender()
+    if (window.scrollY !== 0) window.scrollTo(0, 0)
+    document.querySelector('#boards .plan-page-title')?.focus({ preventScroll: true })
+  })
+  open.type = 'button'
+  open.className = 'plan-line'
+  open.innerHTML = `${discHtml(b.project, 'proj-dot', displayProject(b.project), { read: archived })}
+    <span class="plan-line-main"><span class="board-title" id="plan-title-${esc(b.id)}">${esc(b.title)}</span><span id="plan-identity-${esc(b.id)}">${planIdentityHtml(b)}</span></span>
+    <span class="plan-line-end">${states.includes('needs') ? '<span class="plan-pill needs">Needs you</span>' : ''}${lingering ? '<span class="linger-badge">Completed · archived</span>' : ''}
+    <span class="plan-count" id="plan-count-${esc(b.id)}">${b.progress.done} of ${b.progress.countable}</span><span class="plan-chevron" aria-hidden="true"></span></span>
+    ${steps ? `<span class="plan-chips" id="plan-steps-${esc(b.id)}">${steps}</span>` : ''}`
+  open.setAttribute('aria-labelledby', `plan-title-${b.id}`)
+  open.setAttribute('aria-describedby', `plan-identity-${b.id} plan-count-${b.id}${steps ? ` plan-steps-${b.id}` : ''}`)
+  el.appendChild(open)
+  return el
+}
+
+function planPageEl(b) {
+  const archived = b.status === 'archived'
+  const el = document.createElement('article')
+  el.className = 'plan-page board'
+  el.dataset.cardId = b.id
+  const grey = macGrey(b)
+  if (grey) el.classList.add('mac-stale')
+  if (archived) el.classList.add('archived')
+  const p = progressLabel(b.progress)
   const stream = b.stream ? ` · ${esc(ownStream(b))}` : ''
   const hidden = hiddenDoneCount(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
-  const { states, counts, waitingOn = [] } = planStepStates(b, Date.now(), countReader())
-  el.innerHTML = `<summary class="card-summary plan-line">${discHtml(b.project, 'proj-dot', displayProject(b.project), { read: archived })}<span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? `<span class="complete-badge">${OK_TICK_SVG} complete</span>` : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
-  // The person's own click is the only writer of a plan's choice; the native
-  // toggle never is (every programmatic open fires it). A full plan collapses (to
-  // brief or closed, by the rule in planForm) and closes its open steps; any other
-  // plan expands. The page redraws the plan in its new form.
-  el.querySelector(':scope > summary').addEventListener('click', (e) => {
-    if (e.defaultPrevented) return
-    e.preventDefault()
-    if (form === 'full') {
-      planOpen.set(b.id, false)
-      closePlanSteps([b])
-    } else planOpen.set(b.id, true)
-    forceRender()
-  })
-  // What the summary carried before: one quiet line at the top of the full plan
+  const now = Date.now()
+  const { states, counts, waitingOn = [] } = planStepStates(b, now, countReader())
+  el.appendChild(planBackButton())
+  const header = document.createElement('header')
+  header.className = 'plan-page-head'
+  const heading = document.createElement('div')
+  heading.className = 'plan-page-heading'
+  heading.innerHTML = `<h2 class="plan-page-title board-title" tabindex="-1">${esc(b.title)}</h2>`
   const meta = document.createElement('div')
   meta.className = 'board-meta'
-  meta.hidden = brief
-  // shared project: whom the plan is shared with, by name, where the page names people
   const shared = showsPeople(b.project) ? sharedWith(people(), b) : ''
-  meta.innerHTML = `<span class="board-id" title="board id">#${esc(shortId(b.id))}</span> · <span>${esc(b.project)}${stream} · ${esc(b.agent)}</span>${shared ? ` · <span class="board-shared">${esc(shared)}</span>` : ''} · <span class="prog-secondary">${p.secondary} weighted</span>`
+  meta.innerHTML = `${discHtml(b.project, 'proj-dot', displayProject(b.project), { read: archived })}<span>${esc(displayProject(b.project))}${stream} · ${esc(b.agent)} · updated ${esc(rel(b.updated_at))}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))} · <span class="board-id" title="board id">#${esc(shortId(b.id))}</span>${shared ? ` · <span class="board-shared">${esc(shared)}</span>` : ''}${archived ? ' · Archived' : ''}`
+  heading.appendChild(meta)
+  header.appendChild(heading)
+  el.appendChild(header)
+  const progress = document.createElement('div')
+  progress.className = 'plan-page-progress'
+  progress.innerHTML = `${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count">${b.progress.done} of ${b.progress.countable}</span>`
+  progress.title = `${p.secondary} weighted`
+  el.appendChild(progress)
   if (hidden) {
     const hint = btn(`${hidden} done hidden — show`, () => {
       showDoneBoards.has(b.id) ? showDoneBoards.delete(b.id) : showDoneBoards.add(b.id)
@@ -12180,28 +12262,21 @@ function boardEl(b, archived = false, lingering = false, section = null) {
     hint.type = 'button'
     hint.className = 'hidden-hint'
     hint.title = "show this plan's completed steps"
-    meta.append(' · ', hint)
+    progress.appendChild(hint)
   }
-  el.appendChild(meta)
-  // issue #30 — deliberately OUTSIDE the <summary>: a summary's activation
-  // behaviour toggles its parent <details>, so a chip inside it would navigate
-  // AND collapse the card. preventDefault is not reusable here — on an anchor it
-  // kills the navigation we want.
   const srcHtml = sourceChipsHtml(linkIndex, b, Date.now(), { tabbable: true, issues: issueView })
     + planWaitsChipHtml(b, Date.now(), { tabbable: true, issues: issueView })
   if (srcHtml) {
     const src = document.createElement('div')
     src.className = 'board-source'
-    src.hidden = brief
     src.innerHTML = srcHtml
     el.appendChild(src)
   }
-  // issue #103 — the pinned issue's parent trail and sub-issues, also outside <summary>
+  // issue #103 — the pinned issue's parent trail and sub-issues
   const relHtml = issueRelationsHtml(linkIndex, b, Date.now(), { issues: issueView })
   if (relHtml) {
     const rel = document.createElement('div')
     rel.className = 'board-issues'
-    rel.hidden = brief
     rel.innerHTML = relHtml
     bindIssueActivity(rel)
     el.appendChild(rel)
@@ -12213,39 +12288,37 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   table.innerHTML = '<colgroup><col class="col-num"><col class="col-glyph"><col class="col-label"><col class="col-4"><col class="col-5"></colgroup>'
   const shownRows = boardRowsView(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
   const runs = groupByParent && !archived ? rowParentRuns(shownRows.map(({ row }) => row), issueView) : null
-  let runHead = null
   for (const { row: r, num, needsAnswer } of shownRows) {
     const runParent = runs?.get(r.id)
     if (runParent) {
-      runHead = document.createElement('tr')
+      const runHead = document.createElement('tr')
       runHead.className = 'row-parent-run'
       runHead.innerHTML = rowParentHeadHtml(runParent, b)
-      // in the brief form a run's heading shows only above a step that shows
-      runHead.hidden = brief
       table.appendChild(runHead)
     }
     // the tint, the bold label and Answer belong to a step that waits on the person now
     const needs = needsAnswer && !archived
     // another person's ask stays answerable (Answer) but is not marked or tinted as this reader's
     const others = needs && !countsHere(r, b.project)
-    const away = brief && !kept.has(r.id)
-    if (runHead && !away) runHead.hidden = false
     const tr = document.createElement('tr')
     tr.className = `board-row${others ? ' waits-other' : needs ? ' needs-answer' : ''}${openRows.has(r.id) ? ' open' : ''}`
     tr.dataset.rowId = r.id
-    tr.hidden = away
     const mark = stepMark(r, needs, archived, others ? personName(r.person) : null)
     // one-line note only; the long context lives behind the row click. A row
     // linked to its own issue (#103) names it first, where a long note cannot hide it.
     // slice 2 §9.1: what the row waits on, after its issue chip
     const rowSrc = rowIssueChipsHtml(r, b, Date.now(), { issues: issueView }) + rowWaitsChipHtml(r, b, Date.now(), { issues: issueView })
-    // shared project (1-plan.png): whose step and its agent, at the right, in the note cell (no sixth column)
     const who = whoHtml(b.project, r.person, r.action_agent ?? b.agent)
+    const line = firstSentence(boardRowLine(r))
+    const end = mark.state === 'progress' ? 'Partly done' : mark.state === 'na' ? 'Not needed'
+      : mark.state === 'done' ? firstSentence(r.outcome) || mark.label
+        : !archived && r.status === 'blocked' && humanActedOnRow(r) ? 'Answered' : mark.label
+    const pill = mark.state === 'done' || mark.state === 'progress' || end === 'Answered' ? ' settled' : ''
     tr.innerHTML = `
       <td class="row-num">${num}</td>
       <td class="row-glyph ${r.status} step-${mark.state}">${stepMarkHtml(mark)}</td>
-      <td class="row-label">${mark.state === 'missing' ? `<span class="row-label-line"><span class="row-label-text">${esc(r.label)}</span><span class="step-missing-word">Missing</span></span>` : esc(r.label)}${who === null ? '' : `<span class="row-label-who">${who}</span>`}</td>
-      <td class="row-note${who === null ? '' : ' has-who'}">${who === null ? '' : `<span class="row-who">${who}</span>`}${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">${OK_TICK_SVG}<span class="visually-hidden">done</span>${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
+      <td class="row-label"><span class="row-label-text">${esc(r.label)}</span><span class="plan-row-summary">${line ? `<span class="note-line">${esc(line)}</span>` : ''}${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}${who === null ? '' : `<span class="row-who">${who}</span>`}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">${OK_TICK_SVG}<span class="visually-hidden">done</span>${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</span></td>
+      <td class="row-end"><span class="plan-pill${mark.state === 'needs' ? ' needs' : pill}${mark.state === 'missing' ? ' step-missing-word' : ''}" data-state="${mark.state}">${esc(end)}</span></td>`
     const actionTd = document.createElement('td')
     actionTd.className = 'row-action'
     const toggle = () => {
@@ -12257,12 +12330,16 @@ function boardEl(b, archived = false, lingering = false, section = null) {
       forceRender()
     }
     if (needs) {
-      const a = btn('Answer', toggle)
+      const a = btn(openRows.has(r.id) ? 'Hide' : 'Answer', toggle)
       a.className = 'answer-btn'
+      a.setAttribute('aria-expanded', String(openRows.has(r.id)))
+      a.setAttribute('aria-label', `${openRows.has(r.id) ? 'Hide answer for' : 'Answer'} ${r.label}`)
       actionTd.appendChild(a)
-    } else if (r.context || !archived) {
+    } else {
       const a = btn(openRows.has(r.id) ? '▾' : '▸', toggle)
       a.className = 'row-expand'
+      a.setAttribute('aria-expanded', String(openRows.has(r.id)))
+      a.setAttribute('aria-label', `${openRows.has(r.id) ? 'Hide details for' : 'Show details for'} ${r.label}`)
       actionTd.appendChild(a)
     }
     tr.appendChild(actionTd)
@@ -12272,10 +12349,26 @@ function boardEl(b, archived = false, lingering = false, section = null) {
       const ptr = document.createElement('tr')
       ptr.className = 'row-panel-row'
       ptr.dataset.rowId = r.id
-      ptr.hidden = away
+      if (needs && !others) ptr.dataset.planAsk = ''
       const td = document.createElement('td')
       td.colSpan = 5
-      td.appendChild(rowPanelEl(b, r, archived))
+      td.appendChild(rowPanelEl(b, r, archived, { inPlan: true }))
+      if (needs && !others && !grey) {
+        for (const [i, option] of [...td.querySelectorAll('.opt-pill')].slice(0, 3).entries()) {
+          const key = String(i + 1)
+          option.dataset.planKey = key
+          option.setAttribute('aria-keyshortcuts', key)
+          const cap = document.createElement('span')
+          cap.className = 'plan-option-key'
+          cap.setAttribute('aria-hidden', 'true')
+          cap.textContent = key
+          const label = document.createElement('span')
+          label.className = 'plan-option-label'
+          const tag = option.querySelector('.rec-tag')
+          for (const child of [...option.childNodes]) if (child !== tag) label.appendChild(child)
+          option.prepend(cap, label)
+        }
+      }
       ptr.appendChild(td)
       table.appendChild(ptr)
     }
@@ -12283,7 +12376,6 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   el.appendChild(table)
   const actions = document.createElement('div')
   actions.className = 'actions'
-  actions.hidden = brief
   // #787: an opener, live on a greyed Mac's plan (GREY_KEEPS)
   actions.appendChild(btn('Plan flow', () => openMission(b))).className = 'plan-flow-open'
   if (archived) {
@@ -12297,7 +12389,7 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   } else {
     actions.appendChild(archiveBtn(b))
   }
-  el.appendChild(actions)
+  header.appendChild(actions)
   if (grey) greyControls(el, grey.reason)
   return el
 }
@@ -13269,12 +13361,10 @@ function placeRestoredDraft(key, draft) {
         rowDraftMeta[id] = meta
         if (draft.unconfirmed) unconfirmedRowSends.set(id, draft.text)
         bumpDraftGeneration(rowDraftGenerations, id)
-        // a row the queue does not show keeps its text in its Plans panel,
-        // opened as a deep link opens it
+        // A row the queue does not show keeps its editor open when its plan is visited.
         if (owner.row.status !== 'blocked') {
           openRows.add(id)
           if (owner.row.status === 'done') showDoneBoards.add(owner.board.id)
-          planOpen.set(owner.board.id, true)
         }
         return { id, queue: owner.row.status === 'blocked' }
       }
@@ -14639,6 +14729,21 @@ function keyboardActionScope() {
     ?? null
 }
 
+function pressPlanOption(event) {
+  if (!planPage || activeTab !== 'boards' || settingsOpen() || keyboardScope() !== document || !/^[1-3]$/.test(event.key)) return false
+  const target = event.target instanceof Element ? event.target : null
+  const page = target?.closest('#boards .plan-page')
+  if (!page || target.closest('details[open] > summary, .ask-more[open]')) return false
+  const row = target.closest('tr[data-row-id]')
+  const id = row?.dataset.rowId ?? (target.matches('.plan-page-title') ? planPage.askId : null)
+  if (!id || askHolds.ids().includes(id)) return false
+  const option = page.querySelector(`[data-plan-ask][data-row-id="${CSS.escape(id)}"] [data-plan-key="${event.key}"]`)
+  if (!option || option.disabled || option.getAttribute('aria-disabled') === 'true') return false
+  option.click()
+  event.preventDefault()
+  return true
+}
+
 // Release 6 (W73): while an ask waits, Home hides its lanes (body.home-waits hides #dashboard), so a landing aimed
 // at #dashboard or a lane lands on the title of the ask in front instead, the place Home's own landing uses
 // (showFront). With none in front yet (a frame held it back while focus was elsewhere), the queue's first ask comes
@@ -14740,6 +14845,7 @@ function initKeys() {
       runIntent({ type: 'details' })
       return
     }
+    if (!typing && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && pressPlanOption(e)) return
     if (nativeKeyOwner(e)) return
     if (e.key === ',' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
       e.preventDefault()
@@ -14782,6 +14888,15 @@ function initKeys() {
     if (e.key === 'Escape' && !typing && activeTab === 'agents' && focusSession && activeScope === document) {
       e.preventDefault()
       escapeSessionPage()
+      return
+    }
+    if (e.key === 'Escape' && !typing && activeTab === 'boards' && planPage && activeScope === document) {
+      const menu = document.querySelector('#boards .row-panel details.ask-more[open]')
+      if (menu) {
+        menu.open = false
+        menu.querySelector('summary')?.focus({ preventScroll: true })
+      } else backToPlans()
+      e.preventDefault()
       return
     }
     // C73 (QA-5): Shift+Space is the page's scroll up, never Details

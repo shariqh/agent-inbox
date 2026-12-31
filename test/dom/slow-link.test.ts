@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, insertItem, upsertBoard } from '../../src/store.js'
 import { STALL_MS } from '../../public/stall.js'
-import { badgeCount, bootApp, click, expectConsoleError, freshDb, pollTick, row, settle, showInbox, useDomTest } from './harness.js'
+import { badgeCount, bootApp, click, expectConsoleError, freshDb, openPlan, pollTick, row, settle, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -204,6 +204,8 @@ describe('the plans list over a slow link (slow links, step 2)', () => {
     })
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
+    // a plan's notes are drawn on its own page: Plan 1's is open while the poll changes it
+    await openPlan('Plan 1')
     expect(document.getElementById('boards')?.textContent).toContain('note 1')
 
     const changed = getBoard(db, 'alpha', 'Plan 1')!
@@ -220,7 +222,10 @@ describe('the plans list over a slow link (slow links, step 2)', () => {
     const plansText = document.getElementById('boards')?.textContent
     expect(plansText).toContain('the changed note')
     expect(plansText).not.toContain('note 1')
-    expect(plansText).toContain('note 0')
-    expect(plansText).toContain('note 2')
+    // the other plans were not read again, and still hold their own notes
+    for (const n of [0, 2]) {
+      await openPlan(`Plan ${n}`)
+      expect(document.getElementById('boards')?.textContent).toContain(`note ${n}`)
+    }
   })
 })

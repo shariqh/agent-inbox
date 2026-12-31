@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, insertItem, upsertBoard } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
-import { bootApp, click, freshDb, frontId, holdPast, pollTick, row, settle, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, frontId, holdPast, openPlan, pollTick, row, settle, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
 
 useDomTest()
@@ -119,8 +119,7 @@ describe('a guest\'s holds (part 4, K8)', () => {
     // on Plans the step's way back is drawn but hidden for a guest (GUEST_HIDDEN)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(document.querySelector('#boards .plan-bar'))
-    await settle()
+    await openPlan()
     const expand = document.querySelector('#boards .board-row .row-expand')
     if (expand && !shownIn('.handled-btn.undo-btn')) {
       click(expand)
@@ -145,8 +144,7 @@ describe('a guest\'s holds (part 4, K8)', () => {
     expect(undoWords()).toBe('Answered “Front bed” · Pick the bed to sow first')
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(document.querySelector('#boards .plan-bar'))
-    await settle()
+    await openPlan()
     const pill = () => shownIn('#boards .opt-pill[data-press-control="option:Front bed"]') as HTMLElement | undefined
     const expand = document.querySelector('#boards .board-row .row-expand')
     if (expand && !pill()) {

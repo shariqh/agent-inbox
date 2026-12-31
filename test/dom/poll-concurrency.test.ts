@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, upsertBoard, upsertSourceLink } from '../../src/store.js'
 import {
-  answerInput, badgeCount, bootApp, click, expectConsoleError, freshDb, pollTick, row,
+  answerInput, badgeCount, bootApp, click, expectConsoleError, freshDb, openPlan, pollTick, row,
   settle, showInbox, type, useDomTest,
 } from './harness.js'
 
@@ -131,7 +131,8 @@ describe('concurrent poll reads (issue #161)', () => {
     await showInbox()
     expect(row(id)?.textContent).toContain('Still arrives')
     await showBoards()
-    expect(document.querySelector('#boards .row-note')?.textContent).toContain('Still current')
+    await openPlan()
+    expect(document.querySelector('#boards .note-line')?.textContent).toContain('Still current')
   })
 
   it('keeps the established frame when the activity read fails, then recovers', async () => {

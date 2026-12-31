@@ -201,6 +201,10 @@ The rail runs, from top to bottom:
    launcher, where Enter looks at one and ⌘Enter or Reopen brings it back.
 5. At the foot, Show names (it widens the rail with every name drawn, until Hide names, [ or
    General's switch closes it), Keys (the keyboard shortcuts, with Show keys in their sheet) and Settings.
+   While the names are hidden, a mouse or pen resting on the rail below the logo for 300 ms pops it out:
+   the same 220 px rail with every name, drawn over the page with a shadow, so the page does not move.
+   It goes 300 ms after the pointer leaves, on Escape and on a press in it; touch and focus never open it,
+   nor does Settings.
 
 The top bar has three cells: the title group (the page's name, the project chip while a project
 is chosen, and the agent menu), the "Go to or do anything" button that opens the launcher (⌘K,
@@ -367,7 +371,8 @@ with the message kept. Escape and Cancel close it and return focus to the row's 
 ## Responsive Contract
 
 - **Every width:** the same frame. The rail stays a 64 px column of icons and letters down the
-  left, or 220 px while names show (a window under 540 px draws it at 64 px and keeps the choice), and
+  left, or 220 px while names show (a window under 540 px draws it at 64 px and keeps the choice; the
+  pointer's pop-out covers the page, so it opens at every width), and
   the slot stays 48 px along the bottom; only the top bar changes. Beside the open rail the bar keeps
   the 1180 band's tighter spacing and narrower field at every width. There is no phone
   layout: a narrow window keeps the side rail.

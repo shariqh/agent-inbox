@@ -352,7 +352,7 @@ describe('the open rail lines its names up', () => {
     expect(mark.firstElementChild!.classList.contains('project-disc')).toBe(true)
     // jsdom drops a padding shorthand that holds var(), so a place's padding is read from the open rule's text
     const sheet = document.head.querySelector('style')!.textContent!
-    const placePadding = sheet.match(/html\[data-rail="open"\] :is\(\.tab,[^{]*\{[^}]*display: flex;[^}]*padding: 0 (var\(--[\w-]+\));/)![1]!
+    const placePadding = sheet.match(/html:is\(\[data-rail="open"\], \[data-rail="peek"\]\) :is\(\.tab,[^{]*\{[^}]*display: flex;[^}]*padding: 0 (var\(--[\w-]+\));/)![1]!
     // 10 + 20 + 12 for a place, and 7 + 26 + 9 for a project
     expect(nameStart(place, placePadding)).toBe(42)
     expect(nameStart(mark)).toBe(42)

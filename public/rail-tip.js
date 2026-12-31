@@ -14,9 +14,12 @@ function tipped(rail, node) {
 }
 
 // Release 7: while the rail is open (html[data-rail="open"]) its names are drawn, so the tip shows only where it says
-// more than the row: a place's keys, and a name cut with an ellipsis
+// more than the row: a place's keys, and a name cut with an ellipsis. Popped out by the pointer ("peek"), only the
+// cut name
 function saysMore(el) {
-  if (el.ownerDocument.documentElement.dataset.rail !== 'open' || el.hasAttribute('data-keys')) return true
+  const rail = el.ownerDocument.documentElement.dataset.rail
+  if (rail !== 'open' && rail !== 'peek') return true
+  if (rail === 'open' && el.hasAttribute('data-keys')) return true
   const name = el.querySelector('.rail-name, .tab-name')
   return !name || name.scrollWidth > name.clientWidth
 }

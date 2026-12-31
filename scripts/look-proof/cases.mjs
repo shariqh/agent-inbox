@@ -44,6 +44,11 @@ const PAST_MINUTES_MAX = 600
 const BACK_MAX = 29
 // the MCP status tool takes at most 32 helpers (src/mcp.ts)
 const MAX_CHILDREN = 32
+// `file` (release 7): a path inside the session's work folder, each segment plain and none hidden, so none is `..`;
+// the kinds of picture it writes (seed.mjs) and the most bytes it pads one to
+const FILE_PATH = /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$/
+const PICTURES = ['svg', 'png', 'ico']
+const FILE_BYTES_MAX = 300_000
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v) => typeof v === 'string' && v.trim() !== ''
@@ -112,6 +117,7 @@ function seedProblems(op, state) {
       }
       if (op.done !== undefined && typeof op.done !== 'boolean') out.push('status done must be true or false')
       if (op.agent !== undefined && !AGENTS.includes(op.agent)) out.push(`status agent must be ${AGENTS.join(' or ')}`)
+      if (op.git !== undefined && typeof op.git !== 'boolean') out.push('status git must be true or false')
       if (out.length === 0) state.sessions.set(op.session, op.project)
       break
     }
@@ -248,6 +254,20 @@ function seedProblems(op, state) {
         if (![...state.sessions.values()].includes(op.project)) out.push(`close needs a session in ${op.project} before it`)
         else state.closed.add(op.project)
       }
+      break
+    // release 7: a picture written into a session's work folder, and one the owner picks through the viewer
+    case 'file':
+      needText('session')
+      needSession()
+      if (typeof op.path !== 'string' || !FILE_PATH.test(op.path)) out.push('file path must be a relative path inside the work folder, with no hidden or .. segment')
+      if (!PICTURES.includes(op.picture)) out.push(`file picture must be ${PICTURES.slice(0, -1).join(', ')} or ${PICTURES.at(-1)}`)
+      if (op.bytes !== undefined && !(isWhole(op.bytes, 1) && op.bytes <= FILE_BYTES_MAX)) out.push(`file bytes must be a whole number from 1 to ${FILE_BYTES_MAX}`)
+      break
+    case 'pick':
+      needText('project')
+      break
+    // the pictures list read as the owner's page reads it, so the hub searches a folder first recorded
+    case 'icons':
       break
     case 'mesh':
       if (state.mesh) out.push('mesh is seeded once')

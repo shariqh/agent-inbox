@@ -12,8 +12,8 @@ import { click, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
-const IDS = ['general', 'inbox', 'drive', 'files', 'macs', 'agents', 'updates']
-const SEVEN = ['General', 'Inbox', 'Google Drive', 'Opening files', 'Macs', 'Agents', 'Updates']
+const IDS = ['general', 'inbox', 'projects', 'drive', 'files', 'macs', 'agents', 'updates']
+const SEVEN = ['General', 'Inbox', 'Projects', 'Google Drive', 'Opening files', 'Macs', 'Agents', 'Updates']
 
 let host: HTMLElement
 let g: SettingsGroups
@@ -86,7 +86,7 @@ describe('the page of groups', () => {
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
     draw()
     expect(currentIds()).toEqual(['general'])
-    expect(tabIndexes()).toEqual([0, -1, -1, -1, -1, -1, -1])
+    expect(tabIndexes()).toEqual([0, -1, -1, -1, -1, -1, -1, -1])
     expect(entries().filter((e) => e.hasAttribute('aria-current')).length).toBe(1)
     expect(scroll).not.toHaveBeenCalled()
     expect(g.current()).toBe('general')
@@ -124,7 +124,7 @@ describe('the page of groups', () => {
     const focus = new Map(IDS.map((id) => [id, vi.spyOn(entry(id), 'focus')]))
     entry('general').focus()
     const walk: Array<[string, string]> = [
-      ['ArrowDown', 'inbox'], ['j', 'drive'], ['k', 'inbox'], ['ArrowRight', 'drive'], ['ArrowLeft', 'inbox'],
+      ['ArrowDown', 'inbox'], ['j', 'projects'], ['k', 'inbox'], ['ArrowRight', 'projects'], ['ArrowLeft', 'inbox'],
       ['End', 'updates'], ['ArrowDown', 'general'], ['Home', 'general'],
     ]
     for (const [name, to] of walk) {
@@ -190,12 +190,12 @@ describe('the page of groups', () => {
     expect(location.hash).toBe(hash)
   })
 
-  it('groupsForView gives seven, three or two groups', () => {
+  it('groupsForView gives eight, three or two groups: Projects on this Mac only', () => {
     expect(groupsForView({ local: true, guest: false }).map((x) => x.id)).toEqual(IDS)
     expect(groupsForView({ local: false, guest: false }).map((x) => x.id)).toEqual(['general', 'inbox', 'drive'])
     expect(groupsForView({ local: false, guest: true }).map((x) => x.id)).toEqual(['general', 'inbox'])
     expect(SETTINGS_GROUPS.map(({ id, label, guide }) => [id, label, guide])).toEqual([
-      ['general', 'General', 'general'], ['inbox', 'Inbox', 'inbox'], ['drive', 'Google Drive', 'google-drive'],
+      ['general', 'General', 'general'], ['inbox', 'Inbox', 'inbox'], ['projects', 'Projects', 'projects'], ['drive', 'Google Drive', 'google-drive'],
       ['files', 'Opening files', 'opening-files'], ['macs', 'Macs', 'macs'], ['agents', 'Agents', 'agents'], ['updates', 'Updates', 'updates'],
     ])
   })
@@ -326,7 +326,7 @@ describe('the index follows the scroll (P8)', () => {
     boxes.clear()
     boxes.set('general', { top: 232, bottom: 500 })
     await scrolled()
-    expect([currentIds(), tabIndexes()]).toEqual([['general'], [0, -1, -1, -1, -1, -1, -1]])
+    expect([currentIds(), tabIndexes()]).toEqual([['general'], [0, -1, -1, -1, -1, -1, -1, -1]])
     // and the choice is forgotten, as reset() does: at the end with Agents in view, the last group is current
     page({ scrollY: 2300, scrollHeight: 3000, innerHeight: 700 })
     boxes.clear()
@@ -391,7 +391,7 @@ describe('the index follows the scroll (P8)', () => {
     g.select('agents', { focus: true })
     for (const id of IDS) g.fold(id)!.open = true
     g.reset()
-    expect([g.current(), currentIds(), tabIndexes()]).toEqual(['general', ['general'], [0, -1, -1, -1, -1, -1, -1]])
+    expect([g.current(), currentIds(), tabIndexes()]).toEqual(['general', ['general'], [0, -1, -1, -1, -1, -1, -1, -1]])
     expect(IDS.map((id) => g.fold(id)!.open)).toEqual(IDS.map(() => false))
     // the choice is forgotten: at the end of the page with agents in view, the last group is current
     page({ scrollY: 2200, scrollHeight: 3000 })

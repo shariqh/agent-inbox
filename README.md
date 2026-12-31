@@ -45,6 +45,7 @@ The same pages are in the app under **Help → Agent Inbox Guide**.
 - [Get started](docs/guide/get-started.md): install, connect your agents, see your first ask
 - [General](docs/guide/general.md): appearance, motion and keyboard shortcuts
 - [Inbox](docs/guide/inbox.md): the order of asks, Later, and grouping plans
+- [Projects](docs/guide/projects.md): a picture for each project in the rail
 - [Google Drive](docs/guide/google-drive.md): open a card's files on your other devices
 - [Opening files](docs/guide/opening-files.md): which app opens links, documents and terminals
 - [Macs](docs/guide/macs.md): use this Inbox from your other Macs, or theirs from this one

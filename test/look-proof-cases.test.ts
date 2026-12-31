@@ -301,6 +301,53 @@ describe('validateCase', () => {
     })
   })
 
+  // release 7: a session's work folder made a git checkout, a picture written into it, and a picture picked
+  describe('project pictures: git, file and pick', () => {
+    const withSeed = (...ops: Record<string, unknown>[]) => {
+      const c = base()
+      c.seed = [...ops, ...c.seed]
+      return c
+    }
+
+    it('accepts a git session, a file of each kind in its folder and a pick', () => {
+      const c = withSeed(
+        { op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', git: true },
+        { op: 'file', session: 'k1', path: 'public/favicon.svg', picture: 'svg' },
+        { op: 'file', session: 'k1', path: 'icon.png', picture: 'png', bytes: 102400 },
+        { op: 'file', session: 'k1', path: 'favicon.ico', picture: 'ico' },
+        { op: 'pick', project: 'kitchen' },
+        { op: 'pick', project: 'orchard' },
+        { op: 'icons' },
+      )
+      expect(validateCase(c)).toEqual([])
+    })
+
+    it('refuses git that is not true or false', () => {
+      expect(validateCase(withSeed({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', git: 'yes' })))
+        .toEqual(['seed 1: status git must be true or false'])
+    })
+
+    it('refuses a file before its session, outside its folder, of an unknown kind or with a size out of range', () => {
+      const k1 = { op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking' }
+      expect(validateCase(withSeed({ op: 'file', session: 'k1', path: 'icon.svg', picture: 'svg' }, k1)))
+        .toEqual(['seed 1: session "k1" has no status before it'])
+      for (const path of ['/icon.svg', '../icon.svg', 'public/../../icon.svg', '.git/icon.svg', 'public\\icon.svg', 'icon.svg/', '']) {
+        expect({ path, problems: validateCase(withSeed(k1, { op: 'file', session: 'k1', path, picture: 'svg' })) })
+          .toEqual({ path, problems: ['seed 2: file path must be a relative path inside the work folder, with no hidden or .. segment'] })
+      }
+      expect(validateCase(withSeed(k1, { op: 'file', session: 'k1', path: 'icon.gif', picture: 'gif' })))
+        .toEqual(['seed 2: file picture must be svg, png or ico'])
+      for (const bytes of [0, 1.5, 300_001]) {
+        expect({ bytes, problems: validateCase(withSeed(k1, { op: 'file', session: 'k1', path: 'icon.png', picture: 'png', bytes })) })
+          .toEqual({ bytes, problems: ['seed 2: file bytes must be a whole number from 1 to 300000'] })
+      }
+    })
+
+    it('refuses a pick without a project', () => {
+      expect(validateCase(withSeed({ op: 'pick' }))).toEqual(['seed 1: pick needs project'])
+    })
+  })
+
   it('refuses a step limited to a view the case does not run', () => {
     const c = base()
     c.views = ['this-mac']

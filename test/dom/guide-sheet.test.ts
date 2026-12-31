@@ -21,7 +21,7 @@ afterEach(() => {
 
 const PAGES = new Map(GUIDE_PAGES.map((page) => [page.id, page.title]))
 const GROUPS: [string, string][] = [
-  ['General', 'general'], ['Inbox', 'inbox'], ['Google Drive', 'google-drive'], ['Opening files', 'opening-files'],
+  ['General', 'general'], ['Inbox', 'inbox'], ['Projects', 'projects'], ['Google Drive', 'google-drive'], ['Opening files', 'opening-files'],
   ['Macs', 'macs'], ['Agents', 'agents'], ['Updates', 'updates'],
 ]
 
@@ -382,7 +382,7 @@ describe('the other Mac’s page and a guest’s page', () => {
     await openSettings()
     expect(document.querySelectorAll('#setup .settings-head .guide-link')).toHaveLength(3)
     const before = requests.length
-    for (const [label, page] of GROUPS.slice(0, 3)) {
+    for (const [label, page] of GROUPS.filter(([, id]) => ['general', 'inbox', 'google-drive'].includes(id))) {
       click(tab(label))
       click(question())
       expect({ label, title: sheetTitle() }).toEqual({ label, title: PAGES.get(page) })

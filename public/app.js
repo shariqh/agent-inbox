@@ -34,6 +34,8 @@ import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
 import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '/agents.js'
 import { RELEASED_ONLY, runtimesAction, runtimesNote } from '/runtimes.js'
 import { groupsForView, renderSettingsGroups } from '/settings-groups.js'
+import { createProjectIcons, paintPicture } from '/project-pictures.js'
+import { renderProjectSettings } from '/project-settings.js'
 import { SETTINGS_INDEX, folded, resolve as resolveSetting } from '/settings-index.js'
 import { ACTIONS, actionEntries } from '/palette.js'
 import { GUIDE_PAGES } from '/guide-pages.js'
@@ -983,6 +985,19 @@ async function linksBody(read) {
   }
 }
 
+// Release 7: the projects' pictures are read from this page's own Inbox: in All, This Mac's are drawn, and a project
+// only the other Mac has draws letters. A 404 from a viewer older than the route, or a body its validator refuses,
+// means no pictures; a read that stalled or failed keeps the last list, so a slow link does not swap them for letters.
+const NO_ICONS = Object.freeze({})
+async function iconsBody(read) {
+  if (read.status !== 'fulfilled') return projectIcons.list()
+  try {
+    return await read.value.json()
+  } catch {
+    return NO_ICONS
+  }
+}
+
 // The human's messages to MCP sessions (#411) fall back like links: a 404 from
 // a viewer older than the route, a network error or a body its validator
 // refuses means no messages, never a failed tick.
@@ -1326,7 +1341,7 @@ async function load() {
     await allView.ready()
     const wantAll = allView.on()
     const [
-      items, boardsRead, summaryRead, activityRead, historyRead, closedRead, linksRead, issuesRead, closedHistoryRead,
+      items, boardsRead, summaryRead, activityRead, historyRead, closedRead, iconsRead, linksRead, issuesRead, closedHistoryRead,
       archivedRead, lingerSettled, messagesRead, launchesRead, meshRead, runsRead, sharedRead,
     ] = await Promise.allSettled([
       readSnapshot('/api/items').then(marked).then(searched),
@@ -1343,6 +1358,8 @@ async function load() {
       stallLimited((signal) => pageFetch('/api/projects/closed', signal)).then(marked)
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
+      // Release 7: the projects' pictures, revisions only, tagged by their bytes; never through All (iconsBody)
+      readSnapshot('/api/projects/icons'),
       // Cached PR state (issue #30): a conditional snapshot (#288) whose body is
       // read after the boot decision, with its own fallback (linksBody).
       readSnapshot('/api/links').then(marked),
@@ -1400,6 +1417,7 @@ async function load() {
     const [g, boards, brief, activity, activityHistory, firstOlder, issues, links, firstArchived, firstLinger, messages, launches, meshFresh, runsFresh, sharedFilesBody] =
       bodies.map(settledValue)
     const closedSnapshot = settledValue(closedRead)
+    const icons = await iconsBody(iconsRead)
     if (reloadRequested || generation < appliedLoadGeneration) return false
     const nowMs = Date.now()
     const page = ageNotes(g, nowMs)
@@ -1497,6 +1515,8 @@ async function load() {
       // #787: the Macs a query in Find did not search (their history half is greyed or missing)
       unsearched: wantAll && allView.on() ? [...unsearched].sort() : [],
       closed: [...authoritativeClosed],
+      // release 7: `{ project: v }` for each project that draws a picture; the same value while it is unchanged
+      icons,
       links,
       issues,
       // #411: null when the read failed or the viewer predates the route
@@ -1528,9 +1548,10 @@ async function load() {
         links.length ? links : null, issues, older?.done ?? null, older?.error ?? null,
         complete?.plans ?? null, complete?.error ?? null, lingerReadUrl, linger?.plans ?? null, linger?.error ?? null,
         messages, launches ?? null, launchesReadFailed(wantLaunches, launches), mesh.body, mesh.stale, runs?.key ?? null, runs?.body ?? null, runs?.stale ?? null,
-        sharedFilesBody, JSON.stringify(wantAll && allView.on() ? allView.status() : null),
+        sharedFilesBody, JSON.stringify(wantAll && allView.on() ? allView.status() : null), icons,
       ],
     }
+    projectIcons.set(icons)
     applyProjectMutationIntents()
     applyHeldAsks({ afterLoad: true })
     // a restored ask is newer than any deep-link hash the window still carries
@@ -7550,6 +7571,27 @@ function paintDisc(el, className, project, { read = false } = {}) {
   setText(el, letter)
 }
 
+// Release 7: the projects' pictures the last read listed, and the ones that failed to load (public/project-pictures.js)
+const projectIcons = createProjectIcons()
+// a picture that failed to load draws letters, in the rail, the chip and Settings, until its `v` changes
+function failIcon(project, v) {
+  projectIcons.fail(project, v)
+  if (lastData) renderRail()
+  projectSettings?.update()
+}
+// A project's mark where the rail and the chip draw one: its picture while the list names one, in a tile and with no
+// colour slot; otherwise paintDisc's disc, with `text` in place of its letter when given
+function paintMark(el, className, project, text, { read = false } = {}) {
+  const v = projectIcons.revision(project)
+  if (v) {
+    paintPicture(el, className, project, v, { documentRef: document, onFail: () => failIcon(project, v) })
+    return
+  }
+  delete el.dataset.icon
+  paintDisc(el, className, project, { read })
+  if (text !== undefined) setText(el, text)
+}
+
 // ── closed projects (issue #32) ─────────────────────────────────────────────
 // the marks and the archived entries renderRail last drew: the launcher's Project and Archived project rows read
 // them, so the Archived group's count is the trigger's (release 4)
@@ -7733,12 +7775,11 @@ function railRowEl(e) {
     ? 'Project inference failed for these agents: a register() call fixes their scope.'
     : e.total ? `${e.label} · ${e.total} waiting` : e.label
   const dot = document.createElement('span')
-  // a mark shows current work, so it hands a slot out (issue 844)
-  paintDisc(dot, 'rail-dot', e.unknown ? null : e.key)
+  // a mark shows current work, so it hands a slot out (issue 844); release 7: its picture, when it has one
   // R19: release 1's letter, or two characters while another mark shares that letter; a letter
   // that lower-cases to two code points is still one, so the test is the plain letter, not a length
-  setText(dot, e.mark)
-  if (e.mark !== markText(e.key, [])) dot.dataset.chars = '2'
+  paintMark(dot, 'rail-dot', e.unknown ? null : e.key, e.mark)
+  if (dot.classList.contains('project-disc') && e.mark !== markText(e.key, [])) dot.dataset.chars = '2'
   const name = document.createElement('span')
   name.className = 'rail-name'
   // textContent, never innerHTML: agent-authored project names
@@ -8046,9 +8087,12 @@ function renderRail() {
     th,
     closed.length,
     closedSuppressed,
+    // release 7: each mark's picture, or null for letters
+    entries.map((e) => (e.unknown ? null : projectIcons.revision(e.key))),
   ])
   // after the slots above are handed out: the chip only reads one (issue 844)
   paintProjectChip()
+  projectSettings?.update()
   if (host.dataset.sig === sig) return
   // rebuilding blows away focus; remember which project control held it
   const focusState = projectFocusState(activeFocusElement())
@@ -8092,8 +8136,8 @@ function paintProjectChip() {
   setAttr(chip.querySelector('.project-chip-clear'), 'aria-label', `Show every project, not only ${label}`)
   const disc = chip.querySelector('.project-disc, .chip-dot')
   const unknown = projectFilter === 'unknown'
-  paintDisc(disc, unknown ? 'chip-dot project-disc' : 'chip-dot', unknown ? null : projectFilter, { read: true })
-  if (unknown) setText(disc, '?')
+  // release 7: the chosen project's picture, when it has one
+  paintMark(disc, unknown ? 'chip-dot project-disc' : 'chip-dot', unknown ? null : projectFilter, unknown ? '?' : undefined, { read: true })
 }
 
 // R11, T6: the chip's × shows every project again and gives focus to the mark that was chosen,
@@ -8210,6 +8254,7 @@ function showPanel(id, { here = false } = {}) {
     refreshConnectSettings()
     refreshRelaySettings()
     refreshSharedSettings()
+    void projectSettings?.refresh()
     // F8: the folds name what each group draws only in other states, read now that #setup is shown
     paintSettingsFolds()
   }
@@ -16014,6 +16059,17 @@ function renderBuildLine(host, s) {
 // (public/settings-groups.js, which also says which groups each view has). /api/setup is fetched
 // once, not on the poll.
 let settingsGroups = null
+// release 7: Settings → Projects, on this Mac's page only
+let projectSettings = null
+// This Mac's open projects in rail order, from This Mac's own records: in All the other Mac's are left out
+function thisMacProjects() {
+  if (!lastData) return []
+  const mine = (list) => (list ?? []).filter((record) => isThis(record))
+  const names = railProjects({ items: mine(allItems(lastData.g)), boards: mine(lastData.boards), archived: mine(lastData.archived), activity: mine(lastData.activity), older: mine(lastData.older?.older) })
+  const closed = closedSet()
+  // a reserved project (Duet's `@relay`, `@sessions`, `@mesh`) has no folder and no picture
+  return names.filter((name) => name !== 'unknown' && !isReservedProject(name) && !closed.has(closedKey('this', name)))
+}
 // the ids of the groups the view has, in order
 let settingsGroupIds = []
 
@@ -16151,6 +16207,14 @@ async function renderSetup() {
     hubMode.renderSettingsNote(settingsGroups.side)
     return
   }
+  // release 7: each of This Mac's projects and its picture, from This Mac's own reads and routes
+  projectSettings = renderProjectSettings(pane('projects'), {
+    projects: thisMacProjects,
+    icon: (project) => projectIcons.revision(project),
+    markOf: (project) => ({ slot: pcolor(project, { read: true }).slot, letter: markText(project, []) }),
+    onFail: failIcon,
+    onChange: () => { void reloadAndPaint() },
+  })
   renderLinkSettings(pane('files'))
   // #586: which terminal Open in Terminal and Take over use; the buttons' titles follow at once
   renderTerminalSettings(pane('files'), { onChange: () => launchUi?.refresh() })

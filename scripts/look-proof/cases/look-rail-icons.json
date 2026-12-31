@@ -1,0 +1,73 @@
+{
+  "name": "look-rail-icons",
+  "about": "Projects' pictures (release 7), on this Mac and as the owner and a guest see studio's from another Mac, at 1440x900 and 1280x800. Garden's folder is a git checkout with public/favicon.svg, kitchen has a picture picked through the viewer's route, pantry's folder holds favicon.ico, cellar's a 100 KB icon.png, over the 64 KB a found picture may be, and orchard has no folder; each folder is recorded by a note its session flags, and the pictures list is read once as the owner's page reads it, so the hub searches them. After two polls the closed rail draws garden's, kitchen's and pantry's pictures, loaded with a width, and letters for cellar and orchard (closed, measured over the whole page); Show names opens the rail with the pictures beside the names (open, measured over the whole page); a press on garden's mark draws its picture in the bar's chip (chip, the bar measured). On this Mac, Settings shows the Projects group with each project's source (settings, measured over the bar and Settings); another Mac's page and a guest's have no Projects group. A guest, given garden only, has one mark.",
+  "views": ["this-mac", "other-mac", "guest"],
+  "sizes": ["1440x900", "1280x800"],
+  "allow": {
+    "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".ht-rail", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-compact > :first-child::after", ".queue-words::before", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .sc-bar > span)[data-state=\"needs\"]"],
+    "green": [".bar-fill", ".board.complete .bar-fill", ".dash-ribbon-key-outcome", ".dash-ribbon-mark.outcome", ".landed-count", ".mission-result.outcome > span:first-child::before", ".ok-tick", ".outcome-label::before", ".pickup.picked::before", ".step-mark[data-state=\"done\"]", ".step-mark[data-state=\"progress\"]", ".structured-code-status[data-state=\"success\"]::before", ".tile-pic-steps > i[data-state=\"done\"]", ".tile-pic-steps > i[data-state=\"progress\"]", ".tl-hover-dot[data-dot=\"done\"]", ".tl-mark[data-mark=\"done\"]", ":is(.plan-seg, .sc-bar > span)[data-state=\"done\"]", ":is(.plan-seg, .sc-bar > span)[data-state=\"progress\"]"],
+    "red": ["#status", ".actions button.confirm", ".actions button.confirm:hover", ".agents-result.failure", ".archive-stalled.confirm", ".archive-stalled.confirm:hover", ".board-table.matrix tr.needs-answer td", ".chip-blocked", ".chip-hot", ".connect-message", ".connect-settings button.connect-danger", ".connect-settings button.connect-danger:hover", ".disposition-btn.decline", ".disposition-btn.decline:hover", ".find-row-problem", ".hub-strip-state[data-state=\"offline\"]::before", ".hub-strip-state[data-state=\"retrying\"]::before", ".link-open-status[data-state=\"error\"]", ".link-settings-message", ".relay-settings button.connect-danger", ".relay-settings button.connect-danger:hover", ".remote-flag", ".remote-flag-message", ".remote-flag-title", ".remote-guest-message", ".remote-share-message", ".runtimes-actions .runtimes-remove-btn", ".runtimes-result.failure", ".selection-copy-status[data-state=\"error\"]", ".shared-settings .shared-problem", ".sp-actions .launch-action.danger", ".sp-actions .launch-action.danger:hover", ".sp-state.tone-failed", ".sp-state.tone-lost", ".src-chip.tone-bad", ".stale-draft-line", ".step-mark[data-state=\"missing\"]", ".step-missing-word", ".structured-code-status[data-state=\"error\"]", ".tile-pic-steps > i[data-state=\"missing\"]", ".write-error", ":is(.plan-seg, .sc-bar > span)[data-state=\"missing\"]", ":is(.sc, .qt-row).tone-failed", ":is(.sc, .qt-row).tone-lost", "span.hub-reconnecting::before"],
+    "project": [".ag[data-working=\"false\"] .ag-dot", ".ap-name::before", ".ap-seg", ".dash-ribbon-bar", ".dash-ribbon-bar:hover", ".hb-block", ".ht-dot", ".ht-fold-dot", ".ht-pill", ".project-disc", ".tile-disc", ".tile-lane > i", ".tl-hover-dot", ".tl-log-row > i", ".tl-pill", ".tl-swatches i", ":root[data-theme=\"dark\"] .hb-block", ":root[data-theme=\"dark\"] .hb-col:last-child .hb-block", "[data-slot=\"1\"]", "[data-slot=\"2\"]", "[data-slot=\"3\"]", "[data-slot=\"4\"]", "[data-slot=\"5\"]", "[data-slot=\"6\"]", "[data-slot=\"stone\"]"]
+  },
+  "exceptions": {
+    "overlap": [
+      {"selector": ".rail-close", "reason": "The archive cross sits at the selected mark's top right, inside its 40 px row, and shows only on that mark while it is hovered or focused, by design: a person presses the letter to choose the project and the small cross to archive it."}
+    ]
+  },
+  "seed": [
+    {"op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds", "git": true},
+    {"op": "file", "session": "g1", "path": "public/favicon.svg", "picture": "svg"},
+    {"op": "flag", "session": "g1", "kind": "note", "title": "Beds weeded"},
+    {"op": "status", "session": "k1", "project": "kitchen", "doing": "Sorting the spice rack"},
+    {"op": "pick", "project": "kitchen"},
+    {"op": "status", "session": "p1", "project": "pantry", "doing": "Filling the jars", "git": true},
+    {"op": "file", "session": "p1", "path": "favicon.ico", "picture": "ico"},
+    {"op": "flag", "session": "p1", "kind": "note", "title": "Jars filled"},
+    {"op": "status", "session": "c1", "project": "cellar", "doing": "Stacking the crates", "git": true},
+    {"op": "file", "session": "c1", "path": "icon.png", "picture": "png", "bytes": 102400},
+    {"op": "flag", "session": "c1", "kind": "note", "title": "Crates stacked"},
+    {"op": "status", "session": "o1", "project": "orchard", "doing": "Pruning the pear trees"},
+    {"op": "icons"}
+  ],
+  "steps": [
+    {"do": "wait", "polls": 2},
+    {"do": "count", "selector": "#rail .rail-tab", "equals": 5, "views": ["this-mac", "other-mac"]},
+    {"do": "count", "selector": "#rail .rail-tab", "equals": 1, "views": ["guest"]},
+    {"do": "see", "selector": "#rail .rail-tab[data-project=\"garden\"] .project-tile[data-icon=\"drawn\"] img"},
+    {"do": "see", "selector": "#rail .rail-tab[data-project=\"kitchen\"] .project-tile[data-icon=\"drawn\"] img", "views": ["this-mac", "other-mac"]},
+    {"do": "see", "selector": "#rail .rail-tab[data-project=\"pantry\"] .project-tile[data-icon=\"drawn\"] img", "views": ["this-mac", "other-mac"]},
+    {"do": "see", "selector": "#rail .rail-tab[data-project=\"cellar\"] .project-disc", "text": "c", "exact": true, "views": ["this-mac", "other-mac"]},
+    {"do": "see", "selector": "#rail .rail-tab[data-project=\"orchard\"] .project-disc", "text": "o", "exact": true, "views": ["this-mac", "other-mac"]},
+    {"do": "count", "selector": "#rail .project-tile", "equals": 3, "views": ["this-mac", "other-mac"]},
+    {"do": "count", "selector": "#rail .project-tile", "equals": 1, "views": ["guest"]},
+    {"do": "picture", "name": "closed"},
+    {"do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"]},
+    {"do": "press", "selector": "#railNames"},
+    {"do": "see", "selector": "html[data-rail=\"open\"]"},
+    {"do": "see", "selector": "#rail .rail-tab[data-project=\"garden\"] .rail-name", "text": "garden", "exact": true},
+    {"do": "see", "selector": "#rail .rail-tab[data-project=\"garden\"] .project-tile[data-icon=\"drawn\"] img"},
+    {"do": "picture", "name": "open"},
+    {"do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"]},
+    {"do": "press", "selector": "#rail .rail-tab[data-project=\"garden\"]"},
+    {"do": "see", "selector": "#projectChip:not([hidden])", "text": "garden"},
+    {"do": "see", "selector": "#projectChip .project-tile[data-icon=\"drawn\"] img"},
+    {"do": "picture", "name": "chip"},
+    {"do": "measure", "scope": "#topbar", "checks": ["overlap", "clip", "contrast", "colours"]},
+    {"do": "press", "selector": "#gear"},
+    {"do": "see", "selector": "#setup:not([hidden])"},
+    {"do": "see", "selector": "#settings-section-projects .settings-heading", "text": "Projects", "exact": true, "views": ["this-mac"]},
+    {"do": "see", "selector": "#settings-group-projects .project-row[data-project=\"garden\"] .project-source", "text": "Found in public/favicon.svg", "exact": true, "views": ["this-mac"]},
+    {"do": "see", "selector": "#settings-group-projects .project-row[data-project=\"kitchen\"] .project-source", "text": "Your picture", "exact": true, "views": ["this-mac"]},
+    {"do": "see", "selector": "#settings-group-projects .project-row[data-project=\"pantry\"] .project-source", "text": "Found in favicon.ico", "exact": true, "views": ["this-mac"]},
+    {"do": "see", "selector": "#settings-group-projects .project-row[data-project=\"cellar\"] .project-source", "text": "Letters: the picture in its folder is over 64 KB", "exact": true, "views": ["this-mac"]},
+    {"do": "see", "selector": "#settings-group-projects .project-row[data-project=\"orchard\"] .project-source", "text": "Letters: no folder known yet", "exact": true, "views": ["this-mac"]},
+    {"do": "count", "selector": "#settings-group-projects .project-tile[data-icon=\"drawn\"] img", "equals": 3, "views": ["this-mac"]},
+    {"do": "picture", "name": "settings", "views": ["this-mac"]},
+    {"do": "measure", "scope": "#topbar, #setup", "checks": ["overlap", "clip", "contrast", "colours"], "views": ["this-mac"]},
+    {"do": "count", "selector": "#settings-section-projects", "equals": 0, "views": ["other-mac", "guest"]},
+    {"do": "press", "selector": "#gear"},
+    {"do": "count", "selector": "#setup:not([hidden])", "equals": 0},
+    {"do": "press", "selector": "#railNames"},
+    {"do": "see", "selector": "html[data-rail=\"closed\"]"}
+  ]
+}

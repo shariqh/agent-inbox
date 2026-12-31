@@ -19,10 +19,10 @@ afterEach(() => { db?.close(); db = null; vi.unstubAllGlobals() })
 const AGENT = { project: 'alpha', stream: 'main', agent: 'copilot' } as const
 // The active plans are read as their tags (slow links, step 2); a plan is read by id only after
 // the round's reads have answered, and only when its tag changed, so a round with no plan makes
-// exactly these nine reads.
+// exactly these eleven reads (the projects' pictures list since release 7).
 const POLL_READS = [
   '/api/activity', '/api/activity/history', '/api/boards/archived/summary', '/api/boards/tags',
-  '/api/issues', '/api/items', '/api/links', '/api/messages', '/api/projects/closed', '/api/shared-location/files',
+  '/api/issues', '/api/items', '/api/links', '/api/messages', '/api/projects/closed', '/api/projects/icons', '/api/shared-location/files',
 ]
 const route = (input: RequestInfo | URL): string => String(input).split('?')[0]!
 const isGet = (init: RequestInit | undefined): boolean => (init?.method ?? 'GET') === 'GET'

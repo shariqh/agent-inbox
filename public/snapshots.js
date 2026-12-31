@@ -60,6 +60,8 @@ const meshRuns = (value) => record(value) && typeof value.on === 'boolean' && Ar
 // The shared location's copies: each card path's copy state, with its link once copied.
 const sharedFiles = (value) => record(value) && Number.isInteger(value.more) && Array.isArray(value.files)
   && value.files.every((file) => strings(file, ['kind', 'id', 'path', 'state']))
+// Release 7: the projects' pictures, `{ project: v }`, revisions only.
+const projectIcons = (value) => record(value) && Object.values(value).every((v) => typeof v === 'string')
 const validators = new Map([
   ['/api/items', items],
   ['/api/items/history', history],
@@ -78,6 +80,7 @@ const validators = new Map([
   ['/api/mesh/agents', meshAgents],
   ['/api/mesh/agents/runs', meshRuns],
   ['/api/shared-location/files', sharedFiles],
+  ['/api/projects/icons', projectIcons],
 ])
 // The only routes whose query string selects one of their own representations:
 // the activity history window (#185), the lingering archived plans (#373), the

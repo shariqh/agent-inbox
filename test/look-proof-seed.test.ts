@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FIXED_ENV, UnsafeRunError, checkRun, childEnv, forbiddenRoots, macPaths, pickPort, portIsFree, startedOf } from '../scripts/look-proof/env.mjs'
 import { createSeeder, type Seeder } from '../scripts/look-proof/seed.mjs'
+import { checkPicture } from '../src/project-icons.js'
 import { getBoard, getBoardByTitle, listItems, openDb, replyItem, sendSessionMessage } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -597,5 +598,85 @@ describe('createSeeder', () => {
     const seeder = seederFor(s)
     await expect(seeder.apply({ op: 'back', ref: 'soil', minutes: 5 } as never)).rejects.toThrow(UnsafeRunError)
     expect(existsSync(join(root, 'inbox.db'))).toBe(false)
+  }, SLOW)
+  // release 7: the pictures a project's folder holds and the one the owner picks
+  it('a git session\'s flagged item records its work folder, by its real path, as the git top folder', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding', git: true })
+    await seeder.apply({ op: 'flag', session: 'g1', kind: 'note', title: 'Frost tonight' })
+    await seeder.apply({ op: 'status', session: 'o1', project: 'orchard', doing: 'Pruning' })
+    await seeder.apply({ op: 'flag', session: 'o1', kind: 'note', title: 'Pears ripe' })
+    const work = macPaths(s.runRoot, COMBO, 'laptop').work
+    expect(existsSync(join(work, 'garden', '.git'))).toBe(true)
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const roots = Object.fromEntries((db.prepare(`SELECT project, repo_root FROM items`).all() as Array<{ project: string; repo_root: string | null }>).map((r) => [r.project, r.repo_root]))
+      expect(roots).toEqual({ garden: realpathSync(join(work, 'garden')), orchard: null })
+    } finally {
+      db.close()
+    }
+  }, SLOW)
+
+  it('writes a picture of each kind into a session\'s work folder, a PNG padded to the size asked', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'p1', project: 'pantry', doing: 'Filling jars' })
+    await seeder.apply({ op: 'file', session: 'p1', path: 'public/favicon.svg', picture: 'svg' })
+    await seeder.apply({ op: 'file', session: 'p1', path: 'icon.png', picture: 'png' })
+    await seeder.apply({ op: 'file', session: 'p1', path: 'big/icon.png', picture: 'png', bytes: 102400 })
+    await seeder.apply({ op: 'file', session: 'p1', path: 'favicon.ico', picture: 'ico' })
+    const folder = join(macPaths(s.runRoot, COMBO, 'laptop').work, 'pantry')
+    const read = (path: string) => readFileSync(join(folder, path))
+    expect(checkPicture(read('public/favicon.svg'))).toBe('image/svg+xml')
+    expect(checkPicture(read('icon.png'))).toBe('image/png')
+    expect(checkPicture(read('favicon.ico'))).toBe('image/x-icon')
+    // the padded one is a PNG over the 64 KiB a found picture may be, so the search reads it as too large
+    const big = read('big/icon.png')
+    expect(big.length).toBeGreaterThanOrEqual(102400)
+    expect(big.subarray(0, 8)).toEqual(read('icon.png').subarray(0, 8))
+    expect(checkPicture(big)).toBeNull()
+    await expect(seeder.apply({ op: 'file', session: 'p1', path: 'icon.png', picture: 'png' })).rejects.toThrow('file icon.png: pantry already holds it')
+  }, SLOW)
+
+  it('refuses a file when the guard reports a problem, before writing', async () => {
+    const s = setup()
+    let problems: string[] = []
+    const seeder = seederFor(s, () => problems)
+    await seeder.apply({ op: 'status', session: 'p1', project: 'pantry', doing: 'Filling jars' })
+    problems = ['outside']
+    await expect(seeder.apply({ op: 'file', session: 'p1', path: 'icon.svg', picture: 'svg' })).rejects.toThrow(UnsafeRunError)
+    expect(existsSync(join(macPaths(s.runRoot, COMBO, 'laptop').work, 'pantry', 'icon.svg'))).toBe(false)
+  }, SLOW)
+
+  it('picks a project\'s picture through the viewer\'s route with the viewer\'s own origin: a PNG the route takes', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ ok: true }))
+    const seeder = seederFor(s, s.guard, viewer.port)
+    await seeder.apply({ op: 'pick', project: 'kitchen' })
+    expect(viewer.seen).toHaveLength(1)
+    expect(viewer.seen[0]).toMatchObject({ method: 'POST', url: '/api/projects/icon', origin: `http://127.0.0.1:${viewer.port}`, type: 'application/json' })
+    const body = JSON.parse(viewer.seen[0]!.body) as { project: string; png: string }
+    expect(Object.keys(body).sort()).toEqual(['png', 'project'])
+    expect(body.project).toBe('kitchen')
+    const png = Buffer.from(body.png, 'base64')
+    expect(checkPicture(png)).toBe('image/png')
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([64, 64])
+  }, SLOW)
+
+  it('pick throws the viewer\'s refusal, and refuses without a viewer port', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ ok: false, error: 'a project and a PNG of 32 to 256 px, at most 64 KiB' }))
+    await expect(seederFor(s, s.guard, viewer.port).apply({ op: 'pick', project: 'kitchen' }))
+      .rejects.toThrow('pick for kitchen was refused: a project and a PNG of 32 to 256 px, at most 64 KiB')
+    await expect(seederFor(s).apply({ op: 'pick', project: 'kitchen' })).rejects.toThrow(UnsafeRunError)
+  }, SLOW)
+
+  it('reads the pictures list from the viewer, as the owner\'s page does each poll, so a folder first recorded is searched', async () => {
+    const s = setup()
+    const viewer = await standIn(() => ({ garden: 'abc123abc123' }))
+    await seederFor(s, s.guard, viewer.port).apply({ op: 'icons' })
+    expect(viewer.seen).toEqual([expect.objectContaining({ method: 'GET', url: '/api/projects/icons' })])
+    await expect(seederFor(s).apply({ op: 'icons' })).rejects.toThrow(UnsafeRunError)
   }, SLOW)
 })

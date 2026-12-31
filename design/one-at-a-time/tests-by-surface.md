@@ -184,6 +184,7 @@ DOM tests (`test/dom`):
 - `test/dom/press-reason-state.test.ts`: `showInbox(`
 - `test/dom/press-rows.test.ts`: `showInbox(`
 - `test/dom/project-discs.test.ts`: `.tab[data-tab=`, `showInbox(`
+- `test/dom/project-pictures.test.ts`: `#projectChip`
 - `test/dom/queue-actions.test.ts`: `showInbox(`
 - `test/dom/queue-deeplink-selection.test.ts`: `showInbox(`
 - `test/dom/queue-existence.test.ts`: `#tabs`
@@ -787,6 +788,7 @@ DOM tests (`test/dom`):
 - `test/dom/launcher.test.ts`: `#guideSheet`, `.guide-close`
 - `test/dom/motion.test.ts`: `#setup`
 - `test/dom/plan-grouping.test.ts`: `#setup`
+- `test/dom/project-pictures.test.ts`: `settings-group-`, `settings-section-`
 - `test/dom/rail-open.test.ts`: `#setup`, `settings-group-`
 - `test/dom/runtimes-setup.test.ts`: `data-guide`
 - `test/dom/settings-connect.test.ts`: `#setup`
@@ -954,6 +956,7 @@ DOM tests (`test/dom`):
 - `test/dom/hub-strip.test.ts`: `#hubStrip`, `.hub-strip`, `.hub-strip-all`
 - `test/dom/launcher-actions.test.ts`: `#hubStrip`, `.hub-strip-all`
 - `test/dom/launcher-settings.test.ts`: `data-guest`
+- `test/dom/project-pictures.test.ts`: `data-guest`
 - `test/dom/relay-project-label.test.ts`: `.mac-chip`
 - `test/dom/settings-views.test.ts`: `data-guest`
 

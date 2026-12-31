@@ -13,7 +13,7 @@ import { createViewer } from '../../src/viewer.js'
 import { ask, freshDb as freshAllDb } from '../all-fixtures.js'
 import { scratchDir } from '../scratch.js'
 import { bootAll, useAllBridges } from './all-page.js'
-import { bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
+import { attachStylesheet, bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
 
 useDomTest()
 useAllBridges()
@@ -74,6 +74,28 @@ describe('the rail and the chip draw a project\'s picture', () => {
     expect(document.documentElement.dataset.rail).toBe('open')
     expectPicture(mark('garden'), srcOf('garden', vOf(bytes)))
     expectLetters(mark('kitchen'), 'k')
+  })
+
+  it('draws the rail\'s picture as a 26 px tile with the lane corner on the light tile, closed and open', async () => {
+    // style.css's plain-dot rules (`.rail-dot:not(…)`) outrank `.project-tile`, so they must leave the tile out
+    const d = seed('garden', 'kitchen')
+    pickProjectIcon(d, 'garden', png(1))
+    attachStylesheet()
+    await bootApp(d)
+    const tile = () => document.querySelector<HTMLElement>('#rail .rail-tab > .rail-dot.project-tile')!
+    const expectTile = () => {
+      const s = getComputedStyle(tile())
+      expect([s.width, s.height]).toEqual(['26px', '26px'])
+      expect(s.borderRadius).toBe('var(--radius-lane)')
+      expect(s.background).toBe('var(--app-launcher-chosen)')
+      // jsdom keeps a margin-inline with var() as written, so a plain dot's side margin would read back here
+      expect(s.getPropertyValue('margin-inline')).toBe('')
+    }
+    expectTile()
+    click(document.getElementById('railNames'))
+    await settle()
+    expect(document.documentElement.dataset.rail).toBe('open')
+    expectTile()
   })
 
   it('a change in a picture\'s v alone repaints that mark and the chip', async () => {

@@ -630,7 +630,7 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .rail-tab:hover { background: color-mix(in srgb, var(--app-text) 6%, transparent); }
 .rail-tab.quiet { color: var(--app-text-soft); }
 .rail-tab[aria-selected="true"] { opacity: 1; font-weight: 600; }
-.rail-dot:not(.project-disc) { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: color-mix(in srgb, var(--app-text) 35%, transparent); }
+.rail-dot:not(.project-disc, .project-tile) { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: color-mix(in srgb, var(--app-text) 35%, transparent); }
 .rail-tab.unknown .rail-dot { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--app-edge); color: var(--app-muted); font-size: var(--fs-meta); font-weight: 600; line-height: 1; }
 .rail-tab.unknown .rail-name { font-style: italic; color: var(--app-muted); }
 /* A project's mark: a 14 px disc with its letter, coloured by the slot the element (or an ancestor) carries. The 9 px letter is drawn, outside the 11 px type floor (test/look-shape.test.ts). */
@@ -1023,7 +1023,7 @@ header { position: static; background: transparent; }
 .rail-tab { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border-radius: var(--radius-control); color: var(--app-muted); font-size: var(--fs-meta); }
 .rail-tab:hover { background: var(--app-rail-hover); color: var(--app-text); }
 .rail-tab[aria-selected="true"] { background: var(--app-rail-current); color: var(--app-text); box-shadow: var(--app-rail-current-shadow); }
-.rail-dot:not(.project-disc) { width: 6px; height: 6px; margin-inline: var(--sp-1); }
+.rail-dot:not(.project-disc, .project-tile) { width: 6px; height: 6px; margin-inline: var(--sp-1); }
 /* A mark's count is grey words at its bottom right, never a pill and never pink: escalation is said in words (R7). */
 .rail-badge { position: absolute; right: 0; bottom: 1px; min-width: 0; padding: 0; border-radius: 0; background: none; color: var(--app-muted); font-size: var(--fs-count); font-variant-numeric: tabular-nums; font-weight: 400; line-height: 1; }
 /* A mark's name is said, not drawn: the tip shows it (R8). */

@@ -184,11 +184,14 @@ DOM tests (`test/dom`):
 - `test/dom/press-reason-state.test.ts`: `showInbox(`
 - `test/dom/press-rows.test.ts`: `showInbox(`
 - `test/dom/project-discs.test.ts`: `.tab[data-tab=`, `showInbox(`
+- `test/dom/project-pictures.test.ts`: `#projectChip`
 - `test/dom/queue-actions.test.ts`: `showInbox(`
 - `test/dom/queue-deeplink-selection.test.ts`: `showInbox(`
 - `test/dom/queue-existence.test.ts`: `#tabs`
 - `test/dom/queue-hidden-target.test.ts`: `#tabs`
 - `test/dom/queue-roving.test.ts`: `#tabs`, `showInbox(`
+- `test/dom/rail-open.test.ts`: `.tab[data-tab=`, `#tabs`, `showInbox(`
+- `test/dom/rail-peek.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/rail-tip.test.ts`: `#railTip`
 - `test/dom/recovery-mission-visibility.test.ts`: `.tab[data-tab=`
 - `test/dom/recovery-plans-visibility.test.ts`: `.tab[data-tab=`
@@ -374,6 +377,7 @@ DOM tests (`test/dom`):
 - `test/dom/queue-existence.test.ts`: `.nrow-card`, `row(`
 - `test/dom/queue-hidden-target.test.ts`: `row(`
 - `test/dom/queue-roving.test.ts`: `#needsYouList`, `.nrow`, `.nrow-title`, `row(`, `frontId(`, `queueLines(`
+- `test/dom/rail-peek.test.ts`: `data-card-id`
 - `test/dom/recovery-mission-visibility.test.ts`: `#needsYouList`
 - `test/dom/recovery-plans-visibility.test.ts`: `row(`
 - `test/dom/recovery-triage-visibility.test.ts`: `row(`
@@ -609,6 +613,7 @@ DOM tests (`test/dom`):
 - `test/dom/plan-grouping.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/poll-concurrency.test.ts`: `#boards`
 - `test/dom/press-guard.test.ts`: `#boards`, `.row-panel`
+- `test/dom/rail-peek.test.ts`: `#boards`
 - `test/dom/recovery-mission-visibility.test.ts`: `#boards`
 - `test/dom/render-agreement.test.ts`: `#boards`, `.archived-fold`
 - `test/dom/row-handled.test.ts`: `#boards`, `.board-row`, `.row-panel`
@@ -748,6 +753,7 @@ DOM tests (`test/dom`):
 - `test/dom/launcher-actions.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
 - `test/dom/launcher.test.ts`: `data-tab="cards"`
 - `test/dom/mesh-agents.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
+- `test/dom/rail-open.test.ts`: `data-tab="cards"`
 
 Other tests:
 
@@ -786,6 +792,8 @@ DOM tests (`test/dom`):
 - `test/dom/launcher.test.ts`: `#guideSheet`, `.guide-close`
 - `test/dom/motion.test.ts`: `#setup`
 - `test/dom/plan-grouping.test.ts`: `#setup`
+- `test/dom/project-pictures.test.ts`: `settings-group-`, `settings-section-`
+- `test/dom/rail-open.test.ts`: `#setup`, `settings-group-`
 - `test/dom/runtimes-setup.test.ts`: `data-guide`
 - `test/dom/settings-connect.test.ts`: `#setup`
 - `test/dom/settings-fold.test.ts`: `settings-group-`
@@ -952,6 +960,7 @@ DOM tests (`test/dom`):
 - `test/dom/hub-strip.test.ts`: `#hubStrip`, `.hub-strip`, `.hub-strip-all`
 - `test/dom/launcher-actions.test.ts`: `#hubStrip`, `.hub-strip-all`
 - `test/dom/launcher-settings.test.ts`: `data-guest`
+- `test/dom/project-pictures.test.ts`: `data-guest`
 - `test/dom/relay-project-label.test.ts`: `.mac-chip`
 - `test/dom/settings-views.test.ts`: `data-guest`
 
@@ -974,6 +983,7 @@ DOM tests (`test/dom`):
 - `test/dom/dashboard-focus.test.ts`: `#keyboardbox`
 - `test/dom/keyboard-first.test.ts`: `keys-shown`, `.key-hints-layer`
 - `test/dom/launcher-actions.test.ts`: `keys-shown`
+- `test/dom/rail-open.test.ts`: `#keyboardbox`, `keys-shown`
 - `test/dom/search-shortcut.test.ts`: `data-go-prefix`, `keys-shown`
 - `test/dom/ux-ask-keys.test.ts`: `keys-shown`
 - `test/dom/ux-ask.test.ts`: `keys-shown`
@@ -986,3 +996,4 @@ Other tests:
 - `test/look-corners.test.ts`: `#keyboardHelp`
 - `test/look-depth.test.ts`: `#keyboardHelp`
 - `test/look-shell.test.ts`: `#keyboardHelp`
+- `test/shell.test.ts`: `#keyboardHelp`

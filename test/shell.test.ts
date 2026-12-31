@@ -28,7 +28,7 @@ describe('shell markup', () => {
     expect(html).toContain('id="agentSelect"')
     expect(html).toContain('id="search"')
     expect(html).toContain('id="gear"')
-    const sidebar = html.slice(html.indexOf('<aside class="sidebar-shell"'), html.indexOf('</aside>'))
+    const sidebar = html.slice(html.indexOf('<aside id="sideRail" class="sidebar-shell"'), html.indexOf('</aside>'))
     const topbar = html.slice(html.indexOf('<header id="topbar">'), html.indexOf('</header>'))
     // release 2 (T7): the agent menu sits beside the title, in the bar's title group
     const title = topbar.slice(topbar.indexOf('<div class="top-title">'), topbar.indexOf('<div class="floating-search"'))
@@ -58,7 +58,8 @@ describe('shell markup', () => {
     expect(cards).toMatch(/data-tab="cards"[^>]* hidden>/)
     expect(cards).not.toContain('tab-count')
     expect(cards).toContain('<span class="tab-name">Agent cards</span>')
-    expect(css).toContain('.tab[hidden] { display: none; }')
+    // the rail items' own [hidden] rule, which beats .tab's display, open rail or closed
+    expect(css).toContain(':is(.tab, .rail-tab, .closed-projects-trigger, .gear, .rail-names)[hidden], #keyboardHelp[hidden] { display: none; }')
     // the agent's page folds into the tab's panel (D3): no panel or tab of its own
     expect(html).toMatch(/<section class="panel" id="cards" role="tabpanel"[^>]* hidden>/)
     expect(html).toMatch(/<div id="agentPage" class="agent-cards-agent" hidden><\/div>/)

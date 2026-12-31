@@ -46,10 +46,16 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['step 2: unknown do "click"'])
   })
 
-  it('refuses a still step with no press and no seed in during', () => {
+  it('refuses a still step with no press, no hover and no seed in during', () => {
     const c = base()
     c.steps[2] = { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'wait', polls: 1 }] }
-    expect(validateCase(c)).toEqual(['step 3: a still step needs a press or a seed in during'])
+    expect(validateCase(c)).toEqual(['step 3: a still step needs a press, a hover or a seed in during'])
+  })
+
+  it('accepts a still step with a hover in during: boxes that must not move while the pointer rests on something', () => {
+    const c = base()
+    c.steps[2] = { do: 'still', selectors: ['.tab'], polls: 1, during: [{ do: 'hover', selector: '.tab' }] }
+    expect(validateCase(c)).toEqual([])
   })
 
   it('accepts a still step with a seed in during', () => {
@@ -301,6 +307,53 @@ describe('validateCase', () => {
     })
   })
 
+  // release 7: a session's work folder made a git checkout, a picture written into it, and a picture picked
+  describe('project pictures: git, file and pick', () => {
+    const withSeed = (...ops: Record<string, unknown>[]) => {
+      const c = base()
+      c.seed = [...ops, ...c.seed]
+      return c
+    }
+
+    it('accepts a git session, a file of each kind in its folder and a pick', () => {
+      const c = withSeed(
+        { op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', git: true },
+        { op: 'file', session: 'k1', path: 'public/favicon.svg', picture: 'svg' },
+        { op: 'file', session: 'k1', path: 'icon.png', picture: 'png', bytes: 102400 },
+        { op: 'file', session: 'k1', path: 'favicon.ico', picture: 'ico' },
+        { op: 'pick', project: 'kitchen' },
+        { op: 'pick', project: 'orchard' },
+        { op: 'icons' },
+      )
+      expect(validateCase(c)).toEqual([])
+    })
+
+    it('refuses git that is not true or false', () => {
+      expect(validateCase(withSeed({ op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking', git: 'yes' })))
+        .toEqual(['seed 1: status git must be true or false'])
+    })
+
+    it('refuses a file before its session, outside its folder, of an unknown kind or with a size out of range', () => {
+      const k1 = { op: 'status', session: 'k1', project: 'kitchen', doing: 'Baking' }
+      expect(validateCase(withSeed({ op: 'file', session: 'k1', path: 'icon.svg', picture: 'svg' }, k1)))
+        .toEqual(['seed 1: session "k1" has no status before it'])
+      for (const path of ['/icon.svg', '../icon.svg', 'public/../../icon.svg', '.git/icon.svg', 'public\\icon.svg', 'icon.svg/', '']) {
+        expect({ path, problems: validateCase(withSeed(k1, { op: 'file', session: 'k1', path, picture: 'svg' })) })
+          .toEqual({ path, problems: ['seed 2: file path must be a relative path inside the work folder, with no hidden or .. segment'] })
+      }
+      expect(validateCase(withSeed(k1, { op: 'file', session: 'k1', path: 'icon.gif', picture: 'gif' })))
+        .toEqual(['seed 2: file picture must be svg, png or ico'])
+      for (const bytes of [0, 1.5, 300_001]) {
+        expect({ bytes, problems: validateCase(withSeed(k1, { op: 'file', session: 'k1', path: 'icon.png', picture: 'png', bytes })) })
+          .toEqual({ bytes, problems: ['seed 2: file bytes must be a whole number from 1 to 300000'] })
+      }
+    })
+
+    it('refuses a pick without a project', () => {
+      expect(validateCase(withSeed({ op: 'pick' }))).toEqual(['seed 1: pick needs project'])
+    })
+  })
+
   it('refuses a step limited to a view the case does not run', () => {
     const c = base()
     c.views = ['this-mac']
@@ -401,6 +454,33 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900 or 1000x700'])
     c.steps[3] = { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'press', selector: '.pop', sizes: ['1x1'] }] }
     expect(validateCase(c)).toEqual(['step 4, during 1: sizes must name 1440x900 or 1000x700'])
+  })
+
+  it('takes the case\'s own sizes, 1280x800 among them, and limits a step to those', () => {
+    const c = base()
+    c.sizes = ['1440x900', '1280x800', '1000x700']
+    c.steps.push({ do: 'see', selector: '.fold', sizes: ['1280x800'] })
+    expect(validateCase(c)).toEqual([])
+    c.sizes = ['1440x900']
+    expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900'])
+    delete c.sizes
+    expect(validateCase(c)).toEqual(['step 4: sizes must name 1440x900 or 1000x700'])
+  })
+
+  it('refuses case sizes that name no size the tool has, or name one twice', () => {
+    const c = base()
+    for (const sizes of [['800x600'], [], '1280x800', ['1280x800', '1280x800']]) {
+      c.sizes = sizes
+      expect(validateCase(c), JSON.stringify(sizes)).toEqual(['sizes: expected one or more of 1440x900, 1280x800 and 1000x700, each once'])
+    }
+  })
+
+  it('takes a reload, which a still step cannot hold and a page case does not have', () => {
+    const c = base()
+    c.steps.push({ do: 'reload' })
+    expect(validateCase(c)).toEqual([])
+    c.steps[3] = { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'press', selector: '.tab' }, { do: 'reload' }] }
+    expect(validateCase(c)).toEqual(['step 4, during 2: reload cannot run inside a still step: it loads the page again'])
   })
 
   it('a see limited by sizes does not count for a later gone', () => {
@@ -847,6 +927,9 @@ describe('a page case', () => {
     const reads = pageCase()
     reads.steps.push({ do: 'readback', mode: 'strip' })
     expect(validateCase(reads)).toEqual(["step 3: readback needs the app's polls, which a page case does not have"])
+    const reloads = pageCase()
+    reloads.steps.push({ do: 'reload' })
+    expect(validateCase(reloads)).toEqual(["step 3: reload needs the app's polls, which a page case does not have"])
   })
 })
 
@@ -880,6 +963,19 @@ describe('expandCase', () => {
       `small-${view}-light-1440x900`,
       `small-${view}-light-1000x700`,
     ]))
+  })
+
+  it('gives a case\'s own sizes in the tool\'s order, 1280x800 between the two others', () => {
+    expect(expandCase({ ...c, views: ['guest'], sizes: ['1000x700', '1280x800', '1440x900'] }).map((x) => x.id)).toEqual([
+      'small-guest-dark-1440x900',
+      'small-guest-dark-1280x800',
+      'small-guest-dark-1000x700',
+      'small-guest-light-1440x900',
+      'small-guest-light-1280x800',
+      'small-guest-light-1000x700',
+    ])
+    expect(expandCase({ ...c, views: ['guest'], sizes: ['1280x800'] }, { sizes: [[1280, 800]] })[0]).toMatchObject({ width: 1280, height: 800 })
+    expect(expandCase({ ...c, views: ['guest'] }, { sizes: [[1280, 800]] })).toEqual([])
   })
 
   it('a size filter and a view filter narrow it further', () => {
@@ -2509,7 +2605,7 @@ describe('the rail and keys cases (release 2)', () => {
   const R15 = /^The archive cross \(R15\) sits at the selected mark's top right/
   const FIFTEEN = ['garden', 'kitchen', 'orchard', 'cellar', 'porch', 'workshop', 'cottage', 'barn', 'dairy', 'field', 'hall', 'larder', 'meadow', 'shed', 'terrace']
 
-  it.each(['look-rail-few', 'look-rail-many', 'look-keys', 'look-strip'])('%s validates', (name) => {
+  it.each(['look-rail-few', 'look-rail-many', 'look-rail-open', 'look-rail-peek', 'look-keys', 'look-strip'])('%s validates', (name) => {
     expect(validateCase(at(name))).toEqual([])
   })
 
@@ -2548,7 +2644,7 @@ describe('the rail and keys cases (release 2)', () => {
   })
 
   it('the cases that choose a mark list the archive cross as an overlap, with R15\'s reason', () => {
-    for (const name of ['look-rail-few', 'look-rail-many']) {
+    for (const name of ['look-rail-few', 'look-rail-many', 'look-rail-open']) {
       const overlap = at(name).exceptions?.overlap ?? []
       expect(overlap.map((e) => e.selector), name).toEqual(['.rail-close'])
       expect(overlap[0]!.reason, name).toMatch(R15)
@@ -2563,10 +2659,55 @@ describe('the rail and keys cases (release 2)', () => {
     expect(counts('guest')).toEqual([['#rail .rail-tab', 1], ['#rail .project-disc[data-chars]', 0]])
     const flow = (c.steps as Loose[]).filter((s) => s.do !== 'count').map((s) => `${s.do} ${s.selector ?? ''}`.trim())
     expect(flow).toEqual([
-      'hover #rail .rail-tab[data-project="garden"]', 'see #railTip:not([hidden])', 'picture',
+      // the tip on focus: a pointer resting on the closed rail pops it out after 300 ms (look-rail-peek), so G O reaches
+      // garden's mark, the first in the rail
+      'key', 'key', 'see #rail .rail-tab[data-project="garden"]:focus', 'see #railTip:not([hidden])', 'picture',
       'press #rail .rail-tab[data-project="garden"]', 'see #projectChip:not([hidden])', 'picture', 'measure',
       'press .project-chip-clear', 'gone #projectChip:not([hidden])', 'picture', 'measure',
+      // release 7: Show names opens the rail, garden's name drawn, and Hide names closes it
+      'press #railNames', 'see html[data-rail="open"]', 'see #rail .rail-tab[data-project="garden"] .rail-name', 'picture', 'measure',
+      'press #railNames', 'see html[data-rail="closed"]',
     ])
+  })
+
+  it('look-rail-open runs look-rail-many\'s seed in every view at three sizes, names chosen before the page loads', () => {
+    const c = at('look-rail-open')
+    expect(c.seed).toEqual(at('look-rail-many').seed)
+    expect(c.storage).toEqual({ 'agent-inbox-rail-open': 'true' })
+    expect(expandCase(c).map((x) => x.id)).toEqual(['this-mac', 'other-mac', 'guest'].flatMap((view) => ['dark', 'light'].flatMap((theme) =>
+      ['1440x900', '1280x800', '1000x700'].map((size) => `look-rail-open-${view}-${theme}-${size}`))))
+    const flow = (view: 'this-mac' | 'other-mac' | 'guest', size: '1440x900' | '1280x800' | '1000x700') =>
+      (stepsFor(c, view, size) as Loose[]).map((s) => `${s.do} ${(s as { key?: string }).key ?? s.selector ?? (s as { scope?: string }).scope ?? ''}`.trim())
+    // open from the first paint, each name drawn, measured over the page; a chosen mark; F; then closed, and kept closed by a reload
+    expect(flow('this-mac', '1440x900').slice(0, 2)).toEqual(['see html[data-rail="open"]', 'see #railNames[aria-expanded="true"]'])
+    for (const view of ['this-mac', 'other-mac', 'guest'] as const) {
+      expect(flow(view, '1000x700').slice(-7), view).toEqual([
+        'press #railNames', 'see html[data-rail="closed"]', 'see #railNames[aria-expanded="false"]',
+        'reload', 'see html[data-rail="closed"]', 'see #railNames[aria-expanded="false"]', 'picture',
+      ])
+    }
+    // Settings and General's guide sheet beside the open rail, at 1280x800 on this Mac only
+    const sheet = ['press #gear', 'see #setup:not([hidden])', 'press #settings-section-general .settings-head [data-guide]', 'see #guideSheet:not([hidden])', 'picture', 'measure #topbar, #setup, #guideSheet']
+    expect(flow('this-mac', '1280x800').join('|')).toContain(sheet.join('|'))
+    for (const [view, size] of [['this-mac', '1440x900'], ['other-mac', '1280x800'], ['guest', '1280x800']] as const) {
+      expect(flow(view, size).join('|'), `${view} ${size}`).not.toContain('#guideSheet')
+    }
+    expect((stepsFor(c, 'guest', '1440x900') as Loose[]).filter((s) => s.do === 'count').map((s) => s.equals)).toEqual([1])
+    expect((stepsFor(c, 'other-mac', '1440x900') as Loose[]).filter((s) => s.do === 'count').map((s) => s.equals)).toEqual([15])
+  })
+
+  it('look-rail-icons scrolls all five Projects rows into view and lets Settings finish fading in before its picture', () => {
+    const c = at('look-rail-icons')
+    expect(validateCase(c)).toEqual([])
+    for (const size of ['1440x900', '1280x800'] as const) {
+      const steps = stepsFor(c, 'this-mac', size) as (Loose & { name?: string; polls?: number })[]
+      const picture = steps.findIndex((s) => s.do === 'picture' && s.name === 'settings')
+      expect(steps.slice(picture - 2, picture), size).toEqual([
+        { do: 'scroll', selector: '#settings-section-projects', dy: 600, views: ['this-mac'] },
+        { do: 'wait', polls: 1, views: ['this-mac'] },
+      ])
+    }
+    for (const view of ['other-mac', 'guest'] as const) expect((stepsFor(c, view, '1440x900') as Loose[]).some((s) => s.do === 'scroll'), view).toBe(false)
   })
 
   it('look-rail-many seeds FIFTEEN, an ask in cellar and an archived attic, and scrolls the rail before the hold', () => {
@@ -2603,8 +2744,9 @@ describe('the rail and keys cases (release 2)', () => {
   it('look-keys presses each G key, M and S on this Mac only, then F, Escape and ?', () => {
     const c = at('look-keys')
     const keys = (view: 'this-mac' | 'other-mac' | 'guest') => (stepsFor(c, view) as Array<Loose & { key?: string }>).filter((s) => s.do === 'key').map((s) => s.key).join(' ')
-    expect(keys('this-mac')).toBe('g d g i g p g f Escape g n g h g c Escape g m g s g a g o g l f Escape ?')
-    expect(keys('other-mac')).toBe('g d g i g p g f Escape g n g h g c Escape g a g o g l f Escape ?')
+    // release 7: [ opens the rail's names and closes them, before F
+    expect(keys('this-mac')).toBe('g d g i g p g f Escape g n g h g c Escape g m g s g a g o g l [ [ f Escape ?')
+    expect(keys('other-mac')).toBe('g d g i g p g f Escape g n g h g c Escape g a g o g l [ [ f Escape ?')
     expect(keys('guest')).toBe(keys('other-mac'))
     expect(c.seed[0]).toEqual({ op: 'mesh' })
   })

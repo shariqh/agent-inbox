@@ -491,7 +491,7 @@ describe('attention parity with the cards present (#304, #454)', () => {
     // figures (`/api/usage`) are read only on Agents (release 5, A9), so Home reads none.
     expect([...reads].sort()).toEqual([
       '/api/activity', '/api/activity/history', '/api/boards', '/api/boards/archived/summary', '/api/boards/plans', '/api/boards/tags',
-      '/api/issues', '/api/items', '/api/links', '/api/messages', '/api/projects/closed', '/api/shared-location/files',
+      '/api/issues', '/api/items', '/api/links', '/api/messages', '/api/projects/closed', '/api/projects/icons', '/api/shared-location/files',
     ])
   })
 })

@@ -26,6 +26,8 @@ export type SeedOp =
       children?: { name: string; doing: string; state?: string }[]
       done?: boolean
       agent?: 'claude-code' | 'copilot' | 'opencode'
+      /** Release 7: makes the session's work folder a git checkout first, so its flags and rows record it as the project's folder. */
+      git?: boolean
     }
   /**
    * `kind` defaults to question, which needs `ref` and 2 to 4 `options`; its `next_step`, which the page shows as the
@@ -70,10 +72,22 @@ export type SeedOp =
   | { op: 'back'; ref: string; minutes: number; answered?: number }
   | { op: 'back'; session: string; message: string; minutes: number }
   | { op: 'back'; session: string; board: string; label: string; minutes: number }
+  /**
+   * Release 7: writes a picture of kind `picture` at `path` inside `session`'s work folder (a relative path, no hidden or
+   * `..` segment, not there yet); a PNG is padded to at least `bytes` (1 to 300 000).
+   */
+  | { op: 'file'; session: string; path: string; picture: 'svg' | 'png' | 'ico'; bytes?: number }
+  /** Release 7: picks a 64 px PNG as `project`'s picture through the viewer's own route, as the owner's Settings sends one. */
+  | { op: 'pick'; project: string }
+  /**
+   * Release 7: reads the pictures list through the viewer's own route, as the owner's page does each poll, so the hub
+   * searches a folder first recorded; a guest's page never starts that search.
+   */
+  | { op: 'icons' }
 
 export type Check = 'overlap' | 'clip' | 'contrast' | 'colours' | 'cvd'
 
-export type SizeName = '1440x900' | '1000x700'
+export type SizeName = '1440x900' | '1280x800' | '1000x700'
 
 type Limited = { views?: View[]; sizes?: SizeName[] }
 
@@ -107,6 +121,8 @@ export type Step = Limited &
     | { do: 'writes'; equals: number }
     /** The page does not scroll; in other-mac and guest the window is 36 px shorter first. Not inside a still step. */
     | { do: 'fit' }
+    /** Loads the page again, keeping its storage, and waits for the new document's first round. Not inside a still step. */
+    | { do: 'reload' }
   )
 
 export type Exception = { selector: string; reason: string }
@@ -115,6 +131,8 @@ export type Case = {
   name: string
   about: string
   views?: View[]
+  /** The sizes the case runs, in SIZES' order whatever order they are listed in; 1440x900 and 1000x700 when left out. */
+  sizes?: SizeName[]
   /**
    * A page case: a repository-relative path to an .html file, opened as a file in the other-mac view only, with no
    * store, no viewer, no storage and no polls (so no wait, still or seed step).

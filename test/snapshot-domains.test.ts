@@ -20,7 +20,7 @@ import {
   upsertSourceLink, sendSessionMessage, markMessageDelivered, ackMessage, withdrawSessionMessage,
   createLaunch, fileLaunchAsk, recordLaunchProgress, parkLaunch, endLaunch, requestLaunchStop,
   acknowledgeHandoff, adoptChatRequests, closeRequest, dropOrphanRequest, fileRequest, markAcksDelivered, openAgentRequest, openPromptRequest,
-  updateRequest, chooseSharedProjects, recordSharedCards,
+  updateRequest, chooseSharedProjects, recordSharedCards, recordIconSearch, pickProjectIcon,
 } from '../src/store.js'
 import { joinProject, recordSharedAsk } from '../src/shared-local.js'
 import { SNAPSHOT_SOURCES, createViewer } from '../src/viewer.js'
@@ -44,6 +44,7 @@ const UNREAD: Record<string, string> = {
   item_reply_intents: "replyItem's replay ledger (#322)",
   joined_projects: "the friend's Mac's joins to another Mac's shared project (PR 3): the stdio server and Electron main read them fresh, no page does",
   launch_asks: "which launch filed each @sessions approval (#412 step 3): its driver and Electron main read it, never a page",
+  project_icons: 'projects\' pictures: their routes are built fresh per read with an ETag over the bytes; no snapshot reads them',
   shared_copies: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
   shared_links: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
   shared_location: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
@@ -288,6 +289,9 @@ function seed(db: Hub): Fixture {
   // the shared project's PR 3, on the friend's Mac: a join to another Mac's project, and an ask made there
   joinProject(db, 'alpha', 'a1b2c3d4', 'studio', 'garden', 'ab12cd34ef567890')
   recordSharedAsk(db, 'item:shared-1', 'alpha', 'mcp-1')
+  // a project's picture, found in its folder and then picked, so every column of its row holds a value
+  recordIconSearch(db, 'alpha', { root: '/work/alpha', file: 'icon.svg', size: 6, mtime: '2026-01-01T00:00:00.000Z', bytes: Buffer.from('<svg/>'), mime: 'image/svg+xml' }, 'found')
+  pickProjectIcon(db, 'alpha', Buffer.from('picked'))
 
   const release = getBoard(db, 'alpha', 'Release')!
   return {

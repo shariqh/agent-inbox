@@ -7,22 +7,25 @@ import { readFileSync } from 'node:fs'
 import { FAMILIES } from './measure.mjs'
 
 export const THEMES = Object.freeze(['dark', 'light'])
-export const SIZES = Object.freeze([Object.freeze([1440, 900]), Object.freeze([1000, 700])])
+export const SIZES = Object.freeze([Object.freeze([1440, 900]), Object.freeze([1280, 800]), Object.freeze([1000, 700])])
 const SIZE_NAMES = SIZES.map(([w, h]) => `${w}x${h}`)
+// the sizes a case runs unless it names its own (`sizes`): 1280x800 is for the cases that ask for it
+const DEFAULT_SIZES = Object.freeze(['1440x900', '1000x700'])
+const listed = (names) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
 // this Mac's own Inbox; studio's Inbox seen by the owner from another Mac; and studio's seen by a guest (views.mjs)
 export const VIEWS = Object.freeze(['this-mac', 'other-mac', 'guest'])
 
 const NAME = /^[a-z0-9-]{1,40}$/
 const CHECKS = ['overlap', 'clip', 'contrast', 'colours', 'cvd']
 const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap', 'colours', 'cvd']
-const CASE_KEYS = ['name', 'about', 'views', 'page', 'bridges', 'storage', 'exceptions', 'marks', 'allow', 'pairs', 'seed', 'steps']
+const CASE_KEYS = ['name', 'about', 'views', 'sizes', 'page', 'bridges', 'storage', 'exceptions', 'marks', 'allow', 'pairs', 'seed', 'steps']
 // the stand-in bridges a case may ask for, by view (views.mjs): `launch` stands in for the app's launch bridge
 const BRIDGES = ['launch']
 // a page case's page: a path inside the repository, relative, with no `..` segment and no backslash, ending .html
 const PAGE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+\.html$/
 // the steps that need the app's polls (a recorder counting them) or its store, which a page case does not have;
 // `readback` reads the app's own routes
-const APP_ONLY_DOS = ['wait', 'still', 'seed', 'readback']
+const APP_ONLY_DOS = ['wait', 'still', 'seed', 'readback', 'reload']
 const VISIONS = ['protanopia', 'deuteranopia']
 // the colour families a case may allow, by the names measure.mjs gives them
 const FAMILY_NAMES = Object.keys(FAMILIES)
@@ -30,7 +33,7 @@ const AGENTS = ['claude-code', 'copilot', 'opencode']
 const FLAG_KINDS = ['question', 'done', 'note']
 const ROW_STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
 const ACTION_OWNERS = ['decision', 'approval', 'task']
-const STEP_DOS = ['press', 'hover', 'scroll', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'readback', 'seed', 'writes', 'fit']
+const STEP_DOS = ['press', 'hover', 'scroll', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'readback', 'seed', 'writes', 'fit', 'reload']
 // what a readback step reads: the strip in pull request 1, the timeline's pills and rails and the Agents figures in
 // pull request 2 (readback.mjs)
 const READBACK_MODES = ['strip', 'pills', 'rails', 'figures']
@@ -41,6 +44,11 @@ const PAST_MINUTES_MAX = 600
 const BACK_MAX = 29
 // the MCP status tool takes at most 32 helpers (src/mcp.ts)
 const MAX_CHILDREN = 32
+// `file` (release 7): a path inside the session's work folder, each segment plain and none hidden, so none is `..`;
+// the kinds of picture it writes (seed.mjs) and the most bytes it pads one to
+const FILE_PATH = /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$/
+const PICTURES = ['svg', 'png', 'ico']
+const FILE_BYTES_MAX = 300_000
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v) => typeof v === 'string' && v.trim() !== ''
@@ -109,6 +117,7 @@ function seedProblems(op, state) {
       }
       if (op.done !== undefined && typeof op.done !== 'boolean') out.push('status done must be true or false')
       if (op.agent !== undefined && !AGENTS.includes(op.agent)) out.push(`status agent must be ${AGENTS.join(' or ')}`)
+      if (op.git !== undefined && typeof op.git !== 'boolean') out.push('status git must be true or false')
       if (out.length === 0) state.sessions.set(op.session, op.project)
       break
     }
@@ -246,6 +255,20 @@ function seedProblems(op, state) {
         else state.closed.add(op.project)
       }
       break
+    // release 7: a picture written into a session's work folder, and one the owner picks through the viewer
+    case 'file':
+      needText('session')
+      needSession()
+      if (typeof op.path !== 'string' || !FILE_PATH.test(op.path)) out.push('file path must be a relative path inside the work folder, with no hidden or .. segment')
+      if (!PICTURES.includes(op.picture)) out.push(`file picture must be ${PICTURES.slice(0, -1).join(', ')} or ${PICTURES.at(-1)}`)
+      if (op.bytes !== undefined && !(isWhole(op.bytes, 1) && op.bytes <= FILE_BYTES_MAX)) out.push(`file bytes must be a whole number from 1 to ${FILE_BYTES_MAX}`)
+      break
+    case 'pick':
+      needText('project')
+      break
+    // the pictures list read as the owner's page reads it, so the hub searches a folder first recorded
+    case 'icons':
+      break
     case 'mesh':
       if (state.mesh) out.push('mesh is seeded once')
       state.mesh = true
@@ -261,7 +284,7 @@ function seedProblems(op, state) {
  * the views the enclosing still step runs in (the case's views at the top level); `state.checked` holds each
  * earlier see, press, hover or scroll with the views it runs in, so a gone cannot pass on a selector that never matched.
  */
-function stepProblems(step, at, caseViews, state, outer = caseViews) {
+function stepProblems(step, at, caseViews, state, outer = caseViews, caseSizes = DEFAULT_SIZES) {
   if (!isObject(step)) return [`${at}: a step must be an object`]
   if (!STEP_DOS.includes(step.do)) return [`${at}: unknown do ${JSON.stringify(step.do)}`]
   const out = []
@@ -271,8 +294,8 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
     if (!ok) bad('views must name views the case runs')
   }
   if (step.sizes !== undefined) {
-    const ok = Array.isArray(step.sizes) && step.sizes.length > 0 && step.sizes.every((n) => SIZE_NAMES.includes(n))
-    if (!ok) bad(`sizes must name ${SIZE_NAMES.join(' or ')}`)
+    const ok = Array.isArray(step.sizes) && step.sizes.length > 0 && step.sizes.every((n) => caseSizes.includes(n))
+    if (!ok) bad(`sizes must name ${caseSizes.join(' or ')}`)
   }
   const runsIn = outer.filter((v) => !Array.isArray(step.views) || step.views.includes(v))
   const needSelector = () => {
@@ -344,6 +367,10 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
       // it changes the window's size, so the boxes a still step holds would move under it
       if (at.includes(', during ')) bad('fit cannot run inside a still step: it changes the window')
       break
+    // a new document holds no box the still step measured before it
+    case 'reload':
+      if (at.includes(', during ')) bad('reload cannot run inside a still step: it loads the page again')
+      break
     // the selector is optional (each mode has its own, readback.mjs), so this does not call needSelector
     case 'readback':
       if (!READBACK_MODES.includes(step.mode)) bad(`readback mode must be ${READBACK_MODES.slice(0, -1).join(', ')} or ${READBACK_MODES.at(-1)}`)
@@ -356,10 +383,11 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
         bad('still needs a during list')
         break
       }
-      if (!step.during.some((s) => isObject(s) && (s.do === 'press' || s.do === 'seed'))) {
-        bad('a still step needs a press or a seed in during')
+      // the act the boxes must hold still through: a press, a seed, or the pointer coming to rest on something
+      if (!step.during.some((s) => isObject(s) && (s.do === 'press' || s.do === 'seed' || s.do === 'hover'))) {
+        bad('a still step needs a press, a hover or a seed in during')
       }
-      step.during.forEach((inner, i) => out.push(...stepProblems(inner, `${at}, during ${i + 1}`, caseViews, state, runsIn)))
+      step.during.forEach((inner, i) => out.push(...stepProblems(inner, `${at}, during ${i + 1}`, caseViews, state, runsIn, caseSizes)))
       break
     }
     case 'seed': {
@@ -405,6 +433,12 @@ export function validateCase(json) {
   if (json.views !== undefined) {
     if (Array.isArray(json.views) && json.views.length > 0 && json.views.every((v) => VIEWS.includes(v))) caseViews = json.views
     else out.push(`views: expected one or more of ${VIEWS.join(', ')}`)
+  }
+  let caseSizes = DEFAULT_SIZES
+  if (json.sizes !== undefined) {
+    const ok = Array.isArray(json.sizes) && json.sizes.length > 0 && json.sizes.every((n) => SIZE_NAMES.includes(n)) && new Set(json.sizes).size === json.sizes.length
+    if (ok) caseSizes = SIZE_NAMES.filter((n) => json.sizes.includes(n))
+    else out.push(`sizes: expected one or more of ${listed(SIZE_NAMES)}, each once`)
   }
   // a page case is refused its bridges whole (below), so its list is not read
   if (json.bridges !== undefined && json.page === undefined) {
@@ -513,15 +547,16 @@ export function validateCase(json) {
   if (!Array.isArray(json.seed)) out.push('seed: expected a list')
   else json.seed.forEach((op, i) => out.push(...seedProblems(op, state).map((m) => `seed ${i + 1}: ${m}`)))
   if (!Array.isArray(json.steps) || json.steps.length === 0) out.push('steps: at least one step is required')
-  else json.steps.forEach((s, i) => out.push(...stepProblems(s, `step ${i + 1}`, caseViews, state)))
+  else json.steps.forEach((s, i) => out.push(...stepProblems(s, `step ${i + 1}`, caseViews, state, caseViews, caseSizes)))
   return out
 }
 
-/** Every combination of view, theme and size a case runs, views first, then themes, then sizes. */
+/** Every combination of view, theme and size a case runs, views first, then themes, then sizes in SIZES' order. */
 export function expandCase(c, filter = {}) {
   const views = (c.views ?? VIEWS).filter((v) => !filter.views || filter.views.includes(v))
   const themes = THEMES.filter((t) => !filter.themes || filter.themes.includes(t))
-  const sizes = SIZES.filter(([w, h]) => !filter.sizes || filter.sizes.some(([fw, fh]) => fw === w && fh === h))
+  const own = c.sizes ?? DEFAULT_SIZES
+  const sizes = SIZES.filter(([w, h]) => own.includes(`${w}x${h}`) && (!filter.sizes || filter.sizes.some(([fw, fh]) => fw === w && fh === h)))
   const combos = []
   for (const view of views) {
     for (const theme of themes) {

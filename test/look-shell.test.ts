@@ -90,12 +90,16 @@ describe('the rail (R3 to R7, R12, R19)', () => {
   })
 
   it('puts a rail item\'s key tile just past its button (Y3), and G O\'s in the same column, centred on the separator\'s line', () => {
-    expect(rule(flat, ':is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger)[data-shortcut]::after'))
-      .toBe('position: absolute; top: 9px; left: 44px; z-index: 1; margin: 0;')
+    // release 7: past the button's own width, 44 px on a 40 px one, and past the row while the rail shows names
+    expect(rule(flat, ':is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger, .rail-names)[data-shortcut]::after'))
+      .toBe('position: absolute; top: 9px; left: calc(100% + var(--sp-1)); z-index: 1; margin: 0;')
     // the line is 24 px wide and centred like the 40 px items, so 36 px from its edge is Y3's 44 from theirs; the
     // tile's middle on the 1 px line keeps it off the first mark, which it hung over from below the line
     expectRule(flat, '.rail-sep', ['position: relative;'])
-    expect(rule(flat, '.rail-sep[data-shortcut]::after')).toBe('position: absolute; top: 50%; left: 36px; z-index: 1; margin: 0; transform: translateY(-50%);')
+    expect(rule(flat, '.rail-sep[data-shortcut]::after')).toBe('position: absolute; top: 50%; left: calc(100% + var(--sp-3)); z-index: 1; margin: 0; transform: translateY(-50%);')
+    // open, the line is as wide as the rows, so its tile is 4 px past it as theirs are, not 8 px farther out
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) :is(.rail-sep, .tab, .rail-row, .rail-tab, .closed-projects-trigger, .gear, .rail-names, :where(#keyboardHelp))')).toBe('width: auto;')
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) .rail-sep[data-shortcut]::after')).toBe('left: calc(100% + var(--sp-1));')
   })
 
   it('hides Plans\' count and pins the other counts to the place\'s corner', () => {
@@ -120,6 +124,29 @@ describe('the rail (R3 to R7, R12, R19)', () => {
     expect(allRules(css).filter((r) => r.selector.includes('.rail-badge.escalated')).map((r) => r.selector)).toEqual([])
     expectRule(flat, '.rail-name', ['position: absolute;', 'clip-path: inset(50%);'])
     expectRule(flat, '.tab-name', ['position: absolute;', 'clip-path: inset(50%);'])
+  })
+
+  it('stretches each mark across the open rail, its disc centred under the place icons and its name where theirs starts', () => {
+    // the row is a grid that centres its button, so with no stretch a short name's button shrinks to its disc, name
+    // and count and floats in the middle of the rail
+    expectRule(flat, '.rail-row', ['display: grid;', 'place-items: center;'])
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) .rail-row')).toBe('justify-items: stretch;')
+    // places and marks stand in columns that stretch across the same padding, so they share one left edge
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) :is(.tabstrip, #rail, .rail-archived, .rail-foot, .keyboard-tools)')).toBe('align-items: stretch;')
+    expect(rule(flat, '#rail')).not.toMatch(/padding(-inline|-left)?:/)
+    const root = rule(css, ':root')
+    const sp = (name: string): number => Number(new RegExp(`--${name}: (\\d+)px;`).exec(root)![1])
+    // no id weighs in the open row's lists, so the .rail-tab rule after them wins by order; Keys' own id rule takes its
+    // open row from a rule of its own
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) :is(.tab, .rail-tab, .closed-projects-trigger, .gear, .rail-names, :where(#keyboardHelp)):where(:not([hidden]))')).toContain('gap: var(--sp-3); padding: 0 var(--sp-10px);')
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) #keyboardHelp:not([hidden])')).toBe('display: flex; width: auto; padding: 0 var(--sp-10px);')
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) .rail-tab')).toBe('gap: calc(var(--sp-10px) - 1px); padding-left: calc(var(--sp-6px) + 1px);')
+    expectRule(flat, '.tab-icon', ['width: 20px;'])
+    expectRule(flat, '.rail-tab .project-disc', ['width: 26px;'])
+    const place = { start: sp('sp-10px'), size: 20, gap: sp('sp-3') }
+    const mark = { start: sp('sp-6px') + 1, size: 26, gap: sp('sp-10px') - 1 }
+    expect(mark.start + mark.size / 2).toBe(place.start + place.size / 2)
+    expect(mark.start + mark.size + mark.gap).toBe(place.start + place.size + place.gap)
   })
 
   it('shows the archive cross only on the selected mark, and always under touch', () => {
@@ -182,6 +209,16 @@ describe('the top bar (T1 to T3, T6 to T8, T10)', () => {
     expect(narrow).not.toMatch(/@container compact-masthead \(max-width: (620|520)px\)/)
   })
 
+  it('gives the bar beside the open rail the 1180 band\'s room at every width, the bands still winning', () => {
+    expect(rule(flat, ':where(html[data-rail="open"]) #topbar')).toBe('padding: 0 var(--sp-5); gap: var(--sp-3);')
+    expect(rule(flat, ':where(html[data-rail="open"]) .floating-search')).toBe('flex-basis: 300px;')
+    expect(rule(flat, ':where(html[data-rail="open"]) .topbar-notices')).toBe('flex: 0 1 auto; max-width: 240px;')
+    // after the bar's own rules, so they win over them at the same weight, and before the bands, so the bands win over them
+    const at = (text: string) => css.indexOf(text)
+    for (const base of ['\n#topbar {', '\n.floating-search {', '\n.topbar-notices {']) expect(at(base)).toBeLessThan(at(':where(html[data-rail="open"]) #topbar'))
+    expect(at(':where(html[data-rail="open"]) .topbar-notices')).toBeLessThan(at('@media (max-width: 1279px)'))
+  })
+
   it('hides the page name while #hubBrand shows', () => {
     expectRule(flat, '.page-heading:has(#hubBrand:not([hidden])) :is(#pageKicker, #pageTitle)', ['position: absolute;', 'width: 1px;', 'height: 1px;', 'overflow: hidden;', 'clip-path: inset(50%);'])
   })
@@ -210,7 +247,8 @@ describe('surfaces over the frame (F15, F16, R9, R14)', () => {
   })
 
   it('dims the rail under Settings but never #gear', () => {
-    expect(rule(flat, 'body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #keyboardTools)')).toBe('opacity: .32;')
+    // Show names dims with Keys beside it: it still works, as every dimmed item does
+    expect(rule(flat, 'body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #railNames, #keyboardTools)')).toBe('opacity: .32;')
     // #railArchived holds the popover too, and opacity multiplies down (F15)
     for (const r of allRules(css).filter((r) => r.selector.includes('settings-open'))) {
       expect(r.selector).not.toMatch(/#gear|#agentSelect|\.agent-pick|#sessionsIndicator|#agentSlot|\.sidebar-shell|#railArchived|\.closed-projects-popover/)
@@ -273,7 +311,7 @@ describe('the markup (R1, Y1, Y2)', () => {
 
   it('gives each static data-keys its command’s display', () => {
     const keyed = [...page.querySelectorAll('[data-keys]')]
-    expect(keyed.map((el) => el.getAttribute('data-tip'))).toEqual(['Home', 'Plans', 'Agents', 'Find', 'Agent cards', 'Keyboard shortcuts', 'Settings'])
+    expect(keyed.map((el) => el.getAttribute('data-tip'))).toEqual(['Home', 'Plans', 'Agents', 'Find', 'Agent cards', 'Show names', 'Keyboard shortcuts', 'Settings'])
     for (const el of keyed) {
       const command = KEYBOARD_COMMANDS.find((c) => c.selector && el.matches(c.selector))
       expect(command, el.getAttribute('data-tip')!).toBeDefined()

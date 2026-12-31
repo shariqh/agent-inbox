@@ -11,7 +11,9 @@
 // `back` (ruling C106), the second op that writes what no real call can: it moves a seeded ask, an
 // answered ask and its answer, a done note, a message or a blocked plan row's ask back up to 29
 // minutes, so the timeline draws a rail with length and marks off the now line. `message` sends a
-// session message through the viewer, as the owner's page sends one.
+// session message through the viewer, as the owner's page sends one. Release 7: `status` with `git` makes its work
+// folder a git checkout first, `file` writes a picture into a session's work folder, `pick` picks a project's
+// picture through the viewer's route, and `icons` reads the pictures list as the owner's page does.
 // `status` takes a detail, helpers and done; `age` with `silent` also moves the span's last activity,
 // so the claim reads as quiet since then.
 //
@@ -21,10 +23,12 @@
 // run folder, and close() ends a server only after `ps` shows the pid is still the server this run
 // started.
 // Nothing here imports from src/.
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { crc32, deflateSync } from 'node:zlib'
 import Database from 'better-sqlite3'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -62,6 +66,56 @@ const SEEDED = Object.freeze({
 /** A blocked task row asks for a step to be done, not an answer, so it has no options. */
 const TASK = Object.freeze({ next_step: 'Water the garden.', impact: 'The plan waits for this step.' })
 
+// Release 7: the pictures `file` writes and `pick` sends, made here so a case file holds no bytes. A PNG is one square
+// of colour with a lighter square in it; `pad` adds a text chunk so it reaches that many bytes.
+const PICTURE_PATH = /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$/
+const PICK_TIMEOUT_MS = 10_000
+function chunk(type, data) {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, crc])
+}
+function pngPicture(size, [r, g, b], pad = 0) {
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(size, 0)
+  header.writeUInt32BE(size, 4)
+  header[8] = 8 // eight bits a channel
+  header[9] = 2 // RGB
+  const rows = []
+  for (let y = 0; y < size; y++) {
+    const row = Buffer.alloc(1 + size * 3)
+    for (let x = 0; x < size; x++) {
+      const inner = x >= size / 4 && x < (size * 3) / 4 && y >= size / 4 && y < (size * 3) / 4
+      row.set(inner ? [240, 236, 226] : [r, g, b], 1 + x * 3)
+    }
+    rows.push(row)
+  }
+  const parts = [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.concat(rows)))]
+  const end = chunk('IEND', Buffer.alloc(0))
+  const short = pad - parts.reduce((n, part) => n + part.length, 0) - end.length
+  if (short > 0) parts.push(chunk('tEXt', Buffer.concat([Buffer.from('Comment\0', 'latin1'), Buffer.alloc(Math.max(0, short - 20), 'x')])))
+  return Buffer.concat([...parts, end])
+}
+// an ICO of one 32 px PNG, as a site's favicon.ico often is
+function icoPicture() {
+  const png = pngPicture(32, [176, 120, 48])
+  const head = Buffer.alloc(22)
+  head.writeUInt16LE(1, 2) // an icon
+  head.writeUInt16LE(1, 4) // one image
+  head[6] = 32
+  head[7] = 32
+  head.writeUInt16LE(1, 10) // planes
+  head.writeUInt16LE(32, 12) // bits a pixel
+  head.writeUInt32LE(png.length, 14)
+  head.writeUInt32LE(22, 18)
+  return Buffer.concat([head, png])
+}
+const SVG_PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2f7d4f"/><circle cx="16" cy="16" r="8" fill="#f4f1e8"/></svg>\n'
+const pictureOf = (kind, bytes) => (kind === 'svg' ? Buffer.from(SVG_PICTURE) : kind === 'ico' ? icoPicture() : pngPicture(64, [52, 92, 160], bytes ?? 0))
+
 /** The tool's options, each a label or a label and its detail: the first is the recommended one. */
 const choices = (options) => options.map((o, i) => ({ ...(typeof o === 'string' ? { label: o } : o), ...(i === 0 ? { recommended: true } : {}) }))
 
@@ -73,9 +127,12 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
   // the board_version each board last answered with, by `<project>\u0000<board>`: a board this seeder wrote needs it on its next write
   const versions = new Map()
 
+  // a project's work folder, where its sessions run and `file` writes
+  const workOf = (project) => join(dirname(env.HOME), 'work', project)
+
   async function open(name, project, agent) {
     assertSafe(guard())
-    const cwd = join(dirname(env.HOME), 'work', project)
+    const cwd = workOf(project)
     mkdirSync(cwd, { recursive: true })
     // the SDK spawns it without a shell (cross-spawn, shell: false), so ps shows exactly this command
     const args = ['--import', TSX, join(repo, 'src', 'mcp-server.ts'), '--project', project]
@@ -304,6 +361,60 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
     }
   }
 
+  // Release 7: `git: true` makes the work folder a git checkout, so the server's own git lookup records it
+  function gitInit(project) {
+    assertSafe(guard())
+    const cwd = workOf(project)
+    mkdirSync(cwd, { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd, env, stdio: 'ignore' })
+  }
+
+  // Release 7: a picture written into a seeded session's work folder, never over a file already there
+  function writePicture(op) {
+    const session = known(op.session)
+    if (typeof op.path !== 'string' || !PICTURE_PATH.test(op.path)) throw new Error(`file ${String(op.path)}: not a plain relative path`)
+    assertSafe(guard())
+    const target = join(workOf(session.project), op.path)
+    mkdirSync(dirname(target), { recursive: true })
+    try {
+      writeFileSync(target, pictureOf(op.picture, op.bytes), { flag: 'wx' })
+    } catch (error) {
+      if (error?.code === 'EEXIST') throw new Error(`file ${op.path}: ${session.project} already holds it`)
+      throw error
+    }
+  }
+
+  // Release 7: a picked picture, through the viewer's route with its own origin, as Settings sends one
+  async function pick(project) {
+    const problem = checkPort(viewerPort)
+    if (problem) throw new UnsafeRunError(`pick needs the viewer: ${problem}`)
+    const origin = `http://127.0.0.1:${viewerPort}`
+    const response = await fetch(`${origin}/api/projects/icon`, {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ project, png: pngPicture(64, [196, 92, 60]).toString('base64') }),
+      signal: AbortSignal.timeout(PICK_TIMEOUT_MS),
+    })
+    const text = await response.text()
+    let body = null
+    try {
+      body = JSON.parse(text)
+    } catch {
+      // not JSON: refused below with its text
+    }
+    if (!response.ok || body?.ok !== true) throw new Error(`pick for ${project} was refused: ${body?.error ?? body?.reason ?? text}`)
+  }
+
+  // Release 7: the pictures list, read as the owner's page reads it each poll: the read queues a search for a folder
+  // first recorded, which a guest's read never does
+  async function readIcons() {
+    const problem = checkPort(viewerPort)
+    if (problem) throw new UnsafeRunError(`icons needs the viewer: ${problem}`)
+    const response = await fetch(`http://127.0.0.1:${viewerPort}/api/projects/icons`, { signal: AbortSignal.timeout(PICK_TIMEOUT_MS) })
+    if (!response.ok) throw new Error(`the pictures list answered ${response.status}`)
+    await response.arrayBuffer()
+  }
+
   // Release 5, P1: a message to a seeded session's server id, through the viewer's route with its own origin.
   async function sendMessage(name, text) {
     const session = known(name)
@@ -342,6 +453,7 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
     async apply(op) {
       switch (op.op) {
         case 'status': {
+          if (op.git === true) gitInit(op.project)
           const session = sessions.get(op.session) ?? (await open(op.session, op.project, op.agent ?? 'claude-code'))
           if (session.project !== op.project) throw new Error(`session ${op.session} belongs to ${session.project}, not ${op.project}`)
           // as the MCP tool takes them: done sends nothing else, and the claim reads 'open' after it
@@ -423,6 +535,12 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
           return back(op)
         case 'message':
           return sendMessage(op.session, op.text)
+        case 'file':
+          return writePicture(op)
+        case 'pick':
+          return pick(op.project)
+        case 'icons':
+          return readIcons()
         default:
           throw new Error(`unknown seed op ${String(op?.op)}`)
       }

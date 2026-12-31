@@ -1,7 +1,7 @@
 # look-proof: the proof tool
 
 `look-proof` checks the Inbox page the way a person meets it: in a real browser, with real
-mouse and key input, in both themes and at two window sizes, and in three views. It starts its
+mouse and key input, in both themes and at two window sizes (three for a case that names its own), and in three views. It starts its
 own viewer and a headless Chrome, fills a fresh store through real MCP calls, runs a case's steps,
 and writes a report and pictures. Every byte of state it makes lives in one temporary folder.
 
@@ -191,7 +191,7 @@ node scripts/look-proof/proof.mjs run --forced --out "$TMPDIR/look-proof-out" \
 ```
 
 `run` takes `--case <file>` (default `cases/home-today.json`), once per case, and `--view` (`this-mac`,
-`other-mac`, `guest`), `--theme` (`dark`, `light`) and `--size` (`1440x900`, `1000x700`), each one
+`other-mac`, `guest`), `--theme` (`dark`, `light`) and `--size` (`1440x900`, `1280x800`, `1000x700`), each one
 or more times, to run fewer combinations. `--chrome <path>` names another Chrome. `--forced` runs
 the same combinations with forced colours emulated (see "Forced colours"); it takes no `--attach`. It prints one line
 per combination, `<id>: passed` or `<id>: failed: <first problem>`, each followed by how many
@@ -722,8 +722,8 @@ Lines in `TODAY`: 0.
 ### look-sheets
 
 Settings and the sheets, with one ask in garden, in all three views. The case presses the gear, sees
-Settings shown and waits one poll, then counts what each view draws: seven groups in the index and
-seven Guide links beside the groups' headings on this Mac, three (General, Inbox and Google Drive) in
+Settings shown and waits one poll, then counts what each view draws: eight groups in the index and
+eight Guide links beside the groups' headings on this Mac (Projects since release 7), three (General, Inbox and Google Drive) in
 the other Mac's view, where Drive's card names "studio’s Inbox", and two (General and Inbox) for a
 guest, who has no Drive; Opening files, Macs, Agents and Updates only on this Mac, and no fold open.
 It takes the `settings` picture and measures Settings over its own panel (`#setup`: the index, each
@@ -890,21 +890,23 @@ Lines in `TODAY`: 0.
 
 The rail with three projects, in all three views: sessions in garden, kitchen and orchard and an
 ask in garden. The case counts three marks in the owner's views and one for a guest, given garden
-only, and no mark of two characters, since no two of the three share a first letter. It moves the
-pointer onto garden's mark and sees the name tip read `garden · 1 waiting` (`tip`), presses the mark
+only, and no mark of two characters, since no two of the three share a first letter. G O focuses
+garden's mark, the first, and the case sees the name tip read `garden · 1 waiting` (`tip`). Since release 7 a
+pointer resting on the closed rail pops it out after 300 ms (look-rail-peek), so the tip is reached by focus. It presses the mark
 and sees the chip beside the title name garden (`filtered`, measured over the whole page), then
 presses the chip's cross and counts the chip gone (`every`, measured over the whole page again).
-Its one exception, with its reason in the case file, is an `overlap` one: the archive cross
+Since release 7 it then presses Show names, sees the rail open with garden's name drawn (`names`,
+measured over the whole page) and presses Hide names. Its one exception, with its reason in the case file, is an `overlap` one: the archive cross
 (`.rail-close`) sits inside the selected mark's row at its top right and shows only while that mark
 is hovered or focused, by design (R15).
 
-- **Clipping, Home's queue as designed**: in `filtered` and `every` at 1440x900, in every view, the
+- **Clipping, Home's queue as designed**: in `filtered`, `every` and `names` at 1440x900, in every view, the
   page is measured with garden's ask waiting, so it finds the queue's figure as designed (see
   home-today), its first two lines: `clip` on `h2#needsYouTitle.queue-figure` and on its
   `b.queue-count`. The queue lines' titles fit, so the third line is not found.
 - **Contrast, clipping and overlaps**: nothing else, in every view and state.
 
-Lines in `TODAY`: 24.
+Lines in `TODAY`: 36.
 
 ### look-rail-many
 
@@ -932,6 +934,66 @@ cross as an overlap exception, as look-rail-few does.
 
 Lines in `TODAY`: 16.
 
+### look-rail-open
+
+The rail open, showing names (release 7), in all three views and at 1440x900, 1280x800 and
+1000x700: look-rail-many's seed, with names chosen in the page's storage before it loads. The case
+sees the rail drawn open from the first paint with Hide names at its foot, counts fifteen marks (one
+for a guest, given garden only), sees workshop's and garden's names, Find's name and, in the owner's
+views, Archived with its count (`open`, measured over the whole page). It presses cellar's mark
+(garden's for a guest), so the chosen mark has focus and its archive cross takes its count's place
+(`chosen`, measured over the whole page), shows the keys with `F` (`keys`, the rail measured alone,
+each code at its row's bottom left, clear of the name) and leaves them with Escape. At 1280x800 on
+this Mac it opens Settings and General's guide sheet beside them (`settings-guide`, measured over the
+bar, Settings and the sheet, since Settings dims the rail by design), the narrowest page the open rail
+and the sheet leave together, then closes both. Last,
+it presses Hide names, sees the rail closed, reloads the page and sees it still closed (`closed`). Its
+one exception is look-rail-few's: the archive cross (R15).
+
+- **Clipping, Home's queue as designed**: in `open` and `chosen` at 1440x900, in the owner's two
+  views, the page beside the open rail is 1284 px, so Home keeps its queue beside the ask and cellar's
+  ask waits there: the queue's figure as designed, its first two lines (see look-rail-few). At
+  1280x800 the page is 1124 px and Home folds to one line, so there is no queue figure.
+- **Contrast, clipping and overlaps**: nothing else, in every view and state.
+
+Lines in `TODAY`: 16.
+
+### look-rail-peek
+
+The closed rail popped out by a resting pointer (release 7), in all three views and at 1440x900 and
+1000x700: look-rail-open's seed, with the names not chosen. The real pointer rests on Find in the closed
+rail while the bar and the slot hold still through a poll (a `still` with a `hover`), so the rail draws its
+names over the page, which keeps its room. The button still reads Show names, garden's and Find's names
+show, and the rail tip has gone (`peek`, the rail measured alone). The pointer moves onto the bar and,
+after a poll, the rail is closed (`left`). Back on Find the rail pops out again and Escape closes it. The
+pointer leaves and comes back, the rail pops out, and a press on cellar's mark (garden's for a guest)
+chooses the project and closes the rail. It stays closed through a poll with the pointer at rest, in the
+window's corner above the places (`chosen`).
+
+- **Contrast, clipping and overlaps**: nothing, in every view and state.
+
+Lines in `TODAY`: 0.
+
+### look-rail-icons
+
+Projects' pictures (release 7), in all three views and at 1440x900 and 1280x800. Garden's work folder is a
+git checkout with `public/favicon.svg`, pantry's holds `favicon.ico`, cellar's a 100 KB `icon.png`, over
+the 64 KB a found picture may be, kitchen has a picture picked through the viewer's route, and orchard has
+no folder. Each folder is recorded by a note its session flags after the file is written, and an `icons`
+op then reads the pictures list as the owner's page does, which starts the search. After two polls the
+closed rail draws garden's, kitchen's and pantry's pictures, each loaded with a width, and letters for
+cellar and orchard (`closed`, measured over the whole page); a guest, given garden only, has one mark,
+garden's picture. Show names opens the rail with the pictures beside the names (`open`), and a press on
+garden's mark draws its picture in the bar's chip (`chip`, the bar measured). On this Mac Settings shows
+the Projects group with each project's source line (`settings`, measured over the bar and Settings);
+another Mac's page and a guest's have no Projects group. Its one exception is look-rail-few's: the
+archive cross.
+
+- **Contrast, clipping and overlaps**: nothing, in every view and state: the projects hold notes, not
+  asks, so Home shows no queue.
+
+Lines in `TODAY`: 0.
+
 ### look-keys
 
 The keys in the new frame, in all three views, with the mesh on and an ask in garden. The case
@@ -942,7 +1004,8 @@ focused, `P` Plans, `F` Find's field, focused (Escape leaves it), `N`, `H` and `
 Notes, All or Chats chip pressed (a guest has no chats, so `C` leaves a guest on All, with no Chats
 chip), and after `C` Find's field focused in every view, `M` Agent cards and `S` Settings in this-mac only, `A` the agent
 menu, focused (the case then blurs it), `O` a project mark, focused, and `L` Agents' heading,
-focused; at 1000x700 it takes the `landed` picture there. Then `F` shows the keys (`keys`,
+focused; at 1000x700 it takes the `landed` picture there. Since release 7 `[` then opens the rail's
+names and `[` again closes them. Then `F` shows the keys (`keys`,
 the rail measured alone with every key tile drawn), Escape leaves them, since while they show any key
 other than a letter goes to their codes, and `?` opens the keyboard sheet (`sheet`).
 
@@ -1216,7 +1279,7 @@ what to look at and why the tool cannot.
     a real start's words and states are never drawn. The dialog at rest is the page's own HTML dialog
     and could be measured on this Mac; that is not yet a step of any case.
 13. **The page under Settings**: while Settings is open, the rail (the logo, the places, the project
-    marks, the Archived trigger and Keys, never Settings itself) is dimmed to a
+    marks, the Archived trigger, Show names and Keys, never Settings itself) is dimmed to a
     third of its opacity (`body.settings-open`) and still take a press; the agent menu and
     Sessions are not dimmed. The sticky index is part of Settings and is not dimmed. Look at them in
     both themes and both sizes: dimmed, but still there to find and press. Look also at the grey
@@ -1396,6 +1459,8 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
 
 - `name`, `about`: the case's id and one sentence on what it proves.
 - `views`: the views the case runs in (all three when it is left out).
+- `sizes`: the window sizes the case runs at, from `1440x900`, `1280x800` and `1000x700`, run in that
+  order (`1440x900` and `1000x700` when it is left out). A step's own `sizes` names only sizes its case runs.
 - `page`: makes the case a page case, which opens one page of the repository as a file instead of
   the app: a path relative to the repository that ends `.html`, with no `..` segment and no
   backslash, such as `electron/remote-offline.html`. The tool refuses a page that is not a file in
@@ -1446,15 +1511,22 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   owner's page does; no `flag` or `row` may follow in that project, as one would reopen it) and
   `mesh` (turns the mesh on, once per case: it writes `mesh.json` naming one agent with no
   address, which the viewer marks invalid and never contacts, and waits up to 10 seconds for the
-  viewer to read it). `status` takes `detail`, `children` and `done` as the MCP tool does; `age`
-  takes `silent`, which also moves the open span's last activity.
+  viewer to read it). `status` takes `detail`, `children` and `done` as the MCP tool does, and
+  `git` (release 7: makes the session's work folder a git checkout first, so its server records the
+  folder as the project's); `age` takes `silent`, which also moves the open span's last activity.
+  Release 7 adds three ops for projects' pictures: `file` (writes a generated `svg`, `png` or `ico`
+  `picture` at a relative `path` in a seeded `session`'s work folder, padded to `bytes`, at most
+  300000, when given; it refuses a file already there), `pick` (picks a 64 px picture for a `project`
+  through the viewer's own route with its origin, as Settings does) and `icons` (reads the pictures
+  list as the owner's page does each poll, which starts the search for a folder first recorded).
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window, with the real pointer moved there first and left over it, as a person's is on what they scroll, until the reads settle; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move, or when the page built that scroller again during the reads, the pointer on it or not; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
-  during the inner steps and the polls after them), `see`, `gone`, `count`, `writes` (how many writes
+  during the inner steps and the polls after them; the inner steps hold a press, a hover or a seed), `see`, `gone`, `count`, `writes` (how many writes
   the page sent since the last `writes` step, in `equals`: every `fetch` whose method is not GET or
   HEAD, each timed from the press that started its hold, as "Writes and holds" says), `fit` (the page
   does not scroll, with the window 36 px shorter in other-mac and guest, as "Whether the page fits"
-  says; not inside a `still` step), and `seed` again.
+  says; not inside a `still` step), `reload` (loads the page again with its storage kept, and waits for the
+  new page's first round, as the first load does; not inside a `still` step) and `seed` again.
   `readback` (mode `strip`): reads the strip's items, count and "+N working" against the page's own
   `/api/activity` and `/api/launches` and reports any item that is not a listed session, shows
   twice, lies outside the strip or wears the wrong mark. Mode `pills` (release 5) reads the
@@ -1560,8 +1632,9 @@ Attach mode runs exactly one combination, so it needs one `--theme`, one `--size
 meet the first one's asks. Start the copy on a new database for each run. The tool refuses a
 database outside `$TMPDIR` or under the real `~/.agent-inbox`, a port outside 4400-4499, a case
 that seeds no ask (no `flag` op), as it would have nothing to look for, and, before anything starts,
-a case that seeds a `close` or a `mesh` op, in its seed list or in a step: a close writes to the
-viewer before the tool has confirmed that it reads `--db`, and a mesh op writes a mesh folder in
+a case that seeds a `close`, `pick`, `icons` or `mesh` op, in its seed list or in a step: a close, a
+pick or an icons read (whose search records what it found) writes to the viewer before the tool has
+confirmed that it reads `--db`, and a mesh op writes a mesh folder in
 the run folder, which the app never reads. After seeding, it reads `/api/items` from the viewer on
 `--viewer-port` and stops unless every ask it seeded is there, so a viewer that reads another store
 than `--db` is never driven. It reloads the page and only detaches at the end: it never closes the

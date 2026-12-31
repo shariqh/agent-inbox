@@ -176,7 +176,7 @@ Find's row and chip sizes) is a named layout variable on a 4px multiple, listed 
 
 ## Information Architecture
 
-The frame is the same on every page and at every width: a 64 px rail down the left, a
+The frame is the same on every page and at every width: a 64 px rail down the left (220 px while names show), a
 60 px top bar across the page, and a 48 px slot along the bottom. The window keeps its own
 scroll; the rail and the slot stay where they are, and the bar sticks to the top of the window.
 
@@ -192,10 +192,19 @@ The rail runs, from top to bottom:
    name (cellar and cottage read "ce" and "co"); archive one and the other goes back to one
    letter. A project's count of waiting asks is grey. A tip beside the rail shows the name and the
    count on hover and focus. Choosing a project filters the page; the chip in the top bar names
-   it, and its × shows every project again.
+   it, and its × shows every project again. A project with a picture (release 7: one found in its
+   git folder, or one chosen in Settings → Projects) draws it in place of the letters, in the rail
+   and in the chip, as a rounded square on a light tile that stays light in both themes, so a dark
+   picture still shows; it has no colour ring and takes no colour slot. A picture that fails to
+   load draws the letters. Lanes, the timeline, Find and the launcher keep the coloured disc.
 4. Archived, one icon with the number of archived projects. It opens the archived projects in the
    launcher, where Enter looks at one and ⌘Enter or Reopen brings it back.
-5. At the foot, Keys (the keyboard shortcuts, with Show keys in their sheet) and Settings.
+5. At the foot, Show names (it widens the rail with every name drawn, until Hide names, [ or
+   General's switch closes it), Keys (the keyboard shortcuts, with Show keys in their sheet) and Settings.
+   While the names are hidden, a mouse or pen resting on the rail below the logo for 300 ms pops it out:
+   the same 220 px rail with every name, drawn over the page with a shadow, so the page does not move.
+   It goes 300 ms after the pointer leaves, on Escape and on a press in it; touch and focus never open it,
+   nor does Settings.
 
 The top bar has three cells: the title group (the page's name, the project chip while a project
 is chosen, and the agent menu), the "Go to or do anything" button that opens the launcher (⌘K,
@@ -362,7 +371,10 @@ with the message kept. Escape and Cancel close it and return focus to the row's 
 ## Responsive Contract
 
 - **Every width:** the same frame. The rail stays a 64 px column of icons and letters down the
-  left, and the slot stays 48 px along the bottom; only the top bar changes. There is no phone
+  left, or 220 px while names show (a window under 540 px draws it at 64 px and keeps the choice; the
+  pointer's pop-out covers the page, so it opens at every width), and
+  the slot stays 48 px along the bottom; only the top bar changes. Beside the open rail the bar keeps
+  the 1180 band's tighter spacing and narrower field at every width. There is no phone
   layout: a narrow window keeps the side rail.
 - **1280px and wider:** the page keeps 32px sides; the ask in front, 720px, and the 280px queue at its right, centred together; with nothing waiting, the lanes, Working cards three a row at 1440px and two at 1280px. Just landed
   spans the page, four across.

@@ -943,6 +943,7 @@ function runMigrations(db: Database.Database): void {
   migrateOptionalBudgets(db)
   migratePeople(db)
   migrateSharedJoins(db)
+  migrateProjectIcons(db)
   // #586 phase 2 — one chat, one launch: at most one running, parked, or stopped-with-its-session
   // launch per chat. A row with no chat_id is never in it, so no older driver's write can hit it.
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_launches_chat ON launches(chat_id) WHERE ${CHAT_HELD}`)
@@ -7645,6 +7646,109 @@ export function closedProjects(db: Database.Database, projects?: ProjectScope): 
     )
     .all(...scopeParam(projects)) as { project: string }[]
   return rows.map((r) => r.project).filter((project) => !isReservedProject(project))
+}
+
+// ── a project's picture: one row per project ─────────────────────────────────
+//
+// `picked` is a PNG the person chose, and always wins; `letters` = 1 is the person's Use letters, which no
+// search replaces until Find again. Otherwise the picture found in one of the project's recorded git folders
+// (src/project-icons.ts, viewer process only) is drawn from its cached copy `found_bytes`, of type `mime`;
+// `found_file` is relative to `found_root`. `search_result` is one word for Settings, and `v` the first 12
+// hex of a SHA-256 over the drawn bytes, NULL while letters are drawn. Not a snapshot domain: the routes tag
+// the bytes they send.
+function migrateProjectIcons(db: Database.Database): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS project_icons (
+      project TEXT PRIMARY KEY, picked BLOB, letters INTEGER NOT NULL DEFAULT 0, found_file TEXT, found_root TEXT,
+      found_size INTEGER, found_mtime TEXT, found_bytes BLOB, mime TEXT, searched_at TEXT, search_result TEXT, v TEXT
+    )`)
+}
+
+export type IconSearchResult = 'found' | 'none' | 'skipped' | 'too_large' | 'no_folder'
+export interface ProjectIcon {
+  project: string; picked: Buffer | null; letters: number; found_file: string | null; found_root: string | null; found_size: number | null
+  found_mtime: string | null; found_bytes: Buffer | null; mime: string | null; searched_at: string | null; search_result: IconSearchResult | null; v: string | null
+}
+export interface FoundIcon { root: string; file: string; size: number; mtime: string; bytes: Buffer; mime: string }
+const ICON_COLUMNS = ['project', 'picked', 'letters', 'found_file', 'found_root', 'found_size', 'found_mtime', 'found_bytes', 'mime', 'searched_at', 'search_result', 'v']
+const NO_ICON: Omit<ProjectIcon, 'project'> = {
+  picked: null, letters: 0, found_file: null, found_root: null, found_size: null, found_mtime: null, found_bytes: null, mime: null, searched_at: null, search_result: null, v: null,
+}
+
+export function getProjectIcon(db: Database.Database, project: string): ProjectIcon | null {
+  return (db.prepare(`SELECT * FROM project_icons WHERE project = ?`).get(project) as ProjectIcon | undefined) ?? null
+}
+
+/** Each project's row without its bytes: what the search reads to decide what to queue. */
+export function projectIconStates(db: Database.Database): Map<string, Omit<ProjectIcon, 'picked' | 'found_bytes'> & { picked: number }> {
+  const rows = db.prepare(`SELECT project, picked IS NOT NULL AS picked, letters, found_file, found_root, found_size, found_mtime, mime,
+      searched_at, search_result, v FROM project_icons`).all() as Array<Omit<ProjectIcon, 'picked' | 'found_bytes'> & { picked: number }>
+  return new Map(rows.map((row) => [row.project, row]))
+}
+
+// One project's row with `change`, and its `v` from what it now draws, in one transaction.
+function writeProjectIcon(db: Database.Database, project: string, change: Partial<ProjectIcon>): void {
+  db.transaction(() => {
+    const row = { ...NO_ICON, ...getProjectIcon(db, project), ...change, project }
+    const drawn = row.picked ?? (row.letters ? null : row.found_bytes)
+    row.v = drawn ? createHash('sha256').update(drawn).digest('hex').slice(0, 12) : null
+    db.prepare(`INSERT OR REPLACE INTO project_icons (${ICON_COLUMNS.join(', ')}) VALUES (${ICON_COLUMNS.map((c) => `@${c}`).join(', ')})`).run(row)
+  }).immediate()
+}
+
+export const pickProjectIcon = (db: Database.Database, project: string, png: Buffer): void => writeProjectIcon(db, project, { picked: png, letters: 0 })
+export const useProjectLetters = (db: Database.Database, project: string): void => writeProjectIcon(db, project, { picked: null, letters: 1 })
+export const findProjectIconAgain = (db: Database.Database, project: string): void => writeProjectIcon(db, project, { letters: 0 })
+
+/**
+ * A finished search: what it found (kept relative to its root), or why nothing, and when it began, taken
+ * before it read the roots, so a root recorded while it ran is still newer than the search.
+ */
+export function recordIconSearch(db: Database.Database, project: string, found: FoundIcon | null, result: IconSearchResult, searchedAt = new Date().toISOString()): void {
+  writeProjectIcon(db, project, {
+    found_root: found?.root ?? null, found_file: found?.file ?? null, found_size: found?.size ?? null, found_mtime: found?.mtime ?? null,
+    found_bytes: found?.bytes ?? null, mime: found?.mime ?? null, searched_at: searchedAt, search_result: result,
+  })
+}
+
+/** `{ project: v }` for each project that draws a picture, cut by scope: revisions only, no bytes or paths. */
+export function projectIconRevisions(db: Database.Database, scope: ProjectScope): Record<string, string> {
+  const rows = db.prepare(`SELECT project, v FROM project_icons WHERE v IS NOT NULL${scopeClause('project', scope)} ORDER BY project`)
+    .all(...scopeParam(scope)) as Array<{ project: string; v: string }>
+  return Object.fromEntries(rows.map((row) => [row.project, row.v]))
+}
+
+/** The bytes a project draws and their type, or null: no picture, or out of scope. */
+export function drawnProjectIcon(db: Database.Database, project: string, scope: ProjectScope): { bytes: Buffer; mime: string; v: string } | null {
+  const row = db.prepare(`SELECT picked, letters, found_bytes, mime, v FROM project_icons WHERE project = ? AND v IS NOT NULL${scopeClause('project', scope)}`)
+    .get(project, ...scopeParam(scope)) as Pick<ProjectIcon, 'picked' | 'letters' | 'found_bytes' | 'mime' | 'v'> | undefined
+  if (!row) return null
+  if (row.picked) return { bytes: row.picked, mime: 'image/png', v: row.v! }
+  return row.found_bytes && row.mime ? { bytes: row.found_bytes, mime: row.mime, v: row.v! } : null
+}
+
+/** Settings' source line for each project with a row: where its picture comes from, and the last search. */
+export function projectIconDetails(db: Database.Database): Array<{ project: string; from: 'picked' | 'letters' | 'found' | null; found_file: string | null; search_result: IconSearchResult | null }> {
+  return [...projectIconStates(db).values()].sort((a, b) => (a.project < b.project ? -1 : 1)).map((row) => ({
+    project: row.project,
+    from: row.picked ? 'picked' : row.letters ? 'letters' : row.v ? 'found' : null,
+    found_file: row.found_file,
+    search_result: row.search_result,
+  }))
+}
+
+/**
+ * Every recorded git folder of every project, with the first and last time an item or plan named it, newest
+ * first: the folders the picture search may read. Launch worktrees and the reserved projects are left out, as
+ * in listLaunchFolders.
+ */
+export function projectRoots(db: Database.Database): Array<{ project: string; root: string; first_at: string; last_at: string }> {
+  return db.prepare(`SELECT project, repo_root AS root, MIN(created_at) AS first_at, MAX(created_at) AS last_at FROM (
+        SELECT repo_root, project, created_at FROM items WHERE repo_root IS NOT NULL AND repo_root <> ''
+        UNION ALL
+        SELECT repo_root, project, created_at FROM boards WHERE repo_root IS NOT NULL AND repo_root <> ''
+      ) WHERE project NOT IN ('@sessions', '@mesh')
+        AND repo_root NOT IN (SELECT worktree_path FROM launches WHERE worktree_path IS NOT NULL)
+      GROUP BY project, repo_root ORDER BY last_at DESC, root ASC`).all() as Array<{ project: string; root: string; first_at: string; last_at: string }>
 }
 
 // ── the shared location: a card's files copied to the person's Google Drive ─────

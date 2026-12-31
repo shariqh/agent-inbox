@@ -9,17 +9,21 @@ import { join } from 'node:path'
 import { SETTINGS_INDEX, folded, resolve } from '../public/settings-index.js'
 
 const REPO = join(import.meta.dirname, '..')
-const GROUPS = ['general', 'inbox', 'drive', 'files', 'macs', 'agents', 'updates']
+const GROUPS = ['general', 'inbox', 'projects', 'drive', 'files', 'macs', 'agents', 'updates']
 
 // The table once more, so a change to any word a person reads is a deliberate edit in two places.
 const EXPECTED: Array<[string, string, string | null]> = [
   ['general.appearance', 'Appearance', null],
   ['general.motion', 'Motion', null],
+  ['general.rail-open', 'Show names in the rail', null],
   ['general.copy', 'Copy text when I select it', null],
   ['general.count-tokens', 'Count tokens in chats', null],
   ['inbox.order', 'Order', null],
   ['inbox.later', 'Later section for pinned and snoozed asks', null],
   ['inbox.group-plans', 'Group plans by their GitHub parent issue', null],
+  ['projects.choose', 'Choose picture…', 'a project is open'],
+  ['projects.letters', 'Use letters', 'a project shows a picture'],
+  ['projects.find-again', 'Find again', 'a project shows letters or a found picture'],
   ['drive.connect', 'Connect Google Drive', 'Google Drive is not connected'],
   ['drive.what', 'What is copied', 'Google Drive is not connected'],
   ['drive.cancel', 'Cancel', 'a sign-in is waiting'],
@@ -101,11 +105,13 @@ function namesIn(selector: string): { ids: string[]; classes: string[]; data: Ar
 const KEYWORDS: Record<string, string[]> = {
   'general.appearance': ['theme', 'dark', 'light', 'system'],
   'general.motion': ['calm', 'animation'],
+  'general.rail-open': ['sidebar', 'project names'],
   'general.copy': ['clipboard'],
   'general.count-tokens': ['tokens', 'usage'],
   'inbox.order': ['sort', 'priority', 'newest', 'oldest'],
   'inbox.later': ['pin', 'snooze'],
   'inbox.group-plans': ['parent issue', 'github'],
+  'projects.choose': ['icon', 'picture', 'logo'],
   'drive.connect': ['sign in', 'google'],
   'drive.connect-again': ['sign in', 'google'],
   'drive.disconnect': ['sign out'],
@@ -147,7 +153,7 @@ function missing(selector: string): string[] {
 }
 
 describe('SETTINGS_INDEX', () => {
-  it('names each setting once, as <group>.<slug>, in the seven groups', () => {
+  it('names each setting once, as <group>.<slug>, in the eight groups', () => {
     const ids = SETTINGS_INDEX.map((e) => e.id)
     expect(new Set(ids).size).toBe(ids.length)
     for (const e of SETTINGS_INDEX) {
@@ -192,7 +198,7 @@ describe('SETTINGS_INDEX', () => {
     }
     const withKeywords = Object.fromEntries(SETTINGS_INDEX.filter((e) => e.keywords.length > 0).map((e) => [e.id, [...e.keywords]]))
     expect(withKeywords).toEqual(KEYWORDS)
-    expect(Object.keys(withKeywords)).toHaveLength(28)
+    expect(Object.keys(withKeywords)).toHaveLength(30)
   })
 
   it('keywords name ids that exist', () => {

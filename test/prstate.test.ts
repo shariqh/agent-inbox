@@ -802,8 +802,8 @@ describe('the poller runs in the viewer process only', () => {
     const server = read('src/viewer-server.ts')
     expect(server).toContain("if (shared.state() !== 'unavailable') {\n  const uploader = startSharedUploader(db, shared)\n  shared.onChange(() => uploader.nudge())\n}")
     expect(server).toContain('const sharedSet = sharedSetup(takeHandOver(), process.env)')
-    expect(server).toContain('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions })')
-    expect(server).toContain('const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions })')
+    expect(server).toContain('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions, projectIcons })')
+    expect(server).toContain('const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions, projectIcons })')
   })
 
   it('the local HTTP boundary never enters the stdio MCP import graph', () => {
@@ -816,8 +816,9 @@ describe('the poller runs in the viewer process only', () => {
   // #617: the remote entry (a second loopback listener for paired devices) is viewer-process-only too
   it('the remote entry never enters the stdio MCP import graph, and only the viewer process starts it', () => {
     // PR 2b: pairing (codes, device secrets, the remote.json write) is viewer-process-only too
-    // #634: the file route, which reads files a card links, is viewer-process-only too
-    for (const remote of ['src/viewer-remote.ts', 'src/remote-pair.ts', 'src/remote-file.ts']) {
+    // #634: the file route, which reads files a card links, is viewer-process-only too, and so is the
+    // search for a project's picture in its folder
+    for (const remote of ['src/viewer-remote.ts', 'src/remote-pair.ts', 'src/remote-file.ts', 'src/project-icons.ts']) {
       expect(STDIO_GRAPH).not.toContain(remote)
       for (const file of STDIO_GRAPH) {
         expect(specifiers(read(file)).map((spec) => resolveSpec(file, spec)), `${file} pulls ${remote} into MCP`)

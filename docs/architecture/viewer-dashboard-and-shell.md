@@ -301,7 +301,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (one agent's page, `public/mesh-agent-page.js`), one shown at a time, both painted by
   `paintAgentCards()` in `public/app.js` from `paintAmbient()` (so from `load()` and
   `reloadAndPaint()` only) and when a `/api/version` read lands. The tab is `hidden`
-  (`.tab[hidden]` beats `.tab`'s `display`) unless the last `/api/version` carried `mesh` and no
+  (the rail items' `[hidden]` rule beats `.tab`'s `display`) unless the last `/api/version` carried `mesh` and no
   `on: false` body came since (`meshWanted()`), or the local window's mesh bridge says it is
   available on this Mac's own page (`meshSetup.usable()`, step 2b), or it is the current tab, so a passive read that
   turns the mesh off never takes the page from under the person: the grid goes, "The mesh is off
@@ -480,7 +480,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   rows reach plans and sessions by name with no typed prefix.
 
 - **Settings as one page** (look, release 3). `renderSetup()` draws the groups the view has
-  (`groupsForView` in `public/settings-groups.js`: seven on this Mac; General, Inbox and Google
+  (`groupsForView` in `public/settings-groups.js`: eight on this Mac, Projects since release 7; General, Inbox and Google
   Drive on another Mac's page; General and Inbox on a guest's) all at once in the window's scroll.
   On the left a sticky list of groups (`nav.settings-nav`, one Tab stop; the arrows, J, K, Home and
   End move; Enter, Space, a click or Tab scroll a group to the top and focus its heading) marks the

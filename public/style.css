@@ -630,7 +630,7 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 .rail-tab:hover { background: color-mix(in srgb, var(--app-text) 6%, transparent); }
 .rail-tab.quiet { color: var(--app-text-soft); }
 .rail-tab[aria-selected="true"] { opacity: 1; font-weight: 600; }
-.rail-dot:not(.project-disc) { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: color-mix(in srgb, var(--app-text) 35%, transparent); }
+.rail-dot:not(.project-disc, .project-tile) { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: color-mix(in srgb, var(--app-text) 35%, transparent); }
 .rail-tab.unknown .rail-dot { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--app-edge); color: var(--app-muted); font-size: var(--fs-meta); font-weight: 600; line-height: 1; }
 .rail-tab.unknown .rail-name { font-style: italic; color: var(--app-muted); }
 /* A project's mark: a 14 px disc with its letter, coloured by the slot the element (or an ancestor) carries. The 9 px letter is drawn, outside the 11 px type floor (test/look-shape.test.ts). */
@@ -652,6 +652,13 @@ body.settings-open #rail, body.settings-open #tabs { opacity: .32; }
 /* A mark's letter disc, 26 px; a mark that shares its first letter shows two characters a step smaller (R19). */
 .rail-tab .project-disc { width: 26px; height: 26px; font-size: var(--fs-meta); font-weight: 600; }
 .rail-tab .project-disc[data-chars="2"] { font-size: var(--fs-count); }
+/* Release 7: a project's picture in place of its letters, a rounded square on a light tile that stays light in both
+   themes, so a dark picture still shows; the picture sits 2 px in, with no colour ring and no slot. 26 px in the rail
+   and Settings, 14 px in the chip (1 px in). */
+.project-tile { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: var(--radius-lane); background: var(--app-launcher-chosen); overflow: hidden; vertical-align: middle; }
+.project-tile img { display: block; width: calc(100% - 4px); height: calc(100% - 4px); object-fit: contain; }
+.project-chip .project-tile { width: 14px; height: 14px; border-radius: var(--radius-seg); }
+.project-chip .project-tile img { width: calc(100% - 2px); height: calc(100% - 2px); }
 /* The archive cross sits at the mark's top right and shows only on the selected mark, under the
    pointer or with focus inside (R15); a touch screen always shows it (the block before the width query). */
 .rail-close { position: absolute; top: 0; right: 0; z-index: 1; display: grid; width: 16px; height: 16px; place-items: center; padding: 0; border: none; border-radius: 50%; background: var(--app-surface); color: var(--app-muted); font: inherit; font-size: var(--fs-meta); line-height: 1; cursor: pointer; opacity: 0; pointer-events: none; }
@@ -1016,7 +1023,7 @@ header { position: static; background: transparent; }
 .rail-tab { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border-radius: var(--radius-control); color: var(--app-muted); font-size: var(--fs-meta); }
 .rail-tab:hover { background: var(--app-rail-hover); color: var(--app-text); }
 .rail-tab[aria-selected="true"] { background: var(--app-rail-current); color: var(--app-text); box-shadow: var(--app-rail-current-shadow); }
-.rail-dot:not(.project-disc) { width: 6px; height: 6px; margin-inline: var(--sp-1); }
+.rail-dot:not(.project-disc, .project-tile) { width: 6px; height: 6px; margin-inline: var(--sp-1); }
 /* A mark's count is grey words at its bottom right, never a pill and never pink: escalation is said in words (R7). */
 .rail-badge { position: absolute; right: 0; bottom: 1px; min-width: 0; padding: 0; border-radius: 0; background: none; color: var(--app-muted); font-size: var(--fs-count); font-variant-numeric: tabular-nums; font-weight: 400; line-height: 1; }
 /* A mark's name is said, not drawn: the tip shows it (R8). */
@@ -1042,6 +1049,11 @@ header { position: static; background: transparent; }
 #keyboardHelp { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); cursor: pointer; }
 #keyboardHelp:hover { background: var(--app-rail-hover); color: var(--app-text); }
 #keyboardHelp svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.25; }
+/* Show names, the foot's first button (release 7), drawn as Keys; unavailable while the window is too narrow */
+.rail-names { position: relative; display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); font: inherit; cursor: pointer; }
+.rail-names:not([aria-disabled="true"]):hover { background: var(--app-rail-hover); color: var(--app-text); }
+.rail-names[aria-disabled="true"] { cursor: default; }
+.rail-names svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.25; }
 .rail-foot { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--sp-1); margin-top: auto; }
 /* R14: Archived, a trigger after the marks; release 4 opens the archived projects in the launcher (C9, C10) */
 .rail-archived { display: flex; flex: none; flex-direction: column; align-items: center; }
@@ -1054,6 +1066,36 @@ header { position: static; background: transparent; }
 .rail-tip[hidden] { display: none; }
 .rail-tip kbd { color: var(--app-muted); font: inherit; }
 .workspace-shell { min-height: 100vh; margin-left: var(--rail-w); }
+/* Release 7: the rail open, showing names (Show names, [ and General's switch; app.js syncRailNames), or popped out by
+   the pointer ("peek", below). Open, it pushes the page;
+   each row keeps its icon where the closed rail draws it, 32 px in, then its name, cut with an ellipsis, then its count;
+   the archive cross takes the count's place while it shows. theme-bootstrap.js sets html[data-rail] before first
+   paint, and a window under 540 px draws the rail closed (layout.js railDrawnOpen). */
+html[data-rail="open"] { --rail-w: 220px; }
+html:is([data-rail="open"], [data-rail="peek"]) .sidebar-shell { align-items: stretch; padding-inline: var(--sp-3); }
+html:is([data-rail="open"], [data-rail="peek"]) .brand-mark { margin-left: var(--sp-1); }
+html:is([data-rail="open"], [data-rail="peek"]) :is(.tabstrip, #rail, .rail-archived, .rail-foot, .keyboard-tools) { align-items: stretch; }
+/* Keys (#keyboardHelp) sits in :where() in these lists, so each weighs as its classes and a later rule for one item, as
+   .rail-tab's below, wins by order; Keys' own id rule takes its open row from a rule of its own. An item given hidden
+   draws nothing, open or closed: the open row leaves it out, and each item's own display beats the browser's [hidden]. */
+html:is([data-rail="open"], [data-rail="peek"]) :is(.rail-sep, .tab, .rail-row, .rail-tab, .closed-projects-trigger, .gear, .rail-names, :where(#keyboardHelp)) { width: auto; }
+:is(.tab, .rail-tab, .closed-projects-trigger, .gear, .rail-names)[hidden], #keyboardHelp[hidden] { display: none; }
+html:is([data-rail="open"], [data-rail="peek"]) :is(.tab, .rail-tab, .closed-projects-trigger, .gear, .rail-names, :where(#keyboardHelp)):where(:not([hidden])) { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-10px); text-align: left; }
+html:is([data-rail="open"], [data-rail="peek"]) #keyboardHelp:not([hidden]) { display: flex; width: auto; padding: 0 var(--sp-10px); }
+/* a mark's row centres its button while the rail is closed; open, the button fills the row, as a place fills its column */
+html:is([data-rail="open"], [data-rail="peek"]) .rail-row { justify-items: stretch; }
+/* the 26 px disc stands where a 20 px icon does, and its name starts where theirs do */
+html:is([data-rail="open"], [data-rail="peek"]) .rail-tab { gap: calc(var(--sp-10px) - 1px); padding-left: calc(var(--sp-6px) + 1px); }
+html:is([data-rail="open"], [data-rail="peek"]) :is(.tab-name, .rail-name) { position: static; width: auto; height: auto; flex: 1 1 auto; min-width: 0; overflow: hidden; clip-path: none; font-size: var(--fs-body); text-overflow: ellipsis; white-space: nowrap; }
+html:is([data-rail="open"], [data-rail="peek"]) :is(.tab-count, .rail-badge) { position: static; flex: none; }
+html:is([data-rail="open"], [data-rail="peek"]) .rail-close { top: 50%; right: var(--sp-2); transform: translateY(-50%); }
+html:is([data-rail="open"], [data-rail="peek"]) .rail-row:has(.rail-tab[aria-selected="true"]):is(:hover, :focus-within) .rail-badge { visibility: hidden; }
+/* Popped out (rail-peek.js): a mouse or pen resting on the closed rail draws the rows above over the page, which keeps
+   its room (the root's --rail-w stays 64 px), so it works at every width. The line colour edges it and the deep shadow
+   lifts it, since over a dark page a shadow alone draws nothing; its names slide in, and reduced motion shows them at once. */
+html[data-rail="peek"] .sidebar-shell { --rail-w: 220px; border-right-color: var(--app-line2); box-shadow: var(--app-float); }
+html[data-rail="peek"] :is(.tab-name, .rail-name) { animation: rail-peek-in var(--motion-fast) var(--motion-ease-out); }
+@keyframes rail-peek-in { from { opacity: 0; transform: translateX(calc(-1 * var(--sp-2))); } }
 
 /* #454: the Sessions indicator, where the Live strip's label was: presence
    only, on every tab, in the bottom slot (F11). */
@@ -1707,6 +1749,7 @@ a.link-file-action { text-decoration: none; }
 .nrow-wake:hover:not(:disabled, [aria-disabled="true"]),
 .undo-btn:hover:not(:disabled, [aria-disabled="true"]),
 .link-add-open:hover:not(:disabled, [aria-disabled="true"]),
+.project-row-actions button:hover:not(:disabled, [aria-disabled="true"]),
 .link-add-type button:hover:not(:disabled, [aria-disabled="true"]),
 .remote-settings button:not(.copy-btn, .remote-primary, .remote-guest-back, .remote-device button):hover:not(:disabled, [aria-disabled="true"]),
 .shared-settings button:hover:not(:disabled, [aria-disabled="true"]),
@@ -1776,7 +1819,15 @@ a.link-file-action { text-decoration: none; }
   font-size: var(--fs-meta);
 }
 .link-rule select:focus, .link-add-type input:focus { outline: 2px solid var(--app-focus); outline-offset: 1px; }
-.link-add-open, .link-add-type button { padding: var(--sp-1) var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+/* Release 7: Settings → Projects, one row a project: its mark, its name over where its picture comes from, its buttons;
+   where Settings is narrow (the guide sheet beside it) the buttons go under the name rather than squeeze it */
+.project-row { flex-wrap: wrap; justify-content: flex-start; row-gap: var(--sp-2); }
+.project-row .project-row-text { flex: 1 1 10rem; }
+.project-row .project-source, .project-message { overflow-wrap: anywhere; }
+.project-row .project-mark.project-disc { width: 26px; height: 26px; font-size: var(--fs-meta); font-weight: 600; }
+.project-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); margin-left: auto; }
+.project-message { color: var(--app-muted); font-size: var(--fs-meta); }
+.link-add-open, .link-add-type button, .project-row-actions button { padding: var(--sp-1) var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--app-quiet); color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .link-add-type { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 var(--sp-2) var(--sp-4); }
 .link-add-type[hidden] { display: none; }
 .link-add-type input { width: 110px; }
@@ -1909,6 +1960,11 @@ a.link-file-action { text-decoration: none; }
 }
 .settings-row select { flex: none; min-width: 180px; max-width: 100%; min-height: 40px; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); border: 1px solid var(--app-field-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
+/* a label never breaks inside a word beside its choices: a row too narrow for both (1280 with names shown and a guide
+   open) takes the choices under the label. The words fill the room left of them, so a row that fits looks the same */
+.settings-row:has(> .settings-segmented) { flex-wrap: wrap; }
+.settings-row:has(> .settings-segmented) > .settings-row-text { flex: 1 1 0; min-width: auto; }
+.settings-row:has(> .settings-segmented) .settings-row-label { overflow-wrap: break-word; }
 .settings-segmented { display: inline-flex; flex: none; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--app-inset); overflow: hidden; }
 .settings-segment { position: relative; display: block; cursor: pointer; }
 .settings-segment + .settings-segment { border-left: 1px solid transparent; }
@@ -2055,7 +2111,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .sp-ask .nrow-owner:not(.owner-decision) { background: var(--app-surface); }
 .mission-root-column::after, .mission-path::before { background: var(--app-edge); }
 .mission-arrow { color: var(--app-text-soft); }
-body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #keyboardTools) { opacity: .32; }
+body.settings-open :is(.brand-mark, #tabs, #railSep, #rail, #closedProjectsTrigger, #railNames, #keyboardTools) { opacity: .32; }
 
 /* ── Live Operations Desk ─────────────────────────────────────────────────── */
 #dashboard { padding: 0 var(--sp-6) var(--page-end); }
@@ -2278,9 +2334,13 @@ body.home-one-line .ht-line { box-sizing: content-box; padding-top: calc(var(--s
 .ht-item { display: flex; align-items: center; gap: var(--sp-6px); }
 .ht-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--slot, var(--app-p-stone)); }
 .ht-name { flex: none; max-width: 88px; overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; }
-.ht-lane { position: relative; flex: none; width: 120px; height: 10px; overflow: hidden; border-radius: var(--radius-seg); box-shadow: inset -1.5px 0 0 var(--app-text); }
-.ht-pill { position: absolute; top: 0; bottom: 0; background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 0 0 0 1px var(--slot, var(--app-p-stone)); }
-.ht-rail { position: absolute; bottom: 0; height: 2px; background: var(--app-accent-mark); }
+/* the lane is square, so its 1.5 px now-edge stays straight (a rounded lane bent it into a ")" beside a lane with nothing
+   drawn yet); its segments take the corner. The open ask is a rail under it with a 6 px dot where the ask began, so an
+   ask that has just come shows as the full form's dot does */
+.ht-lane { position: relative; flex: none; width: 120px; height: 10px; box-shadow: inset -1.5px 0 0 var(--app-text); }
+.ht-pill { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-seg); background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 0 0 0 1px var(--slot, var(--app-p-stone)); }
+.ht-rail { position: absolute; top: calc(100% + 2px); height: 2px; background: var(--app-accent-mark); }
+.ht-rail::before { position: absolute; top: 50%; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--app-accent-mark); content: ""; transform: translate(-50%, -50%); }
 .ht-more { color: var(--app-muted); }
 .ht-quiet, .ht-empty { color: var(--app-text-soft); }
 .ht-quiet { margin-left: auto; }
@@ -2626,7 +2686,6 @@ body.home-one-line .ht-line { box-sizing: content-box; padding-top: calc(var(--s
    column's width (a container query, never a second width query), or one agent's page in its
    place. Global and never an ask, so ink2 for a card it cannot use and never the
    attention colour; no motion, and nothing enters or leaves the layout on hover or focus. */
-.tab[hidden] { display: none; }
 .agent-cards {
   container: agent-cards / inline-size;
   display: flex;
@@ -3040,11 +3099,14 @@ body.home-one-line .ht-line { box-sizing: content-box; padding-top: calc(var(--s
   vertical-align: middle;
 }
 [data-shortcut]::after { content: attr(data-shortcut); flex: 0 0 auto; margin-inline-start: var(--sp-1); white-space: nowrap; }
-/* Y3: a rail item's key tile sits just past its 40 px button, level with its icon */
-:is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger)[data-shortcut]::after { position: absolute; top: 9px; left: 44px; z-index: 1; margin: 0; }
+/* Y3: a rail item's key tile sits just past its button (44 px in on a 40 px one), level with its icon; past the row
+   while the rail shows names (release 7) */
+:is(.tab, .gear, .rail-tab, #keyboardHelp, .closed-projects-trigger, .rail-names)[data-shortcut]::after { position: absolute; top: 9px; left: calc(100% + var(--sp-1)); z-index: 1; margin: 0; }
 /* G O's tile on the line above the marks: Y3's column (the 24 px line is centred like the 40 px items, so 36 px
    from its edge is 44 from theirs), its middle on the line, so it never lies on the first mark */
-.rail-sep[data-shortcut]::after { position: absolute; top: 50%; left: 36px; z-index: 1; margin: 0; transform: translateY(-50%); }
+.rail-sep[data-shortcut]::after { position: absolute; top: 50%; left: calc(100% + var(--sp-3)); z-index: 1; margin: 0; transform: translateY(-50%); }
+/* open, the line is as wide as the rows, so its tile takes their 4 px past the edge */
+html:is([data-rail="open"], [data-rail="peek"]) .rail-sep[data-shortcut]::after { left: calc(100% + var(--sp-1)); }
 .opt-pill[data-shortcut] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); align-items: start; }
 /* The keyboard numbers an ask's answers only while that ask has the keyboard, and focus moves it, so a
    press can number them between pointerdown and pointerup. The session panel's chips keep the cap's
@@ -3333,12 +3395,21 @@ body:has(#guideSheet:not([hidden])) main { padding-right: calc(var(--guide-width
 /* R15: a touch screen has no hover to reveal the selected mark's archive cross, so it always shows there. */
 @media (hover: none), (pointer: coarse), (any-pointer: coarse) {
   .rail-row:has(.rail-tab[aria-selected="true"]) .rail-close { opacity: 1; pointer-events: auto; }
+  html:is([data-rail="open"], [data-rail="peek"]) .rail-row:has(.rail-tab[aria-selected="true"]) .rail-badge { visibility: hidden; }
 }
+
+/* The open rail leaves the page 156 px less than the window, so beside it the bar takes the 1180 band's room at every
+   width: the title cell keeps the chip and another Mac's name whole. :where() leaves the bands below winning */
+:where(html[data-rail="open"]) #topbar { padding: 0 var(--sp-5); gap: var(--sp-3); }
+:where(html[data-rail="open"]) .floating-search { flex-basis: 300px; }
+:where(html[data-rail="open"]) .topbar-notices { flex: 0 1 auto; max-width: 240px; }
 
 @media (max-width: 1279px) {
   /* Settings: a narrower index column; under 900 the index is a row above the groups (the 899 band) */
   .settings-layout { grid-template-columns: 170px minmax(0, 1fr); gap: var(--sp-5); }
   .settings-row { flex-wrap: wrap; }
+  /* every row wraps here by its words' whole width, the choices' row as well */
+  .settings-row:has(> .settings-segmented) > .settings-row-text { flex-basis: auto; }
   body:has(#guideSheet:not([hidden])) main { padding-right: var(--sp-4); }
   .guide-sheet { inset: 0; top: var(--hub-strip-h, 0px); z-index: 90; width: auto; border: 0; border-radius: 0; }
   /* #454 A.3: two columns of session cards, one in a narrow desk, where the

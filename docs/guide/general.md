@@ -5,8 +5,16 @@ General controls how Agent Inbox looks and a few app-wide settings.
 ## Change how Agent Inbox looks
 
 1. Press **Settings**, the sliders icon at the bottom of the left rail, then choose **General**.
-2. Next to **Appearance**, choose **Light**, **Dark** or **System**. System follows your Mac.
+2. At **Appearance**, choose **Light**, **Dark** or **System**. System follows your Mac.
 3. Next to **Motion**, choose **Full** or **Calm**. Calm turns off animations that never stop and keeps the short ones.
+
+## Show project names in the rail
+
+1. Press **Show names**, the panel icon at the bottom of the left rail, above the keyboard icon. Outside a text box, the [ key does the same.
+2. The left rail widens and shows the name of each place and project next to its icon. A name too long for the rail ends in an ellipsis; point at it to read it whole.
+3. Press **Hide names**, or [ again, to go back to icons.
+4. In General, **Show names in the rail** turns the same choice on or off.
+5. With Settings closed and the names hidden, rest the pointer on the left rail: after a moment it shows the names over the page, and hides them again when the pointer moves away.
 
 ## Make text bigger or smaller
 
@@ -35,7 +43,7 @@ General controls how Agent Inbox looks and a few app-wide settings.
 
 ## What you should see
 
-Each choice takes effect at once and is saved for next time. The Keyboard shortcuts panel groups shortcuts, starting with the ones to learn first. The Go to or do anything panel lists matches as you type and closes when you choose a row or press Escape.
+Each choice takes effect at once and is saved for next time. The left rail keeps its names on every page and after a restart until you hide them. The Keyboard shortcuts panel groups shortcuts, starting with the ones to learn first. The Go to or do anything panel lists matches as you type and closes when you choose a row or press Escape.
 
 ## If something’s off
 
@@ -43,3 +51,4 @@ Each choice takes effect at once and is saved for next time. The Keyboard shortc
 - The text is too small to read. Open the View menu and choose **Zoom In** until it is comfortable.
 - A shortcut does nothing while you are typing. Letters stay yours in a text box, so click outside it first.
 - An action you expect is missing from the panel. Open the ask or page it belongs to first, then try again.
+- The names in the left rail are gone and **Show names** does nothing. The window is too narrow for them, so the rail shows icons and keeps your choice. Make the window wider and the names come back.

@@ -79,7 +79,7 @@ function drawnTexts(): string[] {
 
 describe('guide pages', () => {
   it('every page in GUIDE_ORDER exists and no other file is in docs/guide', () => {
-    expect(GUIDE_ORDER).toHaveLength(13)
+    expect(GUIDE_ORDER).toHaveLength(14)
     expect(readdirSync(guideDir).sort()).toEqual(GUIDE_ORDER.map((id: string) => `${id}.md`).sort())
   })
 
@@ -235,7 +235,7 @@ describe('guide pages', () => {
       .map((line: string) => JSON.parse(line.trim().replace(/,$/, '')) as { id: string; headings: unknown })
     expect(built.map((page) => page.id)).toEqual([...GUIDE_ORDER])
     expect(built.find((page) => page.id === 'general')!.headings)
-      .toEqual(['Change how Agent Inbox looks', 'Make text bigger or smaller', 'Set copying and token counting', 'Find the keyboard shortcuts', 'Go to or do anything'])
+      .toEqual(['Change how Agent Inbox looks', 'Show project names in the rail', 'Make text bigger or smaller', 'Set copying and token counting', 'Find the keyboard shortcuts', 'Go to or do anything'])
     for (const page of built) {
       const headings = page.headings as string[]
       expect({ id: page.id, list: Array.isArray(headings) }).toEqual({ id: page.id, list: true })

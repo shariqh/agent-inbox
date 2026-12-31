@@ -14,11 +14,13 @@
 const KEYWORDS = Object.freeze({
   'general.appearance': ['theme', 'dark', 'light', 'system'],
   'general.motion': ['calm', 'animation'],
+  'general.rail-open': ['sidebar', 'project names'],
   'general.copy': ['clipboard'],
   'general.count-tokens': ['tokens', 'usage'],
   'inbox.order': ['sort', 'priority', 'newest', 'oldest'],
   'inbox.later': ['pin', 'snooze'],
   'inbox.group-plans': ['parent issue', 'github'],
+  'projects.choose': ['icon', 'picture', 'logo'],
   'drive.connect': ['sign in', 'google'],
   'drive.connect-again': ['sign in', 'google'],
   'drive.disconnect': ['sign out'],
@@ -64,6 +66,7 @@ export const SETTINGS_INDEX = Object.freeze([
   ...block('general', '#settings-group-general', undefined, [
     ['appearance', 'Appearance', '.theme-picker', null],
     ['motion', 'Motion', '.motion-settings', null],
+    ['rail-open', 'Show names in the rail', '.rail-open-settings', null],
     ['copy', 'Copy text when I select it', '.copy-settings', null],
     ['count-tokens', 'Count tokens in chats', '.count-tokens-settings', null],
   ]),
@@ -71,6 +74,12 @@ export const SETTINGS_INDEX = Object.freeze([
     ['order', 'Order', '.sort-settings', null],
     ['later', 'Later section for pinned and snoozed asks', '.later-settings', null],
     ['group-plans', 'Group plans by their GitHub parent issue', '.plan-settings', null],
+  ]),
+  // release 7: one row a project, each with its own buttons; the first row's stands for them
+  ...block('projects', '#settings-group-projects', undefined, [
+    ['choose', 'Choose picture…', '.project-choose', 'a project is open'],
+    ['letters', 'Use letters', '.project-letters', 'a project shows a picture'],
+    ['find-again', 'Find again', '.project-find', 'a project shows letters or a found picture'],
   ]),
   ...block('drive', '#shared-settings', DRIVE_OFF, [
     ['connect', 'Connect Google Drive', '[data-shared-focus="connect"]', 'Google Drive is not connected', { text: 'Connect Google Drive' }],

@@ -221,7 +221,7 @@ describe('quiet buttons, and the outline token gone (S24, S25, K7)', () => {
 /** The quiet pills that had no hover step of their own: each takes the quiet hover, and never while disabled. */
 export const QUIET_HOVER: readonly string[] = [
   '.msg-withdraw', '.msg-lost-actions button', '.copy-btn', '.secondary-btn', '.closed-reopen', '.nrow-wake',
-  '.undo-btn', '.link-add-open', '.link-add-type button',
+  '.undo-btn', '.link-add-open', '.project-row-actions button', '.link-add-type button',
   '.remote-settings button:not(.copy-btn, .remote-primary, .remote-guest-back, .remote-device button)', '.shared-settings button',
   '.ask-icon', '.dash-focus-close', '.ma-refresh', '.ms-btn', '.map-refresh', '.mar-more', '.mar-copy', '.chats-copy',
   '.chats-resume', '.chats-continue', '.chats-show', '.chats-jump', '.relay-settings button:not(.connect-primary, .connect-danger)',
@@ -352,7 +352,10 @@ describe('counts and the segmented control (S14, S29)', () => {
     expect(rule(flat, selector)).toBe('background: var(--app-bg);')
   })
   it('draws a project count as grey words with no fill, at rest and on the current mark (R7)', () => {
-    expect(allRules(css).filter((r) => /\.rail-badge/.test(r.selector) && /:hover|aria-selected/.test(r.selector)).map((r) => r.selector)).toEqual([])
+    // the open rail hides the chosen mark's count where its archive cross takes the place; it never fills or colours it
+    const lit = allRules(css).filter((r) => /\.rail-badge/.test(r.selector) && /:hover|aria-selected/.test(r.selector))
+    expect(lit.filter((r) => !r.selector.startsWith('html:is([data-rail="open"], [data-rail="peek"])') || r.body !== 'visibility: hidden;').map((r) => r.selector)).toEqual([])
+    expect(lit).toHaveLength(2)
     expect(rule(flat, '.rail-badge')).toMatch(/background: none;[^}]*color: var\(--app-muted\);[^}]*font-size: var\(--fs-count\);/)
     const narrow = blocks(css).find((b) => b.head.startsWith('@media (max-width: 1279px)'))!
     expect(narrow.body).not.toMatch(/\.rail-badge/)
@@ -363,6 +366,17 @@ describe('counts and the segmented control (S14, S29)', () => {
   it('draws the segmented control as the in-card scope switch', () => {
     expect(rule(flat, '.settings-segmented')).toMatch(/border: 1px solid transparent;[^}]*background: var\(--app-inset\);/)
     expect(rule(flat, '.settings-segment input:checked + span')).toBe('background: var(--app-switch-chosen-card); color: var(--app-text); box-shadow: var(--app-switch-chosen-shadow);')
+  })
+  it('never breaks a label inside a word beside the choices: the choices go under it instead', () => {
+    // at 1280 with names shown and a guide open, the row is narrower than "Appearance" and the choices together
+    const ROW = '.settings-row:has(> .settings-segmented)'
+    expect(rule(flat, ROW)).toBe('flex-wrap: wrap;')
+    // the words take the room left of the choices and never shrink under their longest word
+    expect(rule(flat, `${ROW} > .settings-row-text`)).toBe('flex: 1 1 0; min-width: auto;')
+    expect(rule(flat, `${ROW} .settings-row-label`)).toBe('overflow-wrap: break-word;')
+    // under 1280 every row already wraps by its words' whole width, and keeps doing so
+    const narrow = blocks(css).find((b) => b.head.startsWith('@media (max-width: 1279px)'))!
+    expect(rule(narrow.body, `${ROW} > .settings-row-text`)).toBe('flex-basis: auto;')
   })
 })
 

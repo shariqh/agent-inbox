@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // test/dom/settings-views.test.ts: Settings as one page on the booted app (release 3). The groups each
-// view has (this Mac's seven, the other Mac's three, a guest's two), the lines a browser draws where
+// view has (this Mac's eight, the other Mac's three, a guest's two), the lines a browser draws where
 // a card's controls live in the app, opening at the top on General with no group kept, the folds
 // painted from the settings index and repainted once per frame however many cards change, and the
 // arrows left to scroll the page once the index has put focus on a heading. The index on a bare
@@ -15,7 +15,7 @@ import { bootApp, click, freshDb, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
-const SEVEN = ['General', 'Inbox', 'Google Drive', 'Opening files', 'Macs', 'Agents', 'Updates']
+const SEVEN = ['General', 'Inbox', 'Projects', 'Google Drive', 'Opening files', 'Macs', 'Agents', 'Updates']
 
 let db: Database.Database | null = null
 const defined: Array<[object, string, PropertyDescriptor | undefined]> = []
@@ -68,7 +68,7 @@ const currentGroup = () => document.querySelector<HTMLElement>('#setup .settings
 const fold = (id: string) => document.querySelector<HTMLDetailsElement>(`#settings-section-${id} .settings-fold`)!
 
 describe('the groups each view has', () => {
-  it('this Mac: seven groups in order, each with its heading and Guide link', async () => {
+  it('this Mac: eight groups in order, each with its heading and Guide link', async () => {
     await bootApp(seed())
     await openSettings()
     expect(texts('.settings-tab')).toEqual(SEVEN)
@@ -80,7 +80,7 @@ describe('the groups each view has', () => {
     otherMac()
     await bootApp(seed())
     await openSettings()
-    const three = SEVEN.slice(0, 3)
+    const three = ['General', 'Inbox', 'Google Drive']
     expect(texts('.settings-tab')).toEqual(three)
     expect(texts('.settings-heading')).toEqual(three)
     expect(guideLabels()).toEqual(three.map((label) => `Guide: ${label}`))
@@ -211,13 +211,14 @@ describe('the settings index on the page and the folds (F6 to F8)', () => {
     expect(fold('agents').hidden).toBe(true)
   })
 
-  it('in a browser only Agents folds, and Google Drive is unavailable', async () => {
+  it('in a browser only Projects and Agents fold, and Google Drive is unavailable', async () => {
     await bootApp(seed())
     await openSettings()
     expect(document.getElementById('shared-settings')!.dataset.state).toBe('unavailable')
     const shown = [...document.querySelectorAll('#setup .settings-fold:not([hidden])')]
-    expect(shown).toHaveLength(1)
-    expect(shown[0]!.closest('section.settings-group')!.id).toBe('settings-section-agents')
+    expect(shown.map((f) => f.closest('section.settings-group')!.id)).toEqual(['settings-section-projects', 'settings-section-agents'])
+    // garden draws letters, so Use letters is the one Projects control in another state
+    expect([...fold('projects').querySelectorAll<HTMLElement>('.settings-fold-row')].map((row) => row.dataset.setting)).toEqual(['projects.letters'])
   })
 
   it("Google Drive's fold names nothing of the state it is in (B-4)", async () => {

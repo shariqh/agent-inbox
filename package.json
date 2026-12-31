@@ -1,6 +1,6 @@
 {
   "name": "agent-inbox",
-  "version": "3.20.0",
+  "version": "3.21.0",
   "description": "Local, cross-project attention inbox for coding agents",
   "private": true,
   "license": "MIT",

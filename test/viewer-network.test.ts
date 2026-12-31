@@ -6,11 +6,20 @@ import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Hono } from 'hono'
+import { openDb, pickProjectIcon, projectIconRevisions } from '../src/store.js'
+import { createViewer } from '../src/viewer.js'
 import { startLocalViewer } from '../src/viewer-network.js'
 import { staticFiles } from '../src/viewer-static.js'
+import { scratchDir } from './scratch.js'
 
 // #412: scripts only from this origin, no plugins, <base> or form submissions, no framing.
 const CSP = "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+// A route's own policy stays only when it carries a bare `sandbox`; any other gives way to CSP.
+const POLICIES: Record<string, string> = {
+  loose: 'default-src *',
+  scripts: "default-src 'none'; sandbox allow-scripts",
+  sandboxed: "default-src 'none'; sandbox",
+}
 
 interface HttpResult {
   status: number
@@ -27,6 +36,12 @@ describe('local viewer network boundary', () => {
     app.get('/', (c) => c.text('viewer'))
     app.get('/api/secret', (c) => c.json({ secret: true }))
     app.post('/api/mutate', (c) => c.json({ mutated: true }))
+    app.get('/api/policy', (c) => {
+      const policy = POLICIES[c.req.query('policy') ?? '']
+      if (policy) c.header('Content-Security-Policy', policy)
+      if (c.req.query('cache') === 'own') c.header('Cache-Control', 'private, max-age=60')
+      return c.text('ok')
+    })
     app.get('/*', staticFiles('./public'))
 
     server = startLocalViewer(app, 0)
@@ -145,6 +160,17 @@ describe('local viewer network boundary', () => {
     expect(response.headers['cache-control']).toBe('no-store')
   })
 
+  it.each([
+    ['/api/policy', 'no-store', CSP],
+    ['/api/policy?policy=loose', 'no-store', CSP],
+    ['/api/policy?policy=scripts', 'no-store', CSP],
+    ['/api/policy?cache=own', 'private, max-age=60', CSP],
+    ['/api/policy?policy=sandboxed&cache=own', 'private, max-age=60', POLICIES['sandboxed']],
+  ] as const)('keeps a route\'s own Cache-Control and sandbox policy, and replaces any other policy, on %s', async (path, cache, policy) => {
+    const response = await send(path)
+    expect([response.status, response.headers['cache-control'], response.headers['content-security-policy']]).toEqual([200, cache, policy])
+  })
+
   it('keeps localhost as an exact browser alias', async () => {
     const response = await send('/api/mutate', {
       method: 'POST',
@@ -195,5 +221,56 @@ describe('local viewer network boundary', () => {
       origin: `http://127.0.0.1:${port}`,
     })).status).toBe(200)
     expect((await send('/api/mutate', { method: 'POST' })).status).toBe(403)
+  })
+})
+
+// A project's picture through the loopback listener, from a real viewer over temp SQLite: the route's
+// own caching and sandbox policy reach the page, while the list keeps no-store and the page's policy.
+describe('a project picture through the loopback listener', () => {
+  const PICTURE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+  let server: Server
+  let port: number
+  let db: ReturnType<typeof openDb>
+
+  beforeAll(async () => {
+    const dir = scratchDir('viewer-network-')
+    db = openDb(join(dir, 'inbox.db'))
+    // a PNG's signature and a 64 px square IHDR: all the hub reads of a picked picture
+    const png = Buffer.alloc(33)
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0)
+    png.writeUInt32BE(13, 8)
+    png.write('IHDR', 12, 'latin1')
+    png.writeUInt32BE(64, 16)
+    png.writeUInt32BE(64, 20)
+    pickProjectIcon(db, 'garden', png)
+    const opts = { agentHome: dir, runtimeRoot: join(dir, 'runtime'), setupInfoPath: join(dir, 'setup-info.json'), stamp: async () => ({ commit: null, dirty: false }) as never }
+    server = startLocalViewer(createViewer(db, opts), 0)
+    if (!server.listening) await once(server, 'listening')
+    port = (server.address() as AddressInfo).port
+  })
+
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve())
+    })
+    db.close()
+  })
+
+  const heads = async (path: string) => {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`)
+    await response.arrayBuffer()
+    return [response.status, response.headers.get('cache-control'), response.headers.get('content-security-policy')]
+  }
+  const icon = (v: string) => `/api/projects/icon?p=${Buffer.from('garden').toString('base64url')}&v=${v}`
+
+  it('sends the picture under its current revision for good, and sandboxed', async () => {
+    const v = projectIconRevisions(db, undefined)['garden']!
+    expect(await heads(icon(v))).toEqual([200, 'private, max-age=31536000, immutable', PICTURE_POLICY])
+    expect(await heads(icon('old'))).toEqual([200, 'no-cache', PICTURE_POLICY])
+  })
+
+  it('keeps no-store and the page\'s policy on the list and on a missing picture', async () => {
+    expect(await heads('/api/projects/icons')).toEqual([200, 'no-store', CSP])
+    expect(await heads(`/api/projects/icon?p=${Buffer.from('cellar').toString('base64url')}`)).toEqual([404, 'no-store', CSP])
   })
 })

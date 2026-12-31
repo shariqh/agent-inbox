@@ -10,6 +10,7 @@ import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
 } from '/rail.js'
 import { installRailTip } from '/rail-tip.js'
+import { installRailPeek } from '/rail-peek.js'
 import {
   attentionCount, attentionEntries, awaitingAgentRows, countsByProject,
   countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, isWaitingAsk, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
@@ -34,6 +35,8 @@ import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
 import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '/agents.js'
 import { RELEASED_ONLY, runtimesAction, runtimesNote } from '/runtimes.js'
 import { groupsForView, renderSettingsGroups } from '/settings-groups.js'
+import { createProjectIcons, paintPicture } from '/project-pictures.js'
+import { renderProjectSettings } from '/project-settings.js'
 import { SETTINGS_INDEX, folded, resolve as resolveSetting } from '/settings-index.js'
 import { ACTIONS, actionEntries } from '/palette.js'
 import { GUIDE_PAGES } from '/guide-pages.js'
@@ -90,7 +93,7 @@ import {
   boardRowsView, boardRowLine, progressLabel, hiddenDoneCount, lingeringBoards, omittedOutcomes, planForm, planSections,
 } from '/boards.js'
 import { titleWithBadge, focusHashFor, parseFocusHash } from '/badge.js'
-import { layoutMode, railLabel, NARROW_MAX, homeNarrow, homeAskRoom } from '/layout.js'
+import { layoutMode, railLabel, NARROW_MAX, homeNarrow, homeAskRoom, railDrawnOpen } from '/layout.js'
 import {
   indexLinks, issueRelationsHtml, linkStripHtml, missionDepsHtml, missionOutsideHtml, planGroupHeadHtml, planWaitsChipHtml, PREVIEW_TTL_MS,
   previewRef, rowIssueChipsHtml, rowParentHeadHtml, rowWaitsChipHtml, rowWaitsHtml, sourceChipsHtml, sourceBlockHtml, textLinkHtml, textRepo, plainFiles,
@@ -983,6 +986,19 @@ async function linksBody(read) {
   }
 }
 
+// Release 7: the projects' pictures are read from this page's own Inbox: in All, This Mac's are drawn, and a project
+// only the other Mac has draws letters. A 404 from a viewer older than the route, or a body its validator refuses,
+// means no pictures; a read that stalled or failed keeps the last list, so a slow link does not swap them for letters.
+const NO_ICONS = Object.freeze({})
+async function iconsBody(read) {
+  if (read.status !== 'fulfilled') return projectIcons.list()
+  try {
+    return await read.value.json()
+  } catch {
+    return NO_ICONS
+  }
+}
+
 // The human's messages to MCP sessions (#411) fall back like links: a 404 from
 // a viewer older than the route, a network error or a body its validator
 // refuses means no messages, never a failed tick.
@@ -1326,7 +1342,7 @@ async function load() {
     await allView.ready()
     const wantAll = allView.on()
     const [
-      items, boardsRead, summaryRead, activityRead, historyRead, closedRead, linksRead, issuesRead, closedHistoryRead,
+      items, boardsRead, summaryRead, activityRead, historyRead, closedRead, iconsRead, linksRead, issuesRead, closedHistoryRead,
       archivedRead, lingerSettled, messagesRead, launchesRead, meshRead, runsRead, sharedRead,
     ] = await Promise.allSettled([
       readSnapshot('/api/items').then(marked).then(searched),
@@ -1343,6 +1359,8 @@ async function load() {
       stallLimited((signal) => pageFetch('/api/projects/closed', signal)).then(marked)
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
+      // Release 7: the projects' pictures, revisions only, tagged by their bytes; never through All (iconsBody)
+      readSnapshot('/api/projects/icons'),
       // Cached PR state (issue #30): a conditional snapshot (#288) whose body is
       // read after the boot decision, with its own fallback (linksBody).
       readSnapshot('/api/links').then(marked),
@@ -1400,6 +1418,7 @@ async function load() {
     const [g, boards, brief, activity, activityHistory, firstOlder, issues, links, firstArchived, firstLinger, messages, launches, meshFresh, runsFresh, sharedFilesBody] =
       bodies.map(settledValue)
     const closedSnapshot = settledValue(closedRead)
+    const icons = await iconsBody(iconsRead)
     if (reloadRequested || generation < appliedLoadGeneration) return false
     const nowMs = Date.now()
     const page = ageNotes(g, nowMs)
@@ -1497,6 +1516,8 @@ async function load() {
       // #787: the Macs a query in Find did not search (their history half is greyed or missing)
       unsearched: wantAll && allView.on() ? [...unsearched].sort() : [],
       closed: [...authoritativeClosed],
+      // release 7: `{ project: v }` for each project that draws a picture; the same value while it is unchanged
+      icons,
       links,
       issues,
       // #411: null when the read failed or the viewer predates the route
@@ -1528,9 +1549,10 @@ async function load() {
         links.length ? links : null, issues, older?.done ?? null, older?.error ?? null,
         complete?.plans ?? null, complete?.error ?? null, lingerReadUrl, linger?.plans ?? null, linger?.error ?? null,
         messages, launches ?? null, launchesReadFailed(wantLaunches, launches), mesh.body, mesh.stale, runs?.key ?? null, runs?.body ?? null, runs?.stale ?? null,
-        sharedFilesBody, JSON.stringify(wantAll && allView.on() ? allView.status() : null),
+        sharedFilesBody, JSON.stringify(wantAll && allView.on() ? allView.status() : null), icons,
       ],
     }
+    projectIcons.set(icons)
     applyProjectMutationIntents()
     applyHeldAsks({ afterLoad: true })
     // a restored ask is newer than any deep-link hash the window still carries
@@ -7550,6 +7572,27 @@ function paintDisc(el, className, project, { read = false } = {}) {
   setText(el, letter)
 }
 
+// Release 7: the projects' pictures the last read listed, and the ones that failed to load (public/project-pictures.js)
+const projectIcons = createProjectIcons()
+// a picture that failed to load draws letters, in the rail, the chip and Settings, until its `v` changes
+function failIcon(project, v) {
+  projectIcons.fail(project, v)
+  if (lastData) renderRail()
+  projectSettings?.update()
+}
+// A project's mark where the rail and the chip draw one: its picture while the list names one, in a tile and with no
+// colour slot; otherwise paintDisc's disc, with `text` in place of its letter when given
+function paintMark(el, className, project, text, { read = false } = {}) {
+  const v = projectIcons.revision(project)
+  if (v) {
+    paintPicture(el, className, project, v, { documentRef: document, onFail: () => failIcon(project, v) })
+    return
+  }
+  delete el.dataset.icon
+  paintDisc(el, className, project, { read })
+  if (text !== undefined) setText(el, text)
+}
+
 // ── closed projects (issue #32) ─────────────────────────────────────────────
 // the marks and the archived entries renderRail last drew: the launcher's Project and Archived project rows read
 // them, so the Archived group's count is the trigger's (release 4)
@@ -7558,6 +7601,8 @@ let railDrawn = { open: [], closed: [] }
 let railDrawnFilter
 // the one name tip of the rail (R9), installed at init
 let railTip = null
+// the closed rail popped out by a resting mouse (release 7, rail-peek.js), installed at init
+let railPeek = null
 // R14: the Archived trigger's 20 px icon, a box with a lid
 const ARCHIVE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v3H2zM3 6.5v6.5h10V6.5M6.5 9h3"></path></svg>'
 let projectMutationGeneration = 0
@@ -7579,12 +7624,71 @@ let globalOutcomes = []
 // readable compact-menu labels without changing their accessible names.
 let layout = layoutMode(window.innerWidth)
 
+// Release 7: the rail shows names while the person keeps it open: Show names at its foot, [ and General's switch make
+// one choice, kept in this page's own storage (another Mac's page and a guest's keep their own), never a view
+// preference. A window too narrow for the page beside it draws the rail closed and keeps the choice (railDrawnOpen);
+// theme-bootstrap.js draws the first paint by the same rule.
+const RAIL_OPEN_KEY = 'agent-inbox-rail-open'
+let railOpen = (() => { try { return localStorage.getItem(RAIL_OPEN_KEY) === 'true' } catch { return false } })()
+// this page's Show names; a page whose button has left the document (a test's earlier boot) draws nothing
+let railButton = null
+
+/** Draws the rail as the choice and the window say; true when it opened or closed. */
+function syncRailNames() {
+  if (!railButton?.isConnected) return false
+  const root = document.documentElement
+  const wasOpen = root.dataset.rail === 'open'
+  const drawn = railDrawnOpen(railOpen, window.innerWidth)
+  // a rail this page popped out by the pointer (rail-peek.js) stays out while the choice keeps it closed
+  root.dataset.rail = drawn ? 'open' : railPeek && root.dataset.rail === 'peek' ? 'peek' : 'closed'
+  const roomy = railDrawnOpen(true, window.innerWidth)
+  railButton.setAttribute('aria-expanded', String(drawn))
+  if (roomy) railButton.removeAttribute('aria-disabled')
+  else railButton.setAttribute('aria-disabled', 'true')
+  setText(railButton.querySelector('.rail-name'), drawn ? 'Hide names' : 'Show names')
+  railButton.dataset.tip = !roomy ? 'Widen the window to show names' : drawn ? 'Hide names' : 'Show names'
+  if (roomy) railButton.dataset.keys = '['
+  else delete railButton.dataset.keys
+  const toggle = document.querySelector('.rail-open-toggle')
+  if (toggle) toggle.checked = railOpen
+  return wasOpen !== drawn
+}
+
+// The page beside the rail changed width as a window does: Home folds by what it leaves (homeFoldWidth)
+function refoldHome() {
+  syncHomeFold()
+  homeAskStale = true
+  if (lastData) forceRender()
+}
+
+/** Saves the choice and draws it; false when the storage refused it. */
+function chooseRailOpen(on) {
+  try {
+    localStorage.setItem(RAIL_OPEN_KEY, String(on))
+  } catch (err) {
+    console.error('The rail setting could not be saved', err)
+    document.getElementById('status').textContent = 'rail setting not saved'
+    return false
+  }
+  railOpen = on
+  if (syncRailNames()) refoldHome()
+  return true
+}
+
+/** The button and [: nothing while the window is too narrow to draw the names. */
+function toggleRailNames() {
+  if (!railButton?.isConnected || !railDrawnOpen(true, window.innerWidth)) return
+  chooseRailOpen(!railOpen)
+}
+
 function initResponsive() {
+  railButton = document.getElementById('railNames')
+  railButton?.addEventListener('click', toggleRailNames)
+  syncRailNames()
   syncHomeFold()
   const refold = () => {
-    syncHomeFold()
-    homeAskStale = true
-    if (lastData) forceRender()
+    syncRailNames()
+    refoldHome()
   }
   window.addEventListener('resize', refold)
   // the guide's side sheet opening or closing changes Home's room as a resize does
@@ -7675,12 +7779,11 @@ function railRowEl(e) {
     ? 'Project inference failed for these agents: a register() call fixes their scope.'
     : e.total ? `${e.label} · ${e.total} waiting` : e.label
   const dot = document.createElement('span')
-  // a mark shows current work, so it hands a slot out (issue 844)
-  paintDisc(dot, 'rail-dot', e.unknown ? null : e.key)
+  // a mark shows current work, so it hands a slot out (issue 844); release 7: its picture, when it has one
   // R19: release 1's letter, or two characters while another mark shares that letter; a letter
   // that lower-cases to two code points is still one, so the test is the plain letter, not a length
-  setText(dot, e.mark)
-  if (e.mark !== markText(e.key, [])) dot.dataset.chars = '2'
+  paintMark(dot, 'rail-dot', e.unknown ? null : e.key, e.mark)
+  if (dot.classList.contains('project-disc') && e.mark !== markText(e.key, [])) dot.dataset.chars = '2'
   const name = document.createElement('span')
   name.className = 'rail-name'
   // textContent, never innerHTML: agent-authored project names
@@ -7869,7 +7972,7 @@ function restoreProjectFocus(state) {
 }
 
 // R14: the Archived trigger, an icon with a grey count of archived projects; its words are said
-// and shown in the tip, never drawn. Release 4: it opens the launcher's Archived projects group.
+// and shown in the tip, drawn only while the rail shows names. Release 4: it opens the launcher's Archived projects group.
 function closedProjectsControl(count, suppressed, soleProject = null) {
   const trigger = document.createElement('button')
   trigger.id = 'closedProjectsTrigger'
@@ -7885,6 +7988,11 @@ function closedProjectsControl(count, suppressed, soleProject = null) {
   trigger.setAttribute('aria-label', words)
   trigger.dataset.tip = words
   trigger.innerHTML = ARCHIVE_ICON
+  // drawn only while the rail shows names (release 7)
+  const name = document.createElement('span')
+  name.className = 'rail-name'
+  name.textContent = 'Archived'
+  trigger.appendChild(name)
   const badge = document.createElement('span')
   badge.className = 'rail-badge'
   badge.textContent = String(count)
@@ -7983,9 +8091,12 @@ function renderRail() {
     th,
     closed.length,
     closedSuppressed,
+    // release 7: each mark's picture, or null for letters
+    entries.map((e) => (e.unknown ? null : projectIcons.revision(e.key))),
   ])
   // after the slots above are handed out: the chip only reads one (issue 844)
   paintProjectChip()
+  projectSettings?.update()
   if (host.dataset.sig === sig) return
   // rebuilding blows away focus; remember which project control held it
   const focusState = projectFocusState(activeFocusElement())
@@ -8029,8 +8140,8 @@ function paintProjectChip() {
   setAttr(chip.querySelector('.project-chip-clear'), 'aria-label', `Show every project, not only ${label}`)
   const disc = chip.querySelector('.project-disc, .chip-dot')
   const unknown = projectFilter === 'unknown'
-  paintDisc(disc, unknown ? 'chip-dot project-disc' : 'chip-dot', unknown ? null : projectFilter, { read: true })
-  if (unknown) setText(disc, '?')
+  // release 7: the chosen project's picture, when it has one
+  paintMark(disc, unknown ? 'chip-dot project-disc' : 'chip-dot', unknown ? null : projectFilter, unknown ? '?' : undefined, { read: true })
 }
 
 // R11, T6: the chip's × shows every project again and gives focus to the mark that was chosen,
@@ -8115,6 +8226,7 @@ function showPanel(id, { here = false } = {}) {
   for (const p of document.querySelectorAll('main > .panel')) p.hidden = !shows(p)
   for (const t of document.querySelectorAll('#tabs .tab')) t.setAttribute('aria-selected', String(t.dataset.tab === id))
   document.body.classList.toggle('settings-open', id === 'setup')
+  if (id === 'setup') railPeek?.close()
   if (id !== 'setup') guideSheet?.settingsClosed()
   paintPageHeading(id)
   syncAskFront()
@@ -8147,6 +8259,7 @@ function showPanel(id, { here = false } = {}) {
     refreshConnectSettings()
     refreshRelaySettings()
     refreshSharedSettings()
+    void projectSettings?.refresh()
     // F8: the folds name what each group draws only in other states, read now that #setup is shown
     paintSettingsFolds()
   }
@@ -9724,12 +9837,15 @@ function homeTimelineRoomNow() {
 // Release 6 (L4, W4): Home folds to one line at 1180 px and below, through one body class the CSS reads. The guide's
 // side sheet (above NARROW_MAX; below it the sheet covers the window) takes main's room, so Home folds by the width it
 // leaves: main's padding beyond its usual one is the sheet's.
+// Release 7: the open rail's extra width (the computed --rail-w less its closed 64 px) comes off too.
 function homeFoldWidth() {
+  const railW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rail-w'))
+  const width = window.innerWidth - (Number.isFinite(railW) ? Math.max(0, railW - 64) : 0)
   const sheet = document.getElementById('guideSheet')
   const main = document.querySelector('main')
-  if (!sheet || sheet.hidden || !main || window.innerWidth <= NARROW_MAX) return window.innerWidth
+  if (!sheet || sheet.hidden || !main || window.innerWidth <= NARROW_MAX) return width
   const style = getComputedStyle(main)
-  return window.innerWidth - Math.max(0, (parseFloat(style.paddingRight) || 0) - (parseFloat(style.paddingLeft) || 0))
+  return width - Math.max(0, (parseFloat(style.paddingRight) || 0) - (parseFloat(style.paddingLeft) || 0))
 }
 function syncHomeFold() {
   document.body.classList.toggle('home-one-line', homeNarrow(homeFoldWidth()))
@@ -14610,6 +14726,14 @@ function initKeys() {
     if (e.repeat && !['j', 'k', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
     const t = e.target
     const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
+    // Release 7: [ shows or hides the rail's names wherever focus is but a text box, focus kept; Option too, for the
+    // layouts that type [ with it. A focused button would otherwise keep the key (nativeKeyOwner)
+    if (e.key === '[' && !e.metaKey && !e.ctrlKey) {
+      if (typing || e.defaultPrevented || keyboardScope() !== document || !railButton?.isConnected) return
+      e.preventDefault()
+      toggleRailNames()
+      return
+    }
     // K3 (W48): Space on a tile of the ask in front opens Details, and never answers by the tile
     if (e.key === ' ' && !e.shiftKey && !typing && e.target instanceof Element && e.target.closest('#needsYouList .nrow-card .opt-pill')) {
       e.preventDefault()
@@ -15548,6 +15672,19 @@ function renderPlanSettings(host) {
   host.appendChild(row)
 }
 
+// Release 7: the same choice as Show names at the rail's foot; it stays on while a narrow window draws the rail closed
+function renderRailSettings(host) {
+  const input = document.createElement('input')
+  input.className = 'rail-open-toggle'
+  const row = switchRow(document, { label: 'Show names in the rail', input })
+  row.classList.add('rail-open-settings')
+  input.checked = railOpen
+  input.addEventListener('change', () => {
+    if (!chooseRailOpen(input.checked)) input.checked = railOpen
+  })
+  host.appendChild(row)
+}
+
 // Issue #222: off by default; the controller owns the stored preference.
 let copyOnSelect = null
 
@@ -15927,6 +16064,17 @@ function renderBuildLine(host, s) {
 // (public/settings-groups.js, which also says which groups each view has). /api/setup is fetched
 // once, not on the poll.
 let settingsGroups = null
+// release 7: Settings → Projects, on this Mac's page only
+let projectSettings = null
+// This Mac's open projects in rail order, from This Mac's own records: in All the other Mac's are left out
+function thisMacProjects() {
+  if (!lastData) return []
+  const mine = (list) => (list ?? []).filter((record) => isThis(record))
+  const names = railProjects({ items: mine(allItems(lastData.g)), boards: mine(lastData.boards), archived: mine(lastData.archived), activity: mine(lastData.activity), older: mine(lastData.older?.older) })
+  const closed = closedSet()
+  // a reserved project (Duet's `@relay`, `@sessions`, `@mesh`) has no folder and no picture
+  return names.filter((name) => name !== 'unknown' && !isReservedProject(name) && !closed.has(closedKey('this', name)))
+}
 // the ids of the groups the view has, in order
 let settingsGroupIds = []
 
@@ -16047,6 +16195,7 @@ async function renderSetup() {
   watchSettingsFolds()
   renderThemeSettings(pane('general'))
   renderMotionSettings(pane('general'))
+  renderRailSettings(pane('general'))
   renderCopySettings(pane('general'))
   renderTokenSettings(pane('general'))
   renderSortSettings(pane('inbox'))
@@ -16063,6 +16212,14 @@ async function renderSetup() {
     hubMode.renderSettingsNote(settingsGroups.side)
     return
   }
+  // release 7: each of This Mac's projects and its picture, from This Mac's own reads and routes
+  projectSettings = renderProjectSettings(pane('projects'), {
+    projects: thisMacProjects,
+    icon: (project) => projectIcons.revision(project),
+    markOf: (project) => ({ slot: pcolor(project, { read: true }).slot, letter: markText(project, []) }),
+    onFail: failIcon,
+    onChange: () => { void reloadAndPaint() },
+  })
   renderLinkSettings(pane('files'))
   // #586: which terminal Open in Terminal and Take over use; the buttons' titles follow at once
   renderTerminalSettings(pane('files'), { onChange: () => launchUi?.refresh() })
@@ -16146,6 +16303,11 @@ initResponsive()
 initQueuePointer()
 initProjectChip()
 railTip = installRailTip({ rail: document.querySelector('.sidebar-shell'), tip: document.getElementById('railTip') })
+railPeek = installRailPeek({
+  rail: document.querySelector('.sidebar-shell'),
+  allowed: () => !document.body.classList.contains('settings-open'),
+  onShow: () => railTip?.hide(),
+})
 initLauncher()
 initKeys()
 initFocusHash()

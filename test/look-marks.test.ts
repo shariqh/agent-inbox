@@ -30,7 +30,7 @@ describe('the disc (M10, M31)', () => {
 
   it('no site rule sizes or fills a disc', () => {
     const site = /\.(?:rail-dot|pdot|proj-dot|find-dot)\b|\.ah-group-head i\b/
-    for (const r of allRules(css).filter((r) => site.test(r.selector) && !/:not\(\.project-disc\)|\.all\b|\.unknown\b/.test(r.selector))) {
+    for (const r of allRules(css).filter((r) => site.test(r.selector) && !/:not\(\.project-disc\b|\.all\b|\.unknown\b/.test(r.selector))) {
       expect(r.body, r.selector).not.toMatch(/(?:^|;)\s*(?:width|height|background|font-size):/)
     }
   })

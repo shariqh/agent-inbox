@@ -52,6 +52,10 @@ const REFUSED = new Map<string, string>([
   ['POST /api/launches/:id/hand-off/withdraw', 'acts on the hub\'s processes'],
   ['POST /api/launches/:id/forget', 'acts on the hub\'s files: deletes log folders'],
   ['POST /api/launch-asks/:id/answer', 'acts on the hub\'s processes: approves a command a driven session runs'],
+  ['GET /api/projects/icons/detail', 'names the files found in the hub\'s folders: Settings at the hub only'],
+  ['POST /api/projects/icon', 'changes a project\'s picture: only at the hub'],
+  ['POST /api/projects/icon/letters', 'changes a project\'s picture: only at the hub'],
+  ['POST /api/projects/icon/find-again', 'searches the hub\'s folders: only at the hub'],
 ])
 
 // Routes src/viewer-server.ts adds to the LOOPBACK app only (not createViewer's), each refused remotely.
@@ -111,7 +115,7 @@ describe('GUEST_ROUTES (#701)', () => {
     expect(GUEST_ROUTES.map((r) => key(r.method, r.path)).sort()).toEqual([
       ...['/api/items', '/api/items/history', '/api/boards', '/api/boards/tags', '/api/boards/plans', '/api/boards/archived',
         '/api/boards/archived/summary', '/api/boards/archived/plans', '/api/activity', '/api/activity/history', '/api/version',
-        '/api/links', '/api/issues', '/api/messages', '/api/projects/closed'].map((p) => `GET ${p}`),
+        '/api/links', '/api/issues', '/api/messages', '/api/projects/closed', '/api/projects/icons', '/api/projects/icon'].map((p) => `GET ${p}`),
       ...['reply', 'annotate'].map((a) => `POST /api/items/:id/${a}`),
       ...['annotate', 'handled'].map((a) => `POST /api/boards/:id/rows/:rowId/${a}`),
       ...GUEST_ONLY.keys(),
@@ -143,6 +147,20 @@ describe('GUEST_ROUTES (#701)', () => {
       expect(scoped.filter((name) => !owner.includes(name)).sort()).toEqual([...GUEST_ONLY.keys()].sort())
     } finally {
       db.close()
+    }
+  })
+
+  // Project pictures: another Mac and a guest read them; the hub alone changes them or sees where they came from
+  it('lets another Mac and a guest read the projects\' pictures, and neither change them nor read their source', () => {
+    for (const path of ['/api/projects/icons', '/api/projects/icon']) {
+      expect(remoteRouteAllowed('GET', path), path).toBe(true)
+      expect(guestRouteAllowed('GET', path), path).toBe(true)
+      expect(remoteRouteAllowed('POST', path), path).toBe(false)
+      expect(guestRouteAllowed('POST', path), path).toBe(false)
+    }
+    for (const [method, path] of [['GET', '/api/projects/icons/detail'], ['POST', '/api/projects/icon/letters'], ['POST', '/api/projects/icon/find-again']] as const) {
+      expect(remoteRouteAllowed(method, path), path).toBe(false)
+      expect(guestRouteAllowed(method, path), path).toBe(false)
     }
   })
 
@@ -179,7 +197,7 @@ describe('REMOTE_ROUTES', () => {
     expect(REMOTE_ROUTES.map((r) => key(r.method, r.path)).sort()).toEqual([
       ...['/api/items', '/api/items/history', '/api/boards', '/api/boards/tags', '/api/boards/plans', '/api/boards/archived', '/api/boards/archived/summary',
         '/api/boards/archived/plans', '/api/activity', '/api/activity/history', '/api/version', '/api/links', '/api/issues',
-        '/api/messages', '/api/projects/closed', '/api/chats', '/api/usage', '/api/mesh/agents', '/api/mesh/agents/runs', '/api/shared-location/files',
+        '/api/messages', '/api/projects/closed', '/api/projects/icons', '/api/projects/icon', '/api/chats', '/api/usage', '/api/mesh/agents', '/api/mesh/agents/runs', '/api/shared-location/files',
         '/api/shared-location'].map((p) => `GET ${p}`),
       ...items,
       'POST /api/boards/:id/archive', 'POST /api/boards/:id/unarchive',
@@ -378,7 +396,7 @@ describe('the remote app', () => {
   it('is built in src/viewer-server.ts with no owner token, one static route, then the entry, and nothing after', () => {
     const server = readFileSync(join(REPO, 'src/viewer-server.ts'), 'utf8')
     expect(server).toContain([
-      'const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions })',
+      'const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions, projectIcons })',
       "remoteApp.get('/*', staticFiles('./public'))",
       '// #701: a guest\'s requests are answered by a viewer scoped to its projects, with no owner token, mesh or',
       '// shared location: none of its routes reads them (src/viewer-remote.ts GUEST_ROUTES)',
@@ -530,7 +548,7 @@ describe('the loopback entry is unchanged but for GET /api/remote-entry and POST
     // the shared location is built between the two (it reads its vault and gate secret beside the token)
     const token = server.indexOf('const ownerToken = process.env.AGENT_INBOX_OWNER_TOKEN\n')
     expect(token).toBeGreaterThan(0)
-    expect(server.indexOf('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions })')).toBeGreaterThan(token)
+    expect(server.indexOf('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions, projectIcons })')).toBeGreaterThan(token)
     expect(server.match(/AGENT_INBOX_OWNER_TOKEN/g)).toHaveLength(1)
     expect(server).toContain('startLocalViewer(app, port)')
   })

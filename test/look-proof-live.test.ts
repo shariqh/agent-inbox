@@ -59,7 +59,8 @@ const MIN_IDLE_MS = 2000
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
   'home-today', 'look-home-ask', 'look-home-timeline', 'look-undo', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
-  'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time',
+  'look-offline', 'look-rail-few', 'look-rail-many', 'look-rail-open', 'look-rail-peek', 'look-rail-icons', 'look-keys', 'look-launcher', 'look-timeline',
+  'look-agent-time',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
@@ -198,12 +199,30 @@ const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700'
 // (each G key, F and ?) find nothing of the frame's. A finding the frame causes is fixed in the frame, never listed here.
 // Since release 6 Home draws its queue beside the ask in front at 1440x900, so a state measured over the whole page
 // while an ask waits there finds the queue's figure as designed (QUEUE_FIGURE): look-rail-few's filtered (garden, which
-// holds the ask) and every, in every view, and look-rail-many's rail and last (the last mark's project holds an ask too)
-const RAIL_FEW_QUEUE = inStates(['filtered', 'every'], ...QUEUE_FIGURE)
+// holds the ask), every and, since release 7, names (the rail open beside it), in every view, and look-rail-many's rail
+// and last (the last mark's project holds an ask too)
+const RAIL_FEW_QUEUE = inStates(['filtered', 'every', 'names'], ...QUEUE_FIGURE)
 const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': RAIL_FEW_QUEUE, 'dark-1000x700': [], 'light-1440x900': RAIL_FEW_QUEUE, 'light-1000x700': [] }
 const RAIL_MANY_QUEUE = inStates(['rail', 'last'], ...QUEUE_FIGURE)
 const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': RAIL_MANY_QUEUE, 'dark-1000x700': [], 'light-1440x900': RAIL_MANY_QUEUE, 'light-1000x700': [] }
 const KEYS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// release 7: look-rail-open (the rail open with fifteen names, a chosen mark's cross in its count's place, F, and at
+// 1280x800 on this Mac Settings with General's guide sheet beside the open rail) finds nothing of the open rail's. At
+// 1440x900 the page beside the open rail is 1284 px, so Home keeps its queue beside the ask in front, and the owner's
+// open and chosen states, measured over the whole page while cellar's ask waits there, find the queue's figure as
+// designed (QUEUE_FIGURE); at 1280x800 Home folds to one line, and a guest's garden holds no ask
+const RAIL_OPEN_QUEUE = inStates(['open', 'chosen'], ...QUEUE_FIGURE)
+const RAIL_OPEN: Record<string, string[]> = {
+  'dark-1440x900': RAIL_OPEN_QUEUE, 'dark-1280x800': [], 'dark-1000x700': [], 'light-1440x900': RAIL_OPEN_QUEUE, 'light-1280x800': [], 'light-1000x700': [],
+}
+const RAIL_OPEN_GUEST: Record<string, string[]> = {
+  'dark-1440x900': [], 'dark-1280x800': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1280x800': [], 'light-1000x700': [],
+}
+// release 7: look-rail-peek (the closed rail popped out by a resting pointer, measured alone over the page) finds nothing
+const RAIL_PEEK: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// release 7: look-rail-icons (projects' pictures in the closed and the open rail and the bar's chip, and on this Mac
+// Settings' Projects group) finds nothing: its projects hold notes, not asks, so Home shows no queue
+const RAIL_ICONS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1280x800': [], 'light-1440x900': [], 'light-1280x800': [] }
 // release 4: look-launcher (the launcher empty, with the second tile chosen, with results, over the archived projects
 // and asking before it leaves New session, each measured alone) finds nothing. A finding the launcher causes is fixed
 // in the page, never listed here
@@ -253,6 +272,9 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('look-offline', () => OFFLINE),
   ...listsOf('look-rail-few', () => RAIL_FEW),
   ...listsOf('look-rail-many', () => RAIL_MANY),
+  ...listsOf('look-rail-open', (view) => (view === 'guest' ? RAIL_OPEN_GUEST : RAIL_OPEN)),
+  ...listsOf('look-rail-peek', () => RAIL_PEEK),
+  ...listsOf('look-rail-icons', () => RAIL_ICONS),
   ...listsOf('look-keys', () => KEYS),
   ...listsOf('look-launcher', () => LAUNCHER),
   ...listsOf('look-timeline', (view) => (view === 'guest' ? TIMELINE_GUEST : view === 'other-mac' ? TIMELINE_OTHER_MAC : TIMELINE)),
@@ -1451,7 +1473,8 @@ describe('TODAY', () => {
     // Home's queue at 1440x900 as the design draws it: home-today and the guest's look-dialogs in home, look-home-ask
     // in the three states measured over the queue, look-home-timeline in home; the queue's figure alone (its first two
     // lines) in look-rail-few's
-    // filtered and every, look-rail-many's rail and last, and the owner's look-strip in strip, whose queue lines' titles fit
+    // filtered, every and names, look-rail-many's rail and last, look-rail-open's open and chosen in the owner's views, and
+    // the owner's look-strip in strip, whose queue lines' titles fit
     const figure = (states: string[]) => states.flatMap((state) => [
       `${state}: clip div#needsYouList.rows > div.queue > div.queue-head > h2#needsYouTitle.queue-figure`,
       `${state}: clip div.queue > div.queue-head > h2#needsYouTitle.queue-figure > b.queue-count`,
@@ -1467,13 +1490,15 @@ describe('TODAY', () => {
     expect(wide('look-dialogs', ['guest'])).toHaveLength(2)
     expect(wide('look-rail-few')).toHaveLength(6)
     expect(wide('look-rail-many')).toHaveLength(4)
+    expect(wide('look-rail-open', ['this-mac', 'other-mac'])).toHaveLength(4)
     expect(Object.fromEntries(Object.entries(TODAY).filter(([, list]) => list.length > 0))).toEqual({
       ...Object.fromEntries(wide('home-today').map((x) => [x.id, queue(['home'])])),
       ...Object.fromEntries(wide('look-home-ask').map((x) => [x.id, queue(['queue', 'fold', 'more'])])),
       ...Object.fromEntries(wide('look-home-timeline').map((x) => [x.id, queue(['home'])])),
       ...Object.fromEntries(wide('look-dialogs', ['guest']).map((x) => [x.id, queue(['home'])])),
-      ...Object.fromEntries(wide('look-rail-few').map((x) => [x.id, figure(['filtered', 'every'])])),
+      ...Object.fromEntries(wide('look-rail-few').map((x) => [x.id, figure(['filtered', 'every', 'names'])])),
       ...Object.fromEntries(wide('look-rail-many').map((x) => [x.id, figure(['rail', 'last'])])),
+      ...Object.fromEntries(wide('look-rail-open', ['this-mac', 'other-mac']).map((x) => [x.id, figure(['open', 'chosen'])])),
       ...Object.fromEntries(owners.filter((id) => id.endsWith('1440x900')).map((id) => [id, figure(['strip'])])),
       ...Object.fromEntries(timeline.map((x) => [x.id, x.view === 'other-mac' && x.width === 1440
         ? quiet('agents').filter((line) => !line.endsWith('span.sc-place'))

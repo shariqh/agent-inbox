@@ -49,10 +49,18 @@ export function staticFiles(root: string): MiddlewareHandler {
 }
 
 /**
- * The Cache-Control both guards send. The unversioned ESM graph must never mix two releases: a
- * file's 200 or 304 says `no-cache` (stored, but checked with the server before each use), and
+ * The Cache-Control both guards send when the route set none. The unversioned ESM graph must never
+ * mix two releases: a file's 200 or 304 says `no-cache` (stored, but checked with the server before each use), and
  * everything else, every `/api/` answer, refusal and error included, says `no-store`.
  */
 export function cacheControlFor(request: Request, status: number): 'no-cache' | 'no-store' {
   return FILE_TAGS.has(request) && (status === 200 || status === 304) ? 'no-cache' : 'no-store'
+}
+
+/**
+ * Whether a route's own Content-Security-Policy stays at both guards: only one with a bare `sandbox`
+ * directive (no `allow-*`), which is stricter than the page's. Any other is replaced by the page's.
+ */
+export function sandboxedPolicy(policy: string | null): boolean {
+  return policy?.split(';').some((directive) => directive.trim().toLowerCase() === 'sandbox') === true
 }

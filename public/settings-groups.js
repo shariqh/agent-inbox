@@ -12,6 +12,8 @@ import { rovingIndex } from './keys.js'
 export const SETTINGS_GROUPS = Object.freeze([
   { id: 'general', label: 'General', guide: 'general' },
   { id: 'inbox', label: 'Inbox', guide: 'inbox' },
+  // release 7: each of This Mac's projects with its picture or letters; this Mac's page only
+  { id: 'projects', label: 'Projects', guide: 'projects' },
   { id: 'drive', label: 'Google Drive', guide: 'google-drive' },
   { id: 'files', label: 'Opening files', guide: 'opening-files' },
   { id: 'macs', label: 'Macs', guide: 'macs' },
@@ -23,7 +25,7 @@ export const SETTINGS_GROUPS = Object.freeze([
 const OTHER_MAC = new Set(['general', 'inbox', 'drive'])
 const GUEST = new Set(['general', 'inbox'])
 
-/** Seven on this Mac; General, Inbox and Google Drive on another Mac's page; General and Inbox on a guest's. */
+/** Eight on this Mac; General, Inbox and Google Drive on another Mac's page; General and Inbox on a guest's. */
 export function groupsForView({ local, guest }) {
   if (local) return [...SETTINGS_GROUPS]
   const shown = guest ? GUEST : OTHER_MAC

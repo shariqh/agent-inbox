@@ -47,7 +47,7 @@ const run = (...args: string[]) => runIn(undefined, ...args)
 describe('the run command refuses bad arguments', () => {
   it.each([
     [['run'], '--out is required'],
-    [['run', '--out', OUT, '--size', '800x600'], '--size must be one of 1440x900, 1000x700'],
+    [['run', '--out', OUT, '--size', '800x600'], '--size must be one of 1440x900, 1280x800, 1000x700'],
     [['run', '--out', OUT, '--attach', '4410'], '--attach needs --viewer-port and --db'],
     [['run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411'], '--attach needs --viewer-port and --db'],
     [['run', '--out', OUT, '--attach', '4410', '--db', '/tmp/x/inbox.db'], '--attach needs --viewer-port and --db'],
@@ -147,15 +147,22 @@ describe('the run command refuses bad arguments', () => {
       '--case', file, '--theme', 'dark', '--size', '1440x900', '--view', 'this-mac')
     const closing = await runCase(write('closing', [status, ask, { op: 'close', project: 'garden' }]))
     expect(closing.status).toBe(1)
-    expect(closing.stderr).toBe('look-proof: attach mode runs no close or mesh op, and closing seeds close: '
-      + 'a close writes to the viewer before the tool has confirmed that it reads --db, and a mesh op writes a mesh folder the app never reads\n')
+    expect(closing.stderr).toBe('look-proof: attach mode runs no close, pick, icons or mesh op, and closing seeds close: '
+      + 'a close, a pick or an icons read writes to the viewer before the tool has confirmed that it reads --db, and a mesh op writes a mesh folder the app never reads\n')
+    // release 7: a pick writes to the viewer too, and an icons read starts a search that records what it found
+    const picking = await runCase(write('picking', [status, ask, { op: 'pick', project: 'garden' }]))
+    expect(picking.status).toBe(1)
+    expect(picking.stderr).toMatch(/^look-proof: attach mode runs no close, pick, icons or mesh op, and picking seeds pick: /)
+    const reading = await runCase(write('reading', [status, ask, { op: 'icons' }]))
+    expect(reading.status).toBe(1)
+    expect(reading.stderr).toMatch(/^look-proof: attach mode runs no close, pick, icons or mesh op, and reading seeds icons: /)
     // a seed step counts too, inside a still step as well
     const meshing = await runCase(write('meshing', [status, ask], [
       { do: 'picture', name: 'home' },
       { do: 'still', selectors: ['#needsYouList'], polls: 1, during: [{ do: 'seed', op: 'mesh' }] },
     ]))
     expect(meshing.status).toBe(1)
-    expect(meshing.stderr).toMatch(/^look-proof: attach mode runs no close or mesh op, and meshing seeds mesh: /)
+    expect(meshing.stderr).toMatch(/^look-proof: attach mode runs no close, pick, icons or mesh op, and meshing seeds mesh: /)
     expect(readdirSync(tmp)).toEqual([])
   })
 
@@ -725,6 +732,18 @@ describe('firstPaint', () => {
 })
 
 describe('STEPS', () => {
+  it('STEPS.reload unmarks the old document, loads the page again and waits for the new one\'s first round', async () => {
+    const sent: string[] = []
+    const f = fakePage({ unmark: () => undefined, pollsIn: reads(1, 2) })
+    ;(f.page as unknown as { send: (method: string) => Promise<object> }).send = async (method) => { sent.push(method); return {} }
+    const ctx = { page: f.page, marker: 'm', hovering: '#garden' as string | null }
+    expect(await STEPS.reload!({ do: 'reload' } as never, ctx as never)).toEqual({ problems: [] })
+    // the old document no longer answers as this combination's, so only the reloaded one can end the wait
+    expect(f.calls).toEqual(['unmark', 'pollsIn', 'twoFrames', 'pollsIn', 'twoFrames'])
+    expect(sent).toEqual(['Page.reload'])
+    expect(ctx.hovering).toBeNull()
+  })
+
   it('STEPS.seed hands the seeder the op without do, views or sizes', async () => {
     const applied: unknown[] = []
     const ctx = { seeder: { apply: async (op: unknown) => void applied.push(op) } }

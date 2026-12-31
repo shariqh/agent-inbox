@@ -1,7 +1,8 @@
 // Release 7: the closed rail pops out with its names while a mouse or pen rests on it. About 300 ms after the pointer
 // comes onto the rail below its logo, html[data-rail] reads "peek": the open rail's rows, drawn over the page, which
 // keeps its room. It goes about 300 ms after the pointer leaves (a pointer back in time keeps it), on Escape, and on a
-// press in it. After Escape, a press or a wheel it waits for the pointer to leave before it opens again. Touch and
+// press in it. After Escape, a wheel or a press by the pointer resting on it, it waits for that pointer to leave before
+// it opens again; a click from the keyboard or a touch tap leaves the next mouse visit free to open it. Touch and
 // focus never open it (the rail tip names a focused button), nor does a rail whose names are pinned open (data-rail
 // "open"), nor one `allowed` refuses (Settings dims the rail).
 
@@ -13,6 +14,9 @@ export function installRailPeek({ rail, allowed = () => true, onShow = () => {} 
   let opening = 0
   let closing = 0
   let armed = true
+  // the mouse or pen is over the rail: only a click then is the person's press (Enter on a focused button, a key hint
+  // or a touch tap clicks with the mouse elsewhere)
+  let inside = false
 
   const close = () => {
     clearTimeout(opening)
@@ -22,6 +26,7 @@ export function installRailPeek({ rail, allowed = () => true, onShow = () => {} 
   }
 
   const enter = () => {
+    inside = true
     clearTimeout(closing)
     closing = 0
     if (opening || !armed || root.dataset.rail !== 'closed' || !allowed()) return
@@ -34,6 +39,7 @@ export function installRailPeek({ rail, allowed = () => true, onShow = () => {} 
   }
 
   const leave = () => {
+    inside = false
     armed = true
     clearTimeout(opening)
     opening = 0
@@ -56,11 +62,13 @@ export function installRailPeek({ rail, allowed = () => true, onShow = () => {} 
     clearTimeout(opening)
     opening = 0
   }
-  rail.addEventListener('pointerdown', busy)
+  rail.addEventListener('pointerdown', (event) => {
+    if (aimed(event)) busy()
+  })
   rail.addEventListener('wheel', busy, { passive: true })
   rail.addEventListener('click', (event) => {
     if (event.target instanceof Element && event.target.closest('[aria-disabled="true"]')) return
-    armed = false
+    if (inside) armed = false
     close()
   })
   // capture, so Escape closes the popped-out rail before the page's own Escape acts

@@ -147,6 +147,42 @@ describe('a mouse resting on the closed rail', () => {
   })
 })
 
+describe('a click that does not come from the pointer on the rail', () => {
+  it('Enter on a focused place (a keyboard click) with the pointer on the page: the next mouse visit pops it out', async () => {
+    await bootApp(seed('garden'))
+    const plans = document.querySelector<HTMLElement>('#tabs .tab[data-tab="boards"]')!
+    plans.focus()
+    // what Enter or Space on a focused button sends: a click, with no pointer on the rail
+    plans.click()
+    await settle()
+    expect(plans.getAttribute('aria-selected')).toBe('true')
+    await peek()
+  })
+
+  it('a touch tap on the rail: the next mouse visit pops it out', async () => {
+    await bootApp(seed('garden'))
+    const plans = document.querySelector<HTMLElement>('#tabs .tab[data-tab="boards"]')!
+    plans.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
+    plans.dispatchEvent(new window.PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }))
+    plans.click()
+    leave('touch')
+    await settle()
+    await peek()
+  })
+
+  it('a click while the mouse rests on the rail still waits for the pointer to leave', async () => {
+    await bootApp(seed('garden'))
+    move(home())
+    click(document.querySelector('#tabs .tab[data-tab="boards"]'))
+    await settle()
+    move(home())
+    await wait(1000)
+    expect(rail()).toBe('closed')
+    leave()
+    await peek()
+  })
+})
+
 describe('closing the popped-out rail', () => {
   it('closes on Escape, which goes no further, and the rail waits for the pointer to leave before opening again', async () => {
     await bootApp(seed('garden'))

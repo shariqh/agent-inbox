@@ -5,8 +5,8 @@
 // focus never open it, nor does the rail while its names are pinned open or while Settings dims it.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem } from '../../src/store.js'
-import { attachStylesheet, bootApp, click, freshDb, settle, setViewport, useDomTest } from './harness.js'
+import { insertItem, upsertBoard } from '../../src/store.js'
+import { attachStylesheet, bootApp, buttonLabelled, click, freshDb, settle, setViewport, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -197,6 +197,29 @@ describe('closing the popped-out rail', () => {
     await peek()
   })
 
+  it('Escape closes only the rail: a plan\'s flow open on the page stays open until the next Escape', async () => {
+    const d = seed('garden')
+    upsertBoard(d, { project: 'garden', stream: 'main', agent: 'copilot', title: 'Paths', rows: [{ label: 'Lay gravel', status: 'tracked' }] })
+    await bootApp(d)
+    click(document.querySelector('#tabs .tab[data-tab="boards"]'))
+    await settle()
+    const card = () => document.querySelector<HTMLDetailsElement>('#boards [data-card-id]')!
+    click(card().querySelector(':scope > summary'))
+    await settle()
+    click(buttonLabelled('Plan flow', card()))
+    await settle()
+    const flow = document.getElementById('missionbox')!
+    expect(flow.hidden).toBe(false)
+    await peek()
+    press('Escape', document.activeElement ?? document.body)
+    await settle()
+    expect(rail()).toBe('closed')
+    expect(flow.hidden).toBe(false)
+    press('Escape', document.activeElement ?? document.body)
+    await settle()
+    expect(flow.hidden).toBe(true)
+  })
+
   it('a press on a project chooses it and closes the rail, which stays closed under the pointer', async () => {
     await bootApp(seed('garden', 'kitchen'))
     await peek()
@@ -271,6 +294,30 @@ describe('Settings', () => {
     move(home())
     await wait(1000)
     expect(rail()).toBe('closed')
+  })
+})
+
+describe('Settings by its keys', () => {
+  it('G S while the rail is out opens Settings and closes the rail', async () => {
+    await bootApp(seed('garden'))
+    await peek()
+    press('g')
+    press('s')
+    await settle()
+    expect(document.body.classList.contains('settings-open')).toBe(true)
+    expect(rail()).toBe('closed')
+  })
+})
+
+describe('a resize', () => {
+  it('keeps the popped-out rail out while the choice keeps the names hidden', async () => {
+    await bootApp(seed('garden'))
+    await peek()
+    setViewport(1000)
+    window.dispatchEvent(new Event('resize'))
+    await settle()
+    expect(rail()).toBe('peek')
+    expect(button().getAttribute('aria-expanded')).toBe('false')
   })
 })
 

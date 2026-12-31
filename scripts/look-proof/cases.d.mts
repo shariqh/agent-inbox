@@ -26,6 +26,8 @@ export type SeedOp =
       children?: { name: string; doing: string; state?: string }[]
       done?: boolean
       agent?: 'claude-code' | 'copilot' | 'opencode'
+      /** Release 7: makes the session's work folder a git checkout first, so its flags and rows record it as the project's folder. */
+      git?: boolean
     }
   /**
    * `kind` defaults to question, which needs `ref` and 2 to 4 `options`; its `next_step`, which the page shows as the
@@ -70,6 +72,18 @@ export type SeedOp =
   | { op: 'back'; ref: string; minutes: number; answered?: number }
   | { op: 'back'; session: string; message: string; minutes: number }
   | { op: 'back'; session: string; board: string; label: string; minutes: number }
+  /**
+   * Release 7: writes a picture of kind `picture` at `path` inside `session`'s work folder (a relative path, no hidden or
+   * `..` segment, not there yet); a PNG is padded to at least `bytes` (1 to 300 000).
+   */
+  | { op: 'file'; session: string; path: string; picture: 'svg' | 'png' | 'ico'; bytes?: number }
+  /** Release 7: picks a 64 px PNG as `project`'s picture through the viewer's own route, as the owner's Settings sends one. */
+  | { op: 'pick'; project: string }
+  /**
+   * Release 7: reads the pictures list through the viewer's own route, as the owner's page does each poll, so the hub
+   * searches a folder first recorded; a guest's page never starts that search.
+   */
+  | { op: 'icons' }
 
 export type Check = 'overlap' | 'clip' | 'contrast' | 'colours' | 'cvd'
 

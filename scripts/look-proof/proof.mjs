@@ -940,15 +940,15 @@ async function runProof(o, log) {
   // otherwise meet a later refusal first
   const pageCase = combos.find((c) => c.case.page !== undefined)
   if (attach && pageCase) throw new Error(`attach mode drives the app's own page, not the page case ${pageCase.case.name}`)
-  // a close writes to the viewer before confirmSeeded has checked that it reads --db, and a mesh op writes a mesh
-  // folder in the run folder, which the app's own viewer never reads; a seed step counts too, one in a still step's
-  // during as well
+  // a close or a pick writes to the viewer before confirmSeeded has checked that it reads --db, and a mesh op writes a
+  // mesh folder in the run folder, which the app's own viewer never reads; a seed step counts too, one in a still
+  // step's during as well
   if (attach) {
     for (const c of new Set(combos.map((x) => x.case))) {
-      const refused = seedOpsIn(c).find((op) => op === 'close' || op === 'mesh')
+      const refused = seedOpsIn(c).find((op) => op === 'close' || op === 'mesh' || op === 'pick' || op === 'icons')
       if (refused !== undefined) {
-        throw new Error(`attach mode runs no close or mesh op, and ${c.name} seeds ${refused}: `
-          + 'a close writes to the viewer before the tool has confirmed that it reads --db, and a mesh op writes a mesh folder the app never reads')
+        throw new Error(`attach mode runs no close, pick, icons or mesh op, and ${c.name} seeds ${refused}: `
+          + 'a close, a pick or an icons read writes to the viewer before the tool has confirmed that it reads --db, and a mesh op writes a mesh folder the app never reads')
       }
     }
   }

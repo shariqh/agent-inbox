@@ -9,7 +9,7 @@ import { issueRelations } from '../../src/issue-graph.js'
 import { facts, snapshot } from '../issue-fixtures.js'
 import type { SnapshotOpts } from '../issue-fixtures.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, freshDb, pollTick, row, settle, showInbox, type, useDomTest, reach, openOnFind, frontId } from './harness.js'
+  advanceClock, answerInput, bootApp, buttonLabelled, click, freshDb, pollTick, row, settle, showInbox, type, useDomTest, openOnFind, frontId, openPlan } from './harness.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -72,6 +72,7 @@ async function showTab(tab: string): Promise<void> {
   await settle()
 }
 
+// a plan's source chips, relations and steps are drawn on its own page
 const boardCard = (id: string): HTMLElement => document.querySelector<HTMLElement>(`#boards [data-card-id="${id}"]`)!
 const chipKeys = (scope: ParentNode): string[] =>
   [...scope.querySelectorAll<HTMLElement>('[data-issue-key]')].map((el) => el.dataset.issueKey!)
@@ -100,7 +101,7 @@ describe('breadcrumbs and child progress (#103 PR3)', () => {
       .toBe(`Parent: #117 ${UMBRELLA} (1 of 10 done) · checked just now`)
 
     await showTab('boards')
-    const plan = boardCard(umbrella.id)
+    const plan = await openPlan(umbrella.id)
     // the pin names the plan's issue, and that issue is a parent with progress
     expect(plan.querySelector('.board-source')?.textContent).toContain('#117 · 1/10')
     const issues = plan.querySelector('.board-issues')!
@@ -113,8 +114,8 @@ describe('breadcrumbs and child progress (#103 PR3)', () => {
     expect(activity(121)).toBe('None here')
 
     // a linked row names its own issue beside its note, under its parent
-    const matrixRow = boardCard(adapter.id).querySelector(`.board-row[data-row-id="${adapterRow.id}"]`)!
-    expect(chipKeys(matrixRow.querySelector('.row-note')!)).toEqual([K(117), K(119)])
+    const matrixRow = (await openPlan(adapter.id)).querySelector(`.board-row[data-row-id="${adapterRow.id}"]`)!
+    expect(chipKeys(matrixRow.querySelector('.plan-row-summary')!)).toEqual([K(117), K(119)])
 
     // History keeps today's plain chip: on Find, the closed note's row opened in place
     const closedRow = await openOnFind(history)
@@ -124,7 +125,7 @@ describe('breadcrumbs and child progress (#103 PR3)', () => {
 
   it.each(['404', 'offline', 'malformed'] as const)('renders every surface exactly as today when /api/issues is %s', async (failure) => {
     db = freshDb()
-    const { question, umbrella } = seed(db)
+    const { question, umbrella, adapter } = seed(db)
     const viewer = await boot(db)
     viewer.set(failure)
     await pollTick()
@@ -133,15 +134,19 @@ describe('breadcrumbs and child progress (#103 PR3)', () => {
     expect(chipsHtml(srcOf(question))).toBe(PLAIN_120_CARD)
     await showTab('boards')
     expect(chipKeys(document.getElementById('boards')!)).toEqual([])
+    await openPlan(umbrella.id)
+    expect(chipKeys(document.getElementById('boards')!)).toEqual([])
     expect(boardCard(umbrella.id).querySelector('.board-issues')).toBeNull()
     // the explicit pin and row link still name their issue (§4.2), as a plain chip
     expect(boardCard(umbrella.id).querySelector('.board-source')?.textContent).toBe('#117')
+    await openPlan(adapter.id)
     expect(document.querySelector('#boards .row-src')?.innerHTML).toBe(
       '<a href="https://github.com/shariqh/agent-inbox/issues/119" target="_blank" rel="noopener noreferrer" class="src-chip tone-issue" title="issue #119" tabindex="-1">#119</a>')
 
     // and draws again the moment the graph is back
     viewer.set('graph')
     await pollTick()
+    await openPlan(umbrella.id)
     expect(chipKeys(boardCard(umbrella.id).querySelector('.board-source')!)).toEqual([K(117)])
   })
 })
@@ -212,14 +217,14 @@ describe('a poll that changes relationships (#103 PR3, criterion 6)', () => {
     expect(srcOf(question).querySelector('a[data-issue-key]')?.getAttribute('title')).toContain('(2 of 10 done)')
 
     await showTab('boards')
-    click(await reach(() => boardCard(adapter.id).querySelector(`.board-row[data-row-id="${adapterRow.id}"]`)))
+    click((await openPlan(adapter.id)).querySelector(`.board-row[data-row-id="${adapterRow.id}"]`))
     await settle()
     expect(document.querySelector(`.row-panel-row[data-row-id="${adapterRow.id}"]`)).not.toBeNull()
     advanceClock(60_000)
     cache(db, 119, { issue: { title: 'Build the AHP adapter' }, ancestors: [facts(K(116), { title: 'Moved parent' })] })
     await pollTick()
     expect(document.querySelector(`.row-panel-row[data-row-id="${adapterRow.id}"]`)).not.toBeNull()
-    expect(chipKeys(boardCard(adapter.id).querySelector('.row-note')!)).toEqual([K(116), K(119)])
+    expect(chipKeys(boardCard(adapter.id).querySelector('.plan-row-summary')!)).toEqual([K(116), K(119)])
   })
 
   it('does not toggle a plan row when its issue chip is clicked', async () => {
@@ -228,8 +233,8 @@ describe('a poll that changes relationships (#103 PR3, criterion 6)', () => {
     await boot(db)
     await showTab('boards')
     const chipSelector = `.board-row[data-row-id="${adapterRow.id}"] .row-src a`
-    // open the plan first: pressing its summary rebuilds the page, so the chip is taken afterwards
-    const chip = await reach(() => boardCard(adapter.id).querySelector(chipSelector))
+    // open the plan first: its line rebuilds the page, so the chip is taken afterwards
+    const chip = (await openPlan(adapter.id)).querySelector(chipSelector)!
     chip.addEventListener('click', (event) => event.preventDefault()) // jsdom cannot open a new tab
     click(chip)
     await settle()
@@ -246,7 +251,8 @@ describe('navigation from Agent Inbox activity (#103 PR3, criterion 7)', () => {
     const activityFor = (n: number) =>
       childEntry(boardCard(umbrella.id).querySelector('.board-issues')!, K(n))?.querySelector('button.src-activity')
 
-    click(await reach(() => activityFor(119)))
+    await openPlan(umbrella.id)
+    click(activityFor(119))
     await settle()
     expect(document.querySelector('.tab[data-tab="boards"]')?.getAttribute('aria-selected')).toBe('true')
     expect(location.hash).toBe(`#item/${adapter.id}`)
@@ -254,6 +260,7 @@ describe('navigation from Agent Inbox activity (#103 PR3, criterion 7)', () => {
       .toBe(adapter.id)
 
     await showTab('boards')
+    await openPlan(umbrella.id)
     click(activityFor(120))
     await settle()
     expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
@@ -269,11 +276,12 @@ describe('navigation from Agent Inbox activity (#103 PR3, criterion 7)', () => {
 describe('GitHub dependencies in /api/issues (slice 2 PR B, drawn by PR D)', () => {
   it('add only their own chips and section: breadcrumbs, child progress and plan grouping are unchanged', async () => {
     db = freshDb()
-    const { question, umbrella } = seed(db)
+    const { question, umbrella, adapter } = seed(db)
     upsertBoard(db, {
       ...SCOPE, stream: '120-plan', title: 'Input plan', repo: REPO, issuePin: { repo: REPO, number: 120 },
       rows: [{ label: 'Import', status: 'tracked' }],
     })
+    const planIds = [umbrella.id, adapter.id, getBoard(db, 'agent-inbox', 'Input plan')!.id]
     // #119 blocks #120 and #121; #120 and #121 wait on each other; an issue elsewhere blocks #119
     const list = (keys: Array<[string, number]>) => ({
       open: keys.length, total: keys.length, truncated: false,
@@ -332,10 +340,23 @@ describe('GitHub dependencies in /api/issues (slice 2 PR B, drawn by PR D)', () 
       await showInbox()
       const breadcrumb = chipsHtml(srcOf(question))
       await showTab('boards')
-      const plans = document.getElementById('boards')!.cloneNode(true) as HTMLElement
-      const added = [...plans.querySelectorAll('[data-waits-on], .src-deps')]
-      for (const el of added) el.remove()
-      return { breadcrumb, plans: plans.innerHTML, added: added.map((el) => el.textContent) }
+      // the list, then every plan's own page, where its chips, relations and steps are drawn
+      const drawn: string[] = []
+      const added: Array<string | null> = []
+      const take = () => {
+        const plans = document.getElementById('boards')!.cloneNode(true) as HTMLElement
+        const extra = [...plans.querySelectorAll('[data-waits-on], .src-deps')]
+        for (const el of extra) el.remove()
+        drawn.push(plans.innerHTML)
+        added.push(...extra.map((el) => el.textContent))
+      }
+      take()
+      for (const id of planIds) {
+        await openPlan(id)
+        take()
+      }
+      await showTab('boards')
+      return { breadcrumb, plans: drawn.join('\n'), added }
     }
     const without = await surfaces()
     expect(without.added).toEqual([])
@@ -352,7 +373,7 @@ describe('GitHub dependencies in /api/issues (slice 2 PR B, drawn by PR D)', () 
     expect(withDependencies.added.some((t) => t?.startsWith('Dependencies on GitHubCircular dependency on GitHub'))).toBe(true)
     // and both draw the relationships, not today's plain chips
     expect(chipKeys(srcOf(question))).toEqual([K(117), K(120)])
-    expect(boardCard(umbrella.id).querySelector('.board-issues')?.textContent).toContain('Sub-issues on GitHub · 1 of 10 done')
     expect([...document.querySelectorAll('#boards .plan-group-head')]).toHaveLength(1)
+    expect((await openPlan(umbrella.id)).querySelector('.board-issues')?.textContent).toContain('Sub-issues on GitHub · 1 of 10 done')
   })
 })

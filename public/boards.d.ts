@@ -57,5 +57,3 @@ export function planSections<T extends { id: string; project?: string; updated_a
     viewer?: import('./attention.js').Viewer
   },
 ): Record<PlanSection, T[]>
-export type PlanForm = 'closed' | 'brief' | 'full'
-export function planForm(input: { choice?: boolean; section?: PlanSection | null; kept?: boolean }): PlanForm

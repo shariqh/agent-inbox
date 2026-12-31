@@ -21,7 +21,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { listBoards, markHandledDelivered, markRowHandled, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, pollTick,
+  advanceClock, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, openPlan, pollTick,
   row, rowTitles, settle, tabCount, useDomTest, reach,
 } from './harness.js'
 
@@ -195,9 +195,8 @@ describe('#36 · where the control lives', () => {
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
 
-    const panelRow = document.querySelector('#boards .board-row')!
-    click(buttonLabelled('Answer', panelRow))
-    await settle()
+    // the page draws the first waiting step open already
+    await openPlan()
     const panel = document.querySelector('#boards .row-panel')!
     click(buttonLabelled(MARK, panel))
     await settle()
@@ -206,9 +205,9 @@ describe('#36 · where the control lives', () => {
     expect(badgeCount()).toBe(0)
     expect(listBoards(d)[0]!.rows[0]!.handled_at).not.toBeNull()
     // the matrix keeps showing the row, now carrying the human's ✓
-    expect(document.querySelector('#boards .board-row .row-note .handled-dot .ok-tick')).not.toBeNull()
-    expect(document.querySelector('#boards .board-row .row-note')?.textContent).not.toContain('✓')
-    expect(document.querySelector('#boards .board-row .row-note .handled-dot .visually-hidden')?.textContent).toBe('done')
+    expect(document.querySelector('#boards .board-row .plan-row-summary .handled-dot .ok-tick')).not.toBeNull()
+    expect(document.querySelector('#boards .board-row .plan-row-summary')?.textContent).not.toContain('✓')
+    expect(document.querySelector('#boards .board-row .plan-row-summary .handled-dot .visually-hidden')?.textContent).toBe('done')
   })
 
   it('is NOT offered on a row that is not blocked — nothing there is being asked of the human', async () => {

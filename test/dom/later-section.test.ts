@@ -14,7 +14,7 @@ import {
 } from '../../src/store.js'
 import {
   advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, choosePriority, click, expectConsoleError, freshDb, holdPast, navigateToHash,
-  pollTick, row, rows, searchFor, sendButton, settle, showInbox, tabCount, type, useDomTest, reach,
+  pollTick, row, rows, searchFor, sendButton, settle, showInbox, tabCount, type, useDomTest, reach, openPlan,
 } from './harness.js'
 
 useDomTest()
@@ -713,8 +713,7 @@ describe('the Later section setting (#247)', () => {
     }
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(buttonLabelled('Answer', document.querySelector(`#boards [data-row-id="${rowId}"]`)!))
-    await settle()
+    await openPlan('Release')
     const panel = document.querySelector(`#boards [data-row-id="${rowId}"] + .row-panel-row`)!
     expect(buttonLabelled('Not now · 4h', panel)).not.toBeNull()
     expect(buttonLabelled('Pin for later', panel)).toBeNull()
@@ -934,8 +933,7 @@ describe('a drafted ask deferred from a plan panel lands in view (#247)', () => 
     await bootApp(d)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(buttonLabelled('Answer', document.querySelector(`#boards [data-row-id="${rowId}"]`)!))
-    await settle()
+    await openPlan('Release')
     const panel = () => document.querySelector(`#boards [data-row-id="${rowId}"] + .row-panel-row`)
     type(panel()!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Half an answer')
     click(await reach(() => buttonLabelled('Pin for later', panel()!)))

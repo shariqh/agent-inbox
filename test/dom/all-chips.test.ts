@@ -97,12 +97,14 @@ describe('Mac chips in All', () => {
     await bootAll(laptop, studio)
     press(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    const summary = (id: string) => document.querySelector(`#boards [data-card-id="${id}"] > summary`)
+    const summary = (id: string) => document.querySelector(`#boards [data-card-id="${id}"] > .plan-line`)
     expect(chipOf(summary(mine))).toBe('This Mac')
     expect(chipOf(summary(`${HUB}_${theirs}`))).toBe('studio')
     expect(chipOf(summary(pantry))).toBeNull()
     // after the title
-    expect(summary(`${HUB}_${theirs}`)!.querySelector('.board-title + .mac-chip')).not.toBeNull()
+    const identity = summary(`${HUB}_${theirs}`)!.querySelector('.plan-line-main > span:last-child')!
+    expect(identity.previousElementSibling?.classList.contains('board-title')).toBe(true)
+    expect(identity.querySelector('.mac-chip')).not.toBeNull()
   })
 
   it('draws a hostile label as text', async () => {

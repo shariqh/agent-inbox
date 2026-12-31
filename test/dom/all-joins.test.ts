@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { recordActivityCall, upsertActivity } from '../../src/store.js'
 import { HUB, freshDb, plan, session } from '../all-fixtures.js'
-import { pollTick, settle, useDomTest } from './harness.js'
+import { openPlan, pollTick, settle, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
 useDomTest()
@@ -42,12 +42,8 @@ describe('joins stay on one Mac in All', () => {
     const beds = plan(studio, { project: 'garden', title: 'Beds', rows: ['Dig'] })
     await bootAll(laptop, studio)
     await showPlans()
-    const el = planCard(`${HUB}_${beds}`)
-    expect(el).not.toBeNull()
-    if (el!.tagName === 'DETAILS' && !(el as HTMLDetailsElement).open) {
-      press(el!.querySelector(':scope > summary'))
-      await settle()
-    }
+    expect(planCard(`${HUB}_${beds}`)).not.toBeNull()
+    await openPlan(`${HUB}_${beds}`)
     const id = planCard(`${HUB}_${beds}`)!.querySelector('.board-id')?.textContent
     expect(id).toBe(`#${beds.slice(0, 6)}`)
     expect(id).not.toBe(`#${HUB.slice(0, 6)}`)

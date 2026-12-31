@@ -6,7 +6,7 @@ import type Database from 'better-sqlite3'
 import { insertItem, listBoards, pinItem, replyItem, resolveItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import {
   advanceClock, attachStylesheet, bootApp, buttonLabelled, click, freshDb, frontId, holdPast, navigateToHash, pollTick, queueLines, row, settle,
-  setViewport, showInbox, type, useDomTest,
+  setViewport, showInbox, type, useDomTest, openPlan,
 } from './harness.js'
 
 useDomTest()
@@ -656,7 +656,8 @@ describe('Enter outside Home (K2)', () => {
     const bridge = await home(db)
     click(document.querySelector('.tab[data-tab="boards"]')); await settle()
     expect(listBoards(db)[0]!.rows).toHaveLength(1)
-    click(document.querySelector('#boards .answer-btn')); await settle()
+    // the plan's page opens on the step that waits on the reader
+    await openPlan('Kitchen launch')
     const field = document.querySelector<HTMLTextAreaElement>('#boards .row-panel .reply-input')
     expect(field).not.toBeNull()
     expect(key(field!, 'Enter').defaultPrevented).toBe(false)

@@ -1288,10 +1288,10 @@ describe('look-plans.json', () => {
   const STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
   const OTHERS = '#boards tr.board-row.waits-other:not([hidden])'
   type Loose = { do: string; selector?: string; name?: string; equals?: number; views?: string[]; polls?: number; text?: string }
-  const P = '#boards details.board:not(.archived) .plan-bar'
+  const P = '#boards .plan-page .plan-bar'
   const PLAN_SEES = [
     ...['done', 'progress', 'todo', 'na', 'missing'].map((state) => ({ do: 'see', selector: `${P} .plan-seg[data-state="${state}"]` })),
-    { do: 'see', selector: `${P} .plan-seg[data-state="needs"]`, views: ['this-mac', 'other-mac'] },
+    { do: 'see', selector: `${P} .plan-seg[data-state="needs"]` },
     { do: 'see', selector: `${P} .plan-seg[data-state="others"]`, views: ['guest'] },
     { do: 'see', selector: '#boards tr.board-row:not([hidden]) .step-missing-word' },
   ]
@@ -1312,11 +1312,15 @@ describe('look-plans.json', () => {
     expect(spring).toEqual([
       { op: 'row', session: 's1', board: 'Spring plan', label: 'Clear the beds', status: 'done' },
       { op: 'row', session: 's1', board: 'Spring plan', label: 'Turn the soil', status: 'partial', waits_on: ['Clear the beds'] },
-      { op: 'row', session: 's1', board: 'Spring plan', label: 'Order seeds', status: 'blocked', options: ['Order now', 'Wait'] },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Order seeds', status: 'blocked', options: [
+        { label: 'Order now', detail: 'Get the first delivery before planting.' },
+        { label: 'Wait', detail: 'Check the seeds we already have.' },
+        { label: 'Split the order', detail: 'Buy beans now and decide the rest later.' },
+      ] },
       { op: 'row', session: 's1', board: 'Spring plan', label: 'Mend the fence', status: 'missing' },
       { op: 'row', session: 's1', board: 'Spring plan', label: 'Plant the beans', status: 'tracked', waits_on: ['Turn the soil', 'Order seeds'] },
       { op: 'row', session: 's1', board: 'Spring plan', label: 'Paint the shed', status: 'na' },
-      { op: 'row', session: 's1', board: 'Spring plan', label: 'Approve the budget', status: 'blocked', action_owner: 'approval', options: ['Approve', 'Decline'] },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Approve costs', status: 'blocked', action_owner: 'approval', options: ['Approve', 'Decline'] },
     ])
     expect(seed[0]).toEqual({ op: 'status', session: 's1', project: 'garden', doing: 'Planning the beds' })
     expect(seed.slice(-2)).toEqual([
@@ -1326,15 +1330,24 @@ describe('look-plans.json', () => {
     expect(seed.filter((op) => op.op === 'archive')).toHaveLength(1)
   })
 
-  it('shows completed rows and opens the plan full before the plans picture', () => {
+  it('shows all step states on the dedicated page, after proving the list is a separate surface', () => {
     const c = loadCase(file)
     expect(c.storage).toEqual({ 'agent-inbox-hide-completed': 'false' })
     const steps = c.steps as Loose[]
-    const before = steps.slice(0, steps.findIndex((s) => s.do === 'picture' && s.name === 'plans'))
-    expect(before).toEqual([
+    const list = steps.findIndex((s) => s.do === 'picture' && s.name === 'plans')
+    const page = steps.findIndex((s) => s.do === 'picture' && s.name === 'plan')
+    expect(steps.slice(0, list)).toEqual([
       { do: 'press', selector: '.tab[data-tab="boards"]' },
-      { do: 'press', selector: '#boards details.board:not(.archived) > summary' },
-      { do: 'see', selector: '#boards details.board:not(.archived)[data-form="full"]' },
+      { do: 'see', selector: '#boards .plan-chip[data-state="na"]' },
+      { do: 'see', selector: '#boards .plan-chip[data-state="missing"] .step-missing-word', text: 'Missing' },
+      { do: 'key', key: '1' },
+      { do: 'count', selector: '#boards .plan-page', equals: 0 },
+      { do: 'see', selector: '#boards .plan-chip[data-state="others"] .plan-step-name', text: 'Approve costs', views: ['guest'] },
+      { do: 'see', selector: '#boards .plan-line', text: 'Spring plan' },
+    ])
+    expect(steps.slice(list + 2, page - 2)).toEqual([
+      { do: 'press', selector: '#boards .board:not(.archived) > .plan-line' },
+      { do: 'see', selector: '#boards .plan-page:not(.archived)' },
       ...STATUSES.map((status) => ({ do: 'see', selector: `#boards tr.board-row:not([hidden]) td.row-glyph.${status}` })),
       ...PLAN_SEES,
     ])
@@ -1342,12 +1355,6 @@ describe('look-plans.json', () => {
 
   it('measures the plan marks, never a not-needed segment (T26.3)', () => {
     expect(loadCase(file).marks).toEqual(['.plan-seg:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
-  })
-
-  it('sees each state on the bar and the word Missing before the plans picture', () => {
-    const steps = loadCase(file).steps as Loose[]
-    const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'plans')
-    expect(steps.slice(at - 8, at)).toEqual(PLAN_SEES)
   })
 
   it('excepts the partly-done stripes, and keeps no exception for the tints step 26 removed', () => {
@@ -1361,7 +1368,11 @@ describe('look-plans.json', () => {
     const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#plans-archived-summary')
     expect(at).toBeGreaterThan(0)
     expect(steps[at + 1]).toEqual({ do: 'wait', polls: 1 })
-    expect(steps[at + 2]).toEqual({ do: 'see', selector: '#boards details.archived-fold[open] details.board.archived' })
+    expect(steps[at + 2]).toEqual({ do: 'see', selector: '#boards details.archived-fold[open] .board.archived > .plan-line' })
+    expect(steps.slice(-2)).toEqual([
+      { do: 'press', selector: '#boards .board.archived > .plan-line' },
+      { do: 'see', selector: '#boards .plan-page.archived .unarchive-btn' },
+    ])
   })
 
   it('sees another\'s step only in guest and counts none in the owner\'s views', () => {
@@ -1379,18 +1390,17 @@ describe('look-plans.json', () => {
     expect(planStepStates(plan, now, peopleOf({})).states).toEqual(['needs'])
   })
 
-  it('opens a step, then the answers of a step waiting on the reader, each proven by its own panel', () => {
+  it('opens another step while the first reader-owned ask stays open with numbered options', () => {
     const steps = loadCase(file).steps as Loose[]
     const panel = '#boards tr.board-row.needs-answer.open + tr.row-panel-row:not([hidden])'
     const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#boards tr.board-row:has(td.row-glyph.partial) .row-expand')
     expect(steps.slice(at, at + 4)).toEqual([
       { do: 'press', selector: '#boards tr.board-row:has(td.row-glyph.partial) .row-expand' },
-      { do: 'see', selector: '#boards tr.row-panel-row:not([hidden])' },
+      { do: 'see', selector: '#boards tr.board-row.open:has(.row-glyph.partial) + tr.row-panel-row' },
       { do: 'picture', name: 'step' },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
-    expect(steps.slice(at + 4, at + 11)).toEqual([
-      { do: 'press', selector: '#boards tr.board-row.needs-answer .answer-btn' },
+    expect(steps.slice(at + 4, at + 10)).toEqual([
       { do: 'see', selector: panel },
       { do: 'picture', name: 'answers' },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
@@ -1402,11 +1412,11 @@ describe('look-plans.json', () => {
 
   it('opens Plan flow, measures Plan flow alone, and closes it with Escape', () => {
     const steps = loadCase(file).steps as Loose[]
-    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#boards details.board:not(.archived) .plan-flow-open')
+    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#boards .plan-flow-open')
     // Plan flow covers the page with a scrim, so its state measures the modal surface (#missionbox holds the
     // scrim, the dialog and its step detail), not the page under it, which the state before measured
-    expect(steps.slice(at)).toEqual([
-      { do: 'press', selector: '#boards details.board:not(.archived) .plan-flow-open' },
+    expect(steps.slice(at, at + 6)).toEqual([
+      { do: 'press', selector: '#boards .plan-flow-open' },
       { do: 'see', selector: '#missionbox:not([hidden])' },
       { do: 'picture', name: 'flow' },
       { do: 'measure', scope: '#missionbox', checks: ['overlap', 'clip', 'contrast', 'colours'] },
@@ -1415,11 +1425,22 @@ describe('look-plans.json', () => {
     ])
   })
 
+  it('measures a numbered answer through three polls and expects one write', () => {
+    const steps = loadCase(file).steps
+    const at = steps.findIndex((s) => s.do === 'still')
+    expect(steps[at]).toMatchObject({
+      do: 'still', polls: 3,
+      selectors: ['#boards .plan-page-head', '#boards .plan-page-progress .plan-bar', '#boards tr.board-row:first-of-type', '#agentSlot'],
+      during: expect.arrayContaining([{ do: 'key', key: '2' }]),
+    })
+    expect(steps[at + 1]).toEqual({ do: 'writes', equals: 1 })
+  })
+
   it('takes its pictures in order, each after a see that proves its surface', () => {
     const steps = loadCase(file).steps as Loose[]
     const pictures = steps.filter((s) => s.do === 'picture').map((s) => s.name)
-    expect(pictures).toEqual(['plans', 'step', 'answers', 'answer-hover', 'rec-hover', 'keys-shown', 'archived', 'flow'])
-    for (const name of pictures.filter((n) => n !== 'answer-hover' && n !== 'rec-hover')) {
+    expect(pictures).toEqual(['plans', 'plan', 'step', 'answers', 'answer-hover', 'rec-hover', 'flow', 'archived'])
+    for (const name of pictures.filter((n) => !n?.endsWith('-hover'))) {
       expect(steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]!.do, name).toBe('see')
     }
   })

@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, upsertActivity, upsertBoard } from '../../src/store.js'
 import {
-  attachStylesheet, bootApp, buttonLabelled, click, freshDb, row, settle, showInbox, useDomTest,
+  attachStylesheet, bootApp, buttonLabelled, click, freshDb, openPlan, row, settle, showInbox, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -101,8 +101,7 @@ describe('an option’s detail shows whole on every card surface', () => {
     assertWhole(row(rowId)!.querySelector('.nrow-card-compose'), ['Sun from nine to four.', 'Shade after noon.'])
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(document.querySelector('#boards .board-row'))
-    await settle()
+    await openPlan()
     assertWhole(document.querySelector('#boards .row-panel'), ['Sun from nine to four.', 'Shade after noon.'])
   })
 

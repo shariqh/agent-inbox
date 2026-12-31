@@ -128,14 +128,11 @@ describe('red for failures only, and the unread dot (S13, M29)', () => {
     expect(allRules(css).some((r) => r.selector === '.board-table tr:has(.blocked) td')).toBe(false)
     expect(rule(flat, '.board-table.matrix tr.needs-answer td')).toBe('background: transparent;')
   })
-  it('edges the Answer button in grey', () => {
-    expect(rule(flat, '.answer-btn')).toContain('border: 1px solid var(--app-edge);')
-  })
 })
 
 describe('chosen states and links in ink (K11, S16)', () => {
   // T11: the strip's "asking you" mark
-  const SOFT = ['.nrow-owner.owner-decision', '.chip-hot', '.chip-blocked', '.sc-asking', '.step-mark[data-state="needs"]', '.ag .ask-mark']
+  const SOFT = ['.nrow-owner.owner-decision', '.chip-hot', '.chip-blocked', '.sc-asking', '.step-mark[data-state="needs"]', '.ag .ask-mark', '.plan-pill.needs']
   it('fills only the needs-you pills with the soft pink', () => {
     const readers = allRules(css).filter((r) => r.selector !== ':root' && r.selector !== ':root[data-theme="dark"]' && /var\(--app-accent-soft\)/.test(r.body)).map((r) => r.selector)
     expect(readers.filter((selector) => !SOFT.includes(selector))).toEqual([])

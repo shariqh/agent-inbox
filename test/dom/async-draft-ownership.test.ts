@@ -7,7 +7,7 @@ import {
 import {
   answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, holdPast, pollTick, row,
   settle, type, useDomTest,
-  changedPollTick, reach,
+  changedPollTick, reach, openPlan,
 } from './harness.js'
 
 useDomTest()
@@ -102,11 +102,7 @@ function boardPanelInput(rowId: string): HTMLInputElement {
 async function openOnPlans(rowId: string): Promise<HTMLTextAreaElement> {
   click(document.querySelector('.tab[data-tab="boards"]'))
   await settle()
-  const plan = document.querySelector<HTMLDetailsElement>('#boards details.board')
-  if (plan && !plan.open) {
-    click(plan.querySelector('summary'))
-    await settle()
-  }
+  await openPlan()
   const expand = document.querySelector(`#boards [data-row-id="${rowId}"] .row-expand`)
   if (expand && expand.getAttribute('aria-expanded') !== 'true') {
     click(expand)

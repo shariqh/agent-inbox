@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, insertItem, recordActivityCall, upsertActivity, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, freshDb, holdPast, pollTick, reach, searchFor, sendButton, settle, showInbox, type, useDomTest,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, freshDb, holdPast, pollTick, reach, searchFor, sendButton, settle, showInbox, type, useDomTest, openPlan,
 } from './harness.js'
 import { slowLink } from './press-link.js'
 
@@ -64,11 +64,7 @@ const undoWords = () => {
 async function openStepOnPlans() {
   click(document.querySelector('.tab[data-tab="boards"]'))
   await settle()
-  const plan = document.querySelector<HTMLDetailsElement>('#boards details.board')
-  if (plan && !plan.open) {
-    click(plan.querySelector('summary'))
-    await settle()
-  }
+  await openPlan()
   // a step that waits on the person is drawn open; a held one waits on no one, so it is opened as a person opens it
   const expand = document.querySelector('#boards .board-row .row-expand')
   if (expand && expand.getAttribute('aria-expanded') !== 'true') {

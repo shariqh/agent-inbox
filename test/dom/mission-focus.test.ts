@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, upsertBoard } from '../../src/store.js'
-import { advanceClock, bootApp, buttonLabelled, click, freshDb, pollTick, settle, useDomTest, reach } from './harness.js'
+import { advanceClock, bootApp, buttonLabelled, click, freshDb, openPlan, pollTick, settle, useDomTest, reach } from './harness.js'
 import { flowPath, openFlow, seedFlow, stepButton } from './plan-flow-fixtures.js'
 
 useDomTest()
@@ -49,9 +49,7 @@ describe('Plan Flow focus ownership', () => {
     await bootApp(d)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    // UX pass, slice 3: a plan waiting on the person opens brief; Plan flow is in the full plan
-    click(boardCard().querySelector(':scope > summary'))
-    await settle()
+    await openPlan()
 
     const opener = buttonLabelled('Plan flow', boardCard())!
     expect(opener.closest('[hidden], details:not([open])')).toBeNull()

@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
-// UX pass, slice 3: Plans as bars (design-v2). A plan is one line; its card
-// stays the same <details>; the page sorts plans into Needs you, Moving and a
-// Stalled fold; a plan is drawn closed, brief or full; Archive all clears the
-// fold; Home's lane draws the same bar.
+// Plans sorts named step previews into Needs you, Moving and Stalled.
+// A card opens a separate page; Archive all still clears the Stalled fold.
 //
 // The test DOM finds and focuses elements inside a closed <details> and ignores
 // CSS, while a real browser does not: every "the person can reach it" below is
@@ -53,8 +51,14 @@ async function showPlans(): Promise<void> {
   click(document.querySelector('.tab[data-tab="boards"]'))
   await settle()
 }
-const card = (id: string) => document.querySelector<HTMLDetailsElement>(`#boards [data-card-id="${id}"]`)
-const summary = (id: string) => card(id)!.querySelector<HTMLElement>(':scope > summary')!
+const card = (id: string) => document.querySelector<HTMLElement>(`#boards [data-card-id="${id}"]`)
+const summary = (id: string) => card(id)?.querySelector<HTMLButtonElement>(':scope > .plan-line')
+const detail = (id: string) => card(id)?.matches('.plan-page') ?? false
+const planTitle = () => document.querySelector('#boards .plan-page-title')
+async function backToList(): Promise<void> {
+  click(document.querySelector('#boards .plan-back'))
+  await settle()
+}
 const stepRow = (rowId: string) => document.querySelector<HTMLElement>(`#boards tr.board-row[data-row-id="${rowId}"]`)
 const panelRow = (rowId: string) => document.querySelector<HTMLElement>(`#boards tr.row-panel-row[data-row-id="${rowId}"]`)
 /** Seen by a person: nothing above it is hidden or a closed <details> (a summary shows while its own is closed). */
@@ -84,8 +88,9 @@ async function armAndConfirm(): Promise<void> {
   await vi.advanceTimersByTimeAsync(500)
   click(archiveAll())
 }
-/** What a browser does for Enter or Space on a focused summary: the key, then a click unless the key was taken. */
-function pressOn(el: HTMLElement, key: 'Enter' | ' '): void {
+/** What a browser does for Enter or Space on a focused button. */
+function pressOn(el: HTMLElement | null | undefined, key: 'Enter' | ' '): void {
+  if (!el) throw new Error('No plan to press')
   el.focus()
   const down = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
   if (el.dispatchEvent(down)) el.click()
@@ -99,8 +104,8 @@ function twoQuietPlans(d: Database.Database) {
   return { a, b }
 }
 
-describe('a plan is one line (D1, D2)', () => {
-  it('draws the project dot, the title, the bar with its words, "3 of 7" hidden from speech and a chevron; nothing else', async () => {
+describe('named steps and plan progress', () => {
+  it('names each step in order and keeps actions on the separate plan page', async () => {
     db = freshDb()
     const b = plan(db, 'Staging environment', [
       { label: 'Provision', status: 'done' }, { label: 'Domain', status: 'done' }, { label: 'Pipeline', status: 'done' },
@@ -109,31 +114,25 @@ describe('a plan is one line (D1, D2)', () => {
     ])
     await bootApp(db)
     await showPlans()
-    const line = summary(b.id)
-    expect([...line.children].map((el) => el.className)).toEqual(['proj-dot project-disc', 'board-title', 'plan-bar', 'plan-count', 'plan-chevron'])
+    const line = summary(b.id)!
     expect(line.querySelector('.board-title')?.textContent).toBe('Staging environment')
-    const bar = line.querySelector<HTMLElement>('.plan-bar')!
-    expect(bar.getAttribute('role')).toBe('img')
-    expect(bar.getAttribute('aria-label')).toBe('3 of 7 steps done, 1 needs you, 1 in progress, 1 missing')
-    expect([...bar.children].map((seg) => (seg as HTMLElement).dataset['state']))
+    expect([...line.querySelectorAll<HTMLElement>('.plan-chip')].map((chip) => chip.dataset.state))
       .toEqual(['done', 'done', 'done', 'needs', 'progress', 'todo', 'missing', 'na'])
-    const count = line.querySelector('.plan-count')!
-    expect(count.textContent).toBe('3 of 7')
-    expect(count.getAttribute('aria-hidden')).toBe('true')
+    expect([...line.querySelectorAll('.plan-step-name')].map(visibleText))
+      .toEqual(['Provision', 'Domain', 'Pipeline', 'Choose the database', 'Deploy', 'Smoke test', 'Hand over', 'Skip'])
+    expect(line.querySelector('.step-missing-word')?.textContent).toBe('Missing')
+    expect(line.querySelector('.plan-count')?.textContent).toBe('3 of 7')
     expect(line.querySelector('button, a, input, select, textarea')).toBeNull()
-    // the meta line is the full plan's alone
-    const meta = card(b.id)!.querySelector<HTMLElement>(':scope > .board-meta')!
-    expect(card(b.id)!.dataset['form']).toBe('brief')
-    expect(shown(meta)).toBe(false)
-    click(summary(b.id))
+    expect(card(b.id)!.querySelector('.actions, .board-table')).toBeNull()
+    click(line)
     await settle()
-    const full = card(b.id)!.querySelector<HTMLElement>(':scope > .board-meta')!
-    expect(card(b.id)!.dataset['form']).toBe('full')
-    expect(shown(full)).toBe(true)
-    expect(full.textContent).toContain(`#${b.id.slice(0, 6)}`)
-    expect(full.textContent).toContain('alpha · main · copilot')
-    expect(full.textContent).toContain('50% weighted')
-    expect(full.querySelector('button.hidden-hint')?.textContent).toBe('3 done hidden — show')
+    const page = card(b.id)!
+    expect(detail(b.id)).toBe(true)
+    expect(page.querySelector('.board-meta')?.textContent).toContain(`#${b.id.slice(0, 6)}`)
+    expect(page.querySelector('.board-meta')?.textContent).toContain('alpha · main · copilot')
+    expect(page.querySelector('.plan-bar[role="img"]')?.getAttribute('aria-label')).toBe('3 of 7 steps done, 1 needs you, 1 in progress, 1 missing')
+    expect(page.querySelector('.plan-page-progress')?.getAttribute('title')).toBe('50% weighted')
+    expect(page.querySelector('button.hidden-hint')?.textContent).toBe('3 done hidden — show')
   })
 
   it('a plan with no counted step has an empty track that says so', async () => {
@@ -141,14 +140,16 @@ describe('a plan is one line (D1, D2)', () => {
     const b = plan(db, 'Nothing yet', [{ label: 'Skip', status: 'na' }])
     await bootApp(db)
     await showPlans()
-    const bar = summary(b.id).querySelector<HTMLElement>('.plan-bar')!
+    click(summary(b.id))
+    await settle()
+    const bar = card(b.id)!.querySelector<HTMLElement>('.plan-bar')!
     expect(bar.children).toHaveLength(0)
     expect(bar.getAttribute('aria-label')).toBe('No steps to count')
   })
 })
 
 describe('sections (D3)', () => {
-  it('puts Needs you first with its count in the header line, then Moving, then the Stalled fold; plans are the list’s own children', async () => {
+  it('puts Needs you first, then Moving and Stalled', async () => {
     db = freshDb()
     const stalled = oldPlan(db, 'Quiet plan', [tracked()])
     advanceClock(8 * DAY)
@@ -159,8 +160,8 @@ describe('sections (D3)', () => {
     await showPlans()
     const kids = boardsChildren()
     expect(kids[0]!.matches('.tab-header')).toBe(true)
-    // the first heading sits in the header's line, beside View
-    expect(visibleText(kids[0]!.querySelector('.plans-head > .plan-section-head'))).toBe('Needs you 1')
+    expect(kids[0]!.querySelector('.plans-head p')?.textContent).toBe('4 active, 1 needs you')
+    expect(visibleText(kids[0]!.querySelector('.plan-section-head'))).toBe('Needs you 1')
     expect(kids[0]!.querySelector('.plans-head > #plans-view-toggle')).not.toBeNull()
     expect(kids.slice(1).map((el) => el.dataset['cardId'] ?? el.className)).toEqual([
       n1.id, 'plan-section-head', m2.id, m1.id, 'stalled-fold',
@@ -189,73 +190,47 @@ describe('sections (D3)', () => {
   })
 })
 
-describe('forms (D5)', () => {
-  it('draws a Needs-you plan nobody touched brief: its waiting step, no chips or actions, and no "All N steps" button', async () => {
+describe('plan navigation', () => {
+  it('keeps waiting steps on the list as names and opens the first waiting step on entry', async () => {
     db = freshDb()
     const b = plan(db, 'Release', [{ label: 'Tag', status: 'done' }, asks('Approve'), tracked('Publish'), { label: 'Notes', status: 'partial' }])
-    const [, ask, publish, notes] = b.rows
+    const [, ask, publish] = b.rows
     await bootApp(db)
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     await showPlans()
     const el = card(b.id)!
-    expect(el.open).toBe(true)
-    expect(el.dataset['form']).toBe('brief')
-    expect(shown(stepRow(ask!.id))).toBe(true)
-    expect(shown(stepRow(publish!.id))).toBe(false)
-    expect(shown(stepRow(notes!.id))).toBe(false)
-    expect(el.querySelector('.plan-all-steps')).toBeNull()
-    expect(el.querySelector('[id^="plan-all-"]')).toBeNull()
-    expect(el.textContent).not.toMatch(/All \d+ steps/)
-    for (const part of el.querySelectorAll('.board-meta, .board-source, .board-issues, .actions')) expect(shown(part)).toBe(false)
-    summary(b.id).focus()
+    expect(el.querySelector('.plan-chip[data-state="needs"] .plan-step-name')?.textContent).toContain('Approve')
+    expect(stepRow(ask!.id)).toBeNull()
     click(summary(b.id))
     await settle()
-    expect(card(b.id)!.dataset['form']).toBe('full')
-    expect(document.activeElement).toBe(summary(b.id))
+    expect(document.activeElement).toBe(planTitle())
+    expect(shown(panelRow(ask!.id))).toBe(true)
     expect(shown(stepRow(publish!.id))).toBe(true)
     expect(shown(buttonLabelled('Plan flow', card(b.id)!))).toBe(true)
   })
 
-  it('a summary click opens a collapsed plan in full and collapses a full one, by mouse, Enter and Space', async () => {
+  it('opens by click, Enter or Space and returns focus to the card on Back', async () => {
     db = freshDb()
     const moving = plan(db, 'Moving', [tracked()])
     const waiting = plan(db, 'Waiting', [asks()])
     await bootApp(db)
     await showPlans()
-    expect(card(moving.id)!.dataset['form']).toBe('closed')
-    expect(card(moving.id)!.open).toBe(false)
     click(summary(moving.id))
     await settle()
-    expect(card(moving.id)!.dataset['form']).toBe('full')
-    expect(card(moving.id)!.open).toBe(true)
-    click(summary(moving.id))
-    await settle()
-    expect(card(moving.id)!.open).toBe(false)
+    expect(detail(moving.id)).toBe(true)
+    expect(card(waiting.id)).toBeNull()
+    await backToList()
+    expect(document.activeElement).toBe(summary(moving.id))
     pressOn(summary(moving.id), 'Enter')
     await settle()
-    expect(card(moving.id)!.dataset['form']).toBe('full')
-    pressOn(summary(moving.id), ' ')
-    await settle()
-    expect(card(moving.id)!.dataset['form']).toBe('closed')
-    // a plan waiting on the person: brief → click → full → click → brief again, never closed
-    expect(card(waiting.id)!.dataset['form']).toBe('brief')
+    expect(detail(moving.id)).toBe(true)
+    await backToList()
     pressOn(summary(waiting.id), ' ')
     await settle()
-    expect(card(waiting.id)!.dataset['form']).toBe('full')
-    pressOn(summary(waiting.id), 'Enter')
-    await settle()
-    expect(card(waiting.id)!.dataset['form']).toBe('brief')
-    expect(card(waiting.id)!.open).toBe(true)
-    expect(shown(stepRow(waiting.rows[0]!.id))).toBe(true)
-    click(summary(waiting.id))
-    await settle()
-    click(summary(waiting.id))
-    await settle()
-    expect(card(waiting.id)!.dataset['form']).toBe('brief')
-    expect(shown(stepRow(waiting.rows[0]!.id))).toBe(true)
+    expect(detail(waiting.id)).toBe(true)
   })
 
-  it('a plan with a step in hand collapses to brief, not closed; once the step is let go it collapses to closed', async () => {
+  it('closes row panels on Back without discarding unsent text', async () => {
     db = freshDb()
     const b = plan(db, 'Docs', [tracked('One'), tracked('Two')])
     await bootApp(db)
@@ -264,38 +239,31 @@ describe('forms (D5)', () => {
     await settle()
     click(stepRow(b.rows[0]!.id)!.querySelector('.row-expand'))
     await settle()
-    // collapsing closes the open step and lets it go: nothing is in hand, so the plan closes
+    await backToList()
     click(summary(b.id))
     await settle()
-    expect(card(b.id)!.dataset['form']).toBe('closed')
-    // a typed, unsent answer is in hand: collapsing leaves the plan brief with that step shown
+    expect(panelRow(b.rows[0]!.id)).toBeNull()
+    click(stepRow(b.rows[1]!.id)!.querySelector('.row-expand'))
+    await settle()
+    type(panelRow(b.rows[1]!.id)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Half an answer')
+    await backToList()
     click(summary(b.id))
     await settle()
     click(stepRow(b.rows[1]!.id)!.querySelector('.row-expand'))
     await settle()
-    type(panelRow(b.rows[1]!.id)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Half an answer')
-    click(summary(b.id))
-    await settle()
-    expect(card(b.id)!.dataset['form']).toBe('brief')
-    expect(card(b.id)!.open).toBe(true)
-    expect(shown(stepRow(b.rows[1]!.id))).toBe(true)
-    expect(shown(stepRow(b.rows[0]!.id))).toBe(false)
-    expect(panelRow(b.rows[1]!.id)).toBeNull()
-    // typed text counts as kept (RT-4)
-    expect(card(b.id)!.querySelector('.plan-all-steps')).toBeNull()
+    expect(panelRow(b.rows[1]!.id)!.querySelector('textarea')?.value).toBe('Half an answer')
   })
 
-  it('never saves a default open: a brief plan whose ask resolves elsewhere is closed, in Moving', async () => {
+  it('does not open a plan when an ask resolves elsewhere', async () => {
     db = freshDb()
     const b = plan(db, 'Waiting', [asks()])
     await bootApp(db)
     await showPlans()
-    expect(card(b.id)!.dataset['form']).toBe('brief')
+    expect(detail(b.id)).toBe(false)
     expect(annotateBoardRow(db, b.rows[0]!.id, 'Go ahead.')).toBe(true)
     await pollTick()
     expect(card(b.id)!.dataset['section']).toBe('moving')
-    expect(card(b.id)!.dataset['form']).toBe('closed')
-    expect(card(b.id)!.open).toBe(false)
+    expect(detail(b.id)).toBe(false)
   })
 
   it('keeps the person’s choice across repaints and a change of section', async () => {
@@ -306,21 +274,18 @@ describe('forms (D5)', () => {
     click(summary(b.id))
     await settle()
     await repaint()
-    expect(card(b.id)!.dataset['form']).toBe('full')
+    expect(detail(b.id)).toBe(true)
     // a new ask moves it to Needs you; the choice holds
     rewrite(db, 'Moving', [tracked(), asks()])
     await pollTick()
-    expect(card(b.id)!.dataset['section']).toBe('needs')
-    expect(card(b.id)!.dataset['form']).toBe('full')
-    click(summary(b.id))
-    await settle()
+    expect(detail(b.id)).toBe(true)
+    await backToList()
     await changedPollTick(db)
     expect(card(b.id)!.dataset['section']).toBe('needs')
-    // collapsed, and a plan in Needs you never collapses past brief
-    expect(card(b.id)!.dataset['form']).toBe('brief')
+    expect(detail(b.id)).toBe(false)
   })
 
-  it('six Needs-you plans of 11 steps show no meta line, chips, relations or actions at rest', async () => {
+  it('six Needs-you plans show all their steps without mounting the plan pages', async () => {
     db = freshDb()
     const ids: string[] = []
     for (let i = 0; i < 6; i++) {
@@ -332,11 +297,8 @@ describe('forms (D5)', () => {
     await showPlans()
     expect(sectionHeads()).toEqual(['Needs you 6'])
     for (const id of ids) {
-      expect(card(id)!.dataset['form']).toBe('brief')
-      const parts = [...card(id)!.querySelectorAll('.board-meta, .board-source, .board-issues, .actions')]
-      expect(parts.length).toBeGreaterThanOrEqual(2)
-      for (const part of parts) expect(shown(part), part.className).toBe(false)
-      expect([...card(id)!.querySelectorAll('tr.board-row')].filter(shown)).toHaveLength(1)
+      expect(card(id)!.querySelectorAll('.plan-chip')).toHaveLength(11)
+      expect(card(id)!.querySelector('.board-source, .board-issues, .actions, .board-table')).toBeNull()
     }
   })
 })
@@ -351,13 +313,14 @@ describe('holding a plan in place under the hand (D5)', () => {
     await showPlans()
     expect(activePlanIds()).toEqual([newer.id, older.id, moving.id])
     const rowId = older.rows[0]!.id
-    click(buttonLabelled('Answer', stepRow(rowId)!))
+    click(summary(older.id))
     await settle()
     type(panelRow(rowId)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Thursday.')
     click(buttonLabelled('Send', panelRow(rowId)!))
     await settle()
     await holdPast()
     expect(getBoard(db, 'alpha', 'Older ask')!.rows[0]!.annotation).toBe('Thursday.')
+    await backToList()
     expect(activePlanIds()).toEqual([newer.id, older.id, moving.id])
     expect(card(older.id)!.dataset['section']).toBe('needs')
     // the count is the plans still asking
@@ -393,6 +356,8 @@ describe('step marks (D4)', () => {
     expect(pinBoardRow(db, rowOf('Pinned').id, true, rowOf('Pinned').revision, board.revision)).toBe(true)
     await bootApp(db)
     await showPlans()
+    click(summary(board.id))
+    await settle()
     const mark = (label: string) => {
       const el = stepRow(rowOf(label).id)!.querySelector<HTMLElement>('.row-glyph .step-mark')!
       return [el.dataset['state'], el.querySelector('svg.ok-tick') !== null, el.getAttribute('aria-label'), el.getAttribute('title') === el.getAttribute('aria-label')]
@@ -406,25 +371,45 @@ describe('step marks (D4)', () => {
     expect(mark('Missing')).toEqual(['missing', false, 'Missing', true])
     expect(mark('Tracked')).toEqual(['todo', false, 'To do', true])
     for (const label of ['Done', 'Going', 'Waits', 'Missing', 'Tracked']) expect(stepRow(rowOf(label).id)!.querySelector('.step-mark')!.textContent, label).toBe('')
-    expect(stepRow(rowOf('Missing').id)!.querySelector('.row-label .step-missing-word')?.textContent).toBe('Missing')
+    expect(stepRow(rowOf('Missing').id)!.querySelector('.row-end .step-missing-word')?.textContent).toBe('Missing')
     expect(stepRow(rowOf('Missing').id)!.querySelector('td.row-glyph')!.classList.contains('step-missing')).toBe(true)
     expect(document.querySelectorAll('#boards .step-missing-word')).toHaveLength(1)
     const tinted = [...document.querySelectorAll<HTMLElement>('#boards tr.needs-answer')].map((tr) => tr.dataset['rowId'])
     expect(tinted).toEqual([rowOf('Waits').id])
   })
 
-  it('a missing step’s long label takes the ellipsis and keeps Missing in place; a step that is not missing keeps its plain label', async () => {
+  it('keeps the full label and puts Missing in its own cell', async () => {
     db = freshDb()
     localStorage.setItem('agent-inbox-hide-completed', 'false')
     const long = 'Check every seed packet against the order sheet, then write down each one that is late or missing'
-    plan(db, 'Long', [{ label: long, status: 'missing' }, tracked('Plain')])
+    const b = plan(db, 'Long', [{ label: long, status: 'missing' }, tracked('Plain')])
     const rowOf = (label: string) => getBoard(db!, 'alpha', 'Long')!.rows.find((r) => r.label === label)!
     await bootApp(db)
     await showPlans()
+    const chip = summary(b.id)?.querySelector('.plan-chip[data-state="missing"]')
+    expect(chip?.getAttribute('title')).toBe(`${long} · Missing`)
+    click(summary(b.id))
+    await settle()
     const cell = (label: string) => stepRow(rowOf(label).id)!.querySelector<HTMLElement>('td.row-label')!
-    expect(cell(long).innerHTML).toBe(`<span class="row-label-line"><span class="row-label-text">${long}</span><span class="step-missing-word">Missing</span></span>`)
-    expect(cell(long).textContent).toBe(`${long}Missing`)
-    expect(cell('Plain').innerHTML).toBe('Plain')
+    expect(cell(long).querySelector('.row-label-text')?.textContent).toBe(long)
+    expect(stepRow(rowOf(long).id)!.querySelector('.row-end')?.textContent).toBe('Missing')
+    expect(cell('Plain').querySelector('.row-label-text')?.textContent).toBe('Plain')
+  })
+
+  it('shows only the first sentence of a step note until the reader opens it', async () => {
+    db = freshDb()
+    const note = 'The raised beds are ready. Keep the spare soil dry.'
+    const b = plan(db, 'Raised beds', [{ label: 'Turn the soil', status: 'partial', note }])
+    const id = b.rows[0]!.id
+    await bootApp(db)
+    await showPlans()
+    click(summary(b.id))
+    await settle()
+    expect(stepRow(id)?.querySelector('.note-line')?.textContent).toBe('The raised beds are ready.')
+    expect(panelRow(id)).toBeNull()
+    click(stepRow(id)?.querySelector('.row-expand'))
+    await settle()
+    expect(panelRow(id)?.textContent).toContain(note)
   })
 
   it('an archived plan’s blocked step takes the to-do mark and nothing needs you', async () => {
@@ -436,6 +421,8 @@ describe('step marks (D4)', () => {
     click(document.querySelector('#boards .archived-fold > summary'))
     await settle()
     await pollTick()
+    click(summary(b.id))
+    await settle()
     const archived = card(b.id)!
     expect(archived.classList.contains('archived')).toBe(true)
     const mark = archived.querySelector<HTMLElement>(`tr[data-row-id="${b.rows[0]!.id}"] .step-mark`)!
@@ -467,7 +454,7 @@ describe('the Stalled fold (D6)', () => {
     expect(card(live.id)!.dataset['section']).toBe('moving')
   })
 
-  it('says "plans" for more than one and opens for a deep link, staying open across polls', async () => {
+  it('deep-links past the Stalled fold and opens it on return, even after a poll', async () => {
     db = freshDb()
     const first = oldPlan(db, 'First quiet', [tracked()])
     oldPlan(db, 'Second quiet', [tracked()])
@@ -478,12 +465,13 @@ describe('the Stalled fold (D6)', () => {
     expect(stalledFold()!.querySelector('.stalled-count')?.textContent).toBe('2 plans, a week without a step')
     navigateToHash(`#item/${first.id}`)
     await settle()
-    expect(stalledFold()!.open).toBe(true)
-    expect(card(first.id)!.open).toBe(true)
-    expect(document.activeElement).toBe(summary(first.id))
+    expect(detail(first.id)).toBe(true)
+    expect(document.activeElement).toBe(planTitle())
     await changedPollTick(db)
+    expect(detail(first.id)).toBe(true)
+    await backToList()
     expect(stalledFold()!.open).toBe(true)
-    expect(card(first.id)!.dataset['form']).toBe('full')
+    expect(document.activeElement).toBe(summary(first.id))
   })
 })
 
@@ -581,6 +569,7 @@ describe('Archive all (D6)', () => {
     click(stepRow(stepId)!.querySelector('.row-expand'))
     await settle()
     type(panelRow(stepId)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Not yet sent')
+    await backToList()
     await armAndConfirm()
     await settle()
     // newest first, as the fold drew them; Quiet A holds unsent text and is not posted
@@ -677,8 +666,8 @@ describe('paging (D8)', () => {
     expect(more.textContent).toBe('Show 2 more (2 hidden)')
     navigateToHash(`#item/${ids[13]}`)
     await settle()
-    expect(card(ids[13]!)!.open).toBe(true)
-    expect(document.activeElement).toBe(summary(ids[13]!))
+    expect(detail(ids[13]!)).toBe(true)
+    expect(document.activeElement).toBe(planTitle())
     navigateToHash('')
     await showInbox()
     await showPlans()
@@ -776,7 +765,7 @@ describe('ways in land on a visible step (D5, D9)', () => {
     expect([nodeMark('Pick one').dataset['state'], nodeMark('Pick one').getAttribute('aria-label')]).toEqual(['todo', 'To do'])
   })
 
-  it('a restored draft on a step of a closed Moving plan', async () => {
+  it('a restored draft keeps the plan in the list without navigating until opened', async () => {
     db = freshDb()
     const b = plan(db, 'Docs', [{ label: 'Write notes', status: 'partial', note: 'Drafting.' }, tracked()])
     const step = b.rows[0]!
@@ -788,11 +777,14 @@ describe('ways in land on a visible step (D5, D9)', () => {
     } }))
     await bootApp(db)
     await showPlans()
+    expect(card(b.id)!.dataset['section']).toBe('moving')
+    expect(planTitle()).toBeNull()
+    click(summary(b.id))
+    await settle()
     const input = panelRow(step.id)?.querySelector<HTMLTextAreaElement>('.reply-input')
     expect(input?.value).toBe('Mention the migration.')
     expect(shown(input)).toBe(true)
-    expect(card(b.id)!.dataset['section']).toBe('moving')
-    expect(card(b.id)!.dataset['form']).toBe('full')
+    expect(detail(b.id)).toBe(true)
   })
 
   it('"Use this text" on a step whose plan the person collapsed opens the plan and the step', async () => {
@@ -803,9 +795,8 @@ describe('ways in land on a visible step (D5, D9)', () => {
     await showPlans()
     click(summary(b.id))
     await settle()
-    click(summary(b.id))
-    await settle()
-    expect(card(b.id)!.dataset['form']).toBe('brief')
+    await backToList()
+    expect(detail(b.id)).toBe(false)
     await showInbox()
     click(row(rowId))
     await settle()
@@ -820,7 +811,7 @@ describe('ways in land on a visible step (D5, D9)', () => {
     const input = panelRow(rowId)?.querySelector<HTMLTextAreaElement>('.reply-input')
     expect(input?.value).toBe('Half an answer')
     expect(shown(input)).toBe(true)
-    expect(card(b.id)!.dataset['form']).toBe('full')
+    expect(detail(b.id)).toBe(true)
   })
 })
 
@@ -831,18 +822,18 @@ describe('review fixes: focus and ways in', () => {
     await bootApp(db)
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     await showPlans()
-    expect(card(b.id)!.dataset['form']).toBe('brief')
-    const answer = buttonLabelled('Answer', stepRow(b.rows[1]!.id)!)!
-    answer.focus()
-    expect(document.activeElement).toBe(answer)
+    expect(detail(b.id)).toBe(false)
+    const opener = summary(b.id)!
+    opener.focus()
+    expect(document.activeElement).toBe(opener)
     // answered from another surface: this poll is not the person's write on Plans
     expect(annotateBoardRow(db, b.rows[1]!.id, 'Go ahead.')).toBe(true)
     await pollTick()
     expect(card(b.id)!.dataset['section']).toBe('moving')
-    expect(card(b.id)!.open).toBe(false)
+    expect(detail(b.id)).toBe(false)
     expect(document.activeElement).toBe(summary(b.id))
     await changedPollTick(db)
-    expect(card(b.id)!.dataset['form']).toBe('closed')
+    expect(detail(b.id)).toBe(false)
   })
 
   it('Dismiss keeps focus across a poll that rebuilds the notice (CFK-4)', async () => {
@@ -858,9 +849,15 @@ describe('review fixes: focus and ways in', () => {
     click(stepRow(a.rows[0]!.id)!.querySelector('.row-expand'))
     await settle()
     type(panelRow(a.rows[0]!.id)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Not yet sent')
+    await backToList()
     await armAndConfirm()
     await settle()
+    click(summary(a.id))
+    await settle()
+    click(stepRow(a.rows[0]!.id)!.querySelector('.row-expand'))
+    await settle()
     type(panelRow(a.rows[0]!.id)!.querySelector<HTMLTextAreaElement>('.reply-input'), '')
+    await backToList()
     await vi.advanceTimersByTimeAsync(30_000)
     await changedPollTick(db)
     const dismiss = buttonLabelled('Dismiss', notice()!)!
@@ -946,12 +943,12 @@ describe('review fixes: focus and ways in', () => {
     plan(db, 'Other', [tracked()])
     await bootApp(db)
     await showPlans()
-    expect(card(b.id)!.dataset['form']).toBe('brief')
+    expect(detail(b.id)).toBe(false)
     await searchFor('zanzibar')
     click(document.querySelector(`[data-search-target="${b.id}"]`) ?? document.querySelector('#searchResults [role="option"]'))
     await settle()
     await vi.advanceTimersByTimeAsync(50)
-    expect(card(b.id)!.dataset['form']).toBe('full')
+    expect(detail(b.id)).toBe(true)
     const mark = card(b.id)!.querySelector('.search-jump-highlight')
     expect(mark, 'no highlight was drawn').not.toBeNull()
     expect(shown(mark)).toBe(true)
@@ -982,9 +979,10 @@ describe('review fixes: focus and ways in', () => {
     const input = panelRow(step.id)?.querySelector<HTMLTextAreaElement>('.reply-input')
     expect(input?.value).toContain('Kept words')
     expect(shown(input)).toBe(true)
-    expect(stalledFold()!.open).toBe(true)
     await changedPollTick(db)
     expect(shown(panelRow(step.id)?.querySelector('.reply-input'))).toBe(true)
+    await backToList()
+    expect(stalledFold()!.open).toBe(true)
   })
 })
 
@@ -1008,6 +1006,7 @@ describe('review fixes: Archive all', () => {
     click(buttonLabelled('Send', panelRow(stepId)!))
     await settle()
     expect(getBoard(d, 'alpha', planId === '' ? '' : getBoardTitle(d, planId))!.rows[0]!.annotation).toBe(text)
+    await backToList()
   }
   const getBoardTitle = (d: Database.Database, id: string) => (d.prepare('SELECT title FROM boards WHERE id = ?').get(id) as { title: string }).title
 
@@ -1050,17 +1049,10 @@ describe('review fixes: Archive all', () => {
     const { a, b, bridge } = await quietUp(db)
     click(archiveAll())
     expect(archiveAll()!.textContent).toBe('Really archive 2 plans?')
-    // inside the 4 seconds, the person sends a note on Quiet A: held in the fold, no longer stalled
-    click(summary(a.id))
-    await settle()
-    click(stepRow(a.rows[0]!.id)!.querySelector('.row-expand'))
-    await settle()
-    type(panelRow(a.rows[0]!.id)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Remember the docs.')
-    click(buttonLabelled('Send', panelRow(a.rows[0]!.id)!))
-    await settle()
-    expect(card(a.id)!.dataset['section']).toBe('stalled')
+    // Another surface sends a note between arming and confirming.
+    expect(annotateBoardRow(db, a.rows[0]!.id, 'Remember the docs.')).toBe(true)
+    await pollTick()
     expect(archiveAll()!.textContent).toBe('Really archive 2 plans?')
-    await vi.advanceTimersByTimeAsync(500)
     click(archiveAll())
     await settle()
     expect(archivePosts(bridge).map((p) => p.url)).toEqual([`/api/boards/${b.id}/archive`])
@@ -1122,10 +1114,16 @@ describe('review fixes: Archive all', () => {
     click(stepRow(a.rows[0]!.id)!.querySelector('.row-expand'))
     await settle()
     type(panelRow(a.rows[0]!.id)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Not yet sent')
+    await backToList()
     await armAndConfirm()
     await settle()
     expect(notice()?.textContent).toContain('1 has text you have not sent and was kept.')
+    click(summary(a.id))
+    await settle()
+    click(stepRow(a.rows[0]!.id)!.querySelector('.row-expand'))
+    await settle()
     type(panelRow(a.rows[0]!.id)!.querySelector<HTMLTextAreaElement>('.reply-input'), '')
+    await backToList()
     const before = notice()
     click(archiveAll())
     expect(archiveAll()!.textContent).toBe('Really archive 1 plan?')
@@ -1213,14 +1211,13 @@ describe('review fixes: held steps, paging, View, keys, count', () => {
     const ask = b.rows[1]!.id
     await bootApp(db)
     await showPlans()
-    expect(card(b.id)!.dataset['form']).toBe('brief')
-    click(buttonLabelled('Answer', stepRow(ask)!))
+    expect(detail(b.id)).toBe(false)
+    click(summary(b.id))
     await settle()
     type(panelRow(ask)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Approved.')
     click(buttonLabelled('Send', panelRow(ask)!))
     await settle()
     await holdPast()
-    expect(card(b.id)!.dataset['section']).toBe('needs')
     expect(shown(stepRow(ask))).toBe(true)
     click(stepRow(ask)!.querySelector('.row-expand'))
     await settle()
@@ -1229,8 +1226,8 @@ describe('review fixes: held steps, paging, View, keys, count', () => {
     expect(stepRow(ask)!.querySelector('.step-mark')).not.toBeNull()
     await changedPollTick(db)
     expect(shown(stepRow(ask))).toBe(true)
-    // a step never touched stays out of the brief form
-    expect(shown(stepRow(b.rows[0]!.id))).toBe(false)
+    await backToList()
+    expect(card(b.id)!.dataset['section']).toBe('needs')
     // leaving Plans ends the visit
     await showInbox()
     await showPlans()
@@ -1253,7 +1250,7 @@ describe('review fixes: held steps, paging, View, keys, count', () => {
     await showPlans()
     expect(activePlanIds()).toHaveLength(6)
     expect(activePlanIds()).toContain(kept.id)
-    expect(panelRow(step.id)?.querySelector<HTMLTextAreaElement>('.reply-input')?.value).toBe('Mention the migration.')
+    expect(panelRow(step.id)).toBeNull()
     expect(document.querySelector('#boards .boards > .show-more')?.textContent).toBe('Show 1 more (1 hidden)')
   })
 
@@ -1294,7 +1291,7 @@ describe('review fixes: held steps, paging, View, keys, count', () => {
 })
 
 describe('rules the first review found unprotected (RT-4)', () => {
-  it('closing a plan by its summary closes its open steps (D5)', async () => {
+  it('going back closes open steps (D5)', async () => {
     db = freshDb()
     const b = plan(db, 'Docs', [tracked('One'), tracked('Two')])
     const step = b.rows[0]!.id
@@ -1305,17 +1302,16 @@ describe('rules the first review found unprotected (RT-4)', () => {
     click(stepRow(step)!.querySelector('.row-expand'))
     await settle()
     expect(panelRow(step)).not.toBeNull()
+    await backToList()
+    expect(detail(b.id)).toBe(false)
     click(summary(b.id))
     await settle()
-    expect(card(b.id)!.open).toBe(false)
-    click(summary(b.id))
-    await settle()
-    expect(card(b.id)!.dataset['form']).toBe('full')
+    expect(detail(b.id)).toBe(true)
     expect(panelRow(step)).toBeNull()
     expect(stepRow(step)!.querySelector('.row-expand')?.textContent).toBe('▸')
   })
 
-  it('closing the Stalled fold by hand closes its open steps (D6)', async () => {
+  it('can close and reopen Stalled after leaving a plan in it (D6)', async () => {
     db = freshDb()
     const { a } = twoQuietPlans(db)
     const step = a.rows[0]!.id
@@ -1328,6 +1324,7 @@ describe('rules the first review found unprotected (RT-4)', () => {
     click(stepRow(step)!.querySelector('.row-expand'))
     await settle()
     expect(panelRow(step)).not.toBeNull()
+    await backToList()
     click(stalledFold()!.querySelector('summary'))
     await settle()
     expect(stalledFold()!.open).toBe(false)
@@ -1352,7 +1349,7 @@ describe('rules the first review found unprotected (RT-4)', () => {
     await showPlans()
     expect(activePlanIds()).toHaveLength(13)
     expect(activePlanIds()).toContain(kept.id)
-    expect(shown(panelRow(step.id)?.querySelector('.reply-input'))).toBe(true)
+    expect(panelRow(step.id)).toBeNull()
     expect(document.getElementById('plans-moving-more')?.textContent).toBe('Show 1 more (1 hidden)')
   })
 
@@ -1424,13 +1421,17 @@ describe('the single plan’s Archive (item 20)', () => {
     plan(db!, 'Fresh', [tracked()])
     await pollTick()
     expect(archiveButton(b.id)!.textContent).toBe('Archive')
-    // arming another plan's button disarms the first
+    // leaving a plan disarms its button
+    click(archiveButton(b.id))
+    await backToList()
     click(summary(other.id))
     await settle()
-    click(archiveButton(b.id))
     click(archiveButton(other.id))
-    expect(archiveButton(b.id)!.textContent).toBe('Archive')
     expect(archiveButton(other.id)!.textContent).toBe('Really archive?')
+    await backToList()
+    click(summary(b.id))
+    await settle()
+    expect(archiveButton(b.id)!.textContent).toBe('Archive')
   })
 
   it('a new visit to Plans starts disarmed', async () => {
@@ -1445,22 +1446,19 @@ describe('the single plan’s Archive (item 20)', () => {
 })
 
 describe('the harness enforces reachability on Plans (RT-3)', () => {
-  it('click() refuses a control behind the hidden attribute or a closed plan, allows a closed plan’s own summary, and reach() opens what a person would', async () => {
+  it('click() refuses a hidden View control, and reach() opens View', async () => {
     db = freshDb()
     const brief = plan(db, 'Waiting', [tracked('One'), asks('Choose')])
     const closed = plan(db, 'Moving', [tracked()])
     await bootApp(db)
     await showPlans()
-    expect(card(brief.id)!.dataset['form']).toBe('brief')
-    // the brief plan's actions are hidden, the closed plan's whole body is behind its closed <details>
-    expect(() => click(buttonLabelled('Plan flow', card(brief.id)!))).toThrow(/not reachable.*hidden attribute/)
-    expect(() => click(stepRow(closed.rows[0]!.id)!.querySelector('.row-expand'))).toThrow(/not reachable.*closed/)
+    expect(detail(brief.id)).toBe(false)
+    expect(buttonLabelled('Plan flow', card(brief.id)!)).toBeNull()
+    expect(stepRow(closed.rows[0]!.id)).toBeNull()
     expect(() => click(document.getElementById('group-plans-switch'))).toThrow(/not reachable.*plansTools/)
     expect(() => click(summary(closed.id))).not.toThrow()
     await settle()
-    // reach() presses what a person would: the plan's summary, then View
-    click(await reach(() => buttonLabelled('Plan flow', card(brief.id)!)))
-    expect(card(brief.id)!.dataset['form']).toBe('full')
+    await backToList()
     click(await reach(() => document.getElementById('group-plans-switch')))
     expect(document.getElementById('plansTools')!.hidden).toBe(false)
     // a control outside Plans is not policed
@@ -1470,7 +1468,7 @@ describe('the harness enforces reachability on Plans (RT-3)', () => {
 
 describe('the stylesheet (CSS)', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
-  const slice = css.slice(css.indexOf('/* UX pass, slice 3: Plans as bars.'))
+  const slice = css.slice(css.indexOf('/* The list and the single plan keep the same reading measure.'))
   it('draws done, in progress, needs you, to do and another’s ask from the drawn tokens, the Working card’s bar included', () => {
     expect(slice).toMatch(/\[data-state="done"\][^{]*\{[^}]*background: var\(--app-success\)/)
     expect(slice).toMatch(/\[data-state="progress"\][^{]*\{[^}]*border: 1\.5px solid var\(--app-success\); background: var\(--app-partly\)/)
@@ -1486,12 +1484,6 @@ describe('the stylesheet (CSS)', () => {
     expect(slice).not.toMatch(/@media\s*\(/)
     expect(slice).not.toMatch(/(^|[\s;{])order:/)
   })
-  it('tints no step row on Plans: the bold label marks the step that needs you, and a blocked step that does not is reset', () => {
-    expect(css).toMatch(/tr:has\(\.blocked\) \.row-label\s*\{[^}]*font-weight:/)
-    expect(slice).toMatch(/#boards \.board-table td \{[^}]*background: none;/)
-    expect(slice).toMatch(/#boards \.board-table tr:has\(\.blocked\) \.row-label \{ color: inherit; font-weight: 500; \}/)
-    expect(slice).toMatch(/#boards \.board-table tr\.needs-answer \.row-label \{[^}]*font-weight: 600;/)
-  })
   it('lays an option out the same before and after the keyboard numbers it, so a press moves nothing', () => {
     // a row panel's tile is a card tile: its resting rule already holds the cap's 34 px column, both rows,
     // 48 px and 6 px, so the numbering (.opt-pill[data-shortcut]) adds only the cap's paint
@@ -1502,11 +1494,6 @@ describe('the stylesheet (CSS)', () => {
     expect(css).toContain(`${tile} .rec-tag { grid-column: 1; grid-row: 2; justify-self: start; margin: 0; }`)
     expect(css).not.toMatch(/\.opt-pill\[data-shortcut\] \{[^}]*(?:min-height|padding)/)
     expect(slice).not.toMatch(/\.row-panel \.opt-pill \{/)
-  })
-  it('draws a plan on a card only when it is expanded, and turns the chevron from the form', () => {
-    expect(slice).toMatch(/#boards \.board\[data-form="full"\] \{[^}]*background: var\(--app-surface\);[^}]*box-shadow: var\(--app-card-ring\)/)
-    expect(slice).toMatch(/#boards \.board\[data-form="full"\] > \.plan-line \.plan-chevron \{ transform: rotate\(45deg\); \}/)
-    expect(slice).not.toMatch(/#boards \.board\[open\] \{[^}]*margin:/)
   })
 })
 
@@ -1526,7 +1513,7 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     d.prepare(`UPDATE board_rows SET person = ?, action_agent = 'copilot' WHERE label = ?`).run(friend, friendStep.label)
     return { friend, b: getBoard(d, 'garden', 'Seed catalogue')! }
   }
-  const who = (rowId: string) => stepRow(rowId)!.querySelector<HTMLElement>('td.row-note .row-who')
+  const who = (rowId: string) => stepRow(rowId)!.querySelector<HTMLElement>('.plan-row-summary .row-who')
 
   it('the owner\'s page draws "Friend · Copilot" on the friend\'s step and "You · Claude Code" on the owner\'s, in the note cell', async () => {
     db = freshDb()
@@ -1544,7 +1531,7 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     const drawn = [...card(b.id)!.querySelectorAll('tr.board-row')]
     expect(drawn.length).toBeGreaterThan(2)
     for (const tr of drawn) expect(tr.children).toHaveLength(5)
-    const meta = card(b.id)!.querySelector<HTMLElement>(':scope > .board-meta')!
+    const meta = card(b.id)!.querySelector<HTMLElement>('.board-meta')!
     expect(meta.textContent).toContain('shared with Friend')
     expect(meta.textContent).not.toContain('friend@example.com')
   })
@@ -1563,17 +1550,12 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     expect([mark.dataset['state'], mark.getAttribute('aria-label')]).toEqual(['others', 'Waiting on Friend'])
   })
 
-  it('shows the note cell only for its person, guards [hidden], and gives it the fourth column when compact (CSS)', () => {
+  it('keeps hidden reply attribution and someone else’s options hidden (CSS)', () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
-    expect(css).toMatch(/\.board-table\.matrix \.row-note\.has-who \{ display: table-cell;/)
-    expect(css).toContain('.board-table.matrix .row-note.has-who > :not(.row-who) { display: none; }')
     // an element with its own display needs a [hidden] guard
-    for (const guard of ['.board-table.matrix .row-note.has-who[hidden]', '.reply-by[hidden]', '.options.not-yours[hidden]']) {
+    for (const guard of ['.reply-by[hidden]', '.options.not-yours[hidden]']) {
       expect(css).toContain(`${guard} { display: none; }`)
     }
-    const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
-    expect(compact).toMatch(/\.board-table\.matrix:has\(\.row-note\.has-who\) col\.col-4 \{ width: 12em; \}/)
-    expect(compact).toMatch(/\.board-table\.matrix:has\(\.row-note\.has-who\) col\.col-5 \{ width: 72px; \}/)
   })
 
   it('an owner-only plan, beside a shared project, draws nothing new', async () => {
@@ -1585,7 +1567,7 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     click(summary(own.id))
     await settle()
     expect(stepRow(own.rows[0]!.id)!.querySelector('.row-who, .has-who')).toBeNull()
-    expect(card(own.id)!.querySelector(':scope > .board-meta')!.textContent).not.toContain('shared with')
+    expect(card(own.id)!.querySelector('.board-meta')!.textContent).not.toContain('shared with')
   })
 
   it('the friend\'s approval shows its options as text, waiting for Friend, with no button, box or "I\'ve done my part"', async () => {
@@ -1626,11 +1608,10 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     await showPlans()
     expect(document.querySelector('#boards .plan-section-head[data-section="needs"]')).toBeNull()
     expect(card(b.id)!.dataset.section).not.toBe('needs')
-    const bar = summary(b.id).querySelector<HTMLElement>('.plan-bar')!
-    expect([...bar.querySelectorAll<HTMLElement>('.plan-seg')].map((el) => el.dataset.state)).toEqual(['done', 'progress', 'others', 'todo'])
-    expect(bar.getAttribute('aria-label')).toBe('1 of 4 steps done, 1 waiting on Friend, 1 in progress')
+    expect([...summary(b.id)!.querySelectorAll<HTMLElement>('.plan-chip')].map((el) => el.dataset.state)).toEqual(['done', 'progress', 'others', 'todo'])
     click(summary(b.id))
     await settle()
+    expect(card(b.id)!.querySelector('.plan-bar')?.getAttribute('aria-label')).toBe('1 of 4 steps done, 1 waiting on Friend, 1 in progress')
     // fix round 2: the step's own mark agrees with the bar: it waits on Friend, not on the owner,
     // with a quieter tint, and keeps its Answer button
     const mark = stepRow(step)!.querySelector<HTMLElement>('.step-mark')!
@@ -1655,16 +1636,15 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     await bootApp(db)
     await showPlans()
     expect(document.querySelector('#boards .plan-section-head[data-section="needs"]')?.textContent).toContain('Needs you')
-    const bar = summary(own.id).querySelector<HTMLElement>('.plan-bar')!
-    expect([...bar.querySelectorAll<HTMLElement>('.plan-seg')].map((el) => el.dataset.state)).toEqual(['needs', 'todo'])
-    expect(bar.getAttribute('aria-label')).toBe('0 of 2 steps done, 1 needs you')
+    expect([...summary(own.id)!.querySelectorAll<HTMLElement>('.plan-chip')].map((el) => el.dataset.state)).toEqual(['needs', 'todo'])
     // fix round 2: the owner's step mark is as it was
     click(summary(own.id))
     await settle()
+    expect(card(own.id)!.querySelector('.plan-bar')?.getAttribute('aria-label')).toBe('0 of 2 steps done, 1 needs you')
     const step = stepRow(own.rows[0]!.id)!
-    expect(step.className).toBe('board-row needs-answer')
+    expect(step.className).toBe('board-row needs-answer open')
     expect(step.querySelector('td.row-glyph')!.outerHTML)
       .toBe('<td class="row-glyph blocked step-needs"><span class="step-mark" data-state="needs" role="img" aria-label="Needs you" title="Needs you"></span></td>')
-    expect(step.querySelector('.answer-btn')?.textContent).toBe('Answer')
+    expect(step.querySelector('.answer-btn')?.textContent).toBe('Hide')
   })
 })

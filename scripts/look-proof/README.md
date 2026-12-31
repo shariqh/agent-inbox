@@ -504,34 +504,24 @@ Lines in `TODAY`: 0.
 
 ### look-plans
 
-Plans with one plan, `Spring plan`, holding a step of every status (done steps are shown through the
-case's `storage`), and an archived plan, `Autumn plan`. The case opens the plan full with a press on
-its summary and sees one step of each status before it measures. Each finding is named with its
-state: `plans` (the plan full), `step` (the in-progress step's detail open), `answers` (the answers
-of `Order seeds`, a step waiting on the reader, open too), `answer-hover` (the pointer on its plain
-answer, `Wait`, measured for contrast only), `rec-hover` (the pointer on its recommended answer,
-`Order now`, with the open panel measured alone for contrast), `keys-shown` (keys shown with `F`,
-the open panel measured alone for contrast, then hidden with Escape), `archived` (the archived plans open)
-and `flow` (Plan flow open over the page). Every state but `rec-hover`, `keys-shown` and `flow` is
-measured over the whole page, and a step's panel stays open once opened, so most findings repeat
-from one state to the next. Plan flow covers
-the page with a scrim, so `flow` measures Plan flow alone (`#missionbox`, which holds its scrim, its
-dialog and its step detail): the page under it cannot be used, and the state before measured it. In
-the guest view the owner's approval step, `Approve the budget`, is someone else's
-(`tr.board-row.waits-other`); the owner's views count none.
+`Spring plan` contains a step of each status (the fixture shows completed rows). `Autumn plan`
+is archived. The case measures the Plans list with named chips, then opens and measures the
+single plan, its open numbered options and their hover states. It measures Plan flow alone
+because the dialog covers the page. Escape returns focus to the list card. After reopening the
+plan, the case presses `2`, sees the answer held under Undo, and checks that one write lands and
+the heading, bar, first row and agent strip stay put through three polls. It opens the archived
+fold and checks that the archived plan has an Un-archive action.
 
-It sees each state of the plan's bar (done, in progress, to do, not needed and missing in every view,
-needs you in the owner's two views, someone else's in the guest's) and the word Missing before it
-pictures `plans`, and it measures the plan marks as marks: the bar's segments (never a not-needed
-one, which only a gradient draws and which has no fill to measure) and `.step-mark`.
+The guest's view marks `Approve costs` as waiting on someone else. The case checks every
+state in the bar and the visible word Missing, and measures the bar segments (except not needed)
+and `.step-mark` as marks.
 
 Its one exception, with its reason in the case file, is a `colours` one: the partly-done stripes
 (`.plan-seg[data-state="progress"]`), whose pale stop is the spec's 22% mix of green into the card
 and no family token; the green ring and the green stripes carry the state.
 
-- **Contrast and clipping**: nothing, in every state, including `rec-hover` and `keys-shown`.
-
-Measured alone, Plan flow overlaps nothing.
+The notes below record fixes from the earlier visual passes, before the list and the detail
+became separate pages.
 
 Gone with the depth step: the sidebar's tab strip at 1000x700, in every state but `flow` (a tab's
 count, 3.54 to 1 dark and 4.41 to 1 light, and a tab's name in the dark theme, 4.25 to 1), now that

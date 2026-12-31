@@ -19,7 +19,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { closeProject, insertItem, upsertBoard } from '../../src/store.js'
-import { attachStylesheet, bootApp, click, freshDb, holdPast, settle, useDomTest } from './harness.js'
+import { attachStylesheet, bootApp, click, freshDb, holdPast, openPlan, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -41,6 +41,7 @@ async function boardWithBlockedRow(): Promise<void> {
   await bootApp(db)
   click(document.querySelector('.tab[data-tab="boards"]'))
   await settle()
+  await openPlan()
 }
 
 describe('public/style.css parses as a whole', () => {

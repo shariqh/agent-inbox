@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { archiveBoard, getBoard, insertItem, upsertBoard } from '../../src/store.js'
 import {
-  badgeCount, bootApp, click, freshDb, pollTick, searchFor, settle, useDomTest,
+  badgeCount, bootApp, click, freshDb, openPlan, pollTick, searchFor, settle, useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -48,7 +48,8 @@ describe('inactive expensive panes', () => {
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
     expect(document.querySelector(`#boards [data-card-id="${board.id}"]`)).not.toBe(oldPlan)
-    expect(document.querySelector('#boards .row-note')?.textContent).toContain('Fresh action')
+    await openPlan()
+    expect(document.querySelector('#boards .note-line')?.textContent).toContain('Fresh action')
   })
 
   it('searches current archived data and opens the exact cross-project source from a retained hidden pane', async () => {
@@ -70,7 +71,7 @@ describe('inactive expensive panes', () => {
     click(result)
     await settle()
     expect(document.getElementById('boards')?.hidden).toBe(false)
-    expect(document.querySelector<HTMLDetailsElement>('#boards .archived-fold')?.open).toBe(true)
+    expect(document.querySelector(`#boards .plan-page[data-card-id="${board.id}"]`)).not.toBeNull()
     const source = document.querySelector<HTMLDetailsElement>(`.row-panel-row[data-row-id="${board.rows[0]!.id}"] .card-context`)
     expect(source?.open).toBe(true)
     expect(source?.querySelector('.search-jump-highlight')?.textContent).toBe('Portugal')

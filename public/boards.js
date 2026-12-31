@@ -93,12 +93,3 @@ export function planSections(plans, { nowMs, liveSessions, workingPlanIds, held,
   }
   return out
 }
-
-// Which form a plan is drawn in. A plan has two states for the person: expanded (the
-// person opened it: the full plan) and collapsed (anything else). A collapsed plan is brief
-// when it waits on the person or holds a step they have in hand (only those steps show),
-// otherwise closed (the summary alone). So collapsing never hides an ask.
-export function planForm({ choice, section, kept }) {
-  if (choice === true) return 'full'
-  return section === 'needs' || kept ? 'brief' : 'closed'
-}

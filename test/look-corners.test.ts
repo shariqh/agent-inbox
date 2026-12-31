@@ -45,12 +45,12 @@ describe('cards, panels and lists at 26 (K20, K21)', () => {
     ['.calm-panel', [PANEL, PANEL]], ['.nrow-card', [PANEL]], ['.item, .board, .settings-list', [PANEL]], ['.dashboard-card', [PANEL]],
     // release 5 (S1, S7): the session is a page in Agents, not a card
     ['.ma-card', [PANEL]], ['.ms-rows', [PANEL]], ['.ms-review', [PANEL]], ['.chats-usage-block', [PANEL]],
-    ['.sc', [PANEL]], ['#boards .board[data-form="full"]', [PANEL]], ['.stalled-fold', [PANEL]],
+    ['.sc', [PANEL]], ['.plan-line', [PANEL]], ['.plan-page .board-table', [PANEL]], ['.stalled-fold', [PANEL]],
   ] as const)('%s takes the panel corner', (selector, want) => {
     expect(cornersOf(selector)).toEqual(want)
   })
   it('keeps the flattened layouts and the guide sheet square', () => {
-    for (const selector of ['.dashboard .dashboard-card', '#boards .board', '#needsYouList .calm-panel']) expect(rule(flat, selector), selector).toMatch(/border-radius: 0;/)
+    for (const selector of ['.dashboard .dashboard-card', '#needsYouList .calm-panel']) expect(rule(flat, selector), selector).toMatch(/border-radius: 0;/)
     expect(rule(flat, '.guide-sheet')).toMatch(/border-radius: 0;/)
   })
 })
@@ -63,7 +63,7 @@ describe('insets and answer tiles at 18 (K20, K21, S26)', () => {
     ['.mission-result', [TILE]], ['.setup-body pre', [TILE]], ['.agents-result.success', [TILE]],
     ['.agents-result.failure', [TILE]], ['.runtimes-result.success', [TILE]], ['.runtimes-result.failure', [TILE]],
     ['.structured-code', [TILE]], ['.ma-json-text', [TILE]], ['.guide-log', [TILE]], ['.opt-pill', [TILE, TILE]], ['.launch-modes', [TILE]],
-    ['#boards .stalled-fold > .board[data-form="full"]', [TILE]],
+    ['#boards .stalled-fold > .board > .plan-line', [TILE]],
   ] as const)('%s takes the tile corner', (selector, want) => {
     expect(cornersOf(selector)).toEqual(want)
   })

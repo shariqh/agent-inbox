@@ -37,6 +37,8 @@ export const KEYBOARD_COMMANDS = [
   { id: 'options', key: '1-4', display: '1-4', label: 'Choose an option in the active card', group: 'Work through items', legacy: true },
   { id: 'send', key: 'Enter', display: 'Enter', label: 'Send the ask’s answer; Shift Enter makes a new line', group: 'Work through items', legacy: true },
   { id: 'submit', key: 'mod+Enter', display: 'Mod Enter', label: 'Send from Plans, Find and other editors; plain Enter keeps a new line', group: 'Work through items', legacy: true },
+  { id: 'planOption', key: '1–3', display: '1–3', label: 'Choose an option on the open waiting step in a plan', group: 'Plans', legacy: true },
+  { id: 'planBack', key: 'Escape', display: 'Esc', label: 'Back to the Plans list from a plan', group: 'Plans', legacy: true },
   { id: 'resolve', key: 'e', display: 'E', label: 'Resolve the current item', group: 'Work through items', legacy: true },
   { id: 'dismiss', key: 'x', display: 'X', label: 'Dismiss the current item with its undo window', group: 'Work through items', legacy: true },
   { id: 'first', key: 't', display: 'T', label: 'Go back to the first ask', group: 'Work through items', legacy: true },

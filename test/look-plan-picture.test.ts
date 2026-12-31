@@ -32,9 +32,9 @@ describe('step 26: the bars (M19)', () => {
     expect(rule(flat, '.sc-bar')).toMatch(/width: 74px; height: 6px;/)
     expect(rule(flat, '.sc-bar')).toMatch(/gap: 1px;/)
   })
-  it('draws the narrow plan bar edge to edge with 1 px rings and square ends', () => {
-    expect(allRules(css).filter((r) => r.selector === '.plan-bar > .plan-seg[data-state]').map((r) => r.body)).toEqual(['border-width: 1px; border-radius: 0;'])
-    expect(allRules(css).filter((r) => r.selector === '.plan-seg')).toEqual([])
+  it('gives the dedicated plan a taller bar and keeps grouped runs contiguous', () => {
+    expect(rule(flat, '.plan-page-progress .plan-bar')).toMatch(/height: 12px;/)
+    expect(rule(flat, '.plan-page-progress .plan-bar.runs')).toBe('gap: 0;')
   })
   it('reads no --app-border-strong (K43)', () => expect(css).not.toMatch(/--app-border-strong/))
 })
@@ -54,14 +54,14 @@ describe('step 26: the step marks (M20, M21, M32)', () => {
   })
   it('says Missing in red at meta size, and never lets the label push it out of sight', () => {
     expect(rule(flat, '.step-missing-word')).toBe('margin-left: var(--sp-2); color: var(--app-danger); font-size: var(--fs-meta); font-weight: 500; flex: none;')
-    expect(rule(flat, '.row-label-line')).toBe('display: flex; align-items: baseline; min-width: 0;')
-    expect(rule(flat, '.row-label-text')).toBe('min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;')
+    expect(rule(flat, '.plan-chip')).toMatch(/display: grid;[^}]*min-width: 0;/)
+    expect(rule(flat, '.plan-step-name')).toMatch(/overflow: hidden; text-overflow: ellipsis;/)
   })
   it('tints no missing row and no Plan flow node (M21, M32)', () => {
     expect(css).not.toMatch(/\.missing ~ td|tr:has\(\.missing\)/)
     expect(css).not.toMatch(/\.mission-node\.mission-(blocked|done)/)
   })
-  it('drops the glyph colours and keeps the done step words soft', () => {
+  it('drops the old glyph colours and uses green for the end pill, never its words', () => {
     const gone = [
       '.board-table.matrix .row-glyph .step-mark',
       '.board-table.matrix .row-glyph.step-done, .board-table.matrix .row-glyph.step-todo',
@@ -71,6 +71,8 @@ describe('step 26: the step marks (M20, M21, M32)', () => {
       '#boards .board-table .row-glyph :is(.step-mark)',
     ]
     for (const sel of gone) expect(allRules(css).filter((r) => r.selector === sel), sel).toEqual([])
-    expect(rule(flat, '#boards .board-table tr:has(> .row-glyph.step-done) .row-label')).toBe('color: var(--app-text-soft);')
+    expect(rule(flat, '.plan-pill:is(.settled, .needs)')).toContain('color: var(--app-text);')
+    expect(rule(flat, '.plan-pill.settled')).toBe('background: var(--app-success-soft);')
+    expect(rule(flat, '.plan-pill[data-state="progress"]::before')).toContain('background: var(--app-half);')
   })
 })

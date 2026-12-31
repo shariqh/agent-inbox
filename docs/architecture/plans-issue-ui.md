@@ -101,9 +101,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   call each other inside functions): a plan's pin names its chip, a PR closing several
   issues names none (its tooltip and block list them as `closes …`), and an issue number
   with no usable repository keeps #30's unkeyed chip. `opts.row` makes a linked row name
-  its own issue in its card and Needs-you line; `rowIssueChipsHtml` draws it first in the
-  matrix note cell, whose row click ignores anchors; `issueRelationsHtml` draws a plan's
-  trail and sub-issues in `.board-issues`, outside `<summary>`. (4) **Escaping stays in
+  its own issue in its card and Needs-you line; `rowIssueChipsHtml` draws it first among
+  the step's links on the plan page, whose row click ignores anchors; `issueRelationsHtml`
+  draws the plan's trail and sub-issues in `.board-issues` on that page. (4) **Escaping stays in
   `source.js`.** Titles, agents and labels go through `esc()`, `data-issue-key`/
   `data-issue-open` too, and labels name the repository whenever it differs. Every
   relationship link (parent, trail, sub-issue) is built from a validated slug and number;

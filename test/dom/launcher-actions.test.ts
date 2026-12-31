@@ -18,7 +18,7 @@ import { scratchDir } from '../scratch.js'
 import { bootAll, useAllBridges } from './all-page.js'
 import type { AllPage } from './all-page.js'
 import {
-  advanceClock, answerInput, bootApp, changedPollTick, click, freshDb, holdPast, openChatRow, openFindChats, pollTick, row, searchFor, settle, showInbox, T0, type, useDomTest,
+  advanceClock, answerInput, bootApp, changedPollTick, click, freshDb, holdPast, openChatRow, openFindChats, openPlan, pollTick, row, searchFor, settle, showInbox, T0, type, useDomTest,
 } from './harness.js'
 import type { BootOptions, ViewerBridge } from './harness.js'
 import { agent, fakeMesh } from './agent-cards-fake.js'
@@ -484,9 +484,8 @@ describe('an action and its target (C11)', () => {
     const bridge = await bootApp(db)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(document.querySelector('#boards details.board[data-card-id] > summary'))
-    await settle()
-    document.querySelector<HTMLElement>('#boards details.board[data-card-id] > summary')!.focus()
+    await openPlan()
+    document.querySelector<HTMLElement>('#boards .plan-page-title')!.focus()
     await searchFor('Archive')
     await choose('action:act-28')
     const archive = document.querySelector<HTMLElement>('#boards [id^="plan-archive-"]')!
@@ -563,10 +562,9 @@ describe('an action and its target (C11)', () => {
     await escape()
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(document.querySelector('#boards details.board[data-card-id] > summary'))
-    await settle()
+    await openPlan()
     expect(document.querySelector('#boards .plan-flow-open')).not.toBeNull()
-    document.querySelector<HTMLElement>('#boards details.board[data-card-id] > summary')!.focus()
+    document.querySelector<HTMLElement>('#boards .plan-page-title')!.focus()
     await searchFor('Plan flow')
     expect(optionIds('Action')).toContain('action:act-27')
     expect(subOf('action:act-27')).toBe('Action · Spring planting')
@@ -716,9 +714,8 @@ describe('a target\'s title lists two of its actions (C65)', () => {
     await bootApp(db)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(document.querySelector('#boards details.board[data-card-id] > summary'))
-    await settle()
-    document.querySelector<HTMLElement>('#boards details.board[data-card-id] > summary')!.focus()
+    await openPlan()
+    document.querySelector<HTMLElement>('#boards .plan-page-title')!.focus()
     await searchFor('Spring planting')
     expect(optionIds('Action')).toEqual(['action:act-25', 'action:act-27'])
     for (const id of optionIds('Action')) expect(subOf(id), id).toBe('Action · Spring planting')

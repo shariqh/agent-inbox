@@ -41,12 +41,13 @@ describe('cards (S3, S40)', () => {
     expect(body, selector).toMatch(/background: var\(--app-surface\);/)
     expect(body, selector).toMatch(/box-shadow: var\(--app-card-ring\);/)
   })
-  it('draws an expanded plan as a card, and a collapsed one on the page under a hairline', () => {
-    expect(rule(flat, '#boards .board')).toMatch(/border-top: 1px solid var\(--app-border\);/)
+  it('draws the Plans buttons and step table as cards, not the list wrapper', () => {
+    expect(rule(flat, '#boards .board')).toMatch(/border: 0;/)
     expect(rule(flat, '#boards .board')).toMatch(/box-shadow: none;/)
-    const full = rule(flat, '#boards .board[data-form="full"]')
-    expect(full).toMatch(/background: var\(--app-surface\);/)
-    expect(full).toMatch(/box-shadow: var\(--app-card-ring\);/)
+    for (const selector of ['.plan-line', '.plan-page .board-table']) {
+      expect(rule(flat, selector)).toMatch(/background: var\(--app-surface\);/)
+      expect(rule(flat, selector)).toMatch(/box-shadow: var\(--app-card-ring\);/)
+    }
   })
   it('drops the Details group\'s rule and the opener chip\'s edge, keeping its width', () => {
     expect(rule(flat, '.card-context')).not.toMatch(/border-top:/)
@@ -55,10 +56,9 @@ describe('cards (S3, S40)', () => {
   it('keeps Home\'s lanes as plain headings on the page, with no ring', () => {
     expect(rule(flat, '.dashboard .dashboard-card')).toMatch(/box-shadow: none;/)
   })
-  // the Stalled fold's plan sets its own inset corner here, since its full form takes the panel corner
   it.each([
     ['.ms-review .ms-card', 'background: var(--app-inset); box-shadow: none;'],
-    ['#boards .stalled-fold > .board[data-form="full"]', 'border-radius: var(--radius-tile); background: var(--app-inset); box-shadow: none;'],
+    ['#boards .stalled-fold > .board > .plan-line', 'border-radius: var(--radius-tile); background: var(--app-inset); box-shadow: none;'],
   ])('draws %s, a card inside a card, as an inset', (selector, body) => {
     expect(rule(flat, selector)).toBe(body)
   })

@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { closeProject, insertItem } from '../../src/store.js'
 import { HUB, ask, freshDb, plan, session } from '../all-fixtures.js'
-import { advanceClock, answerInput, click, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
+import { advanceClock, answerInput, click, openPlan, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
 useDomTest()
@@ -218,8 +218,7 @@ describe('no write reaches a greyed studio', () => {
     await settle()
     const studioPlan = () => document.querySelector<HTMLElement>(`#boards [data-card-id^="${HUB}_"]`)!
     expect(studioPlan().classList.contains('mac-stale')).toBe(true)
-    press(studioPlan().querySelector(':scope > summary'))
-    await settle()
+    await openPlan(studioPlan().dataset['cardId'])
     const card = studioPlan()
     const flow = card.querySelector<HTMLButtonElement>('.plan-flow-open')!
     expect(flow.textContent).toBe('Plan flow')

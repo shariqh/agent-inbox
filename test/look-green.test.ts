@@ -120,6 +120,7 @@ describe("Find's answer tick (M24)", () => {
 const GREEN_MARKS = [
   '.bar-fill', '.board.complete .bar-fill', '.dash-ribbon-key-outcome', '.dash-ribbon-mark.outcome', '.landed-count',
   '.mission-result.outcome > span:first-child::before', '.ok-tick', '.outcome-label::before',
+  '.plan-pill.settled', '.plan-pill.settled::before', '.plan-pill[data-state="progress"]::before',
   '.pickup.picked::before',
   '.step-mark[data-state="done"]', '.step-mark[data-state="progress"]',
   '.structured-code-status[data-state="success"]::before',
@@ -129,8 +130,8 @@ const GREEN_MARKS = [
   '.tile-pic-steps > i[data-state="done"]', '.tile-pic-steps > i[data-state="progress"]',
 ]
 
-describe('green only in marks, and every move listed (S20, P15)', () => {
-  it('reads a green token only in the drawn marks', () => {
+describe('green only in marks and end pills, and every move listed (S20, P15)', () => {
+  it('reads a green token only in the drawn marks and settled plan pills', () => {
     expect(readersOf(css, ['--app-success', '--app-success-soft', '--app-partly', '--app-half'])).toEqual([...GREEN_MARKS].sort())
   })
   it('lists each green move once, at the base of look/1-green', () => {

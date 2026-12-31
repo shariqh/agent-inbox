@@ -133,12 +133,13 @@ describe('archived plans in brief (issue #299)', () => {
     click(option)
     await settle()
     expect(document.getElementById('boards')?.hidden).toBe(false)
-    expect(fold()?.open).toBe(true)
-    const card = document.querySelector(`#boards .archived-fold [data-card-id="${quokka}"]`)
-    expect(card?.querySelector('.search-jump-highlight')?.textContent?.toLowerCase()).toBe('quokka')
-    // the open fold keeps the complete list read, and the plan on screen
+    // the match opens on the archived plan's own page, which replaces the list and its fold
+    const page = document.querySelector(`#boards .plan-page[data-card-id="${quokka}"]`)
+    expect(page?.querySelector('.search-jump-highlight')?.textContent?.toLowerCase()).toBe('quokka')
+    expect(fold()).toBeNull()
+    // the page keeps the complete list read, and the plan on screen
     await pollTick()
-    expect(document.querySelector(`#boards .archived-fold [data-card-id="${quokka}"]`)).not.toBeNull()
+    expect(document.querySelector(`#boards .plan-page[data-card-id="${quokka}"]`)).not.toBeNull()
     expect(fullReads(archive.control.reads).at(-1)).toBe(304)
   })
 
@@ -272,9 +273,13 @@ describe('archived plans in brief (issue #299)', () => {
     expect(archive.control.reads.filter((read) => read.path.startsWith('/api/boards/archived/plans?ids=')).map((read) => read.status))
       .toEqual([200])
     const lingering = document.querySelector('#boards .boards > .board.lingering')
-    expect(lingering?.querySelector('.linger-badge')?.textContent).toBe('completed — archived')
-    expect(buttonLabelled('Un-archive', lingering!)).not.toBeNull()
+    expect(lingering?.querySelector('.linger-badge')?.textContent).toBe('Completed · archived')
+    click(lingering?.querySelector('.plan-line'))
+    await settle()
+    expect(buttonLabelled('Un-archive', document.querySelector('#boards .plan-page')!)).not.toBeNull()
     expect(document.querySelector('#boards .archived-loading')).toBeNull()
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
     // it keeps lingering while Plans shows it
     await pollTick()
     expect(document.querySelector('#boards .boards > .board.lingering')).not.toBeNull()
@@ -346,11 +351,14 @@ describe('archived plans in brief (issue #299)', () => {
     await bootApp(db, { interceptFetch: archive.interceptFetch })
     await selectTab('boards')
     await toggleFold(true)
-    const card = () => document.querySelector(`#boards .archived-fold [data-card-id="${rollout}"]`)!
-    click(await reach(() => buttonLabelled('Plan flow', card())))
+    click(document.querySelector(`#boards .archived-fold [data-card-id="${rollout}"] > .plan-line`))
+    await settle()
+    click(buttonLabelled('Plan flow', document.querySelector(`#boards .plan-page[data-card-id="${rollout}"]`)!))
     await settle()
     expect(document.getElementById('missionbox')?.hidden).toBe(false)
-    // the fold behind it closes; the flow still needs the plan's rows
+    // the flow still needs the plan's rows once the person is back on the list with the fold closed
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
     fold()!.open = false
     fold()!.dispatchEvent(new window.Event('toggle'))
     const before = fullReads(archive.control.reads).length
@@ -409,9 +417,20 @@ describe('a lingering plan reads only itself (issue #373)', () => {
   const lingerReads = (reads: Read[]): number[] =>
     reads.filter((read) => read.path.startsWith(`${PLANS}?`)).map((read) => read.status)
   const lingeringCard = (): HTMLElement | null => document.querySelector('#boards .boards > .board.lingering')
-  const cardRows = (card: HTMLElement | null): string[] =>
-    [...card?.querySelectorAll('.board-row') ?? []].map((tr) =>
-      `${tr.querySelector('.row-label')?.textContent}: ${tr.querySelector('.note-line')?.textContent}${tr.querySelector('.more-dot') ? ' …' : ''}`)
+  // the plan's steps are drawn on its own page, which the list's line opens
+  const lingeringPage = (): HTMLElement | null => document.querySelector('#boards .plan-page.board.archived')
+  const cardRows = (page: HTMLElement | null): string[] =>
+    [...page?.querySelectorAll('.board-row') ?? []].map((tr) =>
+      `${tr.querySelector('.row-label-text')?.textContent}: ${tr.querySelector('.note-line')?.textContent}`)
+  async function openLingering(): Promise<HTMLElement> {
+    click(lingeringCard()?.querySelector('.plan-line'))
+    await settle()
+    return lingeringPage()!
+  }
+  async function backToList(): Promise<void> {
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
+  }
 
   // A watched plan the agent finishes, which the store archives at 100%, beside
   // an unrelated active plan and archived plans the human never watched.
@@ -451,17 +470,17 @@ describe('a lingering plan reads only itself (issue #373)', () => {
     db = freshDb()
     const archive = archivedControl()
     await lingering(db, archive)
-    const card = lingeringCard()
-    expect(card?.querySelector('.linger-badge')?.textContent).toBe('completed — archived')
-    expect(cardRows(card)).toEqual(['First: Landed. …', 'Last: Shipped. …'])
-    expect(buttonLabelled('Un-archive', card!)).not.toBeNull()
+    expect(lingeringCard()?.querySelector('.linger-badge')?.textContent).toBe('Completed · archived')
+    const page = await openLingering()
+    expect(cardRows(page)).toEqual(['First: Landed.', 'Last: Shipped.'])
+    expect(buttonLabelled('Un-archive', page)).not.toBeNull()
     expect(document.querySelector('#boards .boards > .archived-loading')).toBeNull()
     const before = fullReads(archive.control.reads).length
 
     for (let tick = 0; tick < 4; tick++) {
       unrelatedWrite(db, `Edit ${tick}.`)
       await pollTick()
-      expect(cardRows(lingeringCard()), `tick ${tick + 1}`).toEqual(['First: Landed. …', 'Last: Shipped. …'])
+      expect(cardRows(lingeringPage()), `tick ${tick + 1}`).toEqual(['First: Landed.', 'Last: Shipped.'])
     }
     expect(fullReads(archive.control.reads).length - before).toBe(0)
     expect(fullReads(archive.control.reads)).toEqual([])
@@ -469,10 +488,11 @@ describe('a lingering plan reads only itself (issue #373)', () => {
     // revalidation per poll: its bytes did not change
     expect(lingerReads(archive.control.reads)).toEqual([200, 304, 304, 304, 304])
     // an idle poll revalidates it and paints nothing (#298)
-    const painted = lingeringCard()
+    const painted = lingeringPage()
     await pollTick()
     expect(lingerReads(archive.control.reads).at(-1)).toBe(304)
-    expect(lingeringCard()).toBe(painted)
+    expect(lingeringPage()).toBe(painted)
+    await backToList()
     expect(fold()?.querySelector('summary')?.textContent).toBe('Archived plans (3)')
     expect(foldWait()).toBe('Loading archived plans…')
   })
@@ -481,6 +501,7 @@ describe('a lingering plan reads only itself (issue #373)', () => {
     db = freshDb()
     const archive = archivedControl()
     await lingering(db, archive)
+    await openLingering()
     advanceClock()
     const watched = watchedArchived(db)!
     updateBoardRow(db, {
@@ -489,7 +510,7 @@ describe('a lingering plan reads only itself (issue #373)', () => {
     })
     expect(watchedArchived(db)?.rows[0]?.note).toBe('Landed, then verified.')
     await pollTick()
-    expect(cardRows(lingeringCard())).toEqual(['First: Landed, then verified. …', 'Last: Shipped. …'])
+    expect(cardRows(lingeringPage())).toEqual(['First: Landed, then verified.', 'Last: Shipped.'])
     expect(lingerReads(archive.control.reads)).toEqual([200, 200])
     expect(fullReads(archive.control.reads)).toEqual([])
   })
@@ -504,7 +525,7 @@ describe('a lingering plan reads only itself (issue #373)', () => {
     expect(lingerReads(archive.control.reads)).toEqual([200])
     await selectTab('boards')
     expect(lingerReads(archive.control.reads)).toEqual([200, 304])
-    expect(cardRows(lingeringCard())).toEqual(['First: Landed. …', 'Last: Shipped. …'])
+    expect(cardRows(await openLingering())).toEqual(['First: Landed.', 'Last: Shipped.'])
     expect(fullReads(archive.control.reads)).toEqual([])
   })
 
@@ -515,7 +536,7 @@ describe('a lingering plan reads only itself (issue #373)', () => {
     await toggleFold(true)
     expect(fullReads(archive.control.reads)).toEqual([200])
     expect(foldTitles()).toHaveLength(3)
-    expect(cardRows(lingeringCard())).toEqual(['First: Landed. …', 'Last: Shipped. …'])
+    expect(lingeringCard()).not.toBeNull()
     await pollTick()
     expect(lingerReads(archive.control.reads)).toEqual([200])
     await toggleFold(false)
@@ -523,7 +544,7 @@ describe('a lingering plan reads only itself (issue #373)', () => {
     await pollTick()
     expect(fullReads(archive.control.reads)).toEqual([200, 304])
     expect(lingerReads(archive.control.reads)).toEqual([200, 304, 304])
-    expect(cardRows(lingeringCard())).toEqual(['First: Landed. …', 'Last: Shipped. …'])
+    expect(cardRows(await openLingering())).toEqual(['First: Landed.', 'Last: Shipped.'])
   })
 
   it('degrades a failed read of the lingering plan to an unavailable line, and recovers', async () => {
@@ -547,7 +568,7 @@ describe('a lingering plan reads only itself (issue #373)', () => {
     expect(document.querySelector('#boards .boards > .board .board-title')?.textContent).toContain('Active plan')
     failing.on = false
     await pollTick()
-    expect(cardRows(lingeringCard())).toEqual(['First: Landed. …', 'Last: Shipped. …'])
+    expect(cardRows(await openLingering())).toEqual(['First: Landed.', 'Last: Shipped.'])
     expect(fullReads(archive.control.reads)).toEqual([])
   })
 
@@ -562,7 +583,7 @@ describe('a lingering plan reads only itself (issue #373)', () => {
       return archive.interceptFetch(input, init, next)
     }
     await lingering(db, { ...archive, interceptFetch: intercept })
-    expect(cardRows(lingeringCard())).toEqual(['First: Landed. …', 'Last: Shipped. …'])
+    expect(cardRows(await openLingering())).toEqual(['First: Landed.', 'Last: Shipped.'])
     expect(fullReads(archive.control.reads)).toEqual([200])
     expect(status()).toBe('')
   })

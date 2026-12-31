@@ -8,7 +8,7 @@ import type Database from 'better-sqlite3'
 import { getBoard, upsertBoard, upsertIssueSnapshot } from '../../src/store.js'
 import type { IssueRelative } from '../../src/store.js'
 import { deps, facts, snapshot } from '../issue-fixtures.js'
-import { advanceClock, bootApp, click, freshDb, pollTick, settle, type, useDomTest, reach } from './harness.js'
+import { advanceClock, bootApp, click, freshDb, openPlan, pollTick, settle, type, useDomTest, reach } from './harness.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -59,9 +59,10 @@ async function boot(d: Database.Database): Promise<{ set(mode: Mode): void }> {
   return { set(next) { mode = next } }
 }
 
-async function showPlans(): Promise<void> {
+async function showPlans(planId: string): Promise<void> {
   click(document.querySelector('.tab[data-tab="boards"]'))
   await settle()
+  await openPlan(planId)
 }
 
 const card = (id: string): HTMLElement => document.querySelector<HTMLElement>(`#boards [data-card-id="${id}"]`)!
@@ -73,7 +74,7 @@ describe('dependency chips and blocks in Plans (slice 2 PR D)', () => {
     db = freshDb()
     const { plan, id } = seed(db)
     await boot(db)
-    await showPlans()
+    await showPlans(plan.id)
 
     // the plan's own issue waits on #119 and #120, beside its issue chip
     const planChip = waitsChip(card(plan.id).querySelector('.board-source')!)!
@@ -81,7 +82,7 @@ describe('dependency chips and blocks in Plans (slice 2 PR D)', () => {
     expect(planChip.previousElementSibling?.getAttribute('data-issue-key')).toBe(K(121))
 
     // Ship: the step Sign and its issue #120 are one entry; Build is done, but #119 is open on GitHub
-    const ship = waitsChip(matrixRow(plan.id, id('Ship')).querySelector('.row-note')!)!
+    const ship = waitsChip(matrixRow(plan.id, id('Ship')).querySelector('.plan-row-summary')!)!
     expect(ship.textContent).toBe('waits on 2')
     expect(ship.getAttribute('tabindex')).toBe('-1')
     expect(ship.title).toBe('Waits on:\nstep Sign (#120 Issue 120) — step in this plan · GitHub\n#119 Issue 119 — GitHub\nchecked just now')
@@ -115,7 +116,7 @@ describe('dependency chips and blocks in Plans (slice 2 PR D)', () => {
     const viewer = await boot(db)
     viewer.set('404')
     await pollTick()
-    await showPlans()
+    await showPlans(plan.id)
     expect(document.getElementById('status')?.textContent).toBe('')
     expect(waitsChip(card(plan.id).querySelector('.board-source')!)).toBeNull()
     expect(card(plan.id).querySelector('.board-issues')).toBeNull()
@@ -131,7 +132,7 @@ describe('dependency chips and blocks in Plans (slice 2 PR D)', () => {
     db = freshDb()
     const { plan, id } = seed(db)
     await boot(db)
-    await showPlans()
+    await showPlans(plan.id)
     advanceClock(45 * 60_000)
     await pollTick()
     const stale = waitsChip(matrixRow(plan.id, id('Ship')))!
@@ -150,7 +151,7 @@ describe('dependency chips and blocks in Plans (slice 2 PR D)', () => {
     db = freshDb()
     const { plan, id } = seed(db)
     await boot(db)
-    await showPlans()
+    await showPlans(plan.id)
     click(await reach(() => matrixRow(plan.id, id('Doc'))))
     await settle()
     const panel = () => document.querySelector(`.row-panel-row[data-row-id="${id('Doc')}"]`)

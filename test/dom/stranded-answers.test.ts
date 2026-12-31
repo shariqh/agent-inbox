@@ -16,7 +16,7 @@ import {
 } from '../../src/store.js'
 import {
   advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, holdPast, pollTick, repaint, row,
-  sendButton, settle, showInbox, type, useDomTest, reach,
+  sendButton, settle, showInbox, type, useDomTest, reach, openPlan,
 } from './harness.js'
 
 useDomTest()
@@ -123,11 +123,7 @@ const panelSend = (id: string) => buttonLabelled('Send', panel(id) ?? document)
 async function onPlans(id: string): Promise<HTMLTextAreaElement> {
   click(document.querySelector('.tab[data-tab="boards"]'))
   await settle()
-  const plan = document.querySelector<HTMLDetailsElement>('#boards details.board')
-  if (plan && !plan.open) {
-    click(plan.querySelector('summary'))
-    await settle()
-  }
+  await openPlan()
   const expand = document.querySelector(`#boards [data-row-id="${id}"] .row-expand`)
   if (expand && expand.getAttribute('aria-expanded') !== 'true') {
     click(expand)

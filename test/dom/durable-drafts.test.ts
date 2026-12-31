@@ -13,7 +13,7 @@ import {
 } from '../../src/store.js'
 import type { BootOptions, ViewerBridge } from './harness.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, holdPast, pollTick,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, holdPast, openPlan, pollTick,
   repaint, row, rowTitles, sendButton, settle, showInbox, tabCount, type, useDomTest, reach, writeItemNote,
   findRowFor, openOnFind, frontId } from './harness.js'
 
@@ -206,6 +206,7 @@ describe('a draft comes back where it was', () => {
     await draftAnswer(blocked.id, 'Approved for Thursday.')
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
+    await openPlan()
     click(await reach(() => document.querySelector(`#boards tr.board-row[data-row-id="${partial.id}"] .row-expand`)))
     await settle()
     type(panelInput(partial.id), 'Mention the migration.')
@@ -217,6 +218,7 @@ describe('a draft comes back where it was', () => {
     expect(answerInput(blocked.id)?.value).toBe('Approved for Thursday.')
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
+    await openPlan()
     expect(panelInput(partial.id)?.value).toBe('Mention the migration.')
     expect(recovery()).toBeNull()
   })
@@ -257,6 +259,7 @@ describe('a draft comes back where it was', () => {
     await bootApp(db)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
+    await openPlan()
     click(await reach(() => document.querySelector('#boards .hidden-hint')))
     await settle()
     click(document.querySelector(`#boards tr.board-row[data-row-id="${rowId}"] .row-expand`))
@@ -266,6 +269,7 @@ describe('a draft comes back where it was', () => {
     await reopen(db)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
+    await openPlan()
     expect(panelInput(rowId)?.value).toBe('A note on a finished step.')
   })
 

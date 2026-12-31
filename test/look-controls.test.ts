@@ -132,7 +132,7 @@ export const MAIN_PILLS: readonly (readonly [rest: string, hover: string])[] = [
   ['.connect-settings button.connect-primary', '.connect-settings button.connect-primary:hover'],
 ]
 /** The small ink buttons: they keep their size and corner and take the primary fill. */
-export const SMALL_INK: readonly string[] = ['.ah-new', '.agents-actions .agents-update-btn', '#boards .answer-btn']
+export const SMALL_INK: readonly string[] = ['.ah-new', '.agents-actions .agents-update-btn']
 
 describe('main pills (S24)', () => {
   it.each(MAIN_PILLS.slice(0, 5))('%s is a 44 px ink pill', (rest) => {
@@ -164,7 +164,7 @@ export const QUIET_PILLS: readonly string[] = [
   '.updates-actions .updates-review.updates-secondary', '.dash-focus-close', '.dash-focus-go', '.ms-btn', '.map-refresh',
   '.mar-more', '.chats-copy', '.keyboard-panel button', '.relay-settings button', '.connect-settings button',
   '.note-editor-actions button', '.find-slot > button', '.mac-approval-show', '.guide-button', '.guide-close', '.archive-stalled',
-  '.ask-icon', '.nrow-wake',
+  '.ask-icon', '.nrow-wake', '#boards .answer-btn',
 ]
 /** The quiet text buttons: a filter or view word in a header bar, with no edge and no fill. */
 export const QUIET_TEXT: readonly string[] = ['.header-toggle', '.show-more']

@@ -4,13 +4,11 @@
 // sends no write or read the hub refuses. The real scoped viewer serves the page, as the remote
 // entry builds one per guest. Each control is first found drawn, then found hidden. Values are
 // synthetic: garden and kitchen, someone's made-up files.
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { archiveBoard, getBoard, getItem, insertItem, listBoards, markRowHandled, setOwnerName, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
-import { badgeCount, bootApp, click, freshDb, holdPast, pollTick, row, rows, settle, showAgents, tabCount, useDomTest } from './harness.js'
+import { badgeCount, bootApp, click, freshDb, holdPast, openPlan, pollTick, row, rows, settle, showAgents, tabCount, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
 
 useDomTest()
@@ -206,13 +204,11 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
     await boot(db, ['garden'])
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(document.querySelector('#boards .plan-bar'))
-    await settle()
+    await openPlan()
     const archive = document.querySelector('[id^="plan-archive-"]')
     expect(archive).toBeTruthy()
     expect(styledAway(archive as Element)).toBe(true)
-    click(document.querySelector('#boards .answer-btn'))
-    await settle()
+    // the page opens the step waiting on the reader, so its panel is already drawn
     const mark = shownIn('.handled-btn:not(.undo-btn)')
     expect(mark, 'I’ve done my part is drawn').toBeTruthy()
     expect(styledAway(mark as Element)).toBe(false)
@@ -222,14 +218,15 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
     const undo = shownIn('.handled-btn.undo-btn')
     expect(undo, 'its undo is drawn').toBeTruthy()
     expect(styledAway(undo as Element)).toBe(true)
+    click(document.querySelector('#boards .plan-back'))
+    await settle()
     const archived = document.querySelector('#boards .archived-fold') as HTMLDetailsElement
     expect(archived).toBeTruthy()
     archived.open = true
     archived.dispatchEvent(new Event('toggle'))
     await pollTick()
     await settle()
-    const plan = [...document.querySelectorAll('#boards .archived-fold .plan-bar')].find((el) => /Old beds/.test(el.textContent ?? ''))
-    if (plan) { click(plan); await settle() }
+    await openPlan('Old beds')
     const unarchive = [...document.querySelectorAll('#boards button')].find((el) => el.textContent === 'Un-archive')
     expect(unarchive, 'Un-archive is drawn').toBeTruthy()
     expect(styledAway(unarchive as Element)).toBe(true)
@@ -308,17 +305,15 @@ describe('the friend\'s page names whose each thing is (task 4.1)', () => {
     await boot(db, ['garden'])
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    click(document.querySelector(`#boards [data-card-id="${b.id}"] > summary`))
-    await settle()
+    await openPlan(b.id)
     const who = (label: string) => document.querySelector(`#boards tr.board-row[data-row-id="${b.rows.find((r) => r.label === label)!.id}"] .row-who`)
     expect(who('Check the prices')?.textContent).toBe('You · Claude Code')
     expect(who('Write the descriptions')?.textContent).toBe('Sam · Claude Code')
-    expect(document.querySelector(`#boards [data-card-id="${b.id}"] > .board-meta`)?.textContent).toContain('shared with Sam')
+    expect(document.querySelector(`#boards [data-card-id="${b.id}"] .board-meta`)?.textContent).toContain('shared with Sam')
   })
 
-  // PR 4 picture fixes: at 390 the who line took the width and cut the step labels; at narrow widths it
-  // goes under the label (a copy in the label cell that only the narrow container query shows)
-  it('carries the who line under each step label for narrow widths; an owner-only plan has none', async () => {
+  // the who line sits in each step's summary under its label at every width; an owner-only plan has none
+  it('carries the who line in each step\'s summary under its label; an owner-only plan has none', async () => {
     db = freshDb()
     const friend = upsertPerson(db, 'friend@example.com', 'Friend')
     upsertBoard(db, { project: 'garden', ...A, title: 'Seed catalogue', rows: [{ label: 'Collect the seeds', status: 'partial' }, { label: 'Sow the beds', status: 'missing' }] } as never)
@@ -327,28 +322,14 @@ describe('the friend\'s page names whose each thing is (task 4.1)', () => {
     await boot(db, undefined)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
-    for (const title of ['Seed catalogue', 'Pans']) {
-      const b = listBoards(db).find((each) => each.title === title)!
-      click(document.querySelector(`#boards [data-card-id="${b.id}"] > summary`))
-      await settle()
-    }
-    const label = (text: string) => [...document.querySelectorAll<HTMLElement>('#boards tr.board-row .row-label')].find((td) => td.textContent?.startsWith(text))!
-    expect(label('Collect the seeds').querySelector('.row-label-who')?.textContent).toBe('Friend · Claude Code')
-    expect(label('Collect the seeds').closest('tr')!.querySelector('.row-note .row-who')?.textContent).toBe('Friend · Claude Code')
-    // a missing step: the label and Missing share one line, and the who line stays after it
-    expect([...label('Sow the beds').children].map((el) => el.className)).toEqual(['row-label-line', 'row-label-who'])
-    expect(label('Sow the beds').querySelector('.row-label-line')!.textContent).toBe('Sow the bedsMissing')
-    expect(label('Sow the beds').querySelector('.row-label-who')?.textContent).toBe('Friend · Claude Code')
-    // owner-only: the label cell is the label alone, as before
-    expect(label('Wash the pans').innerHTML).toBe('Wash the pans')
-    const css = readFileSync(resolve('public/style.css'), 'utf8')
-    const start = css.lastIndexOf('@container (max-width: 560px)')
-    const narrow = css.slice(start, css.indexOf('\n}\n', start))
-    expect(css.indexOf('.board-table.matrix .row-label-who { display: none; }')).toBeGreaterThan(-1)
-    expect(start, 'after the shared-project rules it overrides').toBeGreaterThan(css.indexOf('.board-table.matrix .row-note.has-who { display: table-cell;'))
-    expect(narrow).toContain('.board-table.matrix .row-label-who { display: block;')
-    expect(narrow).toContain('.board-table.matrix .row-note.has-who { display: none; }')
-    expect(narrow).toContain('.board-table.matrix:has(.row-note.has-who) col.col-4 { width: 72px; }')
+    await openPlan('Seed catalogue')
+    const label = (text: string) => [...document.querySelectorAll<HTMLElement>('#boards tr.board-row .row-label')].find((td) => td.querySelector('.row-label-text')?.textContent === text)!
+    expect(label('Collect the seeds').querySelector('.plan-row-summary .row-who')?.textContent).toBe('Friend · Claude Code')
+    expect(label('Sow the beds').querySelector('.plan-row-summary .row-who')?.textContent).toBe('Friend · Claude Code')
+    expect(label('Sow the beds').closest('tr')!.querySelector('.row-end')?.textContent).toBe('Missing')
+    // owner-only: the summary has no who line
+    await openPlan('Pans')
+    expect(label('Wash the pans').querySelector('.row-who')).toBeNull()
   })
 
   it('shows the owner\'s approval waiting for the owner, with no answers, and a card in a project with only the owner\'s things names the owner too', async () => {

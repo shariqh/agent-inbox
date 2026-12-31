@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { annotateItem, archiveBoard, getBoard, insertItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, click, freshDb, navigateToHash, pollTick,
+  advanceClock, bootApp, buttonLabelled, click, freshDb, navigateToHash, openPlan, pollTick,
   settle, useDomTest,
   changedPollTick,
 } from './harness.js'
@@ -44,8 +44,9 @@ function expectFocusedSummary(id: string): void {
     expect(document.activeElement).toBe(target?.querySelector(':scope > .find-row-main'))
     return
   }
-  expect((target as HTMLDetailsElement | null)?.open).toBe(true)
-  expect(document.activeElement).toBe(target?.querySelector(':scope > summary'))
+  // a plan lands on its own page, which takes focus on its title
+  expect(target?.matches('.plan-page')).toBe(true)
+  expect(document.activeElement).toBe(target?.querySelector('.plan-page-title'))
 }
 
 describe('deep links across paginated tabs', () => {
@@ -132,7 +133,6 @@ describe('deep links across paginated tabs', () => {
     navigateToHash(`#item/${archivedBoardId}`)
     await settle()
     expect(document.getElementById('boards')?.hidden).toBe(false)
-    expect(card(archivedBoardId)?.closest<HTMLDetailsElement>('.archived-fold')?.open).toBe(true)
     expectFocusedSummary(archivedBoardId)
   })
 
@@ -224,10 +224,13 @@ describe('deep links across paginated tabs', () => {
     await bootApp(db)
     click(document.querySelector('.tab[data-tab="boards"]'))
     await settle()
+    await openPlan()
 
+    // the page draws the first waiting step open already
     const openRowPanel = async (id: string): Promise<void> => {
       const rowEl = document.querySelector(`.board-row[data-row-id="${id}"]`)!
-      click(buttonLabelled('Answer', rowEl))
+      const answer = buttonLabelled('Answer', rowEl)
+      if (answer) click(answer)
       await settle()
     }
     await openRowPanel(first.id)
@@ -273,11 +276,7 @@ describe('deep links across paginated tabs', () => {
     click(document.querySelector('#boards .boards > .show-more'))
     await settle()
 
-    // a Moving plan rests closed: the person opens it before reaching its Plan flow
-    click(card(targetId)!.querySelector(':scope > summary'))
-    await settle()
-    const target = card(targetId) as HTMLDetailsElement
-    expect(target.open).toBe(true)
+    const target = await openPlan(targetId)
     const planFlow = buttonLabelled('Plan flow', target)!
     expect(planFlow.closest('[hidden], details:not([open])')).toBeNull()
     planFlow.focus()
@@ -286,15 +285,13 @@ describe('deep links across paginated tabs', () => {
     await pollTick()
 
     let archivedTarget = card(targetId)!
-    let fold = archivedTarget.closest<HTMLDetailsElement>('.archived-fold')!
-    expect(fold.open).toBe(true)
+    expect(archivedTarget.matches('.plan-page')).toBe(true)
     expect(document.activeElement).toBe(buttonLabelled('Plan flow', archivedTarget))
 
     await pollTick()
 
     archivedTarget = card(targetId)!
-    fold = archivedTarget.closest<HTMLDetailsElement>('.archived-fold')!
-    expect(fold.open).toBe(true)
+    expect(archivedTarget.matches('.plan-page')).toBe(true)
     expect(document.activeElement).toBe(buttonLabelled('Plan flow', archivedTarget))
   })
 })

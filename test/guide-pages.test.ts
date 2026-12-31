@@ -235,7 +235,7 @@ describe('guide pages', () => {
       .map((line: string) => JSON.parse(line.trim().replace(/,$/, '')) as { id: string; headings: unknown })
     expect(built.map((page) => page.id)).toEqual([...GUIDE_ORDER])
     expect(built.find((page) => page.id === 'general')!.headings)
-      .toEqual(['Change how Agent Inbox looks', 'Make text bigger or smaller', 'Set copying and token counting', 'Find the keyboard shortcuts', 'Go to or do anything'])
+      .toEqual(['Change how Agent Inbox looks', 'Show project names in the rail', 'Make text bigger or smaller', 'Set copying and token counting', 'Find the keyboard shortcuts', 'Go to or do anything'])
     for (const page of built) {
       const headings = page.headings as string[]
       expect({ id: page.id, list: Array.isArray(headings) }).toEqual({ id: page.id, list: true })

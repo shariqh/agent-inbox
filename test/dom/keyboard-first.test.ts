@@ -377,7 +377,7 @@ describe('keys in the release 2 frame', () => {
     expect(scrolls).toContainEqual([last, { block: 'nearest' }])
   })
 
-  it('Tab order runs rail, Archived, Keys, Settings, the bar, the page and the slot', async () => {
+  it('Tab order runs rail, Archived, Show names, Keys, Settings, the bar, the page and the slot', async () => {
     const d = seed(['garden', 'kitchen', 'orchard'])
     closeProject(d, 'orchard')
     await bootApp(d)
@@ -385,16 +385,17 @@ describe('keys in the release 2 frame', () => {
     const stops = [...document.querySelectorAll<HTMLElement>('body *')].filter((el) =>
       el.tabIndex >= 0 && !el.closest('[hidden], [inert]') && !el.matches(':disabled'))
     const tabStop = (host: string) => document.querySelector<HTMLElement>(`${host} [role="tab"][tabindex="0"]`)
-    expect(stops.slice(0, 7)).toEqual([
+    expect(stops.slice(0, 8)).toEqual([
       tabStop('#tabs'),
       tabStop('#rail'),
       document.getElementById('closedProjectsTrigger'),
+      document.getElementById('railNames'),
       document.getElementById('keyboardHelp'),
       document.getElementById('gear'),
       document.getElementById('agentSelect'),
       document.getElementById('search'),
     ])
-    expect(stops.slice(0, 7).every(Boolean)).toBe(true)
+    expect(stops.slice(0, 8).every(Boolean)).toBe(true)
     // one stop per tablist: the other places and marks are reached by the arrows
     expect(stops.filter((el) => el.closest('#tabs'))).toHaveLength(1)
     expect(stops.filter((el) => el.closest('#rail'))).toHaveLength(1)

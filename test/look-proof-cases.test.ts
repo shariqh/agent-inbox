@@ -2605,7 +2605,7 @@ describe('the rail and keys cases (release 2)', () => {
   const R15 = /^The archive cross \(R15\) sits at the selected mark's top right/
   const FIFTEEN = ['garden', 'kitchen', 'orchard', 'cellar', 'porch', 'workshop', 'cottage', 'barn', 'dairy', 'field', 'hall', 'larder', 'meadow', 'shed', 'terrace']
 
-  it.each(['look-rail-few', 'look-rail-many', 'look-rail-open', 'look-keys', 'look-strip'])('%s validates', (name) => {
+  it.each(['look-rail-few', 'look-rail-many', 'look-rail-open', 'look-rail-peek', 'look-keys', 'look-strip'])('%s validates', (name) => {
     expect(validateCase(at(name))).toEqual([])
   })
 

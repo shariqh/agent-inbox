@@ -958,6 +958,22 @@ one exception is look-rail-few's: the archive cross (R15).
 
 Lines in `TODAY`: 16.
 
+### look-rail-peek
+
+The closed rail popped out by a resting pointer (release 7), in all three views and at 1440x900 and
+1000x700: look-rail-open's seed, with the names not chosen. The real pointer rests on Find in the closed
+rail while the bar and the slot hold still through a poll (a `still` with a `hover`), so the rail draws its
+names over the page, which keeps its room. The button still reads Show names, garden's and Find's names
+show, and the rail tip has gone (`peek`, the rail measured alone). The pointer moves onto the bar and,
+after a poll, the rail is closed (`left`). Back on Find the rail pops out again and Escape closes it. The
+pointer leaves and comes back, the rail pops out, and a press on cellar's mark (garden's for a guest)
+chooses the project and closes the rail. It stays closed through a poll with the pointer at rest, in the
+window's corner above the places (`chosen`).
+
+- **Contrast, clipping and overlaps**: nothing, in every view and state.
+
+Lines in `TODAY`: 0.
+
 ### look-rail-icons
 
 Projects' pictures (release 7), in all three views and at 1440x900 and 1280x800. Garden's work folder is a

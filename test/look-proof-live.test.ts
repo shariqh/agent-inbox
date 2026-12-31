@@ -59,7 +59,8 @@ const MIN_IDLE_MS = 2000
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
   'home-today', 'look-home-ask', 'look-home-timeline', 'look-undo', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
-  'look-offline', 'look-rail-few', 'look-rail-many', 'look-rail-open', 'look-rail-icons', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time',
+  'look-offline', 'look-rail-few', 'look-rail-many', 'look-rail-open', 'look-rail-peek', 'look-rail-icons', 'look-keys', 'look-launcher', 'look-timeline',
+  'look-agent-time',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
@@ -217,6 +218,8 @@ const RAIL_OPEN: Record<string, string[]> = {
 const RAIL_OPEN_GUEST: Record<string, string[]> = {
   'dark-1440x900': [], 'dark-1280x800': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1280x800': [], 'light-1000x700': [],
 }
+// release 7: look-rail-peek (the closed rail popped out by a resting pointer, measured alone over the page) finds nothing
+const RAIL_PEEK: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // release 7: look-rail-icons (projects' pictures in the closed and the open rail and the bar's chip, and on this Mac
 // Settings' Projects group) finds nothing: its projects hold notes, not asks, so Home shows no queue
 const RAIL_ICONS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1280x800': [], 'light-1440x900': [], 'light-1280x800': [] }
@@ -270,6 +273,7 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('look-rail-few', () => RAIL_FEW),
   ...listsOf('look-rail-many', () => RAIL_MANY),
   ...listsOf('look-rail-open', (view) => (view === 'guest' ? RAIL_OPEN_GUEST : RAIL_OPEN)),
+  ...listsOf('look-rail-peek', () => RAIL_PEEK),
   ...listsOf('look-rail-icons', () => RAIL_ICONS),
   ...listsOf('look-keys', () => KEYS),
   ...listsOf('look-launcher', () => LAUNCHER),

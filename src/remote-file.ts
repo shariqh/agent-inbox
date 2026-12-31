@@ -215,13 +215,14 @@ export function linkedFiles(db: Database.Database): (kind: FileKind, id: string)
   }
 }
 
-export type OpenedFile = { ok: true; fd: number; size: number } | { ok: false; reason: Exclude<FileRefusal, 'bad_request' | 'not_linked' | 'busy'> }
+export type OpenedFile = { ok: true; fd: number; size: number; mtimeMs: number } | { ok: false; reason: Exclude<FileRefusal, 'bad_request' | 'not_linked' | 'busy'> }
 
 const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants
 // macOS: O_NOFOLLOW_ANY (sys/fcntl.h, not in fs.constants) fails with ELOOP on a link in ANY component,
 // where O_NOFOLLOW covers only the last one. The kernel refuses the two flags together (EINVAL), so it replaces it.
 const O_NOFOLLOW_ANY = 0x20000000
-const OPEN_FLAGS = O_RDONLY | O_NONBLOCK | (process.platform === 'darwin' ? O_NOFOLLOW_ANY : O_NOFOLLOW)
+const OPEN_FLAGS_ANY = O_RDONLY | O_NONBLOCK | O_NOFOLLOW_ANY
+const OPEN_FLAGS_LAST = O_RDONLY | O_NONBLOCK | O_NOFOLLOW
 const errorCode = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | undefined)?.code
 const MISSING = new Set(['ENOENT', 'ENOTDIR', 'ELOOP', 'ENAMETOOLONG', 'ENXIO'])
 
@@ -253,9 +254,22 @@ export function openLinkedFile(path: string, home: string, seam: { beforeOpen?: 
   if (!allowedPath(real, realHome) || appDataPath(real, realHome) || hiddenPath(real)) return { ok: false, reason: 'not_found' }
   if (!documentName(lastSegment(real))) return { ok: false, reason: 'not_a_document' }
   seam.beforeOpen?.()
+  return openRegularFile(real, FILE_MAX)
+}
+
+/**
+ * Opens `real` with no link allowed anywhere in it and without waiting on a pipe. On macOS that is
+ * O_NOFOLLOW_ANY. Elsewhere O_NOFOLLOW covers the last component only, so `real` must first resolve to
+ * itself: a link in any folder of it is `not_found` (a folder swapped for a link between that check and
+ * the open is not caught there). Its type and size are those of the opened descriptor: a regular file of
+ * at most `max` bytes, else `not_found` or `too_large`. `seam.anyLink: false` takes the non-macOS way, for tests.
+ */
+export function openRegularFile(real: string, max: number, seam: { anyLink?: boolean } = {}): OpenedFile {
+  const anyLink = seam.anyLink ?? process.platform === 'darwin'
   let fd: number
   try {
-    fd = openSync(real, OPEN_FLAGS)
+    if (!anyLink && realpathSync.native(real) !== real) return { ok: false, reason: 'not_found' }
+    fd = openSync(real, anyLink ? OPEN_FLAGS_ANY : OPEN_FLAGS_LAST)
   } catch (error) {
     return { ok: false, reason: MISSING.has(errorCode(error) ?? '') ? 'not_found' : 'unreadable' }
   }
@@ -265,11 +279,11 @@ export function openLinkedFile(path: string, home: string, seam: { beforeOpen?: 
       closeSync(fd)
       return { ok: false, reason: 'not_found' }
     }
-    if (opened.size > FILE_MAX) {
+    if (opened.size > max) {
       closeSync(fd)
       return { ok: false, reason: 'too_large' }
     }
-    return { ok: true, fd, size: opened.size }
+    return { ok: true, fd, size: opened.size, mtimeMs: opened.mtimeMs }
   } catch {
     closeSync(fd)
     return { ok: false, reason: 'unreadable' }

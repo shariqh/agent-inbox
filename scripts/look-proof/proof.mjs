@@ -441,6 +441,8 @@ export function reportOf(results, { commit, runRoot, pids, cleanup = [] }) {
 export const pollsIn = (win, marker) => (win[marker] === true && win.__lookProof ? win.__lookProof.polls : -1)
 const twoFrames = (win) => new Promise((done) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done(true))))
 const gutterOf = (win) => win.innerWidth - win.document.documentElement.clientWidth
+// the document stops answering as this combination's, so only the one a reload brings can end firstPaint
+const unmark = (win, marker) => { win[marker] = false }
 const blurIn = (win) => {
   const el = win.document.activeElement
   if (el && el !== win.document.body && typeof el.blur === 'function') el.blur()
@@ -632,6 +634,13 @@ export const STEPS = {
     // the pointer moved whenever there was a point to move to, covered or not
     if (!r.problems[0]?.startsWith('nothing to hover at')) ctx.hovering = selector
     return { selector, hit: r.hit, hovered: r.hovered, problems: r.problems }
+  },
+  async reload(step, ctx) {
+    await ctx.page.evaluate(unmark, ctx.marker)
+    await ctx.page.send('Page.reload')
+    ctx.hovering = null
+    const problem = await firstPaint(ctx.page, ctx.marker)
+    return { problems: problem === null ? [] : [problem] }
   },
   async key(step, ctx) {
     await ctx.page.key({ key: step.key, meta: step.meta, ctrl: step.ctrl, shift: step.shift })

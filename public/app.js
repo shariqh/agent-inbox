@@ -90,7 +90,7 @@ import {
   boardRowsView, boardRowLine, progressLabel, hiddenDoneCount, lingeringBoards, omittedOutcomes, planForm, planSections,
 } from '/boards.js'
 import { titleWithBadge, focusHashFor, parseFocusHash } from '/badge.js'
-import { layoutMode, railLabel, NARROW_MAX, homeNarrow, homeAskRoom } from '/layout.js'
+import { layoutMode, railLabel, NARROW_MAX, homeNarrow, homeAskRoom, railDrawnOpen } from '/layout.js'
 import {
   indexLinks, issueRelationsHtml, linkStripHtml, missionDepsHtml, missionOutsideHtml, planGroupHeadHtml, planWaitsChipHtml, PREVIEW_TTL_MS,
   previewRef, rowIssueChipsHtml, rowParentHeadHtml, rowWaitsChipHtml, rowWaitsHtml, sourceChipsHtml, sourceBlockHtml, textLinkHtml, textRepo, plainFiles,
@@ -7579,12 +7579,70 @@ let globalOutcomes = []
 // readable compact-menu labels without changing their accessible names.
 let layout = layoutMode(window.innerWidth)
 
+// Release 7: the rail shows names while the person keeps it open: Show names at its foot, [ and General's switch make
+// one choice, kept in this page's own storage (another Mac's page and a guest's keep their own), never a view
+// preference. A window too narrow for the page beside it draws the rail closed and keeps the choice (railDrawnOpen);
+// theme-bootstrap.js draws the first paint by the same rule.
+const RAIL_OPEN_KEY = 'agent-inbox-rail-open'
+let railOpen = (() => { try { return localStorage.getItem(RAIL_OPEN_KEY) === 'true' } catch { return false } })()
+// this page's Show names; a page whose button has left the document (a test's earlier boot) draws nothing
+let railButton = null
+
+/** Draws the rail as the choice and the window say; true when it opened or closed. */
+function syncRailNames() {
+  if (!railButton?.isConnected) return false
+  const root = document.documentElement
+  const was = root.dataset.rail
+  const drawn = railDrawnOpen(railOpen, window.innerWidth)
+  root.dataset.rail = drawn ? 'open' : 'closed'
+  const roomy = railDrawnOpen(true, window.innerWidth)
+  railButton.setAttribute('aria-expanded', String(drawn))
+  if (roomy) railButton.removeAttribute('aria-disabled')
+  else railButton.setAttribute('aria-disabled', 'true')
+  setText(railButton.querySelector('.rail-name'), drawn ? 'Hide names' : 'Show names')
+  railButton.dataset.tip = !roomy ? 'Widen the window to show names' : drawn ? 'Hide names' : 'Show names'
+  if (roomy) railButton.dataset.keys = '['
+  else delete railButton.dataset.keys
+  const toggle = document.querySelector('.rail-open-toggle')
+  if (toggle) toggle.checked = railOpen
+  return was !== root.dataset.rail
+}
+
+// The page beside the rail changed width as a window does: Home folds by what it leaves (homeFoldWidth)
+function refoldHome() {
+  syncHomeFold()
+  homeAskStale = true
+  if (lastData) forceRender()
+}
+
+/** Saves the choice and draws it; false when the storage refused it. */
+function chooseRailOpen(on) {
+  try {
+    localStorage.setItem(RAIL_OPEN_KEY, String(on))
+  } catch (err) {
+    console.error('The rail setting could not be saved', err)
+    document.getElementById('status').textContent = 'rail setting not saved'
+    return false
+  }
+  railOpen = on
+  if (syncRailNames()) refoldHome()
+  return true
+}
+
+/** The button and [: nothing while the window is too narrow to draw the names. */
+function toggleRailNames() {
+  if (!railButton?.isConnected || !railDrawnOpen(true, window.innerWidth)) return
+  chooseRailOpen(!railOpen)
+}
+
 function initResponsive() {
+  railButton = document.getElementById('railNames')
+  railButton?.addEventListener('click', toggleRailNames)
+  syncRailNames()
   syncHomeFold()
   const refold = () => {
-    syncHomeFold()
-    homeAskStale = true
-    if (lastData) forceRender()
+    syncRailNames()
+    refoldHome()
   }
   window.addEventListener('resize', refold)
   // the guide's side sheet opening or closing changes Home's room as a resize does
@@ -7869,7 +7927,7 @@ function restoreProjectFocus(state) {
 }
 
 // R14: the Archived trigger, an icon with a grey count of archived projects; its words are said
-// and shown in the tip, never drawn. Release 4: it opens the launcher's Archived projects group.
+// and shown in the tip, drawn only while the rail shows names. Release 4: it opens the launcher's Archived projects group.
 function closedProjectsControl(count, suppressed, soleProject = null) {
   const trigger = document.createElement('button')
   trigger.id = 'closedProjectsTrigger'
@@ -7885,6 +7943,11 @@ function closedProjectsControl(count, suppressed, soleProject = null) {
   trigger.setAttribute('aria-label', words)
   trigger.dataset.tip = words
   trigger.innerHTML = ARCHIVE_ICON
+  // drawn only while the rail shows names (release 7)
+  const name = document.createElement('span')
+  name.className = 'rail-name'
+  name.textContent = 'Archived'
+  trigger.appendChild(name)
   const badge = document.createElement('span')
   badge.className = 'rail-badge'
   badge.textContent = String(count)
@@ -9724,12 +9787,15 @@ function homeTimelineRoomNow() {
 // Release 6 (L4, W4): Home folds to one line at 1180 px and below, through one body class the CSS reads. The guide's
 // side sheet (above NARROW_MAX; below it the sheet covers the window) takes main's room, so Home folds by the width it
 // leaves: main's padding beyond its usual one is the sheet's.
+// Release 7: the open rail's extra width (the computed --rail-w less its closed 64 px) comes off too.
 function homeFoldWidth() {
+  const railW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rail-w'))
+  const width = window.innerWidth - (Number.isFinite(railW) ? Math.max(0, railW - 64) : 0)
   const sheet = document.getElementById('guideSheet')
   const main = document.querySelector('main')
-  if (!sheet || sheet.hidden || !main || window.innerWidth <= NARROW_MAX) return window.innerWidth
+  if (!sheet || sheet.hidden || !main || window.innerWidth <= NARROW_MAX) return width
   const style = getComputedStyle(main)
-  return window.innerWidth - Math.max(0, (parseFloat(style.paddingRight) || 0) - (parseFloat(style.paddingLeft) || 0))
+  return width - Math.max(0, (parseFloat(style.paddingRight) || 0) - (parseFloat(style.paddingLeft) || 0))
 }
 function syncHomeFold() {
   document.body.classList.toggle('home-one-line', homeNarrow(homeFoldWidth()))
@@ -14610,6 +14676,14 @@ function initKeys() {
     if (e.repeat && !['j', 'k', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
     const t = e.target
     const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
+    // Release 7: [ shows or hides the rail's names wherever focus is but a text box, focus kept; Option too, for the
+    // layouts that type [ with it. A focused button would otherwise keep the key (nativeKeyOwner)
+    if (e.key === '[' && !e.metaKey && !e.ctrlKey) {
+      if (typing || e.defaultPrevented || keyboardScope() !== document || !railButton?.isConnected) return
+      e.preventDefault()
+      toggleRailNames()
+      return
+    }
     // K3 (W48): Space on a tile of the ask in front opens Details, and never answers by the tile
     if (e.key === ' ' && !e.shiftKey && !typing && e.target instanceof Element && e.target.closest('#needsYouList .nrow-card .opt-pill')) {
       e.preventDefault()
@@ -15548,6 +15622,19 @@ function renderPlanSettings(host) {
   host.appendChild(row)
 }
 
+// Release 7: the same choice as Show names at the rail's foot; it stays on while a narrow window draws the rail closed
+function renderRailSettings(host) {
+  const input = document.createElement('input')
+  input.className = 'rail-open-toggle'
+  const row = switchRow(document, { label: 'Show names in the rail', input })
+  row.classList.add('rail-open-settings')
+  input.checked = railOpen
+  input.addEventListener('change', () => {
+    if (!chooseRailOpen(input.checked)) input.checked = railOpen
+  })
+  host.appendChild(row)
+}
+
 // Issue #222: off by default; the controller owns the stored preference.
 let copyOnSelect = null
 
@@ -16047,6 +16134,7 @@ async function renderSetup() {
   watchSettingsFolds()
   renderThemeSettings(pane('general'))
   renderMotionSettings(pane('general'))
+  renderRailSettings(pane('general'))
   renderCopySettings(pane('general'))
   renderTokenSettings(pane('general'))
   renderSortSettings(pane('inbox'))

@@ -13,6 +13,14 @@ function tipped(rail, node) {
   return el && rail.contains(el) ? el : null
 }
 
+// Release 7: while the rail is open (html[data-rail="open"]) its names are drawn, so the tip shows only where it says
+// more than the row: a place's keys, and a name cut with an ellipsis
+function saysMore(el) {
+  if (el.ownerDocument.documentElement.dataset.rail !== 'open' || el.hasAttribute('data-keys')) return true
+  const name = el.querySelector('.rail-name, .tab-name')
+  return !name || name.scrollWidth > name.clientWidth
+}
+
 export function installRailTip({ rail, tip }) {
   tip.setAttribute('aria-hidden', 'true')
   let shownFor = null
@@ -56,7 +64,7 @@ export function installRailTip({ rail, tip }) {
     const el = tipped(rail, event.target)
     // a button whose popup is open shows no tip: the popup sits where the tip would, and already
     // names what the button holds (the Archived trigger opens the launcher, which hides the tip itself)
-    if (el && el.getAttribute('aria-expanded') !== 'true' && !outOfView(el)) show(el)
+    if (el && el.getAttribute('aria-expanded') !== 'true' && !outOfView(el) && saysMore(el)) show(el)
     else hide()
   }
 

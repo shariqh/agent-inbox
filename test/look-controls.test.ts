@@ -352,7 +352,10 @@ describe('counts and the segmented control (S14, S29)', () => {
     expect(rule(flat, selector)).toBe('background: var(--app-bg);')
   })
   it('draws a project count as grey words with no fill, at rest and on the current mark (R7)', () => {
-    expect(allRules(css).filter((r) => /\.rail-badge/.test(r.selector) && /:hover|aria-selected/.test(r.selector)).map((r) => r.selector)).toEqual([])
+    // the open rail hides the chosen mark's count where its archive cross takes the place; it never fills or colours it
+    const lit = allRules(css).filter((r) => /\.rail-badge/.test(r.selector) && /:hover|aria-selected/.test(r.selector))
+    expect(lit.filter((r) => !r.selector.startsWith('html[data-rail="open"]') || r.body !== 'visibility: hidden;').map((r) => r.selector)).toEqual([])
+    expect(lit).toHaveLength(2)
     expect(rule(flat, '.rail-badge')).toMatch(/background: none;[^}]*color: var\(--app-muted\);[^}]*font-size: var\(--fs-count\);/)
     const narrow = blocks(css).find((b) => b.head.startsWith('@media (max-width: 1279px)'))!
     expect(narrow.body).not.toMatch(/\.rail-badge/)

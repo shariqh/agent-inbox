@@ -569,8 +569,8 @@ describe.each([1000, 1440])('archived projects at %ipx', (width) => {
     await bootApp(d)
     const marks = [...document.querySelectorAll('#rail .rail-tab')]
     expect(marks).toHaveLength(15)
-    // the places (Agent cards among them, hidden while the mesh is off), each mark, Archived, Keys and Settings
-    const items = [...document.querySelectorAll('#tabs .tab'), ...marks, archivedTrigger(), document.getElementById('keyboardHelp'), document.getElementById('gear')]
+    // the places (Agent cards among them, hidden while the mesh is off), each mark, Archived, Show names, Keys and Settings
+    const items = [...document.querySelectorAll('#tabs .tab'), ...marks, archivedTrigger(), document.getElementById('railNames'), document.getElementById('keyboardHelp'), document.getElementById('gear')]
     expect(items.filter((el) => !el)).toEqual([])
     for (const item of items) expect(item!.hasAttribute('data-key-hint-gutter'), item!.getAttribute('data-project') ?? item!.id ?? item!.getAttribute('data-tab')).toBe(true)
     expect([...document.querySelectorAll('[data-key-hint-gutter]')].filter((el) => !items.includes(el))).toEqual([])

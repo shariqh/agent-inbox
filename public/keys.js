@@ -59,6 +59,8 @@ export const KEYBOARD_COMMANDS = [
   // #411: the message composer's keys, handled by the composer itself
   { id: 'messageSend', key: 'mod+Enter', display: 'Mod Enter', label: 'Send a message from its composer', group: 'Messages', legacy: true },
   { id: 'messageClose', key: 'Escape', display: 'Esc', label: 'Close the session page from its composer: the text is kept', group: 'Messages', legacy: true },
+  // release 7: [ shows or hides the rail's names (app.js initKeys, which takes it with Option too); its tile is on Show names
+  { id: 'railNames', key: '[', display: '[', label: 'Show or hide names in the rail', group: 'Every control', legacy: true, selector: '#railNames' },
   // release 2: Delete or Backspace on a focused project in the rail archives it (handled by the rail itself)
   { id: 'archiveProject', key: 'Delete', display: 'Delete / ⌫', label: 'Archive the focused project', group: 'Every control', legacy: true },
   // release 3: the Settings index moves between groups (handled by the index itself)

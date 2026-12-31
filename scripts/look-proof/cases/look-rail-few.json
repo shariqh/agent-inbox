@@ -1,6 +1,6 @@
 {
   "name": "look-rail-few",
-  "about": "The rail with three projects, on this Mac and as the owner and a guest see studio's from another Mac: sessions in garden, kitchen and orchard and an ask in garden, so each mark draws one letter. The pointer on garden's mark shows its name tip; a press on it filters the page to garden and shows the chip beside the title, measured over the whole page; the chip's cross shows every project again, measured once more. A guest, given garden only, has one mark.",
+  "about": "The rail with three projects, on this Mac and as the owner and a guest see studio's from another Mac: sessions in garden, kitchen and orchard and an ask in garden, so each mark draws one letter. The pointer on garden's mark shows its name tip; a press on it filters the page to garden and shows the chip beside the title, measured over the whole page; the chip's cross shows every project again, measured once more; Show names then opens the rail with garden's name drawn, measured over the whole page, and Hide names closes it. A guest, given garden only, has one mark.",
   "views": ["this-mac", "other-mac", "guest"],
   "allow": {
     "pink": [".ag .ask-mark", ".ag .ask-mark::before", ".brand-mark", ".chip-blocked", ".chip-hot", ".ht-rail", ".nrow-owner.owner-decision", ".plan-section-count", ".queue-compact > :first-child::after", ".queue-words::before", ".sc-asking", ".sp-approval-count", ".sp-asks-count", ".step-mark[data-state=\"needs\"]", ".tab[data-tab=\"dashboard\"] .tab-count", ".tile-pic-steps > i[data-state=\"needs\"]", ".tl-hover-dot[data-dot=\"waits\"]", ".tl-legend [data-key=\"waits\"]::before", ".tl-log-row[data-kind=\"ask\"] > i", ".tl-rail", ".tl-rail::before", ":is(.plan-seg, .sc-bar > span)[data-state=\"needs\"]"],
@@ -33,6 +33,13 @@
     { "do": "press", "selector": ".project-chip-clear" },
     { "do": "gone", "selector": "#projectChip:not([hidden])" },
     { "do": "picture", "name": "every" },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] }
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
+    { "do": "press", "selector": "#railNames" },
+    { "do": "see", "selector": "html[data-rail=\"open\"]" },
+    { "do": "see", "selector": "#rail .rail-tab[data-project=\"garden\"] .rail-name", "text": "garden", "exact": true },
+    { "do": "picture", "name": "names" },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast", "colours"] },
+    { "do": "press", "selector": "#railNames" },
+    { "do": "see", "selector": "html[data-rail=\"closed\"]" }
   ]
 }

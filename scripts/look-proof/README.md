@@ -890,8 +890,9 @@ Lines in `TODAY`: 0.
 
 The rail with three projects, in all three views: sessions in garden, kitchen and orchard and an
 ask in garden. The case counts three marks in the owner's views and one for a guest, given garden
-only, and no mark of two characters, since no two of the three share a first letter. It moves the
-pointer onto garden's mark and sees the name tip read `garden · 1 waiting` (`tip`), presses the mark
+only, and no mark of two characters, since no two of the three share a first letter. G O focuses
+garden's mark, the first, and the case sees the name tip read `garden · 1 waiting` (`tip`). Since release 7 a
+pointer resting on the closed rail pops it out after 300 ms (look-rail-peek), so the tip is reached by focus. It presses the mark
 and sees the chip beside the title name garden (`filtered`, measured over the whole page), then
 presses the chip's cross and counts the chip gone (`every`, measured over the whole page again).
 Since release 7 it then presses Show names, sees the rail open with garden's name drawn (`names`,
@@ -956,6 +957,22 @@ one exception is look-rail-few's: the archive cross (R15).
 - **Contrast, clipping and overlaps**: nothing else, in every view and state.
 
 Lines in `TODAY`: 16.
+
+### look-rail-peek
+
+The closed rail popped out by a resting pointer (release 7), in all three views and at 1440x900 and
+1000x700: look-rail-open's seed, with the names not chosen. The real pointer rests on Find in the closed
+rail while the bar and the slot hold still through a poll (a `still` with a `hover`), so the rail draws its
+names over the page, which keeps its room. The button still reads Show names, garden's and Find's names
+show, and the rail tip has gone (`peek`, the rail measured alone). The pointer moves onto the bar and,
+after a poll, the rail is closed (`left`). Back on Find the rail pops out again and Escape closes it. The
+pointer leaves and comes back, the rail pops out, and a press on cellar's mark (garden's for a guest)
+chooses the project and closes the rail. It stays closed through a poll with the pointer at rest, in the
+window's corner above the places (`chosen`).
+
+- **Contrast, clipping and overlaps**: nothing, in every view and state.
+
+Lines in `TODAY`: 0.
 
 ### look-rail-icons
 
@@ -1504,7 +1521,7 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   list as the owner's page does each poll, which starts the search for a folder first recorded).
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window, with the real pointer moved there first and left over it, as a person's is on what they scroll, until the reads settle; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move, or when the page built that scroller again during the reads, the pointer on it or not; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
-  during the inner steps and the polls after them), `see`, `gone`, `count`, `writes` (how many writes
+  during the inner steps and the polls after them; the inner steps hold a press, a hover or a seed), `see`, `gone`, `count`, `writes` (how many writes
   the page sent since the last `writes` step, in `equals`: every `fetch` whose method is not GET or
   HEAD, each timed from the press that started its hold, as "Writes and holds" says), `fit` (the page
   does not scroll, with the window 36 px shorter in other-mac and guest, as "Whether the page fits"

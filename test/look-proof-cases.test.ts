@@ -46,10 +46,16 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['step 2: unknown do "click"'])
   })
 
-  it('refuses a still step with no press and no seed in during', () => {
+  it('refuses a still step with no press, no hover and no seed in during', () => {
     const c = base()
     c.steps[2] = { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'wait', polls: 1 }] }
-    expect(validateCase(c)).toEqual(['step 3: a still step needs a press or a seed in during'])
+    expect(validateCase(c)).toEqual(['step 3: a still step needs a press, a hover or a seed in during'])
+  })
+
+  it('accepts a still step with a hover in during: boxes that must not move while the pointer rests on something', () => {
+    const c = base()
+    c.steps[2] = { do: 'still', selectors: ['.tab'], polls: 1, during: [{ do: 'hover', selector: '.tab' }] }
+    expect(validateCase(c)).toEqual([])
   })
 
   it('accepts a still step with a seed in during', () => {
@@ -2599,7 +2605,7 @@ describe('the rail and keys cases (release 2)', () => {
   const R15 = /^The archive cross \(R15\) sits at the selected mark's top right/
   const FIFTEEN = ['garden', 'kitchen', 'orchard', 'cellar', 'porch', 'workshop', 'cottage', 'barn', 'dairy', 'field', 'hall', 'larder', 'meadow', 'shed', 'terrace']
 
-  it.each(['look-rail-few', 'look-rail-many', 'look-rail-open', 'look-keys', 'look-strip'])('%s validates', (name) => {
+  it.each(['look-rail-few', 'look-rail-many', 'look-rail-open', 'look-rail-peek', 'look-keys', 'look-strip'])('%s validates', (name) => {
     expect(validateCase(at(name))).toEqual([])
   })
 
@@ -2653,7 +2659,9 @@ describe('the rail and keys cases (release 2)', () => {
     expect(counts('guest')).toEqual([['#rail .rail-tab', 1], ['#rail .project-disc[data-chars]', 0]])
     const flow = (c.steps as Loose[]).filter((s) => s.do !== 'count').map((s) => `${s.do} ${s.selector ?? ''}`.trim())
     expect(flow).toEqual([
-      'hover #rail .rail-tab[data-project="garden"]', 'see #railTip:not([hidden])', 'picture',
+      // the tip on focus: a pointer resting on the closed rail pops it out after 300 ms (look-rail-peek), so G O reaches
+      // garden's mark, the first in the rail
+      'key', 'key', 'see #rail .rail-tab[data-project="garden"]:focus', 'see #railTip:not([hidden])', 'picture',
       'press #rail .rail-tab[data-project="garden"]', 'see #projectChip:not([hidden])', 'picture', 'measure',
       'press .project-chip-clear', 'gone #projectChip:not([hidden])', 'picture', 'measure',
       // release 7: Show names opens the rail, garden's name drawn, and Hide names closes it

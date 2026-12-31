@@ -191,6 +191,7 @@ DOM tests (`test/dom`):
 - `test/dom/queue-hidden-target.test.ts`: `#tabs`
 - `test/dom/queue-roving.test.ts`: `#tabs`, `showInbox(`
 - `test/dom/rail-open.test.ts`: `.tab[data-tab=`, `#tabs`, `showInbox(`
+- `test/dom/rail-peek.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/rail-tip.test.ts`: `#railTip`
 - `test/dom/recovery-mission-visibility.test.ts`: `.tab[data-tab=`
 - `test/dom/recovery-plans-visibility.test.ts`: `.tab[data-tab=`
@@ -376,6 +377,7 @@ DOM tests (`test/dom`):
 - `test/dom/queue-existence.test.ts`: `.nrow-card`, `row(`
 - `test/dom/queue-hidden-target.test.ts`: `row(`
 - `test/dom/queue-roving.test.ts`: `#needsYouList`, `.nrow`, `.nrow-title`, `row(`, `frontId(`, `queueLines(`
+- `test/dom/rail-peek.test.ts`: `data-card-id`
 - `test/dom/recovery-mission-visibility.test.ts`: `#needsYouList`
 - `test/dom/recovery-plans-visibility.test.ts`: `row(`
 - `test/dom/recovery-triage-visibility.test.ts`: `row(`
@@ -611,6 +613,7 @@ DOM tests (`test/dom`):
 - `test/dom/plan-grouping.test.ts`: `#boards`, `.board-row`, `.row-panel-row`
 - `test/dom/poll-concurrency.test.ts`: `#boards`
 - `test/dom/press-guard.test.ts`: `#boards`, `.row-panel`
+- `test/dom/rail-peek.test.ts`: `#boards`
 - `test/dom/recovery-mission-visibility.test.ts`: `#boards`
 - `test/dom/render-agreement.test.ts`: `#boards`, `.archived-fold`
 - `test/dom/row-handled.test.ts`: `#boards`, `.board-row`, `.row-panel`

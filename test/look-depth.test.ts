@@ -102,6 +102,11 @@ describe('insets, chips, counts and the page (K4)', () => {
     expect(rule(flat, '.sidebar-shell')).toMatch(/border-right: 1px solid var\(--app-border\)/)
     expect(rule(narrow, '#tabs')).not.toMatch(/gradient/)
   })
+  it('edges the popped-out rail with the line colour and the deep shadow, so it reads as a panel over a dark page', () => {
+    expect(rule(flat, 'html[data-rail="peek"] .sidebar-shell')).toBe('--rail-w: 220px; border-right-color: var(--app-line2); box-shadow: var(--app-float);')
+    expect(rule(flat, '.sidebar-shell')).not.toMatch(/box-shadow/)
+    expect(allRules(css).filter((r) => /data-rail="open"\][^{]*\.sidebar-shell$/.test(r.selector)).map((r) => r.body).join(' ')).not.toMatch(/border|box-shadow/)
+  })
   it.each(['.structured-code', '.sp-transcript-box', '.rs-confirm, .rs-made', '.connect-confirm', '.mac-approval', '.ma-json-text', '.mar-command'])('%s is an inset', (s) => {
     expect(rule(flat, s)).toMatch(/background: var\(--app-inset\);/)
   })

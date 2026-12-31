@@ -98,8 +98,8 @@ describe('the rail (R3 to R7, R12, R19)', () => {
     expectRule(flat, '.rail-sep', ['position: relative;'])
     expect(rule(flat, '.rail-sep[data-shortcut]::after')).toBe('position: absolute; top: 50%; left: calc(100% + var(--sp-3)); z-index: 1; margin: 0; transform: translateY(-50%);')
     // open, the line is as wide as the rows, so its tile is 4 px past it as theirs are, not 8 px farther out
-    expect(rule(flat, 'html[data-rail="open"] :is(.rail-sep, .tab, .rail-row, .rail-tab, .closed-projects-trigger, .gear, .rail-names, :where(#keyboardHelp))')).toBe('width: auto;')
-    expect(rule(flat, 'html[data-rail="open"] .rail-sep[data-shortcut]::after')).toBe('left: calc(100% + var(--sp-1));')
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) :is(.rail-sep, .tab, .rail-row, .rail-tab, .closed-projects-trigger, .gear, .rail-names, :where(#keyboardHelp))')).toBe('width: auto;')
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) .rail-sep[data-shortcut]::after')).toBe('left: calc(100% + var(--sp-1));')
   })
 
   it('hides Plans\' count and pins the other counts to the place\'s corner', () => {
@@ -130,17 +130,17 @@ describe('the rail (R3 to R7, R12, R19)', () => {
     // the row is a grid that centres its button, so with no stretch a short name's button shrinks to its disc, name
     // and count and floats in the middle of the rail
     expectRule(flat, '.rail-row', ['display: grid;', 'place-items: center;'])
-    expect(rule(flat, 'html[data-rail="open"] .rail-row')).toBe('justify-items: stretch;')
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) .rail-row')).toBe('justify-items: stretch;')
     // places and marks stand in columns that stretch across the same padding, so they share one left edge
-    expect(rule(flat, 'html[data-rail="open"] :is(.tabstrip, #rail, .rail-archived, .rail-foot, .keyboard-tools)')).toBe('align-items: stretch;')
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) :is(.tabstrip, #rail, .rail-archived, .rail-foot, .keyboard-tools)')).toBe('align-items: stretch;')
     expect(rule(flat, '#rail')).not.toMatch(/padding(-inline|-left)?:/)
     const root = rule(css, ':root')
     const sp = (name: string): number => Number(new RegExp(`--${name}: (\\d+)px;`).exec(root)![1])
     // no id weighs in the open row's lists, so the .rail-tab rule after them wins by order; Keys' own id rule takes its
     // open row from a rule of its own
-    expect(rule(flat, 'html[data-rail="open"] :is(.tab, .rail-tab, .closed-projects-trigger, .gear, .rail-names, :where(#keyboardHelp)):where(:not([hidden]))')).toContain('gap: var(--sp-3); padding: 0 var(--sp-10px);')
-    expect(rule(flat, 'html[data-rail="open"] #keyboardHelp:not([hidden])')).toBe('display: flex; width: auto; padding: 0 var(--sp-10px);')
-    expect(rule(flat, 'html[data-rail="open"] .rail-tab')).toBe('gap: calc(var(--sp-10px) - 1px); padding-left: calc(var(--sp-6px) + 1px);')
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) :is(.tab, .rail-tab, .closed-projects-trigger, .gear, .rail-names, :where(#keyboardHelp)):where(:not([hidden]))')).toContain('gap: var(--sp-3); padding: 0 var(--sp-10px);')
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) #keyboardHelp:not([hidden])')).toBe('display: flex; width: auto; padding: 0 var(--sp-10px);')
+    expect(rule(flat, 'html:is([data-rail="open"], [data-rail="peek"]) .rail-tab')).toBe('gap: calc(var(--sp-10px) - 1px); padding-left: calc(var(--sp-6px) + 1px);')
     expectRule(flat, '.tab-icon', ['width: 20px;'])
     expectRule(flat, '.rail-tab .project-disc', ['width: 26px;'])
     const place = { start: sp('sp-10px'), size: 20, gap: sp('sp-3') }

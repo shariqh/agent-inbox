@@ -10,6 +10,7 @@ import {
   closedRailEntries, markText, railEntries, railProjects, splitClosed, suppressedTotal,
 } from '/rail.js'
 import { installRailTip } from '/rail-tip.js'
+import { installRailPeek } from '/rail-peek.js'
 import {
   attentionCount, attentionEntries, awaitingAgentRows, countsByProject,
   countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, isWaitingAsk, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
@@ -7600,6 +7601,8 @@ let railDrawn = { open: [], closed: [] }
 let railDrawnFilter
 // the one name tip of the rail (R9), installed at init
 let railTip = null
+// the closed rail popped out by a resting mouse (release 7, rail-peek.js), installed at init
+let railPeek = null
 // R14: the Archived trigger's 20 px icon, a box with a lid
 const ARCHIVE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v3H2zM3 6.5v6.5h10V6.5M6.5 9h3"></path></svg>'
 let projectMutationGeneration = 0
@@ -7634,9 +7637,10 @@ let railButton = null
 function syncRailNames() {
   if (!railButton?.isConnected) return false
   const root = document.documentElement
-  const was = root.dataset.rail
+  const wasOpen = root.dataset.rail === 'open'
   const drawn = railDrawnOpen(railOpen, window.innerWidth)
-  root.dataset.rail = drawn ? 'open' : 'closed'
+  // a rail this page popped out by the pointer (rail-peek.js) stays out while the choice keeps it closed
+  root.dataset.rail = drawn ? 'open' : railPeek && root.dataset.rail === 'peek' ? 'peek' : 'closed'
   const roomy = railDrawnOpen(true, window.innerWidth)
   railButton.setAttribute('aria-expanded', String(drawn))
   if (roomy) railButton.removeAttribute('aria-disabled')
@@ -7647,7 +7651,7 @@ function syncRailNames() {
   else delete railButton.dataset.keys
   const toggle = document.querySelector('.rail-open-toggle')
   if (toggle) toggle.checked = railOpen
-  return was !== root.dataset.rail
+  return wasOpen !== drawn
 }
 
 // The page beside the rail changed width as a window does: Home folds by what it leaves (homeFoldWidth)
@@ -8222,6 +8226,7 @@ function showPanel(id, { here = false } = {}) {
   for (const p of document.querySelectorAll('main > .panel')) p.hidden = !shows(p)
   for (const t of document.querySelectorAll('#tabs .tab')) t.setAttribute('aria-selected', String(t.dataset.tab === id))
   document.body.classList.toggle('settings-open', id === 'setup')
+  if (id === 'setup') railPeek?.close()
   if (id !== 'setup') guideSheet?.settingsClosed()
   paintPageHeading(id)
   syncAskFront()
@@ -16298,6 +16303,11 @@ initResponsive()
 initQueuePointer()
 initProjectChip()
 railTip = installRailTip({ rail: document.querySelector('.sidebar-shell'), tip: document.getElementById('railTip') })
+railPeek = installRailPeek({
+  rail: document.querySelector('.sidebar-shell'),
+  allowed: () => !document.body.classList.contains('settings-open'),
+  onShow: () => railTip?.hide(),
+})
 initLauncher()
 initKeys()
 initFocusHash()

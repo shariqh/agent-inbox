@@ -383,8 +383,9 @@ function stepProblems(step, at, caseViews, state, outer = caseViews, caseSizes =
         bad('still needs a during list')
         break
       }
-      if (!step.during.some((s) => isObject(s) && (s.do === 'press' || s.do === 'seed'))) {
-        bad('a still step needs a press or a seed in during')
+      // the act the boxes must hold still through: a press, a seed, or the pointer coming to rest on something
+      if (!step.during.some((s) => isObject(s) && (s.do === 'press' || s.do === 'seed' || s.do === 'hover'))) {
+        bad('a still step needs a press, a hover or a seed in during')
       }
       step.during.forEach((inner, i) => out.push(...stepProblems(inner, `${at}, during ${i + 1}`, caseViews, state, runsIn, caseSizes)))
       break

@@ -354,7 +354,7 @@ describe('counts and the segmented control (S14, S29)', () => {
   it('draws a project count as grey words with no fill, at rest and on the current mark (R7)', () => {
     // the open rail hides the chosen mark's count where its archive cross takes the place; it never fills or colours it
     const lit = allRules(css).filter((r) => /\.rail-badge/.test(r.selector) && /:hover|aria-selected/.test(r.selector))
-    expect(lit.filter((r) => !r.selector.startsWith('html[data-rail="open"]') || r.body !== 'visibility: hidden;').map((r) => r.selector)).toEqual([])
+    expect(lit.filter((r) => !r.selector.startsWith('html:is([data-rail="open"], [data-rail="peek"])') || r.body !== 'visibility: hidden;').map((r) => r.selector)).toEqual([])
     expect(lit).toHaveLength(2)
     expect(rule(flat, '.rail-badge')).toMatch(/background: none;[^}]*color: var\(--app-muted\);[^}]*font-size: var\(--fs-count\);/)
     const narrow = blocks(css).find((b) => b.head.startsWith('@media (max-width: 1279px)'))!

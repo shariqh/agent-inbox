@@ -93,15 +93,12 @@ const SMALL_TYPE: Record<string, SmallKind> = {
   '.tab-count': 'count',
   '.rail-badge': 'count',
   '.rail-tab .project-disc[data-chars="2"]': 'mark',
-  '.relay-count': 'count pill',
-  '.queue-count': 'count pill',
   '.sp-approval-count': 'count pill',
   '.sp-asks-count': 'count pill',
   '.plan-section-count': 'count pill',
   '.landed-count': 'count pill',
   '.floating-search-key': 'hint key',
   '[data-shortcut]::after, .keyboard-panel kbd': 'hint key',
-  '.lb-shortcuts kbd': 'hint key',
   '.key-hint': 'hint key',
   // release 4: every key cap in the launcher (the field's esc, the foot's, a row's and a tile's) is this one rule
   '.launcher kbd': 'hint key',
@@ -112,6 +109,11 @@ const SMALL_TYPE: Record<string, SmallKind> = {
   '.stat-axis': 'picture axis',
   '.tl-hover-line': 'picture line',
   '.tl-hover-meta': 'picture line',
+  // release 6: Home's timeline under the ask (LP: the quiet button, the folded lanes and the band at 12 px, the band's axis at 11.5)
+  '.home-timeline .tl-quiet': 'picture line',
+  '.ht-fold': 'picture line',
+  '.hb-cap': 'picture line',
+  '.hb-axis': 'picture axis',
 }
 const SMALL_SIZE: Record<SmallKind, string> = { count: 'var(--fs-count)', 'count pill': 'var(--fs-small)', 'hint key': 'var(--fs-small)', mark: 'var(--fs-count)', 'picture axis': 'var(--fs-count)', 'picture line': 'var(--fs-small)' }
 
@@ -229,7 +231,7 @@ describe('accent', () => {
   })
 
   it('a small link keeps an underline in ink, and the unread mark is a dot', () => {
-    for (const selector of ['.pl-all', '.ah-outside-all', '.guide-link', '.desk-open-button']) {
+    for (const selector of ['.ah-outside-all', '.guide-link', '.desk-open-button']) {
       const rule = css.match(new RegExp(`(?:^|\\n)${selector.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
       expect(rule, selector).toMatch(/color:\s*var\(--app-text\)/)
       expect(rule, selector).toMatch(/text-decoration:\s*underline/)

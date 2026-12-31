@@ -28,12 +28,16 @@ export function createPresses() {
     return null
   }
   return {
-    /** A press of `control` on `scope`: its token, or null while that ask has a press in flight. */
-    start(scope, control) {
+    /**
+     * A press of `control` on `scope`: its token, or null while that ask has a press in flight. A `quiet`
+     * press (a write held under the Undo line, release 6) draws no look; it still holds the ask's lock,
+     * time limit and reason.
+     */
+    start(scope, control, quiet = false) {
       const now = presses.get(scope)
       if (now && now.phase !== 'over') return null
       lastToken += 1
-      presses.set(scope, { token: lastToken, control, phase: 'sending', reason: '' })
+      presses.set(scope, { token: lastToken, control, phase: 'sending', reason: '', quiet })
       return lastToken
     },
     /**
@@ -71,8 +75,23 @@ export function createPresses() {
     /** How `control` of `scope` looks now: 'sending', 'sent', 'held' or null. */
     look(scope, control) {
       const press = presses.get(scope)
-      if (!press || press.phase === 'over') return null
+      if (!press || press.phase === 'over' || press.quiet) return null
       return press.control === control ? press.phase : 'held'
+    },
+    /** The control the press `token` of `scope` was made with, or null. */
+    control(token, scope) {
+      const hit = byToken(token)
+      return hit?.scope === scope ? hit.press.control : null
+    },
+    /** Whether `scope` has a quiet press sending or sent. */
+    quiet(scope) {
+      const press = presses.get(scope)
+      return Boolean(press && press.phase !== 'over' && press.quiet)
+    },
+    /** A quiet press of `scope` draws its look from now on: its ask is back in the lists while its write is out. */
+    show(scope) {
+      const press = presses.get(scope)
+      if (press) press.quiet = false
     },
     /** Whether `scope` has a press sending or sent. */
     live(scope) {

@@ -19,12 +19,12 @@ Agent Inbox is where your coding agents ask you questions and you answer them.
 
 1. Start a new Claude Code or Copilot chat in one of your projects.
 2. Work with the agent as usual. When it needs a decision from you, it asks through Agent Inbox.
-3. Open Home. The ask is listed under **Needs you**.
-4. Type your answer and send it. The agent picks it up and carries on.
+3. Open Home. The ask is in front, and the queue beside it lists any others waiting on you.
+4. Type your answer and send it. For 5 seconds a line at the foot of the window offers **Undo**. Then the agent picks it up and carries on.
 
 ## What you should see
 
-Each agent in the Agents list shows a tick once it is set up. Home lists every ask waiting for you under **Needs you**. Below it are two lanes. **Working** has a card for each busy session, grouped by project. **Quiet** has one row for each idle session.
+Each agent in the Agents list shows a tick once it is set up. Home shows one ask at a time, in front, with a queue of the others beside it. Under the ask, a picture shows what your agents did in the last 30 minutes. When nothing needs you, Home shows that picture with the last 24 hours on This Mac under it, then two lanes. **Working** has a card for each busy session, grouped by project. **Quiet** has one row for each idle session.
 
 **Agents** shows the same lanes with Today below them, and opens a session as its own page.
 

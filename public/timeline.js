@@ -3,7 +3,8 @@
 // Release 5 extends this module with the timeline's drawing; quiet stretches are returned on purpose for it.
 // Release 5: the one solid rule (`claimEnds`) behind pills, the session header and charts, and the sweep that makes a lane's pills.
 // Release 5: the timeline painter and its hover card follow the model's words; they touch only the host they are given (L1, K6).
-import { formatDuration, toolOf } from './dash-tokens.js'
+import { agentTimeSeries, formatDuration, toolOf } from './dash-tokens.js'
+import { HOME_ONE_LINE_MAX, homeAskRoom } from './layout.js'
 import { pinLaneOrder } from './lanes.js'
 import { sessionMessages } from './messages.js'
 import { displayProject } from './project-label.js'
@@ -339,11 +340,14 @@ function drawable(spans, cards, startMs) {
 
 const latestMoment = (lane) => Math.max(-Infinity, ...lane.pills.map((p) => p.from), ...lane.rails.map((r) => r.askedAt), ...lane.marks.map((m) => m.at))
 const STATE_ORDER = ['working', 'waiting', 'quiet']
+// Home's active band: working, waiting, and a quiet lane that holds an answer its agent has not picked up
+const isActive = (lane) => lane.state !== 'quiet' || lane.held === true
 
 // Release 5, design 5, L7, L8, L11, L13, L14, L15, V2 and K6: the timeline's model, pure and keyed by its records and
 // the minute. Lanes are working, then waiting, then quiet, and keep the last paint's order inside a group.
 export function buildTimeline(input) {
-  const view = input.view === 'session' ? 'session' : 'agents'
+  // release 6: 'home' is Agents' model with a tall flag on each lane and no waiting line
+  const view = input.view === 'session' ? 'session' : input.view === 'home' ? 'home' : 'agents'
   const nowMs = input.nowMs
   const startMs = nowMs - WINDOW_MS
   const guest = Boolean(input.guest)
@@ -352,7 +356,7 @@ export function buildTimeline(input) {
   const spansRead = Array.isArray(input.spans)
   const error = !spansRead && Boolean(input.historyError)
   const cards = (input.cards ?? []).filter(Boolean)
-  const spans = view === 'agents' && spansRead ? drawable(input.spans, cards, startMs) : spansRead ? input.spans : []
+  const spans = view !== 'session' && spansRead ? drawable(input.spans, cards, startMs) : spansRead ? input.spans : []
   // Agents keys and reads only the records of its lanes' sessions, so a record the lens hides never redraws it
   const sessionsOf = new Set([...cards.flatMap((card) => [...(card.sessions ?? []), card.session, card.row?.session]), ...spans.map((span) => span?.session)])
   const ours = (record) => view === 'session' || sessionsOf.has(record?.session)
@@ -366,13 +370,13 @@ export function buildTimeline(input) {
       view, guest, all, frontSession, error, unread: !spansRead,
       spans: spans.map((s) => [s?.id, s?.session, s?.started_at, s?.last_active_at, s?.ended_at, s?.effective_ended_at]),
       cards: cards.map((c, i) => [
-        c.id, c.base, c.place, Boolean(c.unreported), (c.asks ?? []).map(askIdOf), (c.answered ?? []).map(askIdOf),
+        c.id, c.base, c.place, Boolean(c.unreported), (c.asks ?? []).map(askIdOf), (c.answered ?? []).map(askIdOf), (c.held ?? []).map(askIdOf),
         (c.children ?? []).map((child) => child?.state ?? null), countable[i],
       ]),
       rows: rows.map((r) => [r.session, r.claim_until, r.host_tool_at, r.host_turn_at, r.host_idle_at, r.last_call_at, r.detail, r.doing]),
-      items: items.map((it) => [it.id, it.status, it.reply, it.replied_at]),
+      items: items.map((it) => [it.id, it.status, it.reply, it.replied_at, it.onHold === true]),
       messages: [...(input.messages?.open ?? []), ...(input.messages?.closed ?? [])].filter(ours).map((m) => [m?.id, m?.status, m?.delivered_at]),
-      lanes: lanes.map((lane) => [lane.key, lane.mac, lane.grey]),
+      lanes: lanes.map((lane) => [lane.key, lane.mac, lane.grey, lane.live != null]),
     }
     return `${Math.floor(nowMs / MINUTE)}|${JSON.stringify(digest)}`
   }
@@ -396,6 +400,9 @@ export function buildTimeline(input) {
     const parts = laneParts({ sessions, card, laneRow, ctx })
     const mac = macOf(record)
     const state = parts.rails.length ? 'waiting' : card && laneOf(card) === 'working' ? 'working' : 'quiet'
+    // an ask held under the Undo line (an item, or its card's plan row) has left the rails, but is still the lane's; so
+    // is a plan row answered and not picked up yet, which has no answer mark (`card.held` carries both kinds of row)
+    const holding = (card?.held ?? []).length > 0 || items.some((item) => item.onHold === true && sessions.has(item.session))
     let latest = null
     for (const span of parts.laneSpans) if (latest == null || (ms(span.started_at) ?? -Infinity) > (ms(latest.started_at) ?? -Infinity)) latest = span
     return {
@@ -405,6 +412,9 @@ export function buildTimeline(input) {
       project,
       branch,
       state,
+      // Home: a held answer, or one not picked up yet, keeps a lane that would go quiet in the active band
+      held: view === 'home' && state === 'quiet' && ((card?.answered ?? []).length > 0 || holding),
+      holding,
       who: mac ? `${whoOf(project, branch)} · ${mac}` : whoOf(project, branch),
       mac,
       machine: laneRow?.machine ?? null,
@@ -422,7 +432,8 @@ export function buildTimeline(input) {
       messages: parts.messages,
     }
   }
-  const drawn = (lane) => lane.pills.length > 0 || lane.rails.length > 0 || lane.marks.length > 0
+  // Home keeps a lane whose ask is held (or a plan row answered and not picked up yet), so its box does not leave
+  const drawn = (lane) => lane.pills.length > 0 || lane.rails.length > 0 || lane.marks.length > 0 || (view === 'home' && lane.holding)
 
   const lanes = []
   const laneCards = new Set()
@@ -441,7 +452,7 @@ export function buildTimeline(input) {
       laneCards.add(card)
     }
   }
-  if (view === 'agents') {
+  if (view !== 'session') {
     const lapsed = new Map()
     for (const span of spans) {
       if (!span || covered.has(span.session)) continue
@@ -458,22 +469,33 @@ export function buildTimeline(input) {
   }
 
   const ordered = []
-  for (const state of STATE_ORDER) {
-    const group = lanes.filter((lane) => lane.state === state)
-      .sort((a, b) => latestMoment(b) - latestMoment(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  // Home draws two bands: working and waiting together, then quiet. An answer (waiting to working) or a new ask moves
+  // no lane, so the active band keeps the last paint's order across its two states; a lane new to it joins at its end
+  const bandOf = (lane) => (view === 'home' ? (isActive(lane) ? 0 : 1) : STATE_ORDER.indexOf(lane.state))
+  for (let band = 0; band < (view === 'home' ? 2 : STATE_ORDER.length); band++) {
+    const group = lanes.filter((lane) => bandOf(lane) === band)
+      .sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || latestMoment(b) - latestMoment(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
     const byKey = new Map(group.map((lane) => [lane.key, lane]))
     for (const key of pinLaneOrder(input.order ?? [], group.map((lane) => ({ session: lane.key })))) ordered.push(byKey.get(key))
   }
-  const first = ordered.find((lane) => lane.state === 'working')
+  // the live line stays on the lane that carries it while that lane works, so an answer shifts no lane below it
+  const first = (view === 'home' && ordered.find((lane) => lane.key === input.live && lane.state === 'working')) || ordered.find((lane) => lane.state === 'working')
   if (first) {
     const { turn, last } = liveWords(first.row, nowMs)
     const sentence = first.row?.detail ?? ''
     const words = [turn, last].filter(Boolean).join(' · ')
     first.live = sentence || words ? { sentence, words } : null
   }
+  if (view === 'home') {
+    // H3: 6 px taller while the session has an open (a rail), answered (an answer mark) or held ask, so nothing jumps on an answer
+    for (const lane of ordered) {
+      lane.tall = lane.rails.length > 0 || lane.marks.some((mark) => mark.mark === 'answer') || lane.holding
+      lane.wait = null
+    }
+  }
 
   const quiet = []
-  if (view === 'agents') {
+  if (view !== 'session') {
     cards.forEach((card, i) => {
       if (!laneCards.has(card) && laneOf(card) === 'quiet' && countable[i]) quiet.push({ session: card.session ?? null, project: card.project })
     })
@@ -697,7 +719,7 @@ function capitalise(text) {
 }
 
 // The picture's fixed parts: the grid lines and the axis (spec 4.1, 4.4).
-function buildFrame(doc, view) {
+function buildFrame(doc, view, quietOutside) {
   const tl = make(doc, 'div', { class: 'tl', 'data-view': view, 'data-win': String(WINDOW_MS), role: 'img' })
   const grid = make(doc, 'div', { class: 'tl-grid', 'aria-hidden': 'true' }, tl)
   for (let i = 1; i <= 5; i += 1) {
@@ -705,11 +727,14 @@ function buildFrame(doc, view) {
     line.style.left = pct((i / 6) * 100)
   }
   const axis = make(doc, 'div', { class: 'tl-axis', 'aria-hidden': 'true' })
-  const quiet = view === 'agents' ? make(doc, 'span', { class: 'tl-quiet' }, axis) : null
+  // release 6 (H9): Home's quiet words are a button to Agents, built outside the picture by buildHost (the picture is
+  // role="img" and its axis aria-hidden, so a control in them has no name for a reader); everywhere else a span
+  const quiet = view === 'session' || quietOutside ? null : make(doc, 'span', { class: 'tl-quiet' }, axis)
   if (quiet) quiet.hidden = true
   const ticks = make(doc, 'div', { class: 'tl-ticks' }, axis)
-  for (const [left, word] of [[0, '30m ago'], [100 / 3, '20m'], [200 / 3, '10m']]) {
-    const tick = make(doc, 'span', {}, ticks)
+  // the sketch's last word: "now" in bold under the now line, its right edge on the line (the ticks' right edge)
+  for (const [left, word] of [[0, '30m ago'], [100 / 3, '20m'], [200 / 3, '10m'], [100, 'now']]) {
+    const tick = make(doc, 'span', left === 100 ? { class: 'tl-tick-now' } : {}, ticks)
     tick.style.left = left === 0 ? '0%' : pct(left)
     tick.textContent = word
   }
@@ -718,13 +743,14 @@ function buildFrame(doc, view) {
   return { tl, grid, axis, quiet, now }
 }
 
-function buildHost(host, view) {
+function buildHost(host, view, deps) {
   const doc = host.ownerDocument
   host.replaceChildren()
   const parts = { view, rows: new Map() }
-  if (view === 'agents') {
+  if (view !== 'session') {
     const head = make(doc, 'div', { class: 'tl-head' }, host)
-    make(doc, 'h3', {}, head).textContent = 'Last 30 minutes'
+    make(doc, 'h3', {}, head).textContent = deps.title ?? 'Last 30 minutes'
+    if (deps.headExtra) head.appendChild(deps.headExtra)
     const legend = make(doc, 'ul', { class: 'tl-legend', 'aria-hidden': 'true' }, head)
     const working = make(doc, 'li', { 'data-key': 'working' }, legend)
     parts.swatches = make(doc, 'span', { class: 'tl-swatches' }, working)
@@ -739,8 +765,14 @@ function buildHost(host, view) {
     parts.laneHeadGap = make(doc, 'span', { class: 'visually-hidden' }, parts.laneHead)
     parts.laneHeadTurn = make(doc, 'span', { class: 'sp-turn' }, parts.laneHead)
   }
-  Object.assign(parts, buildFrame(doc, view))
+  Object.assign(parts, buildFrame(doc, view, Boolean(deps.onQuiet)))
   host.appendChild(parts.tl)
+  if (view !== 'session' && deps.onQuiet) {
+    // H9: the button follows the picture in the host, so it is a real control; the CSS puts it in the axis row's name column
+    parts.quiet = make(doc, 'button', { class: 'tl-quiet', type: 'button' }, host)
+    parts.quiet.hidden = true
+    parts.quiet.addEventListener('click', () => deps.onQuiet())
+  }
   if (view === 'session') {
     // Part 3: the log sits outside `.tl`, so the picture keeps no tab stop (K6) while Tab reaches the log.
     parts.log = make(doc, 'ol', { class: 'tl-log', tabindex: '0', 'aria-label': 'Last 30 minutes' }, host)
@@ -756,7 +788,7 @@ function buildHost(host, view) {
 function buildRow(doc, view) {
   const row = make(doc, 'div', { class: 'tl-row' })
   const parts = { row, pills: new Map(), rails: new Map(), marks: new Map(), words: new Map(), live: null, wait: null }
-  if (view === 'agents') {
+  if (view !== 'session') {
     parts.who = make(doc, 'span', { class: 'tl-who', 'aria-hidden': 'true' }, row)
     parts.whoText = doc.createTextNode('')
     parts.who.appendChild(parts.whoText)
@@ -890,6 +922,8 @@ function paintRow(doc, parts, lane, model, state) {
   const { row, track } = parts
   setAttr(row, 'data-lane', lane.key)
   setAttr(row, 'data-state', lane.state)
+  setAttr(row, 'data-tall', lane.tall ? 'true' : null)
+  setAttr(row, 'data-held', lane.held ? 'true' : null)
   // V2: an offline Mac's lane takes today's grey.
   if (row.classList.contains('mac-stale') !== lane.grey) row.classList.toggle('mac-stale', lane.grey)
   if (parts.who) paintWho(doc, parts, lane, state.deps)
@@ -907,7 +941,7 @@ function paintRow(doc, parts, lane, model, state) {
   })
 
   // Design 5: the live line under the first working lane (Agents only).
-  const wantLive = model.view === 'agents' && lane.live != null
+  const wantLive = model.view !== 'session' && lane.live != null
   if (wantLive && !parts.live) {
     parts.live = make(doc, 'div', { class: 'tl-live' })
     parts.liveText = doc.createTextNode('')
@@ -1050,7 +1084,7 @@ export function paintTimeline(host, model, deps) {
   const doc = host.ownerDocument
   if (!state || state.parts.view !== model.view) {
     state?.observer?.disconnect()
-    state = { key: null, model: null, parts: buildHost(host, model.view), observer: null, measureEl: null }
+    state = { key: null, model: null, parts: buildHost(host, model.view, deps), observer: null, measureEl: null }
     painted.set(host, state)
   }
   state.deps = deps
@@ -1087,7 +1121,8 @@ export function paintTimeline(host, model, deps) {
   setHidden(parts.empty, !blank)
   if (parts.quiet) {
     setText(parts.quiet, model.quietWord)
-    setHidden(parts.quiet, !model.quietWord)
+    // a button outside the picture stays shown while the picture is hidden, so it hides with it
+    setHidden(parts.quiet, !model.quietWord || blank)
   }
 
   const lanes = model.lanes
@@ -1260,4 +1295,320 @@ export function fitLabel(text, widthPx, measure, { minWords = 2 } = {}) {
     if (measure(cut) <= widthPx) return cut
   }
   return `${words.slice(0, minWords).join(' ')}…`
+}
+
+// ── Release 6: Home's timeline (H2-H4)
+// The stage under the ask is arithmetic on these heights (px), never a measurement of the drawn box.
+export const BAND_H = 74
+export const HOME_ROWS = Object.freeze({ full: 26, tight: 24, tall: 6, live: 20, head: 36, headTight: 30, line: 24, empty: 26, axis: 20, lineNarrow: 36 })
+// the gap above #homeTimeline: --sp-6 beside the queue, --sp-3 at 1180 or narrower
+export const HOME_GAP = Object.freeze({ wide: 32, narrow: 12 })
+const HOUR_MS = 3_600_000
+const DAY_MS = 86_400_000
+
+/** H3: Tight folds the lanes that neither work nor wait. */
+export function foldTight(lanes) {
+  const shown = []
+  const folded = []
+  for (const lane of lanes) (isActive(lane) ? shown : folded).push(lane)
+  return { shown, folded }
+}
+
+const rowsHeight = (lanes, row) => lanes.reduce((sum, lane) => sum + row + (lane.tall ? HOME_ROWS.tall : 0), 0)
+
+/** H2-H4: the height a stage takes. `narrow` is the window at HOME_ONE_LINE_MAX or narrower (the line's rule above). */
+export function homeTimelineHeight({ lanes, stage, band, live, narrow = false }) {
+  if (stage === 'gone') return 0
+  if (stage === 'line') return narrow ? HOME_ROWS.lineNarrow : HOME_ROWS.line
+  const bandH = band ? BAND_H : 0
+  if (!lanes.length) return HOME_ROWS.head + HOME_ROWS.empty + bandH
+  if (stage === 'tight') return HOME_ROWS.headTight + rowsHeight(foldTight(lanes).shown, HOME_ROWS.tight) + HOME_ROWS.axis
+  return HOME_ROWS.head + rowsHeight(lanes, HOME_ROWS.full) + (live ? HOME_ROWS.live : 0) + HOME_ROWS.axis + bandH
+}
+
+// each Full form ranks apart: band and live line 0, band 1, live line 2, Full 3; then Tight 4, one-line 5, Gone 6
+const stageRank = ({ stage, band, live }) => (stage === 'full' ? (band ? (live ? 0 : 1) : live ? 2 : 3) : stage === 'tight' ? 4 : stage === 'line' ? 5 : 6)
+
+/** H2: the first stage that fits `room` wins; a paint (loosen false: every poll and every forced frame, T24) never picks a looser stage than `previous`. */
+export function pickHomeStage({ room, lanes, width, calm, canBand, previous = null, loosen = true }) {
+  const anyLive = lanes.some((lane) => Boolean(lane.live))
+  // H6: calm Home shows the timeline Full with band at any width, and may scroll
+  if (calm) return { stage: 'full', band: Boolean(canBand), live: anyLive }
+  const poll = Boolean(previous) && !loosen
+  // H2, T24: a paint may tighten, never loosen, so it never adds the band or the live line the last pick left out
+  const live = anyLive && (!poll || previous.live)
+  const band = Boolean(canBand) && (!poll || previous.band)
+  const narrow = width <= HOME_ONE_LINE_MAX
+  const list = narrow
+    ? [{ stage: 'line', band: false, live: false }]
+    : [
+        ...(band ? [{ stage: 'full', band: true, live }] : []),
+        ...(live ? [{ stage: 'full', band: false, live: true }] : []),
+        { stage: 'full', band: false, live: false },
+        ...(lanes.length ? [{ stage: 'tight', band: false, live: false }] : []),
+        { stage: 'line', band: false, live: false },
+      ]
+  const floor = poll ? stageRank(previous) : 0
+  for (const candidate of list) {
+    if (stageRank(candidate) < floor) continue
+    if (homeTimelineHeight({ lanes, ...candidate, narrow }) <= room) return candidate
+  }
+  return { stage: 'gone', band: false, live: false }
+}
+
+/** LP: the one-line form; lanes that don't fit give way, the last working lane first and waiting lanes last. */
+export function lineForm(lanes, budget) {
+  const active = lanes.filter(isActive)
+  const keep = new Set(active)
+  const giveWay = [...active.filter((lane) => lane.state !== 'waiting').reverse(), ...active.filter((lane) => lane.state === 'waiting').reverse()]
+  for (const lane of giveWay) {
+    if (keep.size <= Math.max(0, budget)) break
+    keep.delete(lane)
+  }
+  const shown = active.filter((lane) => keep.has(lane))
+  return { shown, moreWorking: active.length - shown.length, quiet: lanes.length - active.length }
+}
+
+/**
+ * LP: the last 24 hours, one column an hour, each project's share stacked; `sum` is the band's figure (P5). With no
+ * `project` each column is the whole lens's solid time, agentTimeSeries(…, null, ctx), and a span with no project is
+ * the column's last part, `project: null`. `ctx` is agentTimeSeries' ({ rows }), so a held claim counts as on Agents.
+ */
+export function hourBand(spans, nowMs, project = null, ctx = {}) {
+  const startMs = nowMs - DAY_MS
+  const list = Array.isArray(spans) ? spans : []
+  const projects = project ? [project] : [...new Set(list.map((span) => span.project ?? null))].filter((p) => p !== null)
+  const series = projects.map((p) => ({ project: p, ms: agentTimeSeries(list, startMs, nowMs, HOUR_MS, p, ctx) }))
+  const whole = project ? null : agentTimeSeries(list, startMs, nowMs, HOUR_MS, null, ctx)
+  const hours = Array.from({ length: 24 }, (_, i) => {
+    const parts = series.filter((s) => (s.ms[i] ?? 0) > 0).map((s) => ({ project: s.project, ms: s.ms[i] }))
+    const named = parts.reduce((sum, part) => sum + part.ms, 0)
+    const rest = whole ? (whole[i] ?? 0) - named : 0
+    if (rest > 0) parts.push({ project: null, ms: rest })
+    return { ms: named + Math.max(0, rest), parts }
+  })
+  const sum = hours.reduce((total, hour) => total + hour.ms, 0)
+  return { startMs, endMs: nowMs, hours, sum, max: Math.max(0, ...hours.map((hour) => hour.ms)) }
+}
+
+/** H2, U9: the room under the ask for the timeline: Home's room (homeAskRoom) less row 1 and the gap. */
+export function homeTimelineRoom(viewportHeight, { askHeight, gap, ...parts }) {
+  return Math.max(0, homeAskRoom(viewportHeight, parts) - askHeight - gap)
+}
+
+const HOME_TITLE = 'Agents, last 30 minutes'
+// the one-line form: an item is an 8 px dot, its name (at most 88 px), a 120 px lane and 6 px gaps between, 22 px apart; the head and the tail keep 260 px
+const LINE_ITEM_W = 250
+const LINE_ENDS_W = 260
+const HOUR_PX = 40
+
+/**
+ * T18: the lanes the one-line form has room for, from the window's width: Home's column is the window less the 64 px
+ * rail, at most main's 1460 px, less main's side padding (--sp-6 each side, --sp-4 at 1279 px or narrower), and no wider
+ * than the section the CSS gives it.
+ */
+export function homeLineBudget(windowWidth) {
+  const column = Math.min(windowWidth - 64, 1460) - (windowWidth <= 1279 ? 32 : 64)
+  // the section sits under the ask and the queue only (CSS .home-timeline): 760 px at 1180 or narrower, else 720 + 48 + 280
+  const cap = windowWidth <= HOME_ONE_LINE_MAX ? 760 : 1048
+  return Math.max(0, Math.floor((Math.min(column, cap) - LINE_ENDS_W) / LINE_ITEM_W))
+}
+
+// the nodes each Home part holds, by key (the parts are patched in place and never rebuilt)
+const homeNodes = new WeakMap()
+const homeMap = (el) => {
+  let map = homeNodes.get(el)
+  if (!map) homeNodes.set(el, (map = new Map()))
+  return map
+}
+
+// Patches one keyed list of children: makes what is new, removes what left, orders the rest, writes only a change.
+function patchKeyed(parent, entries, keyOf, build, paint) {
+  const map = homeMap(parent)
+  const seen = new Set()
+  const nodes = []
+  for (const entry of entries) {
+    const key = keyOf(entry)
+    if (seen.has(key)) continue
+    seen.add(key)
+    let node = map.get(key)
+    if (!node) {
+      node = build(entry)
+      map.set(key, node)
+    }
+    paint(node, entry)
+    nodes.push(node)
+  }
+  for (const [key, node] of map) {
+    if (!seen.has(key)) {
+      node.remove()
+      map.delete(key)
+    }
+  }
+  order(parent, nodes)
+}
+
+const lastPillEnd = (lane, fallback) => Math.max(fallback, ...lane.pills.map((p) => p.to), ...lane.marks.map((m) => m.at))
+
+// Tight: the lanes that neither work nor wait, one line beside the title ("cellar · main quiet 19m").
+function paintFold(fold, model, slotOf) {
+  const doc = fold.ownerDocument
+  const { folded } = foldTight(model.lanes)
+  patchKeyed(fold, folded, (lane) => lane.key, () => {
+    const item = make(doc, 'span', { class: 'ht-fold-item' })
+    make(doc, 'i', { class: 'ht-fold-dot' }, item)
+    item.appendChild(doc.createTextNode(''))
+    return item
+  }, (item, lane) => {
+    const minutes = Math.max(1, Math.round((model.endMs - lastPillEnd(lane, model.startMs)) / 60_000))
+    setAttr(item, 'data-lane', lane.key)
+    setAttr(item.firstChild, 'data-slot', String(slotOf(lane.project)))
+    if (item.lastChild.data !== `${lane.who} quiet ${minutes}m`) item.lastChild.data = `${lane.who} quiet ${minutes}m`
+  })
+}
+
+// The one-line form: "Last 30 min", a small lane per session that works or waits, then the counts.
+function paintLine(parts, model, { budget, slotOf }) {
+  const { items, more, quietLine, empty, line } = parts
+  const doc = line.ownerDocument
+  const { shown, moreWorking, quiet } = lineForm(model.lanes, budget)
+  patchKeyed(items, shown, (lane) => lane.key, () => {
+    const item = make(doc, 'span', { class: 'ht-item' })
+    make(doc, 'i', { class: 'ht-dot' }, item)
+    make(doc, 'span', { class: 'ht-name' }, item)
+    make(doc, 'span', { class: 'ht-lane' }, item)
+    return item
+  }, (item, lane) => {
+    const slot = String(slotOf(lane.project))
+    setAttr(item, 'data-lane', lane.key)
+    setAttr(item, 'data-state', lane.state)
+    setAttr(item.firstChild, 'data-slot', slot)
+    setText(item.children[1], lane.who)
+    const track = item.lastChild
+    const at = (ms) => pct(Math.max(0, Math.min(100, ((ms - model.startMs) / WINDOW_MS) * 100)))
+    // the pills, then the one rail of a waiting lane (from its oldest ask to now), patched as one keyed list
+    const parts = lane.pills.map((pill) => ({ key: `pill:${pill.key}`, from: pill.from, to: pill.to }))
+    if (lane.state === 'waiting' && lane.rails.length) parts.push({ key: 'rail', from: Math.min(...lane.rails.map((rail) => rail.from)), to: model.endMs })
+    patchKeyed(track, parts, (part) => part.key, (part) => make(doc, 'i', { class: part.key === 'rail' ? 'ht-rail' : 'ht-pill' }), (el, part) => {
+      if (part.key !== 'rail') setAttr(el, 'data-slot', slot)
+      setStyle(el, 'left', at(part.from))
+      setStyle(el, 'width', pct(Math.max(part.key === 'rail' ? 0 : 0.5, ((part.to - part.from) / WINDOW_MS) * 100)))
+    })
+  })
+  // a waiting lane gives way last; when one has, the count is "more", not "working"
+  const giveWay = model.lanes.filter((lane) => lane.state === 'waiting' && !shown.includes(lane)).length > 0
+  setText(more, moreWorking > 0 ? `+${moreWorking} ${giveWay ? 'more' : 'working'}` : '')
+  setHidden(more, moreWorking <= 0)
+  const quietCount = quiet + model.quiet.length
+  setText(quietLine, quietCount > 0 ? `${quietCount} quiet` : '')
+  setHidden(quietLine, quietCount <= 0)
+  setText(empty, model.lanes.length === 0 ? 'No agent work in the last 30 minutes' : '')
+  setHidden(empty, model.lanes.length > 0)
+  setAttr(line, 'aria-label', describeTimeline(model))
+}
+
+function buildBand(bandEl) {
+  const doc = bandEl.ownerDocument
+  const cap = make(doc, 'p', { class: 'hb-cap' })
+  make(doc, 'span', { class: 'hb-title' }, cap).textContent = 'Last 24 hours'
+  const sum = make(doc, 'span', { class: 'hb-sum' }, cap)
+  const cols = make(doc, 'div', { class: 'hb-cols', 'aria-hidden': 'true' })
+  const hours = Array.from({ length: 24 }, (_, i) => make(doc, 'span', { class: 'hb-col', 'data-hour': String(i) }, cols))
+  const axis = make(doc, 'div', { class: 'hb-axis', 'aria-hidden': 'true' })
+  for (const word of ['24h ago', '12h', 'now']) make(doc, 'span', {}, axis).textContent = word
+  bandEl.replaceChildren(cap, cols, axis)
+  bandEl.dataset.sum = '0'
+  return { sum, hours }
+}
+
+// The last 24 hours: one column an hour, each project's share stacked, heights summing to the column's.
+function paintBand(bandEl, parts, data, slotOf) {
+  const doc = bandEl.ownerDocument
+  const total = data?.sum ?? 0
+  setAttr(bandEl, 'data-sum', String(total))
+  setText(parts.sum, total > 0 ? `${formatDuration(total)} agent time` : '')
+  setHidden(parts.sum, total <= 0)
+  setAttr(bandEl, 'role', 'img')
+  setAttr(bandEl, 'aria-label', `Last 24 hours, ${formatDuration(total)} agent time`)
+  parts.hours.forEach((col, i) => {
+    const hour = data?.hours?.[i] ?? { ms: 0, parts: [] }
+    setAttr(col, 'data-empty', hour.ms > 0 ? null : 'true')
+    const colPx = hour.ms > 0 ? Math.max(2, Math.round((HOUR_PX * hour.ms) / data.max)) : 0
+    let used = 0
+    const sized = hour.parts.map((part, n) => {
+      const px = n === hour.parts.length - 1 ? colPx - used : Math.round((colPx * part.ms) / hour.ms)
+      used += px
+      return { project: part.project, px }
+    })
+    patchKeyed(col, sized, (part) => part.project ?? '', () => make(doc, 'i', { class: 'hb-block' }), (block, part) => {
+      setAttr(block, 'data-project', part.project ?? '')
+      setAttr(block, 'data-slot', part.project == null ? null : String(slotOf(part.project)))
+      setStyle(block, 'height', `${Math.max(0, part.px)}px`)
+    })
+  })
+}
+
+/** Release 6 (H1): Home's timeline, built once and painted in place; the stage is the arithmetic above. */
+export function installHomeTimeline({ host, slotOf, toolShape, measure, band, laneOfAsk, onQuiet, room, width, calm, canBand, guest, macLabel }) {
+  host.classList.add('home-timeline')
+  host.setAttribute('aria-label', HOME_TITLE)
+  const doc = host.ownerDocument
+  const full = make(doc, 'div', { class: 'ht-full' })
+  const fold = make(doc, 'p', { class: 'ht-fold' })
+  const line = make(doc, 'div', { class: 'ht-line', role: 'img' })
+  const lineHead = make(doc, 'span', { class: 'ht-line-head' }, line)
+  lineHead.textContent = 'Last 30 min'
+  const items = make(doc, 'span', { class: 'ht-items', 'aria-hidden': 'true' }, line)
+  const more = make(doc, 'span', { class: 'ht-more' }, line)
+  const quietLine = make(doc, 'span', { class: 'ht-quiet' }, line)
+  const empty = make(doc, 'span', { class: 'ht-empty' }, line)
+  more.hidden = true
+  quietLine.hidden = true
+  empty.hidden = true
+  const bandEl = make(doc, 'div', { class: 'ht-band' })
+  const bandParts = buildBand(bandEl)
+  host.replaceChildren(full, line, bandEl)
+  let last = null
+  let previous = null
+  let front = null
+  let bandData = null
+
+  function fit(loosen) {
+    if (!last) return
+    const next = pickHomeStage({ room: room(), lanes: last.lanes, width: width(), calm: calm(), canBand: canBand() && bandData !== null, previous, loosen })
+    previous = next
+    setAttr(host, 'data-stage', next.stage)
+    setAttr(host, 'data-band', String(next.band))
+    setAttr(host, 'data-live', String(next.live))
+  }
+
+  function applyFront() {
+    const key = front && last ? laneOfAsk(front, last) : null
+    for (const el of host.querySelectorAll('.tl-row')) {
+      const on = key !== null && el.dataset.lane === key
+      if (el.classList.contains('tl-front') !== on) el.classList.toggle('tl-front', on)
+    }
+  }
+
+  return {
+    element: () => host,
+    paint(model) {
+      last = model
+      // the band moves by the minute, as the lanes' key does, so a poll inside a minute writes nothing
+      bandData = canBand() ? band(Math.floor(model.endMs / 60_000) * 60_000) : null
+      paintTimeline(full, model, { slotOf, toolShape, measure, title: HOME_TITLE, headExtra: fold, onQuiet, guest: Boolean(guest?.()), macLabel: macLabel?.() })
+      paintFold(fold, model, slotOf)
+      // the budget comes from the window, never from .ht-line, which is display: none until fit() picks 'line'
+      paintLine({ items, more, quietLine, empty, line }, model, { budget: homeLineBudget(width()), slotOf })
+      paintBand(bandEl, bandParts, bandData, slotOf)
+      applyFront()
+      // T24: a paint never loosens, a poll's or a forced frame's (an answer's, a press's, an Undo's); only refit() does
+      fit(false)
+    },
+    setFront(askId) {
+      front = askId ?? null
+      applyFront()
+    },
+    refit: () => fit(true),
+  }
 }

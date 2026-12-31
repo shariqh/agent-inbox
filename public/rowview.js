@@ -337,31 +337,31 @@ export function freshnessTone(ageMs) {
 }
 
 // The rendered Needs-you list: the attention set over the boards the user is
-// actually looking at, plus any extra entries (Task 12's awaiting-pickup foot),
+// actually looking at (answered asks are drawn under With the agent, L6),
 // through the one ordering rule. The tab count deliberately uses the UNFILTERED
 // data instead — see Task 8's tabCounts (§7 filter-blindness).
-export function needsYouEntries(items, boards, nowMs, liveSessionIds, extra = [], viewer = null) {
-  return sortNeedsYou([...attentionEntries(items, boards, nowMs, liveSessionIds, [], viewer), ...extra], nowMs)
+export function needsYouEntries(items, boards, nowMs, liveSessionIds, viewer = null) {
+  return sortNeedsYou(attentionEntries(items, boards, nowMs, liveSessionIds, [], viewer), nowMs)
+}
+
+// Release 6 (L9): the ask that takes the front when the one in front leaves; `rowInPlaceOf` on ids.
+// `order` is the queue's ids before the change, `place` its ids now.
+export function nextFront(order, frontId, place) {
+  if (place.includes(frontId)) return frontId
+  const at = order.indexOf(frontId)
+  if (at < 0 || place.length === 0) return null
+  const listed = new Set(place)
+  const after = order.slice(at + 1).find((id) => listed.has(id))
+  if (after !== undefined) return after
+  const before = order.slice(0, at).findLast((id) => listed.has(id))
+  if (before !== undefined) return place[place.indexOf(before) + 1] ?? before
+  return place[0]
 }
 
 // Stale = nobody is listening and it is older than STALE_MS. It must stay
 // reachable (never deleted) but must not sit in the active list (§6).
 export function staleFoldLabel(n) {
   return `stale — decide later (${n})`
-}
-
-// Gate 2 of the safe star (§5): you may only one-tap what the row actually
-// showed you, so a line-2 that would ellipsize kills the star.
-export const SECONDARY_BUDGET = 140
-
-export function rowStarOption(model, item) {
-  if (model.kind !== 'item' || model.answered) return null
-  if (model.secondary.length === 0 || model.secondary.length > SECONDARY_BUDGET) return null
-  return starOption(item)
-}
-
-export function stagedLabel(staged) {
-  return `Sent: ${staged.label}`
 }
 
 // Undo cannot win the race against a picked-up reply — say so instead of lying.

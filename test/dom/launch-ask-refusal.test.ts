@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { createLaunch, fileLaunchAsk, getItem, insertItem } from '../../src/store.js'
-import { answerInput, bootApp, buttonLabelled, click, freshDb, row, settle, useDomTest } from './harness.js'
+import { answerInput, bootApp, buttonLabelled, click, freshDb, holdPast, row, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -39,6 +39,8 @@ describe('an app launch’s ask in the ordinary viewer (#412 step 3)', () => {
     await settle()
     click(buttonLabelled('Allow once', row(id)!))
     await settle()
+    // the answer waits 5 s under the Undo line (U3), then the server refuses it and the ask comes back
+    await holdPast()
     expect(errorText(id)).toBe('Not sent — approve this from Agent Inbox’s own window.')
     expect(getItem(db, id)).toMatchObject({ status: 'open', reply: null, reply_context: null, response_revision: 0 })
   })
@@ -48,8 +50,7 @@ describe('an app launch’s ask in the ordinary viewer (#412 step 3)', () => {
     const id = launchAsk(db)
     const other = insertItem(db, { project: 'alpha', stream: '', agent: 'claude', kind: 'question', title: 'Plain?' })
     await bootApp(db)
-    expect(row(id)!.querySelector('.nrow-dismiss')).toBeNull()
-    expect(row(other)!.querySelector('.nrow-dismiss')).not.toBeNull()
+    // release 6: no line draws a ✕; the plain ask's Dismiss is in its card's More (L14)
     click(row(id))
     await settle()
     expect(buttonLabelled('Resolve', row(id)!)).toBeNull()

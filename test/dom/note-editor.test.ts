@@ -2,12 +2,12 @@
 // UX pass, slice 4, step 0: the Note control on an item card is an editor in place.
 // `prompt()` throws in the desktop app's own window and dialogs are off in another
 // Mac's Inbox, so the native prompt never worked there. The card is shared by Home's
-// asks, the Review queue and the item pages, so all of them get the editor.
+// asks and the item pages, so all of them get the editor.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { annotateItem, getItem, insertItem, resolveItem } from '../../src/store.js'
 import {
-  bootApp, buttonLabelled, click, freshDb, noteEditor, pollTick, row, settle, type, useDomTest, writeItemNote,
+  bootApp, buttonLabelled, click, freshDb, noteEditor, openMore, pollTick, row, settle, type, useDomTest, writeItemNote,
 } from './harness.js'
 
 useDomTest()
@@ -47,13 +47,13 @@ describe('the Note editor on an item card', () => {
     await settle()
     expect(noteEditor(row(id)), 'no editor before Note is pressed').toBeNull()
 
-    click(buttonLabelled('Note', row(id)!))
+    click(buttonLabelled('Add a note', await openMore(row(id))))
     await settle()
     const editor = noteEditor(row(id))
     expect(editor?.value).toBe('Earlier thought.')
     expect(document.activeElement).toBe(editor)
     expect(editor?.dataset.draftFocusKey).toBe(`note:${id}`)
-    expect(buttonLabelled('Note', row(id)!)?.getAttribute('aria-expanded')).toBe('true')
+    expect(buttonLabelled('Add a note', row(id)!)?.getAttribute('aria-expanded')).toBe('true')
     expect(buttonLabelled('Save', row(id)!.querySelector('.note-editor')!)).not.toBeNull()
     expect(buttonLabelled('Cancel', row(id)!.querySelector('.note-editor')!)).not.toBeNull()
     expect(prompt).not.toHaveBeenCalled()
@@ -62,13 +62,13 @@ describe('the Note editor on an item card', () => {
   it('never opens on focus or hover, only on the press', async () => {
     db = freshDb()
     const id = await openAsk(db)
-    const note = buttonLabelled('Note', row(id)!)!
+    const note = buttonLabelled('Add a note', row(id)!)!
     note.focus()
     note.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true }))
     note.dispatchEvent(new window.MouseEvent('mouseenter'))
     await pollTick()
     expect(noteEditor(row(id))).toBeNull()
-    expect(buttonLabelled('Note', row(id)!)?.getAttribute('aria-expanded')).toBe('false')
+    expect(buttonLabelled('Add a note', row(id)!)?.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('saves the typed text, clears with an empty save, and Cancel sends nothing', async () => {
@@ -84,7 +84,7 @@ describe('the Note editor on an item card', () => {
     expect(noteEditor(row(id)), 'Save closes the editor').toBeNull()
     expect(row(id)?.querySelector('.nrow-card .annotation')?.textContent).toContain('deploy after the freeze')
 
-    click(buttonLabelled('Note', row(id)!))
+    click(buttonLabelled('Add a note', await openMore(row(id))))
     await settle()
     type(noteEditor(row(id)), 'never mind')
     click(buttonLabelled('Cancel', row(id)!.querySelector('.note-editor')!))
@@ -101,7 +101,7 @@ describe('the Note editor on an item card', () => {
   it('holds the typed text through a poll and keeps it across a rebuild', async () => {
     db = freshDb()
     const id = await openAsk(db)
-    click(buttonLabelled('Note', row(id)!))
+    click(buttonLabelled('Add a note', await openMore(row(id))))
     await settle()
     type(noteEditor(row(id)), 'half a thought')
     advanceAndChange(db)
@@ -120,7 +120,7 @@ describe('the Note editor on an item card', () => {
   it('moves the typed text to the unsent responses when the item closes under it', async () => {
     db = freshDb()
     const id = await openAsk(db)
-    click(buttonLabelled('Note', row(id)!))
+    click(buttonLabelled('Add a note', await openMore(row(id))))
     await settle()
     type(noteEditor(row(id)), 'too late')
     noteEditor(row(id))!.blur()
@@ -134,26 +134,15 @@ describe('the Note editor on an item card', () => {
     expect(buttonLabelled('Retry', fold!)).toBeNull()
   })
 
-  it('is the same editor in the Review queue', async () => {
-    db = freshDb()
-    const id = insertItem(db, { ...AGENT, kind: 'question', title: 'Ship it?' })
-    await bootApp(db)
-    forbidPrompt()
-    click(document.querySelector('.triage-btn'))
-    await settle()
-    const deck = () => document.getElementById('lightbox')
-    await writeItemNote(deck, 'from the queue')
-    expect(getItem(db, id)?.annotation).toBe('from the queue')
-  })
-
   it('on Home\'s opened ask the editor opens in the bar beside the Note button, not in the scrolling body', async () => {
     db = freshDb()
     const id = insertItem(db, { ...AGENT, kind: 'question', title: 'Ship it?', detail: 'x '.repeat(400) })
     await bootApp(db)
     click(row(id))
     await settle()
-    const noteButton = buttonLabelled('Note', row(id)!)!
-    expect(noteButton.closest('.nrow-card-compose')).not.toBeNull()
+    // release 6 (L14): Add a note is in More, at the card's foot
+    const noteButton = buttonLabelled('Add a note', await openMore(row(id)))!
+    expect(noteButton.closest('.ask-more')).not.toBeNull()
     click(noteButton)
     await settle()
     const editor = noteEditor(row(id))!
@@ -171,21 +160,11 @@ describe('the Note editor on an item card', () => {
     // Home
     click(row(id))
     await settle()
-    click(buttonLabelled('Note', row(id)!))
+    click(buttonLabelled('Add a note', await openMore(row(id))))
     await settle()
     click(buttonLabelled('Cancel', row(id)!.querySelector('.note-editor')!))
     await settle()
-    expect(document.activeElement).toBe(buttonLabelled('Note', row(id)!))
-    // the Review queue, with Home's copy of the same ask behind it
-    click(document.querySelector('.triage-btn'))
-    await settle()
-    const deck = document.getElementById('lightbox')!
-    click(buttonLabelled('Note', deck))
-    await settle()
-    type(noteEditor(deck), 'never mind')
-    click(buttonLabelled('Cancel', deck.querySelector('.note-editor')!))
-    await settle()
-    expect(document.activeElement, 'focus stays in the queue').toBe(buttonLabelled('Note', deck))
+    expect(document.activeElement).toBe(buttonLabelled('Add a note', row(id)!))
   })
 })
 

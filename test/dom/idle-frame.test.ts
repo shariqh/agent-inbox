@@ -13,8 +13,8 @@ import {
 } from '../../src/store.js'
 import { STALE_MS } from '../../public/attention.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, pollTick,
-  repaint, row, rowTitles, sendButton, setSystemDark, settle, showAgents, showInbox, T0, type, useDomTest,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, holdPast, pollTick,
+  queueLines, repaint, row, rowTitles, sendButton, setSystemDark, settle, showAgents, showInbox, T0, type, useDomTest,
 } from './harness.js'
 import type { BootOptions } from './harness.js'
 
@@ -235,22 +235,23 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     expect(dot(), 'a theme switch never moves a project to another slot').toBe(light)
   })
 
-  it('takes back a staged dismiss whose send failed', async () => {
+  it('brings a held Dismiss whose send failed back to the queue, with today\'s words', async () => {
     const d = open()
     const id = insertItem(d, { ...AGENT, kind: 'question', title: 'Noise' })
     const bridge = await bootApp(d)
     await showInbox()
     await pollTick()
-    click(row(id)!.querySelector('.nrow-dismiss'))
+    const card = document.querySelector<HTMLElement>('#needsYouList .queue-list > .nrow[data-open="1"] .nrow-card')!
+    click(card.querySelector('.ask-more > summary'))
+    click(buttonLabelled('Dismiss', card))
     await settle()
-    expect(buttonLabelled('Undo dismiss', row(id)!)).not.toBeNull()
+    expect(queueLines()).toEqual([])
     bridge.failPostsWith(500)
-    expectConsoleError(/dismiss failed: HTTP 500/)
-    await vi.advanceTimersByTimeAsync(5000) // the undo window ends and the send fails
-    await pollTick()
-    expect(document.getElementById('status')?.textContent).toBe('')
-    expect(buttonLabelled('Undo dismiss', row(id)!), 'still showing a dismiss that never happened').toBeNull()
-    expect(row(id)?.classList.contains('staged')).toBe(false)
+    expectConsoleError(/dismiss failed: HTTP 500|POST \/api\/items\/[^ ]+\/dismiss failed: HTTP 500/)
+    await holdPast()
+    expect(document.getElementById('status')?.textContent).toBe('write failed (500)')
+    expect(queueLines().map((line) => line.dataset.cardId)).toEqual([id])
+    expect(document.getElementById('undoLine')!.hidden).toBe(true)
   })
 
   it('shows build advice /api/version gives after the first frame', async () => {
@@ -348,6 +349,7 @@ describe('changes outside the poll still reach an idle window (#298)', () => {
     expectConsoleError(/reply failed: HTTP 503/)
     click(row(id)!.querySelector('.opt-pill'))
     await settle()
+    await holdPast()
     expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('Ship now')
     await pollTick()
     await pollTick()

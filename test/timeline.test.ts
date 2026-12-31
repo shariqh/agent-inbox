@@ -2,7 +2,10 @@
 // spans, the sessions, the activity row and now go in; solid and quiet stretches in epoch ms come out.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { WINDOW_MS, buildLane, buildTimeline, childIsRunning, claimEnds, clockTime, describeTimeline, graceMs, hoverCard, laneStretches, liveWords, sessionLog, solidMs, solidSegments } from '../public/timeline.js'
+import { BAND_H, HOME_GAP, HOME_ROWS, WINDOW_MS, buildLane, buildTimeline, childIsRunning, claimEnds, clockTime, describeTimeline, foldTight, graceMs, homeLineBudget, homeTimelineHeight, homeTimelineRoom, hourBand, hoverCard, laneStretches, lineForm, liveWords, pickHomeStage, sessionLog, solidMs, solidSegments } from '../public/timeline.js'
+import { agentTimeSeries } from '../public/dash-tokens.js'
+import { buildRelay } from '../public/relay.js'
+import { sessionCards } from '../public/sessions.js'
 
 const DAY = '2026-03-04'
 const at = (hm: string): number => Date.parse(`${DAY}T${hm.length === 5 ? `${hm}:00` : hm}Z`)
@@ -644,5 +647,393 @@ describe('buildTimeline: the edges the plan leaves open (release 5)', () => {
   it('gives no card for a key the lane no longer holds', () => {
     const lane = buildTimeline(input(card())).lanes[0]!
     expect([hoverCard({ kind: 'pill', key: 'gone' }, lane, { nowMs }), hoverCard({ kind: 'mark', key: 'done@1' }, lane, { nowMs })]).toEqual([null, null])
+  })
+})
+
+describe('Home’s timeline: heights and stages (release 6)', () => {
+  let n = 0
+  const lane = (state: 'working' | 'waiting' | 'quiet', extra: { tall?: boolean; live?: unknown } = {}) => ({ key: `${state}-${++n}`, state, tall: false, live: null, ...extra })
+  // the mockup's five lanes: the first working lane carries the live line, the waiting lane an open rail (6 px taller)
+  const five = () => [lane('working', { live: { sentence: 'Weeding the beds' } }), lane('working'), lane('waiting', { tall: true }), lane('quiet'), lane('quiet')]
+  const pick = (room: number, extra: Partial<Parameters<typeof pickHomeStage>[0]> = {}) =>
+    pickHomeStage({ room, lanes: five(), width: 1440, calm: false, canBand: true, previous: null, loosen: true, ...extra })
+
+  it('pins the rows and the band', () => {
+    expect(HOME_ROWS).toEqual({ full: 26, tight: 24, tall: 6, live: 20, head: 36, headTight: 30, line: 24, empty: 26, axis: 20, lineNarrow: 36 })
+    expect(BAND_H).toBe(74)
+  })
+
+  it('takes row 1 and the gap off Home’s room (H2, U9)', () => {
+    expect(HOME_GAP).toEqual({ wide: 32, narrow: 12 })
+    const parts = { listTop: 120, slot: 40, undo: 60, compact: 0, foot: 0, endPad: 40, gap: 32 }
+    expect(homeTimelineRoom(900, { ...parts, askHeight: 400 })).toBe(208)
+    expect(homeTimelineRoom(900, { ...parts, askHeight: 640 })).toBe(0)
+  })
+
+  it('gives the mockup’s heights: Full 192 and Tight 128 for five lanes, one tall (H3)', () => {
+    const lanes = five()
+    expect(homeTimelineHeight({ lanes, stage: 'full', band: false, live: false })).toBe(192)
+    expect(homeTimelineHeight({ lanes, stage: 'full', band: false, live: true })).toBe(212)
+    expect(homeTimelineHeight({ lanes, stage: 'full', band: true, live: true })).toBe(286)
+    expect(homeTimelineHeight({ lanes, stage: 'tight', band: false, live: false })).toBe(128)
+    expect(homeTimelineHeight({ lanes, stage: 'line', band: false, live: false })).toBe(24)
+    expect(homeTimelineHeight({ lanes, stage: 'line', band: false, live: false, narrow: true })).toBe(36)
+    expect(homeTimelineHeight({ lanes, stage: 'gone', band: true, live: true })).toBe(0)
+  })
+
+  it('gives no lanes the head and the 26 px empty line (H4)', () => {
+    expect(homeTimelineHeight({ lanes: [], stage: 'full', band: false, live: false })).toBe(62)
+    expect(homeTimelineHeight({ lanes: [], stage: 'full', band: true, live: false })).toBe(136)
+    expect(homeTimelineHeight({ lanes: [], stage: 'line', band: false, live: false })).toBe(24)
+  })
+
+  it('picks the first stage that fits the room, in H2’s order', () => {
+    expect([286, 285, 212, 211, 192, 191, 128, 127, 24, 23].map((room) => pick(room))).toEqual([
+      { stage: 'full', band: true, live: true },
+      { stage: 'full', band: false, live: true },
+      { stage: 'full', band: false, live: true },
+      { stage: 'full', band: false, live: false },
+      { stage: 'full', band: false, live: false },
+      { stage: 'tight', band: false, live: false },
+      { stage: 'tight', band: false, live: false },
+      { stage: 'line', band: false, live: false },
+      { stage: 'line', band: false, live: false },
+      { stage: 'gone', band: false, live: false },
+    ])
+  })
+
+  it('never offers the band where it may not show (H5) nor a live line with no working lane', () => {
+    expect(pick(900, { canBand: false })).toEqual({ stage: 'full', band: false, live: true })
+    const resting = [lane('waiting'), lane('quiet')]
+    expect(pickHomeStage({ room: 900, lanes: resting, width: 1440, calm: false, canBand: false, previous: null, loosen: true }))
+      .toEqual({ stage: 'full', band: false, live: false })
+  })
+
+  it('starts at one line at 1180 or narrower (L4)', () => {
+    expect(pick(900, { width: 1180 })).toEqual({ stage: 'line', band: false, live: false })
+    expect(pick(36, { width: 1180 })).toEqual({ stage: 'line', band: false, live: false })
+    expect(pick(35, { width: 1180 })).toEqual({ stage: 'gone', band: false, live: false })
+    expect(pick(900, { width: 1181 })).toEqual({ stage: 'full', band: true, live: true })
+  })
+
+  it('lets a paint tighten but never loosen; a refit (coming back to Home, a resize, a new row 1) may (H2, T24)', () => {
+    const tight = { stage: 'tight', band: false, live: false } as const
+    expect(pick(900, { previous: tight, loosen: false })).toEqual(tight)
+    expect(pick(900, { previous: tight, loosen: true })).toEqual({ stage: 'full', band: true, live: true })
+    expect(pick(150, { previous: { stage: 'full', band: false, live: true }, loosen: false })).toEqual(tight)
+    expect(pick(23, { previous: { stage: 'line', band: false, live: false }, loosen: false })).toEqual({ stage: 'gone', band: false, live: false })
+    expect(pick(900, { previous: { stage: 'gone', band: false, live: false }, loosen: false })).toEqual({ stage: 'gone', band: false, live: false })
+  })
+
+  it('never adds the band or the live line on a poll or an answer’s frame (H2, T24)', () => {
+    // five() has a live lane now; the last pick had none (an answer turned a waiting lane working: its frame paints with loosen false)
+    const restful = { stage: 'full', band: true, live: false } as const
+    expect(pick(900, { previous: restful, loosen: false })).toEqual(restful)
+    expect(pick(900, { previous: { stage: 'full', band: false, live: true }, loosen: false })).toEqual({ stage: 'full', band: false, live: true })
+    expect(pick(900, { previous: restful, loosen: true })).toEqual({ stage: 'full', band: true, live: true })
+    // the band goes before the live line on a poll too: 270 px holds the band without the live line (192 + 74 = 266)
+    // but not with it (286), and the pick keeps the live line (212), never the band alone
+    expect(pick(270, { previous: { stage: 'full', band: true, live: true }, loosen: false })).toEqual({ stage: 'full', band: false, live: true })
+  })
+
+  it('shows calm Home Full with band at any width and any room (H6)', () => {
+    expect(pick(0, { calm: true, width: 1000 })).toEqual({ stage: 'full', band: true, live: true })
+    expect(pick(0, { calm: true, canBand: false })).toEqual({ stage: 'full', band: false, live: true })
+    expect(pickHomeStage({ room: 0, lanes: [], width: 1000, calm: true, canBand: true, previous: null, loosen: false })).toEqual({ stage: 'full', band: true, live: false })
+  })
+
+  it('offers no Tight to an empty timeline (H4)', () => {
+    const empty = (room: number) => pickHomeStage({ room, lanes: [], width: 1440, calm: false, canBand: true, previous: null, loosen: true })
+    expect([136, 135, 62, 61, 24, 23].map(empty).map((p) => `${p.stage}${p.band ? '+band' : ''}`)).toEqual(['full+band', 'full', 'full', 'line', 'line', 'gone'])
+  })
+
+  it('folds the quiet lanes for Tight', () => {
+    const lanes = five()
+    const { shown, folded } = foldTight(lanes)
+    expect(shown.map((l) => l.state)).toEqual(['working', 'working', 'waiting'])
+    expect(folded.map((l) => l.key)).toEqual([lanes[3]!.key, lanes[4]!.key])
+  })
+
+  it('gives way in the one-line form: the last working lane first, waiting lanes last', () => {
+    const lanes = [lane('working'), lane('working'), lane('working'), lane('waiting'), lane('waiting'), lane('quiet')]
+    const keys = (budget: number) => lineForm(lanes, budget).shown.map((l) => lanes.indexOf(l))
+    expect(keys(9)).toEqual([0, 1, 2, 3, 4])
+    expect(keys(4)).toEqual([0, 1, 3, 4])
+    expect(keys(3)).toEqual([0, 3, 4])
+    expect(keys(1)).toEqual([3])
+    expect(keys(0)).toEqual([])
+    expect(lineForm(lanes, 3)).toMatchObject({ moreWorking: 2, quiet: 1 })
+    expect(lineForm(lanes, -2)).toMatchObject({ moreWorking: 5, quiet: 1 })
+  })
+
+  it('sums the last 24 hours by the hour, each project stacked, as the series counts them (P5)', () => {
+    const now = at('15:00')
+    // release 5's span shape (RE-CHECK 5); each span is solid to its end, since its last sign of life is its end
+    const sp = (session: string, project: string | null, started: string, ended: string) =>
+      ({ session, project, agent: 'claude-code', stream: null, doing: 'Weeding the beds', started_at: iso(started), last_active_at: iso(ended), ended_at: iso(ended), effective_ended_at: null })
+    const spans = [sp('g1', 'garden', '14:10', '14:40'), sp('k1', 'kitchen', '09:00', '10:30'), sp('n1', null, '12:00', '12:20')]
+    const band = hourBand(spans, now)
+    expect(band.startMs).toBe(now - 86_400_000)
+    expect(band.hours).toHaveLength(24)
+    expect(band.hours[23]).toEqual({ ms: 1_800_000, parts: [{ project: 'garden', ms: 1_800_000 }] })
+    expect(band.hours[18]).toEqual({ ms: 3_600_000, parts: [{ project: 'kitchen', ms: 3_600_000 }] })
+    expect(band.hours[19]).toEqual({ ms: 1_800_000, parts: [{ project: 'kitchen', ms: 1_800_000 }] })
+    // agentTimeSeries skips a span with no project (dash-tokens' solidPieces), so the band counts it nowhere and still equals the series (P5)
+    expect(band.hours[21]).toEqual({ ms: 0, parts: [] })
+    expect(band.hours[0]).toEqual({ ms: 0, parts: [] })
+    const series = (p: string | null, ctx = {}) => agentTimeSeries(spans as never, now - 86_400_000, now, 3_600_000, p, ctx).reduce((a: number, b: number) => a + b, 0)
+    expect(band.sum).toBe(7_200_000)
+    expect(band.sum).toBe(series(null))
+    expect(band.max).toBe(3_600_000)
+    expect(hourBand(spans, now, 'kitchen').sum).toBe(series('kitchen'))
+    expect(hourBand(spans, now, 'kitchen').hours[23]!.ms).toBe(0)
+    expect(hourBand(null, now)).toMatchObject({ sum: 0, max: 0 })
+    // ctx reaches agentTimeSeries: a claim still open and silent since 14:10 counts to now only while its row holds it
+    const open = [{ ...sp('h1', 'garden', '14:00', '14:10'), ended_at: null }]
+    const rows = [{ session: 'h1', claim_until: iso('15:30') }]
+    expect(hourBand(open, now).sum).toBe(600_000)
+    expect(hourBand(open, now, null, { rows }).sum).toBe(3_600_000)
+  })
+})
+
+describe('the home view (release 6)', () => {
+  // four sessions working since 14:35, in the card shape the timeline's other tests use
+  const rowOf = (session: string) => ({ session, project: 'garden', agent: 'claude-code', doing: 'Weeding the beds', detail: '', last_call_at: iso('14:58') })
+  const cardOf = (session: string, asks: unknown[] = []) => ({
+    id: `session:${session}`, session, sessions: [session], project: 'garden', branch: 'main', agent: 'claude-code',
+    base: 'working', place: 'main', asks, answered: [], unreported: false, children: [], line: 'Weeding the beds', row: rowOf(session),
+  })
+  const ask = (id: string, session: string, at: string, more: Record<string, unknown> = {}) =>
+    ({ id, kind: 'question', title: `Ask ${id}`, session, agent: 'claude-code', created_at: iso(at), status: 'open', ...more })
+  const open = ask('q1', 's1', '14:50')                                                 // s1: open, so a rail
+  const answered = ask('q2', 's2', '14:40', { reply: 'Yes', replied_at: iso('14:45') })  // s2: answered, so an answer mark
+  const held = ask('q4', 's4', '14:52', { onHold: true })                                // s4: held, out of card.asks
+  const cards = [cardOf('s1', [{ kind: 'item', item: open }]), cardOf('s2'), cardOf('s3'), cardOf('s4')]
+  const input = (view: string) => ({
+    view, nowMs, cards, rows: cards.map((c) => c.row), items: [open, answered, held], messages: { open: [], closed: [] },
+    spans: ['s1', 's2', 's3', 's4'].map((s) => span({ session: s, agent: 'claude-code', started: '14:35', active: '14:59' })),
+  }) as never
+
+  it('marks a lane tall while its session has an open, held or answered ask, and draws no waiting line (H3)', () => {
+    const model = buildTimeline(input('home'))
+    expect(model.view).toBe('home')
+    expect(Object.fromEntries(model.lanes.map((lane) => [lane.session, lane.tall]))).toEqual({ s1: true, s2: true, s3: false, s4: true })
+    expect(model.lanes.every((lane) => lane.wait === null)).toBe(true)
+    expect(buildTimeline(input('agents')).lanes.some((lane) => 'tall' in lane)).toBe(false)
+  })
+
+  it('keeps a lane tall while its card holds an answered plan row, which has no answer mark (H3)', () => {
+    const plain = cardOf('s3')
+    // as sessionCards gives it: the row not picked up yet is in the panel's `answered` and among the card's `held`
+    const entry = { kind: 'row', row: { id: 'r1' } }
+    const rowCard = { ...cardOf('s4'), answered: [entry], held: [entry] }
+    const withRow = { ...(input('home') as object), cards: [cards[0], plain, rowCard], items: [] } as never
+    const lanes = buildTimeline(withRow).lanes.filter((lane) => lane.key.startsWith('session:'))
+    expect(Object.fromEntries(lanes.map((lane) => [lane.session, lane.tall]))).toEqual({ s1: true, s3: false, s4: true })
+  })
+
+  it('keeps a lane tall and its key moving while its card holds a plan row under the Undo line (H3)', () => {
+    const rowCard = (held: unknown[]) => ({ ...cardOf('s4'), held })
+    const spans = ['s1', 's3', 's4'].map((s) => span({ session: s, agent: 'claude-code', started: '14:35', active: '14:59' }))
+    const build = (held: unknown[]) => buildTimeline({ ...(input('home') as object), spans, cards: [cards[0], cardOf('s3'), rowCard(held)], items: [] } as never)
+    const holding = build([{ kind: 'row', row: { id: 'r1' } }])
+    expect(Object.fromEntries(holding.lanes.map((lane) => [lane.session, lane.tall]))).toEqual({ s1: true, s3: false, s4: true })
+    expect(holding.key).not.toBe(build([]).key)
+  })
+
+  it('keeps a quiet lane whose ask is held in the active band, and draws it with nothing else in the window (H3)', () => {
+    // s4 ended its turn and asked before the window; its only mark in the last 30 minutes was the rail, now held
+    const idle = { ...cardOf('s4'), base: 'idle' }
+    const old = ask('q9', 's4', '13:00', { onHold: true })
+    const model = buildTimeline({
+      view: 'home', nowMs, cards: [cardOf('s1'), idle], rows: [rowOf('s1'), rowOf('s4')], items: [old], messages: { open: [], closed: [] },
+      spans: [span({ session: 's1', agent: 'claude-code', started: '14:35', active: '14:59' })],
+    } as never)
+    expect(model.lanes.map((lane) => [lane.session, lane.state, lane.held, lane.tall])).toEqual([['s1', 'working', false, false], ['s4', 'quiet', true, true]])
+    expect(foldTight(model.lanes).shown.map((lane) => lane.session)).toEqual(['s1', 's4'])
+  })
+
+  describe('the order on Home: an answer moves no lane', () => {
+    const lanesOf = (model: ReturnType<typeof buildTimeline>) => model.lanes.map((lane) => lane.session)
+    const homeOf = (list: ReturnType<typeof cardOf>[], order: string[], extra: Record<string, unknown> = {}) => buildTimeline({
+      view: 'home', nowMs, cards: list, rows: list.map((c) => c.row), items: [], messages: { open: [], closed: [] }, order,
+      spans: list.map((c) => span({ session: c.session, agent: 'claude-code', started: '14:35', active: '14:59' })), ...extra,
+    } as never)
+    const asking = (session: string, at = '14:50') => cardOf(session, [{ kind: 'item', item: ask(`a-${session}`, session, at) }])
+    const drawn = ['session:s2', 'session:s1', 'session:s3', 'session:s4']
+
+    it('keeps the drawn order when a waiting lane is answered, and when a working lane asks', () => {
+      const waiting = homeOf([asking('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], drawn)
+      expect(lanesOf(waiting)).toEqual(['s2', 's1', 's3', 's4'])
+      expect(waiting.lanes.map((l) => l.state)).toEqual(['working', 'waiting', 'working', 'working'])
+      const answered = homeOf([cardOf('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], drawn)
+      expect(lanesOf(answered)).toEqual(['s2', 's1', 's3', 's4'])
+      expect(answered.lanes.map((l) => l.state)).toEqual(['working', 'working', 'working', 'working'])
+      const asks = homeOf([cardOf('s1'), cardOf('s2'), asking('s3'), cardOf('s4')], drawn)
+      expect(lanesOf(asks)).toEqual(['s2', 's1', 's3', 's4'])
+    })
+
+    it('draws a quiet lane that wakes, and a new lane, at the end of the active band, above the quiet lanes', () => {
+      const idle = (session: string) => ({ ...cardOf(session), base: 'idle' })
+      const quiet = (session: string) => span({ session, agent: 'claude-code', started: '14:31', active: '14:35', ended: '14:35' })
+      const order = ['session:s1', 'session:s2', 'session:s3', 'session:z9', 'session:q1']
+      const before = homeOf([cardOf('s1'), asking('s2'), cardOf('s3'), idle('q1'), idle('z9')], order, { spans: [...['s1', 's2', 's3'].map((s) => span({ session: s, agent: 'claude-code', started: '14:35', active: '14:59' })), quiet('q1'), quiet('z9')] })
+      expect(lanesOf(before)).toEqual(['s1', 's2', 's3', 'z9', 'q1'])
+      // q1 wakes and n5 is new: both join the active band's end, whatever the lanes' states are
+      const woke = homeOf([cardOf('s1'), asking('s2'), cardOf('s3'), cardOf('q1'), idle('z9'), asking('n5')], ['session:s1', 'session:s2', 'session:s3', 'session:z9', 'session:q1'], {
+        spans: [...['s1', 's2', 's3', 'q1', 'n5'].map((s) => span({ session: s, agent: 'claude-code', started: '14:35', active: '14:59' })), quiet('z9')],
+      })
+      expect(lanesOf(woke)).toEqual(['s1', 's2', 's3', 'q1', 'n5', 'z9'])
+      expect(woke.lanes.map((l) => l.state)).toEqual(['working', 'waiting', 'working', 'working', 'waiting', 'quiet'])
+    })
+
+    it('orders the active band by working, then waiting, then newest, when it has no order to keep', () => {
+      expect(lanesOf(homeOf([asking('s1'), cardOf('s2'), asking('s3', '14:55'), cardOf('s4')], []))).toEqual(['s2', 's4', 's3', 's1'])
+    })
+
+    it('puts the live line on the first working lane in the drawn order, after an answer too', () => {
+      const liveOn = (model: ReturnType<typeof buildTimeline>) => model.lanes.filter((l) => l.live).map((l) => l.session)
+      const order = ['session:s2', 'session:s1', 'session:s3', 'session:s4']
+      expect(liveOn(homeOf([cardOf('s1'), asking('s2'), cardOf('s3'), cardOf('s4')], order))).toEqual(['s1'])
+      expect(liveOn(homeOf([cardOf('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], order))).toEqual(['s2'])
+    })
+
+    it('keeps the live line on the lane that carries it while that lane works, so an answer shifts nothing below it', () => {
+      const liveOn = (model: ReturnType<typeof buildTimeline>) => model.lanes.filter((l) => l.live).map((l) => l.session)
+      const order = ['session:s2', 'session:s1', 'session:s3', 'session:s4']
+      const carried = { live: 'session:s1' }
+      // s2 is drawn above s1, which carries the line; s2's answer leaves it on s1
+      expect(liveOn(homeOf([cardOf('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], order, carried))).toEqual(['s1'])
+      // the carrying lane asks: the line goes to the first working lane in the drawn order, once
+      expect(liveOn(homeOf([asking('s1'), cardOf('s2'), cardOf('s3'), cardOf('s4')], order, carried))).toEqual(['s2'])
+      // a lane that is gone from the model carries nothing
+      expect(liveOn(homeOf([cardOf('s1'), cardOf('s2')], order, { live: 'session:s9' }))).toEqual(['s2'])
+    })
+
+    it('keys the lane that carries the live line, so moving the line is drawn when it happens', () => {
+      const order = ['session:s2', 'session:s1']
+      const list = [cardOf('s1'), cardOf('s2')]
+      // one set of spans for every build, so the live line is the only thing that differs between them
+      const spans = list.map((c) => span({ session: c.session, agent: 'claude-code', started: '14:35', active: '14:59' }))
+      const onFirst = homeOf(list, order, { spans })
+      const onSecond = homeOf(list, order, { spans, live: 'session:s1' })
+      expect(onFirst.lanes.filter((l) => l.live).map((l) => l.session)).toEqual(['s2'])
+      expect(onSecond.lanes.filter((l) => l.live).map((l) => l.session)).toEqual(['s1'])
+      expect(onSecond.key).not.toBe(onFirst.key)
+      expect(homeOf(list, order, { spans, live: 'session:s1' }).key).toBe(onSecond.key)
+    })
+
+    it('keeps a lane in the active band while its answer waits to be picked up, though its agent ended its turn', () => {
+      const idle = (session: string, more: Record<string, unknown> = {}) => ({ ...cardOf(session), base: 'idle', ...more })
+      const order = ['session:s1', 'session:s2', 'session:s3']
+      const waiting = homeOf([cardOf('s1'), idle('s2', { asks: [{ kind: 'item', item: ask('a-s2', 's2', '14:50') }] }), cardOf('s3')], order)
+      expect(waiting.lanes.map((l) => l.state)).toEqual(['working', 'waiting', 'working'])
+      const replied = ask('a-s2', 's2', '14:50', { reply: 'Yes', replied_at: iso('14:55') })
+      const answered = homeOf([cardOf('s1'), idle('s2', { answered: [{ kind: 'item', item: replied }] }), cardOf('s3')], order)
+      expect(lanesOf(answered)).toEqual(['s1', 's2', 's3'])
+      expect(answered.lanes.map((l) => [l.state, l.held])).toEqual([['working', false], ['quiet', true], ['working', false]])
+      // the lane still shows in Tight and counts in the line, as it did while it waited
+      expect(foldTight(answered.lanes).shown.map((l) => l.session)).toEqual(['s1', 's2', 's3'])
+      expect(lineForm(answered.lanes, 3).shown.map((l) => l.session)).toEqual(['s1', 's2', 's3'])
+      // once the agent picks the answer up, it is quiet like any other
+      const picked = homeOf([cardOf('s1'), idle('s2'), cardOf('s3')], order)
+      expect(lanesOf(picked)).toEqual(['s1', 's3', 's2'])
+      expect(foldTight(picked.lanes).folded.map((l) => l.session)).toEqual(['s2'])
+    })
+  })
+
+  it('describes Home in the words of Agents', () => {
+    expect(describeTimeline(buildTimeline(input('home')))).toBe('Last 30 minutes: 3 working, 1 waiting on you, 0 quiet.')
+  })
+
+  it('gives the one-line form its lanes from the window\u2019s width (T18)', () => {
+    // the section is no wider than 760 px at 1180 or narrower and 1048 above (it sits under the ask and the queue)
+    expect([300, 1000, 1180, 1440, 2000].map(homeLineBudget)).toEqual([0, 2, 2, 3, 3])
+  })
+})
+
+// One rule (H3 with the held asks): an answered plan row the agent has not picked up yet counts wherever a held one
+// does, so neither the press, the hold, the write landing nor Undo moves a lane, and the idle card keeps its joined plan
+describe('Home through a press, its hold, the write and Undo: one lane drawn only by its rail (release 6)', () => {
+  const activity = [
+    { session: 's1', project: 'garden', stream: 'main', agent: 'claude-code', doing: 'Weeding the beds', detail: '', started_at: iso('14:35'), updated_at: iso('14:59'), last_call_at: iso('14:59') },
+    // s4 ended its turn at 13:00 and asked then, before the window: its only mark in the last 30 minutes is the rail
+    { session: 's4', project: 'garden', stream: 'dev', agent: 'copilot', doing: 'open', idle: true, last_doing: 'Pick', detail: '', started_at: iso('12:30'), updated_at: iso('14:59'), last_call_at: iso('13:00') },
+  ]
+  const spans = [
+    span({ session: 's1', agent: 'claude-code', started: '14:35', active: '14:59' }),
+    span({ session: 's4', agent: 'copilot', started: '12:30', active: '12:59', ended: '13:00' }),
+  ]
+  const row = { id: 'r1', label: 'Pick a bed', status: 'blocked', revision: 1, created_at: iso('13:00') }
+  const plan = (session: string | null, rowNow: Record<string, unknown>) =>
+    ({ id: 'beds', title: 'Beds', project: 'garden', stream: 'dev', agent: 'copilot', session, revision: 1, updated_at: iso('13:00'), rows: [rowNow] })
+  const item = { id: 'q9', kind: 'question', status: 'open', title: 'Keep the hedge?', project: 'garden', stream: 'dev', agent: 'copilot', session: 's4', created_at: iso('13:00') }
+  const rowPhases = {
+    before: row,
+    held: { ...row, onHold: true },
+    landed: { ...row, annotation: 'Bed 2' },
+    pickedUp: { ...row, annotation: 'Bed 2', annotation_seen_at: iso('14:59:30') },
+    undone: row,
+  }
+  const itemPhases = {
+    before: item,
+    held: { ...item, onHold: true },
+    landed: { ...item, reply: 'Yes', replied_at: iso('14:59') },
+    pickedUp: { ...item, reply: 'Yes', replied_at: iso('14:59'), reply_seen_at: iso('14:59:30') },
+    undone: item,
+  }
+  const modelOf = (items: unknown[], boards: unknown[]) => {
+    const relay = buildRelay(items as never, boards as never, [], nowMs, ['s1', 's4'])
+    const cards = sessionCards({ activity: activity as never, boards: boards as never, attention: relay.human as never, answered: relay.agent as never, nowMs })
+    const model = buildTimeline({
+      view: 'home', nowMs, cards, rows: activity, items, messages: { open: [], closed: [] }, spans, order: ['session:s1', 'session:s4'],
+    } as never)
+    return { model, s4: cards.find((card) => card.id === 'session:s4')! }
+  }
+  // what moves on Home: which lanes are drawn and in what order, their 6 px, their band, and where the quiet ones go
+  const look = ({ model, s4 }: ReturnType<typeof modelOf>) => ({
+    lanes: model.lanes.map((lane) => [lane.session, lane.tall, lane.state !== 'quiet' || lane.held === true]),
+    quiet: model.quiet.map((q) => q.session),
+    plan: s4.plan?.id ?? null,
+  })
+  const still = { lanes: [['s1', false, true], ['s4', true, true]], quiet: [], plan: 'beds' }
+  const gone = { lanes: [['s1', false, true]], quiet: ['s4'], plan: null }
+
+  for (const [name, session] of [['a stamped plan', 's4'], ['a plan its idle card took by the join', null]] as const) {
+    it(`holds the lane still for a row of ${name} until the agent picks the answer up`, () => {
+      const phase = (rowNow: Record<string, unknown>) => modelOf([], [plan(session, rowNow)])
+      const before = phase(rowPhases.before)
+      expect(look(before)).toEqual(still)
+      expect(before.model.lanes[1]!.state).toBe('waiting')
+      for (const [step, rowNow] of [['held', rowPhases.held], ['landed', rowPhases.landed]] as const) {
+        const now = phase(rowNow)
+        expect(look(now), step).toEqual(still)
+        expect(now.model.lanes[1]!.held, step).toBe(true)
+        expect(now.s4.held.map((entry) => (entry as { row: { id: string } }).row.id), step).toEqual(['r1'])
+      }
+      // the write landed: the panel shows the answer, and the plan keeps its owner
+      expect(phase(rowPhases.landed).s4.answered).toHaveLength(1)
+      // Undo gives back exactly the lanes before the press
+      expect(phase(rowPhases.undone).model.lanes).toEqual(before.model.lanes)
+      expect(phase(rowPhases.undone).model.key).toBe(before.model.key)
+      // picked up, the row is the agent's again: the lane follows the rules for a quiet lane with nothing in the window
+      const picked = phase(rowPhases.pickedUp)
+      expect(look(picked)).toEqual(session ? { ...gone, plan: 'beds' } : gone)
+      expect([picked.s4.held, picked.s4.answered]).toEqual([[], []])
+    })
+  }
+
+  it('holds the lane still for a question until the agent picks the answer up, as for a plan row', () => {
+    const phase = (now: Record<string, unknown>) => modelOf([now], [])
+    const before = phase(itemPhases.before)
+    const noPlan = { ...still, plan: null }
+    expect(look(before)).toEqual(noPlan)
+    for (const step of ['held', 'landed'] as const) {
+      expect(look(phase(itemPhases[step])), step).toEqual(noPlan)
+      expect(phase(itemPhases[step]).model.lanes[1]!.held, step).toBe(true)
+    }
+    expect(phase(itemPhases.undone).model.lanes).toEqual(before.model.lanes)
+    // picked up: its answer mark is in the window, so the lane is still drawn and tall, but quiet
+    expect(look(phase(itemPhases.pickedUp))).toEqual({ lanes: [['s1', false, true], ['s4', true, false]], quiet: [], plan: null })
   })
 })

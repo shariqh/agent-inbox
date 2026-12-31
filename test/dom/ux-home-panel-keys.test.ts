@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem, recordActivityCall, upsertActivity } from '../../src/store.js'
-import { advanceClock, bootApp, click, freshDb, row, settle, useDomTest } from './harness.js'
+import { advanceClock, bootApp, click, freshDb, holdPast, row, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -70,11 +70,17 @@ describe('keys in the lanes and the session panel', () => {
     press('e')
     press('x')
     await settle()
+    // nothing is held either (release 6, U3): a held ask would leave the list at once
+    expect(document.getElementById('undoLine')!.hidden).toBe(true)
     expect(getItem(db, listAsk)?.status).toBe('open')
     expect(getItem(db, panelAsk)?.status).toBe('open')
     press('1')
     await settle()
+    // the digit's answer waits 5 s under the Undo line, then is sent
+    expect(getItem(db, panelAsk)?.reply ?? null).toBeNull()
+    await holdPast()
     expect(getItem(db, panelAsk)?.reply).toBe('Yes')
+    expect(getItem(db, panelAsk)?.status).toBe('open')
     expect(getItem(db, listAsk)?.reply ?? null).toBeNull()
 
     // back on Home, with the ask in front and focus on a lane's heading: the same, and Esc leaves it alone:
@@ -88,6 +94,7 @@ describe('keys in the lanes and the session panel', () => {
       press(key)
       await settle()
     }
+    expect(document.getElementById('undoLine')!.hidden).toBe(true)
     expect(getItem(db, listAsk)?.reply ?? null).toBeNull()
     expect(getItem(db, listAsk)?.status).toBe('open')
     expect(document.activeElement).toBe(heading)

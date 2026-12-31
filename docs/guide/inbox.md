@@ -6,7 +6,7 @@ Inbox settings control how your asks and plans are ordered, grouped and aged.
 
 1. Press **Settings**, the sliders icon at the bottom of the left rail, then choose **Inbox**.
 2. Next to **Order**, choose Priority, Newest or Oldest. Home opens in this order.
-3. To view a different order temporarily, use **Sort** on the list of asks on Home. This changes only the list in front of you. Your saved Order stays the same.
+3. To view a different order temporarily, open the **Priority** menu above the queue on Home. This changes only the queue in front of you. Your saved Order stays the same. In a narrow window, where the menu is hidden, press / and choose **Priority**.
 
 ## Set aside asks for later
 
@@ -27,11 +27,11 @@ Inbox settings control how your asks and plans are ordered, grouped and aged.
 
 ## What you should see
 
-Home follows the order you chose. Pinned and snoozed asks sit in one Later section at the foot of the list. Plans appear under their parent issues when grouping is on.
+Home follows the order you chose. Pinned and snoozed asks sit in one Later section at the foot of the queue. Plans appear under their parent issues when grouping is on.
 
 ## If something’s off
 
-- Home is in a different order from your setting. A Sort choice made on the list stays until you change it back.
+- Home is in a different order from your setting. An order chosen in the Priority menu stays until you change it back.
 - A pinned ask is still in a fold after you turned the Later section off. It stays there until you bring it back.
 - Plans show no pull-request status. Check that the GitHub command-line tool is installed and signed in on the Mac that holds the Inbox.
 - A note vanished from Notes. After seven days it moves to Done. Look for it under Find.

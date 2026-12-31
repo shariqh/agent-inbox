@@ -3,10 +3,10 @@
 // on, and every shortcut of an ask works with them hidden. One boot in its own
 // file: an earlier boot's document listeners in the same file would see these
 // keys first (jsdom keeps one document per file).
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem } from '../../src/store.js'
-import { answerInput, attachStylesheet, bootApp, click, freshDb, row, settle, showInbox, type, useDomTest } from './harness.js'
+import { answerInput, attachStylesheet, bootApp, click, freshDb, frontId, holdPast, queueLines, row, settle, showInbox, type, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -37,6 +37,8 @@ describe('shortcut tiles (UX ask, point 7)', () => {
     const write = question(db, 'Write by key')
     const resolve = question(db, 'Resolve by key')
     const dismiss = question(db, 'Dismiss by key')
+    // release 6 (K4): an ask still waits after the four, for T to bring forward
+    question(db, 'Still waiting')
     attachStylesheet()
     await bootApp(db)
     await showInbox()
@@ -52,6 +54,7 @@ describe('shortcut tiles (UX ask, point 7)', () => {
     await openCard(choose)
     press('2')
     await settle()
+    await holdPast()
     expect(getItem(db, choose)?.reply).toBe('Full rollout')
 
     await openCard(write)
@@ -61,23 +64,29 @@ describe('shortcut tiles (UX ask, point 7)', () => {
     type(editor, 'Canary, then the rest')
     press('Enter', editor, { ctrlKey: true })
     await settle()
+    await holdPast()
     expect(getItem(db, write)?.reply).toBe('Canary, then the rest')
 
     await openCard(resolve)
     press('e')
     await settle()
+    await holdPast()
     expect(getItem(db, resolve)?.status).not.toBe('open')
 
     await openCard(dismiss)
     press('x')
-    await vi.advanceTimersByTimeAsync(5_100)
+    // release 6 (U10, U3): X posts its dismiss after its 5 s hold
     await settle()
+    expect(getItem(db, dismiss)?.status).toBe('open')
+    await holdPast()
     expect(getItem(db, dismiss)?.status).not.toBe('open')
 
     ;(document.activeElement as HTMLElement | null)?.blur?.()
     press('t', document.body)
     await settle()
-    expect(document.getElementById('lightbox')?.hidden).toBe(false)
+    // release 6 (K4, W18): T brings the queue's first ask forward; there is no Review queue
+    expect(frontId()).toBe(queueLines()[0]!.dataset.cardId)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
     expect(keysShown()).toBe(false)
   })
 })

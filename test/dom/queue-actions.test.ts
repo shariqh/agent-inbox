@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { acknowledgeHandoff, insertItem, listItems } from '../../src/store.js'
-import { advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, row, sendButton, settle, showInbox, useDomTest } from './harness.js'
+import { advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, frontId, holdPast, queueLines, row, sendButton, settle, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -23,40 +23,47 @@ function press(key: string, target: EventTarget = document): KeyboardEvent {
 }
 
 describe('Needs-you inspector keyboard ownership', () => {
-  it('targets the mouse-open inspector, then follows keyboard selection and actions', async () => {
+  it('targets the ask a line brought forward, then the one in its place, and follows J', async () => {
     const d = open()
-    const first = insertItem(d, { ...AGENT, kind: 'question', title: 'First target' })
-    advanceClock()
-    const second = insertItem(d, { ...AGENT, kind: 'question', title: 'Mouse target' })
-    advanceClock()
-    const third = insertItem(d, {
-      ...AGENT,
-      kind: 'question',
-      title: 'Keyboard target',
-      options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }],
-    })
-    await bootApp(d)
+    for (const title of ['First target', 'Mouse target', 'Keyboard target', 'Last target']) {
+      insertItem(d, { ...AGENT, kind: 'question', title, options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }] })
+      advanceClock()
+    }
+    const bridge = await bootApp(d)
     await showInbox()
+    const ids = queueLines().map((line) => line.dataset.cardId!)
+    expect(ids).toHaveLength(4)
 
-    click(row(second))
+    // release 6 (L9, U3): the second line's ask comes forward; E holds its resolve 5 s under the Undo line, and the
+    // third takes its place at once
+    click(row(ids[1]!)!.querySelector('.nrow-title'))
     await settle()
-    expect(row(second)?.dataset.open).toBe('1')
-    press('e')
+    expect(frontId()).toBe(ids[1])
+    press('e', document.activeElement!)
     await settle()
+    expect(frontId()).toBe(ids[2])
+    expect(listItems(d).find((item) => item.id === ids[1])?.status).toBe('open')
+    await holdPast()
+    expect(listItems(d).find((item) => item.id === ids[1])?.status).toBe('resolved')
+    expect(listItems(d).find((item) => item.id === ids[0])?.status).toBe('open')
+    expect(frontId()).toBe(ids[2])
 
-    expect(listItems(d).find((item) => item.id === second)?.status).toBe('resolved')
-    expect(listItems(d).find((item) => item.id === first)?.status).toBe('open')
-
-    press('j')
-    expect(row(third)?.classList.contains('selected')).toBe(true)
-    press('Enter')
+    // J brings the fourth forward; Enter on its title changes nothing (K1)
+    press('j', document.activeElement!)
     await settle()
-    expect(row(third)?.dataset.open).toBe('1')
-    press('1')
+    expect(frontId()).toBe(ids[3])
+    const posted = bridge.posts.length
+    press('Enter', document.getElementById('askTitle')!)
     await settle()
+    expect(frontId()).toBe(ids[3])
+    expect(bridge.posts).toHaveLength(posted)
+    press('1', document.getElementById('askTitle')!)
+    await settle()
+    await holdPast()
 
-    expect(listItems(d).find((item) => item.id === third)?.reply).toBe('Approve')
-    expect(listItems(d).find((item) => item.id === first)?.reply).toBeNull()
+    expect(bridge.posts.filter((p) => p.url === `/api/items/${ids[3]}/reply`)).toHaveLength(1)
+    expect(listItems(d).find((item) => item.id === ids[3])?.reply).toBe('Approve')
+    expect(listItems(d).find((item) => item.id === ids[0])?.reply).toBeNull()
   })
 
   it('leaves Enter and Space native on buttons and links instead of expanding the selected row', async () => {
@@ -72,9 +79,11 @@ describe('Needs-you inspector keyboard ownership', () => {
     click(row(id))
     await settle()
 
+    // release 6: the deck and Handoffs doors are gone (W18); the card's foot holds Details and More (L14); a tile
+    // keeps Enter native but leaves the Space list, as K3 takes Space on a tile (home-keys-space)
+    const tiles = [...row(id)!.querySelectorAll<HTMLElement>('.opt-pill')]
     const controls: HTMLElement[] = [
-      ...document.querySelectorAll<HTMLElement>('#needsYouList .triage-btn, #needsYouList .relay-btn'),
-      ...row(id)!.querySelectorAll<HTMLElement>('.opt-pill, .reply-row button, .actions button'),
+      ...row(id)!.querySelectorAll<HTMLElement>('.reply-row button, .ask-foot button'),
     ]
     const link = document.createElement('a')
     link.href = 'https://example.com'
@@ -82,7 +91,12 @@ describe('Needs-you inspector keyboard ownership', () => {
     document.body.appendChild(link)
     controls.push(link)
 
-    expect(controls.length).toBeGreaterThan(5)
+    expect(tiles.length).toBe(2)
+    expect(controls.length).toBeGreaterThan(3)
+    for (const tile of tiles) {
+      tile.focus()
+      expect(press('Enter', tile).defaultPrevented, 'Enter was intercepted on a tile').toBe(false)
+    }
     for (const control of controls) {
       for (const key of ['Enter', ' ']) {
         control.focus()
@@ -126,7 +140,7 @@ describe('hand-offs in the Inbox', () => {
     expect(card.textContent).toContain('Draft is ready')
     expect(card.textContent).toContain('The draft is written.')
     expect(card.textContent).toContain('Review the draft in the preview.')
-    expect(buttonLabelled('Acknowledge', card)).not.toBeNull()
+    expect(buttonLabelled('I’ve done my part', card)).not.toBeNull()
     expect(answerInput(h)).toBeNull()
     expect(sendButton(h)).toBeNull()
     expect(card.querySelector('textarea, .row-answer, .options, .opt-pill')).toBeNull()
@@ -148,8 +162,12 @@ describe('hand-offs in the Inbox', () => {
     expect(badgeCount()).toBe(2)
     click(row(h))
     await settle()
-    click(buttonLabelled('Acknowledge', row(h)!))
+    click(buttonLabelled('I’ve done my part', row(h)!))
     await settle()
+    // out of the list and the count at once; the write waits 5 s under the Undo line
+    expect(row(h)).toBeNull()
+    expect(badgeCount()).toBe(1)
+    await holdPast()
     expect(listItems(d).find((item) => item.id === h)).toMatchObject({ status: 'resolved', outcome: 'Acknowledged' })
     expect(listItems(d).find((item) => item.id === other)?.status).toBe('open')
     expect(row(h)).toBeNull()
@@ -166,10 +184,16 @@ describe('hand-offs in the Inbox', () => {
     click(row(h)!.querySelector('.disposition-menu > summary'))
     click(buttonLabelled('Pin for later', row(h)!))
     await settle()
+    await holdPast()
     expect(listItems(d).find((item) => item.id === h)?.pinned_at).not.toBeNull()
     expect(badgeCount()).toBe(0)
-    expect(row(h)!.querySelector('.nrow-wake')).not.toBeNull()
-    click(row(h)!.querySelector('.nrow-wake'))
+    // release 6 (L8): the Later line's way back is on its card
+    click(document.querySelector('#needsYouList .later-section > summary'))
+    await settle()
+    click(row(h))
+    await settle()
+    expect(row(h)!.querySelector('.nrow-card .nrow-wake')).not.toBeNull()
+    click(row(h)!.querySelector('.nrow-card .nrow-wake'))
     await settle()
     expect(listItems(d).find((item) => item.id === h)?.pinned_at).toBeNull()
     expect(badgeCount()).toBe(1)
@@ -184,11 +208,11 @@ describe('hand-offs in the Inbox', () => {
     })
     await bootApp(d)
     await showInbox()
-    expect(row(h)!.querySelector('.nrow-star')!.children).toHaveLength(0)
     click(row(h))
     await settle()
-    expect(row(h)!.querySelector('.nrow-star')!.children).toHaveLength(0)
-    expect(row(h)!.querySelector('.opt-pill, .options, .reply-input, .reply-row')).toBeNull()
+    expect(row(h)!.querySelector('.opt-pill, .options, .reply-input')).toBeNull()
+    // release 6 (K8): the hand-off's reply row holds only its acknowledge press
+    expect([...row(h)!.querySelectorAll('.reply-row button')].map((b) => b.textContent)).toEqual(['I’ve done my part'])
   })
 
   it('shows the finished work’s title on the opened card, and no duplicate when it equals the next step', async () => {
@@ -219,8 +243,9 @@ describe('hand-offs in the Inbox', () => {
     await settle()
     // another window acknowledged it first
     expect(acknowledgeHandoff(d, h)).toEqual({ ok: true })
-    click(buttonLabelled('Acknowledge', row(h)!))
+    click(buttonLabelled('I’ve done my part', row(h)!))
     await settle()
+    await holdPast()
     expect(listItems(d).find((item) => item.id === h)).toMatchObject({ status: 'resolved', outcome: 'Acknowledged' })
     expect(row(h)).toBeNull()
     expect(badgeCount()).toBe(0)

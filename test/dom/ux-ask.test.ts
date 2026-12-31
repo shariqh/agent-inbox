@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { advanceBoardRow, annotateBoardRow, getBoard, getItem, insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
 import {
-  answerInput, attachStylesheet, bootApp, buttonLabelled, click, freshDb, pollTick, repaint, row, settle, showInbox,
+  answerInput, attachStylesheet, bootApp, buttonLabelled, click, freshDb, holdPast, pollTick, repaint, row, settle, showInbox,
   type, useDomTest,
 } from './harness.js'
 
@@ -123,7 +123,8 @@ describe('the answer area (UX ask, point 3)', () => {
     expect(shown(contextRow(id))).toBe(false)
     expect(getComputedStyle(contextRow(id)).position).toBe('absolute')
     // the press moves focus into the answer area: nothing may enter the layout yet
-    const more = row(id)!.querySelector<HTMLElement>('.nrow-card-compose .disposition-menu > summary')!
+    // (release 6, L14: More is in the card's foot, so the answer box is the control pressed here)
+    const more = answerInput(id)!
     press(more)
     more.focus()
     expect(shown(contextRow(id))).toBe(false)
@@ -153,7 +154,8 @@ describe('the answer area (UX ask, point 3)', () => {
     click(row(second))
     await settle()
     expect(shown(contextRow(second))).toBe(false)
-    click(row(second)!.querySelector('.nrow-card-compose .disposition-menu > summary'))
+    // release 6 (L14): More is in the card's foot; a click in the answer box is the control here
+    click(answerInput(second))
     await settle()
     expect(shown(contextRow(second))).toBe(true)
     click(row(id))
@@ -172,9 +174,14 @@ describe('the answer area (UX ask, point 3)', () => {
     await settle()
     // a press that sends: the row would grow by the editor and shrink again once the answered look drew
     const pill = row(id)!.querySelector<HTMLElement>('.nrow-card-compose .opt-pill')!
-    click(pill.firstElementChild ?? pill)
     expect(shown(contextRow(id))).toBe(false)
+    click(pill.firstElementChild ?? pill)
+    // release 6 (U3): the answer waits 5 s under the Undo line and its ask leaves the front on the press, so no
+    // editor grows in it
+    expect(row(id)).toBeNull()
     await settle()
+    expect(getItem(db, id)?.reply).toBeNull()
+    await holdPast()
     expect(getItem(db, id)?.reply).toBe('Canary')
     const after = row(id)?.querySelector<HTMLElement>('.nrow-card-compose > .options > .reply-context-row')
     if (after) expect(shown(after)).toBe(false)
@@ -194,8 +201,9 @@ describe('the answer area (UX ask, point 3)', () => {
     await showInbox()
     click(row(id))
     await settle()
-    // pressed and let go off the control: focus is on More, and no click landed
-    const more = () => row(id)!.querySelector<HTMLElement>('.nrow-card-compose .disposition-menu > summary')!
+    // pressed and let go off the control: focus is on the answer box, and no click landed
+    // (release 6, L14: More is in the card's foot)
+    const more = () => answerInput(id)!
     press(more())
     more().focus()
     release(more())
@@ -306,8 +314,10 @@ describe('the answer area (UX ask, point 3)', () => {
     click(row(rowId))
     await settle()
     const answer = row(rowId)!.querySelector('.nrow-card-compose > .row-answer')!
+    // release 6 (L14): More, and the wait inside it, sit in the card's foot after the answers
     expect([...answer.children].map((el) => el.className.split(' ')[0]))
-      .toEqual(['options', 'reply-row', 'disposition-menu', 'wait-stop'])
+      .toEqual(['options', 'reply-row'])
+    expect(row(rowId)!.querySelector('.nrow-card > .ask-foot > .ask-more .wait-menu')).not.toBeNull()
     expect(css).not.toMatch(/\.row-answer > [^{]*\{[^}]*\border:/)
   })
 
@@ -318,33 +328,16 @@ describe('the answer area (UX ask, point 3)', () => {
     await showInbox()
     click(row(id))
     await settle()
-    const actions = row(id)!.querySelector('.nrow-card-compose > .actions')!
-    expect([...actions.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Resolve', 'Dismiss', 'Note'])
-    expect(actions.querySelector('[data-shortcut-id="resolve"]')).not.toBeNull()
-    expect(rule(':is(.lb-card > .card, .nrow-card-compose) > .actions button:not(.confirm)')).toMatch(/border-color:\s*transparent/)
+    // release 6 (L14): Resolve, Dismiss and Add a note are in More, after the snoozes and the wait
+    const more = row(id)!.querySelector('.nrow-card > .ask-foot > .ask-more')!
+    const names = [...more.querySelectorAll('button')].map((b) => b.textContent)
+    expect(names.filter((name) => ['Resolve', 'Dismiss', 'Add a note'].includes(name!))).toEqual(['Add a note', 'Resolve', 'Dismiss'])
+    expect(more.querySelector('[data-shortcut-id="resolve"]')).not.toBeNull()
+    expect(rule('.nrow-card-compose > .actions button:not(.confirm)')).toMatch(/border-color:\s*transparent/)
   })
 })
 
 describe('the Inbox list row (UX ask, point 4)', () => {
-  const chip = (id: string) => row(id)!.querySelector<HTMLElement>('.nrow-meta > .chip')!
-
-  it('marks chip-rest only on a chip that says the ask waits on you', async () => {
-    db = freshDb()
-    const queued = question(db)
-    const answered = question(db, { title: 'Already answered' })
-    replyItem(db, answered, 'Canary')
-    upsertBoard(db, { ...AGENT, title: 'Launch', rows: [{ label: 'Upload', status: 'blocked', note: 'Ready.' }] })
-    const rowId = listBoards(db)[0]!.rows[0]!.id
-    await bootApp(db)
-    await showInbox()
-    expect(chip(queued).textContent).toContain('Queued')
-    expect(chip(queued).classList.contains('chip-rest')).toBe(true)
-    expect(chip(rowId).textContent).toContain('Needs input')
-    expect(chip(rowId).classList.contains('chip-rest')).toBe(true)
-    expect(chip(answered).textContent).toContain('Answered')
-    expect(chip(answered).classList.contains('chip-rest')).toBe(false)
-  })
-
   it('draws a row as one line at rest: dot, title, change marker, a telling chip and the short age', async () => {
     db = freshDb()
     const id = question(db, { detail: 'A second line that stays in the DOM.' })
@@ -356,157 +349,34 @@ describe('the Inbox list row (UX ask, point 4)', () => {
     const display = (el: Element | null) => (el ? getComputedStyle(el).display : 'absent')
     for (const target of [id, rowId]) {
       const el = row(target)!
-      for (const selector of ['.nrow-owner', '.nrow-session', '.chip-rest', '.nrow-src', '.nrow-l2']) {
-        const part = el.querySelector(selector)
-        if (part) expect(display(part), `${selector} on ${target}`).toBe('none')
+      // release 6 (L6): the line's other parts are not drawn at all
+      for (const selector of ['.nrow-owner', '.nrow-session', '.chip', '.nrow-src', '.nrow-l2']) {
+        expect(el.querySelector(selector), `${selector} on ${target}`).toBeNull()
       }
       for (const selector of ['.pdot', '.nrow-title', '.nrow-asked']) expect(display(el.querySelector(selector)), selector).not.toBe('none')
     }
-    expect(row(id)!.querySelector('.nrow-l2')?.textContent).toContain('A second line')
-    expect(getComputedStyle(row(id)!.querySelector('.nrow-title')!).whiteSpace).toBe('nowrap')
   })
 
-  it('shows ★ and ✕ on the selected and the open row only, and never the caret; Wake and a staged state always', async () => {
-    db = freshDb()
-    const id = question(db)
-    const other = question(db, { title: 'Second' })
-    attachStylesheet()
-    await bootApp(db)
-    await showInbox()
-    const display = (target: string, selector: string) => getComputedStyle(row(target)!.querySelector(selector)!).display
-    expect(rule('.nrow > .nrow-l1 .nrow-caret')).toMatch(/display:\s*none/)
-    click(row(id))
-    await settle()
-    for (const selector of ['.nrow-star', '.nrow-dismiss']) {
-      // taken out of the line at rest, so the age ends every row at the same place
-      expect(display(id, selector), selector).not.toBe('none')
-      expect(display(other, selector), selector).toBe('none')
-    }
-    for (const target of [id, other]) expect(display(target, '.nrow-caret'), target).toBe('none')
-    // a staged star ("Sent: … — Undo") is never one of the hidden ones
-    expect(block).toMatch(/\.nrow-star:not\(:has\(\.undo-btn\)\)/)
-    expect(block).toMatch(/\.nrow > \.nrow-l2:not\(:has\(\.undo-btn\)\)/)
-    expect(block).not.toMatch(/\.nrow-wake[^{]*\{[^}]*(?:opacity:\s*0|display:\s*none)/)
-  })
-
-  it('keeps a plan step’s way to its plan: the Plan button shows on the row you are on, after the title', async () => {
-    db = freshDb()
-    const id = question(db)
-    upsertBoard(db, { ...AGENT, title: 'Launch', rows: [{ label: 'Upload', status: 'blocked', note: 'Ready.' }] })
-    const rowId = listBoards(db)[0]!.rows[0]!.id
-    attachStylesheet()
-    await bootApp(db)
-    await showInbox()
-    const plan = () => row(rowId)!.querySelector<HTMLElement>('.nrow-glyph')!
-    // the keyboard's row is one you are on; with another row open, this one is at rest
-    click(row(id))
-    await settle()
-    expect(row(rowId)!.classList.contains('selected')).toBe(false)
-    expect(getComputedStyle(plan()).display).toBe('none')
-    click(row(rowId))
-    await settle()
-    expect(getComputedStyle(plan()).display).not.toBe('none')
-    expect(getComputedStyle(plan()).order).toBe('1')
-    click(plan())
-    await settle()
-    expect(document.querySelector<HTMLElement>('.tab[aria-selected="true"]')?.dataset.tab).toBe('boards')
-  })
-
-  it('cuts the title, never a control: a long title cannot squeeze ★ onto ✕', () => {
-    expect(rule('.nrow > .nrow-l1 > .nrow-primary')).toMatch(/flex:\s*1 1 0;[^}]*min-width:\s*30%/)
-    expect(rule('.nrow > .nrow-l1 :is(.nrow-glyph, .nrow-dismiss, .nrow-wake, .nrow-star:not(:has(.undo-btn)))')).toMatch(/flex:\s*0 0 auto/)
-    expect(rule('.nrow > .nrow-l1 .nrow-title')).toMatch(/overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/)
-  })
 })
 
 describe('the open card in a wide window (UX ask, from the real app)', () => {
-  it('hugs its content up to a height it names, and caps the pinned head by that height, not by the card’s', () => {
-    // release 2 (F14): and clear of the bottom slot
-    expect(rule('.nrow-card', wide)).toMatch(/--card-max:\s*calc\(100dvh - 144px - var\(--hub-strip-h, 0px\) - var\(--slot-h\)\);[^}]*bottom:\s*auto;[^}]*max-height:\s*var\(--card-max\)/)
-    // a share of an auto-height card is no cap at all
-    expect(rule('.nrow-card-head', wide)).toMatch(/max-height:\s*calc\(var\(--card-max\) \* \.3\)/)
-    expect(rule('.nrow-card-head', wide)).not.toMatch(/%/)
-  })
 
-  it('is one scroll area: the card scrolls as a whole and its parts keep their natural height', () => {
-    expect(rule('.nrow-card', wide)).toMatch(/overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable/)
-    // no part shrinks, scrolls or sits behind a floor of its own; the old sharing is gone
-    expect(wide).not.toMatch(/100000/)
-    expect(wide).not.toMatch(/\.card-context\[open\]/)
-    expect(wide).not.toMatch(/\.nrow-card-scroll\s*\{/)
-    expect(wide).not.toMatch(/\.nrow-card-compose\s*\{[^}]*(?:min-height|max-height|overflow)/)
-    const base = css.slice(0, css.indexOf('/* The open ask in a wide window is one scroll area'))
-    expect(rule('.nrow-card-scroll', base)).toMatch(/flex:\s*0 0 auto/)
-    expect(rule('.nrow-card-scroll', base)).not.toMatch(/overflow|min-height|max-height/)
-    expect(rule('.nrow-card-compose', base.slice(base.indexOf('.nrow-card-compose {')))).toMatch(/flex:\s*0 0 auto/)
-    expect(rule('.nrow-card-compose', base.slice(base.indexOf('.nrow-card-compose {')))).not.toMatch(/overflow|min-height|max-height/)
-    expect(rule('.nrow-card-head', base)).not.toMatch(/overflow|max-height/)
-  })
-
-  it('pins the head, with room above it for its own padding so the title never touches the card’s edge', () => {
-    expect(rule('.nrow-card-head', wide)).toMatch(/position:\s*sticky;\s*top:\s*0;[^}]*background:\s*var\(--app-surface\)/)
-    expect(rule('.nrow-card-head', wide)).toMatch(/padding-top:\s*var\(--sp-5\)/)
-    expect(rule('.nrow-card', wide)).toMatch(/padding:\s*0 var\(--sp-5\) var\(--sp-5\)/)
-  })
-
-  it('puts the head, the Details part and the answers in one card, in reading order', async () => {
+  it('puts the meta, the title, the Details part, the answers and the foot in one card, in reading order', async () => {
     db = freshDb()
     const id = question(db, { context: 'Why this matters.\n'.repeat(25) })
     await bootApp(db)
     click(row(id))
     await settle()
     const card = row(id)!.querySelector('.nrow-card')!
-    expect([...card.children].map((el) => el.className)).toEqual(['nrow-card-head', 'nrow-card-scroll', 'nrow-card-compose'])
+    // release 6 (L13): meta, title, body, answers, then the foot with Details and More
+    expect([...card.children].map((el) => el.className.split(' ')[0])).toEqual(['ask-meta', 'ask-title', 'nrow-card-scroll', 'nrow-card-compose', 'ask-foot'])
     expect(card.querySelectorAll(':scope > .nrow-card-compose .opt-detail')).toHaveLength(2)
   })
 
-  it('scrolls a control Tab reaches out from under the pinned head, and leaves the page alone when the head is not pinned', async () => {
-    db = freshDb()
-    const id = question(db)
-    await bootApp(db)
-    attachStylesheet()
-    click(row(id))
-    await settle()
-    const card = row(id)!.querySelector<HTMLElement>('.nrow-card')!
-    const head = card.querySelector<HTMLElement>('.nrow-card-head')!
-    const pill = card.querySelector<HTMLElement>('.opt-pill')!
-    const at = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
-    vi.spyOn(head, 'getBoundingClientRect').mockReturnValue(at(0, 100))
-    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue(at(60, 100))
-    card.scrollTop = 300
-    pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))
-    // 40 px of it lie under the head, and a margin of 8 stays clear
-    expect(card.scrollTop).toBe(252)
-    // one lying below the card's foot is brought up, but never under the head
-    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(at(0, 700))
-    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue(at(660, 740))
-    card.scrollTop = 0
-    pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))
-    expect(card.scrollTop).toBe(48)
-    vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({ position: 'static' }) as CSSStyleDeclaration)
-    card.scrollTop = 300
-    pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))
-    expect(card.scrollTop).toBe(300)
-  })
-
-  it('leaves the phone sheet, which has a height, its own cap on the question', () => {
-    const phone = css.slice(css.indexOf('@container needs-queue (max-width: 440px)', responsiveAt))
-    expect(rule('.nrow-card-head', phone)).toMatch(/max-height:\s*40%/)
-  })
-})
-
-describe('the Inbox list row, continued (UX ask, point 4)', () => {
-  it('keeps the row’s other parts in the DOM', async () => {
-    db = freshDb()
-    const id = question(db, { detail: 'A second line that stays in the DOM.' })
-    await bootApp(db)
-    await showInbox()
-    expect(row(id)!.querySelector('.nrow-l2')?.textContent).toContain('A second line')
-  })
 })
 
 describe('the inspector head (UX ask, point 6)', () => {
-  it('names the project only under the title; the agent stays in Details', async () => {
+  it('names the project and the agent in the card’s meta line, and the agent in Details too', async () => {
     db = freshDb()
     const id = question(db)
     question(db, { agent: 'claude-code', title: 'A second agent in the project names agents on rows' })
@@ -514,13 +384,11 @@ describe('the inspector head (UX ask, point 6)', () => {
     await showInbox()
     click(row(id))
     await settle()
-    expect(row(id)!.querySelector('.nrow-agent')?.textContent).toBe('copilot')
-    const heading = row(id)!.querySelector('.nrow-card-head > div')!
-    expect(heading.querySelector(':scope > span')?.textContent).toBe('alpha')
+    // release 6 (L6, L13): the line names no agent; the card's meta names the project, then the agent and the age
+    expect(row(id)!.querySelector('.nrow-agent')).toBeNull()
+    expect(row(id)!.querySelector('.nrow-card > .ask-meta')?.textContent).toContain('alpha')
+    expect(row(id)!.querySelector('.nrow-card > .ask-meta')?.textContent).toContain('Copilot · Asked')
     expect(row(id)!.querySelector('.card-context .card-meta')?.textContent).toContain('copilot')
-    expect(rule('.nrow-card-head .nrow-show-agents')).toMatch(/font-weight:\s*500/)
-    // the head's title leads, at one class so the phone sheet's own size still wins
-    expect(rule(':where(.nrow-card-head > div, .lb-card > .card, .lb-row-card, .row-panel) > .card-title')).toMatch(/font-size:\s*var\(--fs-ask-title\);[^}]*font-weight:\s*700;[^}]*line-height:\s*1\.2/)
   })
 })
 
@@ -690,8 +558,7 @@ describe('whose approval, and who answered (task 4.1)', () => {
     const mine = approval(db, null, 'Approve the photos?')
     await bootApp(db)
     await showInbox()
-    expect(row(theirs)!.querySelector('.star-btn')).toBeNull()
-    expect(row(mine)!.querySelector('.star-btn')).not.toBeNull()
+    // release 6 (U10): no line draws a star
     click(row(theirs))
     await settle()
     const card = row(theirs)!
@@ -721,7 +588,8 @@ describe('whose approval, and who answered (task 4.1)', () => {
     const card = row(theirs)!
     expect(card.querySelector('.not-yours')?.textContent).toContain('Waiting for Friend to approve')
     // a snooze, a pin or a stop would set the shared ask aside for Friend too
-    expect(card.querySelector('.disposition-menu, .wait-stop')).toBeNull()
+    // (release 6, L14: the card's More stays, W75, and holds none of them)
+    expect(card.querySelector('.wait-stop, .wait-menu')).toBeNull()
     expect(card.querySelector('[data-press-control="clarify"], [data-press-control="decline"], .opt-pill, .reply-input')).toBeNull()
     for (const label of ['Pin for later', 'Not now · 4h', 'Tomorrow', 'Next week', 'Stop waiting']) expect(buttonLabelled(label, card), label).toBeNull()
     expect(getItem(db, theirs)?.snoozed_until ?? null).toBeNull()

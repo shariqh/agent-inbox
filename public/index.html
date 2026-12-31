@@ -3,7 +3,7 @@
 THESIS: Agent work is organized by ownership and handoff, not generic productivity analytics. Refuse the equal-weight card maze.
 OWN-WORLD: A near-black page in dark and a light grey one in light, cards one step above it with no hairline, ink words, and pink only for what needs you and for the logo tile.
 STORY: See what agents are doing, what waits on you, what is moving, and what finished; every summary drills into the existing working surface.
-FIRST VIEWPORT: Persistent project navigation and search frame four truthful signals, an activity timeline, ownership flow, live dispatch, and recent outcomes. Review queue is the primary action.
+FIRST VIEWPORT: Persistent project navigation and search frame four truthful signals, an activity timeline, ownership flow, live dispatch, and recent outcomes. The ask in front is the primary action.
 FORM: Live Operations Desk that follows the system appearance, with matching light and dark and structural 4-to-2-to-1 reflow. User-pinned reference and approved v3 mockup; no concept seed was needed.
 -->
 <html lang="en" data-theme="light">
@@ -103,13 +103,11 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
         <div class="topbar-notices"><span id="status"></span><span id="pauseHint"></span></div>
       </header>
       <main>
-        <!-- Home: the asks first, then the lanes (DOM order is reading and Tab order). The list is
-          its own region, outside #dashboard: the fixed ask in front stays out of the Dashboard's
-          size container. -->
+        <!-- Home: the ask in front and its queue, then the lanes (DOM order is reading and Tab order). #askMeasure is where app.js builds each waiting ask's card out of sight to size row 1. -->
         <section class="panel" id="needsYou" role="region" aria-labelledby="needsYouTitle">
-          <div id="needsYouList" class="rows" role="list" aria-label="Items needing attention"></div>
-          <div id="inspectorResize" class="pane-resizer inspector-resizer" role="separator"
-            aria-label="Resize item pane" aria-orientation="vertical" tabindex="0"></div>
+          <div id="needsYouList" class="rows"></div>
+          <section id="homeTimeline" data-stage="gone" data-band="false" data-live="false"></section>
+          <div id="askMeasure" inert aria-hidden="true"></div>
         </section>
         <section class="panel" id="dashboard" role="tabpanel"><div class="dashboard"></div></section>
         <section class="panel" id="boards" role="tabpanel" hidden><div class="boards"></div></section>
@@ -197,52 +195,6 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
       <div class="guide-body"></div>
     </div>
   </aside>
-  <div id="lightbox" hidden>
-    <div class="lb-backdrop"></div>
-    <div class="lb-panel" role="dialog" aria-modal="true" aria-label="Review queue" tabindex="-1">
-      <div class="lb-head">
-        <div class="lb-run">
-          <span class="lb-kicker">Review queue</span>
-          <span class="lb-count"></span>
-        </div>
-        <span class="lb-owner"></span>
-        <button class="lb-close" title="Close (Esc)">✕</button>
-      </div>
-      <div class="lb-progress" aria-hidden="true"><span class="lb-progress-fill"></span></div>
-      <div class="lb-mix"></div>
-      <div class="lb-card"></div>
-      <div class="lb-shortcuts"><kbd>1-4</kbd> choose · <kbd>J/K</kbd> or <kbd>←/→</kbd> move · <kbd>Esc</kbd> close</div>
-      <div class="lb-nav"><button class="lb-prev">← Back</button><button class="lb-next">Next →</button></div>
-    </div>
-  </div>
-  <div id="relaybox" hidden>
-    <div class="relay-backdrop"></div>
-    <div class="relay-panel" role="dialog" aria-modal="true" aria-label="Handoffs" tabindex="-1">
-      <div class="relay-head">
-        <div>
-          <span class="relay-kicker">Handoffs</span>
-          <h2>From your response to the result</h2>
-        </div>
-        <span class="relay-summary"></span>
-        <button class="relay-close" title="Close (Esc)">✕</button>
-      </div>
-      <div class="relay-lanes">
-        <section class="relay-lane" data-relay-lane="human">
-          <header><span class="relay-dot human"></span><strong>Waiting on you</strong><b class="relay-count"></b></header>
-          <div class="relay-body"></div>
-        </section>
-        <section class="relay-lane" data-relay-lane="agent">
-          <header><span class="relay-dot agent"></span><strong>With the agent</strong><b class="relay-count"></b></header>
-          <div class="relay-body"></div>
-        </section>
-        <section class="relay-lane" data-relay-lane="outcome">
-          <header><span class="relay-dot outcome"></span><strong>Outcome</strong><b class="relay-count"></b></header>
-          <div class="relay-body"></div>
-        </section>
-      </div>
-      <div class="relay-foot">Open any card to see its action, handoff, or recorded outcome.</div>
-    </div>
-  </div>
   <div id="missionbox" hidden>
     <div class="mission-backdrop"></div>
     <div class="mission-panel" role="dialog" aria-modal="true" aria-label="Plan flow" tabindex="-1">
@@ -304,6 +256,11 @@ FORM: Live Operations Desk that follows the system appearance, with matching lig
     </section>
   </div>
   <span id="keyboardStatus" class="keyboard-status" role="status" aria-live="polite"></span>
+  <!-- release 6 (U8): the newest hold's words and Undo, above the slot; app.js paints it, Z and ⌘Z press it -->
+  <div id="undoLine" class="undo-line" role="status" aria-live="polite" hidden>
+    <span class="undo-words"></span>
+    <button type="button" class="undo-line-btn" aria-keyshortcuts="Z"><svg class="undo-line-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M11.5 5l-5 5 5 5"></path></svg>Undo <kbd>Z</kbd></button>
+  </div>
   <script src="/ufuzzy.iife.min.js"></script>
   <script type="module" src="/app.js"></script>
 </body>

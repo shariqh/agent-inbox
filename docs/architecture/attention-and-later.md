@@ -35,8 +35,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   whatever moved its ask there (the clock included), and the human closing that
   fold closes the card (keeping its draft).
   Every deferral goes through `deferAsk`: an ask that holds a draft keeps or
-  takes the open card (selecting Home when the Review queue was opened
-  on another tab), and one without a draft closes it, so only the human's own
+  takes the open card, and one without a draft closes it, so only the human's own
   close can put a draft that pauses the list out of sight.
   Clarify/decline are response kinds, not outcomes. `board_advance` is the only
   same-row chain operation: it CAS-pins row `revision`, archives the prior step,
@@ -164,13 +163,13 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   in `pending()` (a pinned blocked row arrives on every poll until its status flips, as a
   snoozed one does) and in `board_get`; the Copilot watcher ignores it. *(Slice 2)* The one
   predicate drops a pinned ask (`isPinnedForLater`, see "Snooze and pin are demotions"), so the
-  title and dock badges, tab counts, rail, Review queue, Dashboard and Handoffs all follow.
+  title and dock badges, tab counts, rail and Dashboard all follow.
   "Pin for later" is the first choice in More on an unanswered open
   question or an unanswered blocked row of an active plan, and is not drawn on one already
   pinned; it posts to the `later` route with the row and board revisions and ends in
   `reloadAndPaint()`, like every human write. Every deferral, pin or snooze, goes through
-  `deferAsk`. When the ask holds a draft it keeps the open card (or, from the Review queue or
-  a plan panel, takes it, widening a list filter that would hide it); without one the card
+  `deferAsk`. When the ask holds a draft it keeps the open card (or, from a plan
+  panel, takes it, widening a list filter that would hide it); without one the card
   closes (§2.1). **One render-time rule keeps the open card in view:** `renderNeedsYou` opens the
   fold under the queue (Later, snoozed, pinned or stale) that holds the open card, through
   `openDeferredFolds` or `staleFoldOpen`, so it always renders open, whatever moved the ask
@@ -199,14 +198,14 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   2h`). N follows the lens and the action filters, like every list surface, and never
   reaches the badge, a tab or a session card. It sits at the foot of Home's list of asks
   (UX pass, slice 2, which retired the Needs you lane's "Later N ›" entry to it, `openLater`;
-  the Agents header's before it, #454 A.2, and the rail's "N in Later" before that), and the
-  calm line names it when nothing else waits ("Nothing needs you · N in Later"). Its order is `sortLaterEntries` (snoozed soonest back
+  the Agents header's before it, #454 A.2, and the rail's "N in Later" before that), and when
+  nothing else waits, calm Home's title says "Nothing needs you" and this fold's own "Later · N" carries the count. Its order is `sortLaterEntries` (snoozed soonest back
   first, then pinned oldest first, ties by a stable key), never the Sort menu. Rows are
   ordinary `.nrow`s whose way back is always "Back to inbox"; only their lines are dimmed,
   never the section (nor the snoozed, pinned or stale fold, which dim their summary and row
   lines instead), because the desktop inspector is fixed inside its row and an ancestor's
   opacity would fade it and trap it in the fold's stacking context. Only the unsent-responses
-  fold, which holds no rows, is dimmed whole. The empty state says `Nothing needs you now · N in Later`; search
+  fold, which holds no rows, is dimmed whole. The empty state's title says `Nothing needs you`, and this fold's `Later · N` carries the count; search
   marks an Open items question in Later with a `Later` label (`markLaterResults`, with the
   closed set the section uses, beside the
   clock, so a snooze ending changes the result signature). Off: slice 2's snoozed and pinned
@@ -222,11 +221,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   exactly as a More-responses snooze does. The stop moves no revision, so the deferral checks
   exactly what the stop checked; do not reorder the halves. Nothing in the schema changed,
   and an older process's statements meet the existing triggers (`test/mixed-version.test.ts`
-  pins its re-send keeping both halves and its new action ending both). A deferral from a
-  Review queue opened on another tab with `t` selects Home (`selectTab('dashboard', { paint:
-  false })`, no focus move) only when the ask holds a draft and the write succeeded, and the
-  queue then returns focus to the list header's Review queue button (its tools shown first),
-  not to the tab it left.
+  pins its re-send keeping both halves and its new action ending both).
 
 ## History (shipped since v1)
 
@@ -236,7 +231,7 @@ These landed after v1 and still hold invariants; the release history itself is i
   DERIVED, never written** (a project un-closes the moment an item or board is CREATED in it after
   `closed_at`), so `insertItem` stays byte-identical and the un-close is atomic with the very insert
   that raises the question. A closed project leaves the §7 attention set **entirely** — badge, title,
-  Needs-you count, triage deck — via a 5th `closedProjects` argument to `attentionEntries`, so there
+  Needs-you count — via a 5th `closedProjects` argument to `attentionEntries`, so there
   is still exactly ONE predicate; `countsByProject` deliberately stays unsuppressed because the
   rail's closed fold is where the number is RELOCATED, not destroyed. Session presence (the sidebar's
   Sessions line, and the Agents home, whose closed projects' sessions fold under "In closed

@@ -2,6 +2,7 @@
 // answered ask's line under a pill on a session page, the session log's columns and the two greys of a pill. jsdom
 // lays nothing out, so these tests read the stylesheet's rules as text (ruling C106).
 import { describe, expect, it } from 'vitest'
+import { BAND_H, HOME_GAP, HOME_ROWS } from '../public/timeline.js'
 import { readRepo, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
@@ -36,6 +37,17 @@ describe('a mark on the now line (C106 item 3)', () => {
     expectRule('.tl-row', ['grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room);'])
     expectRule('.tl-axis', ['grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room);'])
     expectRule('.tl-grid', ['right: var(--tl-room);'])
+    expectRule('.tl-now', ['right: var(--tl-room);'])
+  })
+
+  it('says now in bold ink under the now line, its right edge on the line, inside the picture\'s box', () => {
+    // the sketch: "now" 11.5 / 600 under the axis; 11.5 px is the ticks' --fs-count. Centred on the line, as the
+    // sketch has it, half the word (about 11 px) would pass the 8 px room and spill past the picture
+    expect(rule(flat, '.tl-ticks .tl-tick-now')).toBe('color: var(--app-text); font-weight: 600; transform: translateX(-100%);')
+    expectRule('.tl-ticks', ['position: relative;', 'grid-column: 2;', 'height: 16px;', 'font-size: var(--fs-count);'])
+    expectRule('.tl-ticks span', ['position: absolute;', 'top: 0;', 'white-space: nowrap;'])
+    // the ticks end where the now line stands: both are the room short of the picture's right edge
+    expectRule('.tl-axis', ['grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room);'])
     expectRule('.tl-now', ['right: var(--tl-room);'])
   })
 
@@ -225,5 +237,121 @@ describe('a mark on the now line is drawn over it', () => {
     expectRule('.tl-mark', ['z-index: 1;'])
     expect(z('.tl-mark')).toBeGreaterThan(z('.tl-now'))
     expect(z('.tl-live, .tl-wait, .tl-mark-words')).toBeGreaterThan(z('.tl-mark'))
+  })
+})
+
+describe('Home\u2019s timeline sits under the ask and the queue (spec 4.1)', () => {
+  it('is as wide as the card, the gap and the queue (1048 px), centred, and 760 px in the one-line form', () => {
+    const token = (name: string) => Number(new RegExp(`${name}:\\s*(\\d+)px;`).exec(rule(css, ':root'))?.[1])
+    expect(token('--ask-w') + token('--home-gap') + token('--queue-w')).toBe(1048)
+    expectRule('.home-timeline', ['max-width: calc(var(--ask-w) + var(--home-gap) + var(--queue-w));', 'margin: var(--sp-6) auto 0;'])
+    expectRule('body.home-one-line .home-timeline', ['max-width: 760px;', 'margin-top: var(--sp-3);'])
+  })
+})
+
+describe('Home keeps the room past the now line inside the timeline\u2019s own box', () => {
+  it('has no negative right margin on Home, so the box ends where the section does and the now line sits the room inside it', () => {
+    // Home\u2019s section has no padding to hold the room, so the picture\u2019s negative margin would spill it 8 px past the section
+    expectRule('.tl[data-view="home"]', ['margin-right: 0;'])
+    // Agents and a session page keep the negative margin in their card\u2019s padding
+    expectRule('.tl', ['margin-right: calc(-1 * var(--tl-room));'])
+    expect(rule(flat, '.home-timeline')).not.toMatch(/padding/)
+    // the room is still the row\u2019s last column and the now line\u2019s offset, so a mark on now draws whole inside the box
+    expectRule('.tl-row', ['grid-template-columns: var(--tl-name-w) minmax(0, 1fr) var(--tl-room);'])
+    expectRule('.tl-now', ['right: var(--tl-room);'])
+    expectRule('.tl-grid', ['right: var(--tl-room);'])
+    // nothing but the home view\u2019s rule removes the margin
+    const removing = [...flat.matchAll(/([^{}]+)\{([^{}]*margin-right:\s*0;[^{}]*)\}/g)].map((m) => m[1]!.trim().replace(/\s+/g, ' ')).filter((head) => /\.tl\b(?!-)/.test(head))
+    expect(removing).toEqual(['.tl[data-view="home"]'])
+  })
+})
+
+describe('the one-line form names its sessions (spec 4.2)', () => {
+  it('draws the name in ink2 at the line\u2019s 13 px, at most 88 px wide with an ellipsis, and puts the quiet count at the far right', () => {
+    expectRule('.ht-name', ['max-width: 88px;', 'color: var(--app-muted);', 'text-overflow: ellipsis;', 'overflow: hidden;'])
+    expectRule('.ht-quiet', ['margin-left: auto;'])
+    expectRule('.ht-line', ['font-size: var(--fs-meta);'])
+  })
+})
+
+describe('the 24-hour bars in dark (spec 5)', () => {
+  it('are a 72% mix of the project\u2019s colour with the page, the current hour at full', () => {
+    expectRule(':root[data-theme="dark"] .hb-block', ['background: color-mix(in srgb, var(--slot, var(--app-p-stone)) 72%, var(--app-bg));'])
+    expectRule(':root[data-theme="dark"] .hb-col:last-child .hb-block', ['background: var(--slot, var(--app-p-stone));'])
+  })
+})
+
+// Home's stage is arithmetic on HOME_ROWS, BAND_H and HOME_GAP and never measures the drawn box, so each height the CSS
+// draws is pinned to the number the arithmetic counts; a rule that drifts would make Home scroll with the rest green.
+describe('Home\u2019s drawn heights are the heights the stage counts (H2, H3, H4)', () => {
+  /** A length in px: `Npx`, a `--sp-` step, `calc(-1 * X)` or `calc(A - B)`. */
+  const px = (value: string): number => {
+    const text = value.replace(/var\(--sp-(\w+)\)/g, (_, name: string) => `${SP[name]}px`).trim()
+    const times = /^calc\(\s*-1\s*\*\s*([\d.]+)px\s*\)$/.exec(text)
+    if (times) return -Number(times[1])
+    const sum = /^calc\(\s*([\d.]+)px\s*([-+])\s*([\d.]+)px\s*\)$/.exec(text)
+    if (sum) return sum[2] === '-' ? Number(sum[1]) - Number(sum[3]) : Number(sum[1]) + Number(sum[3])
+    const plain = /^(-?[\d.]+)px$/.exec(text)
+    if (!plain) throw new Error(`not a length in px: ${value}`)
+    return Number(plain[1])
+  }
+  const decl = (selector: string, property: string): string => {
+    const found = new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`).exec(rule(flat, selector))
+    expect(found, `${selector} sets no ${property}`).not.toBeNull()
+    return found![1]!.trim()
+  }
+  const len = (selector: string, property: string) => px(decl(selector, property))
+  const FULL = '.tl[data-view="home"] .tl-row > .tl-track'
+  const FULL_TALL = '.tl[data-view="home"] .tl-row[data-tall="true"] > .tl-track'
+  const TIGHT = '.home-timeline[data-stage="tight"] .tl-row > .tl-track'
+  const TIGHT_TALL = '.home-timeline[data-stage="tight"] .tl-row[data-tall="true"] > .tl-track'
+
+  it('draws a lane 26 px (32 tall) in Full and 24 px (30 tall) in Tight', () => {
+    expect([len(FULL, 'height'), len(FULL_TALL, 'height')]).toEqual([HOME_ROWS.full, HOME_ROWS.full + HOME_ROWS.tall])
+    expect([len(TIGHT, 'height'), len(TIGHT_TALL, 'height')]).toEqual([HOME_ROWS.tight, HOME_ROWS.tight + HOME_ROWS.tall])
+    // the name's line never makes the row taller than its track
+    expect(len('.tl[data-view="home"] .tl-who', 'line-height')).toBeLessThanOrEqual(HOME_ROWS.full)
+    expect(len('.home-timeline[data-stage="tight"] .tl-who', 'line-height')).toBeLessThanOrEqual(HOME_ROWS.tight)
+  })
+
+  it('draws the head as its own height plus the picture\u2019s margin: 28 + 8 in Full, 24 + 6 in Tight', () => {
+    expect(len('.tl-head', 'min-height') + len('.tl', 'margin-top')).toBe(HOME_ROWS.head)
+    expect(len('.home-timeline[data-stage="tight"] .tl-head', 'min-height') + len('.home-timeline[data-stage="tight"] .tl', 'margin-top')).toBe(HOME_ROWS.headTight)
+  })
+
+  it('draws the axis 20 px, the live line 20 px at most (also under an answer drawn under the bar), and the empty line 26', () => {
+    expect(len('.tl[data-view="home"] .tl-axis', 'min-height')).toBe(HOME_ROWS.axis)
+    expect(len('.tl-ticks', 'height')).toBeLessThanOrEqual(HOME_ROWS.axis)
+    const box = len('.tl-live, .tl-wait', 'height')
+    expect(box + len('.tl-live, .tl-wait', 'margin-top') + len('.tl-live, .tl-wait', 'margin-bottom')).toBeLessThanOrEqual(HOME_ROWS.live)
+    // under an answer drawn under the bar the line starts 1 px up (-1px, the shared rule) and its own bottom margin is the home rule's
+    const under = 'tl-row:has(> .tl-mark[data-place="under"]) > .tl-live'
+    expect(len('.tl-row:has(> .tl-mark[data-place="under"]) > :is(.tl-live, .tl-wait)', 'margin-top')).toBe(-1)
+    expect(box - 1 + len(`.tl[data-view="home"] .${under}`, 'margin-bottom')).toBeLessThanOrEqual(HOME_ROWS.live)
+    expect(len('.tl-empty', 'line-height')).toBe(HOME_ROWS.empty)
+  })
+
+  it('draws the band 74 px: its margin, a 40 px row, a 16 px row and the gap between', () => {
+    const rows = decl('.ht-band', 'grid-template-rows').split(/\s+/).map(px)
+    expect(rows).toEqual([40, 16])
+    expect(len('.ht-band', 'margin-top') + rows[0]! + len('.ht-band', 'row-gap') + rows[1]!).toBe(BAND_H)
+    expect(len('.hb-cols', 'height')).toBe(rows[0])
+  })
+
+  it('draws the one line 24 px, 36 in the narrow form (24, a rule and the padding above it), and the gaps above the box 32 and 12', () => {
+    expect(len('.ht-line', 'height')).toBe(HOME_ROWS.line)
+    const narrow = 'body.home-one-line .ht-line'
+    expect(decl(narrow, 'box-sizing')).toBe('content-box')
+    const rule1 = /^(\d+)px\b/.exec(decl(narrow, 'border-top'))
+    expect(len('.ht-line', 'height') + len(narrow, 'padding-top') + Number(rule1![1])).toBe(HOME_ROWS.lineNarrow)
+    expect(px(decl('.home-timeline', 'margin').split(/\s+/)[0]!)).toBe(HOME_GAP.wide)
+    expect(len('body.home-one-line .home-timeline', 'margin-top')).toBe(HOME_GAP.narrow)
+  })
+})
+
+describe('Home\u2019s title (spec 4.1)', () => {
+  it('is ink2 at weight 500 on Home, where Agents keeps ink at 600', () => {
+    expectRule('.home-timeline .tl-head h3', ['color: var(--app-muted);', 'font-weight: 500;'])
+    expectRule('.tl-head h3', ['color: var(--app-text);', 'font-weight: 600;'])
   })
 })

@@ -19,7 +19,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { closeProject, insertItem, upsertBoard } from '../../src/store.js'
-import { attachStylesheet, bootApp, click, freshDb, settle, useDomTest } from './harness.js'
+import { attachStylesheet, bootApp, click, freshDb, holdPast, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -88,19 +88,27 @@ describe('answered card layering', () => {
       ...AGENT, title: 'Review',
       rows: [{ label: 'Recording', status: 'blocked', action_owner: 'task', next_step: 'Upload the recording.' }],
     })
+    // release 6 (W78, W80): a second waiting ask, so the handled line can come forward and leave again
+    const other = insertItem(db, { ...AGENT, kind: 'question', title: 'Pick the next venue' })
     attachStylesheet()
     await bootApp(db)
     click(document.querySelector('.nrow'))
     await settle()
     click(document.querySelector('.nrow-card .handled-btn'))
     await settle()
+    await holdPast()
 
+    // the handled line is under With the agent; pressing it brings it forward (L8)
+    click(document.querySelector('details[data-deferred-fold="with-agent"] > summary'))
+    await settle()
+    click(document.querySelector('.nrow.answered .nrow-title'))
+    await settle()
     const answered = document.querySelector<HTMLElement>('.nrow.answered')!
     expect(answered.dataset.open).toBe('1')
     // Literal opacity is reliable here; browser hit-testing covers the stacking result.
     expect(getComputedStyle(answered).opacity).toBe('1')
 
-    click(answered.querySelector('.nrow-card-close'))
+    click(document.querySelector(`.nrow[data-card-id="${other}"] .nrow-title`))
     await settle()
     expect(getComputedStyle(document.querySelector('.nrow.answered')!).opacity).toBe('0.7')
   })
@@ -129,8 +137,7 @@ describe('workspace search layering', () => {
     expect(layer('.sidebar-shell')).toBe(31)
     expect(layer('#agentSlot')).toBe(30)
     expect(layer('#topbar')).toBe(20)
-    expect(layer('#railTip')).toBeLessThan(layer('#relaybox'))
-    expect(layer('#railTip')).toBeLessThan(layer('#lightbox'))
+    expect(layer('#railTip')).toBeLessThan(layer('#missionbox'))
   })
 
   it('lets the tip’s 40 count against the slot’s 30: no ancestor of either makes its own stacking layer', async () => {

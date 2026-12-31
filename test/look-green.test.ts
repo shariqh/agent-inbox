@@ -1,7 +1,7 @@
 // The green check: green is only a mark for done or landed. Every green word turns to ink; where it
 // means done it gets a drawn green tick. jsdom never resolves var() and never matches @media, so these
 // tests read the rules of public/style.css as text, through the reader in look-css.ts.
-import { writeFileSync } from 'node:fs'
+import { readdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { validateCase } from '../scripts/look-proof/cases.mjs'
@@ -28,7 +28,6 @@ describe('ticks where a word means done (S20, M26)', () => {
   it.each([
     ['.complete-badge', 'color: var(--app-text);'],
     ['.handled-mark', 'color: var(--app-text);'],
-    ['.relay-chip.outcome', 'color: var(--app-text);'],
     [".agents-mark[role='img']", 'color: var(--app-text);'],
   ])('%s is an ink word', (selector, colour) => {
     expect(rule(flat, selector)).toContain(colour)
@@ -51,32 +50,23 @@ describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
   })
   it('draws a live session in ink in the row and the card head', () => {
     expect(rule(flat, '.nrow-session.live')).toBe('border-color: var(--app-border); color: var(--app-text);')
-    expect(rule(flat, '.nrow-card-head .nrow-session:not(.live)')).toBe('color: var(--app-text-soft);')
   })
   it.each([
     ['.msg-delivery[data-state="now"]', 'color: var(--app-text);'],
-    ['.lb-clear', 'color: var(--app-text);'],
     ['.pickup.picked', 'color: var(--app-text);'],
     ['.structured-code-status[data-state="success"]', 'color: var(--app-text);'],
     ['.src-chip.tone-good', 'color: var(--app-text);'],
     ['.ma-tone-up', '--ma-tone: var(--app-text);'],
-    ['.relay-result', 'background: var(--app-inset);'],
     ['.mission-result.outcome', 'border-color: var(--app-border);'],
   ])('%s reads no green', (selector, now) => {
     const bodies = allRules(css).filter((r) => r.selector === selector).map((r) => r.body).join(' ')
     expect(bodies).toContain(now)
     expect(bodies).not.toMatch(/app-success|app-outcome/)
   })
-  it('.nrow-change is an ink word on the raise fill, with no hairline, in both its rules', () => {
-    const bodies = allRules(css).filter((r) => r.selector === '.nrow-change').map((r) => r.body)
-    expect(bodies.length).toBeGreaterThanOrEqual(2)
-    for (const body of bodies) expect(body).not.toMatch(/app-success|app-border/)
-    expect(rule(flat, '.nrow-change')).toMatch(/background: var\(--app-raise\);[^}]*color: var\(--app-text\);/)
-  })
 })
 
 describe('no green washes (S20, S22)', () => {
-  it.each(['.reply-block', '.outcome-block', '.reply-block, .outcome-block', '.agents-result.success', '.runtimes-result.success', '.calm-panel', '.relay-btn'])('%s has no green fill or edge', (selector) => {
+  it.each(['.reply-block', '.outcome-block', '.reply-block, .outcome-block', '.agents-result.success', '.runtimes-result.success', '.calm-panel'])('%s has no green fill or edge', (selector) => {
     for (const r of allRules(css).filter((x) => x.selector === selector)) expect(r.body, selector).not.toMatch(/app-success|app-outcome/)
   })
   it('fills answer and outcome blocks with the inset step in ink', () => {
@@ -84,10 +74,6 @@ describe('no green washes (S20, S22)', () => {
   })
   it('draws a calm panel as a plain card', () => {
     expect(rule(flat, '.calm-panel')).toMatch(/border-color: var\(--app-border\);[^}]*background: var\(--app-surface\);/)
-  })
-  it('marks a handoff that landed by its dot alone', () => {
-    expect(allRules(css).filter((r) => r.selector === '.relay-card.relay-outcome')).toEqual([])
-    expect(rule(flat, '.relay-dot.outcome')).toBe('background: var(--app-success);')
   })
   it('names a segment by data-state alone: no rule reads the old data-seg', () => {
     expect(css).not.toMatch(/data-seg/)
@@ -134,11 +120,11 @@ describe("Find's answer tick (M24)", () => {
 const GREEN_MARKS = [
   '.bar-fill', '.board.complete .bar-fill', '.dash-ribbon-key-outcome', '.dash-ribbon-mark.outcome', '.landed-count',
   '.mission-result.outcome > span:first-child::before', '.ok-tick', '.outcome-label::before',
-  '.pickup.picked::before', '.relay-dot.outcome',
+  '.pickup.picked::before',
   '.step-mark[data-state="done"]', '.step-mark[data-state="progress"]',
   '.structured-code-status[data-state="success"]::before',
   '.tl-hover-dot[data-dot="done"]', '.tl-mark[data-mark="done"]',
-  ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="done"]', ':is(.plan-seg, .pl-bar > i, .sc-bar > span)[data-state="progress"]',
+  ':is(.plan-seg, .sc-bar > span)[data-state="done"]', ':is(.plan-seg, .sc-bar > span)[data-state="progress"]',
   // release 4 (T3): the launcher's plan tile draws a plan's steps in the plan bar's colours
   '.tile-pic-steps > i[data-state="done"]', '.tile-pic-steps > i[data-state="progress"]',
 ]
@@ -168,7 +154,7 @@ describe('green only in marks, and every move listed (S20, P15)', () => {
   })
 })
 
-const CASE_NAMES = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time']
+const CASE_NAMES = ['home-today', 'look-home-ask', 'look-home-timeline', 'look-undo', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time']
 const FAMILY_TOKENS: Record<string, string[]> = {
   pink: ['--app-accent-mark', '--app-accent-soft', '--app-needs-dot'],
   green: ['--app-success', '--app-success-soft', '--app-partly', '--app-half'],
@@ -201,6 +187,10 @@ function writeAllowTables(): void {
 
 describe('the allow tables (P14)', () => {
   if (process.env.LOOK_ALLOW_WRITE === '1') writeAllowTables()
+  it('names every case file in CASE_NAMES, and nothing else, so the allow writer reaches each one (W81)', () => {
+    const files = readdirSync(resolve(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
+    expect(files).toEqual([...CASE_NAMES].sort())
+  })
   it.each(CASE_NAMES)('%s allows each family at the selectors that read its tokens', (name) => {
     const json = JSON.parse(readRepo(caseFile(name)))
     expect(json.allow).toEqual(Object.fromEntries(Object.entries(FAMILY_TOKENS).map(([family, names]) => [family, readersOf(css, names)])))
@@ -212,7 +202,7 @@ describe('the allow tables (P14)', () => {
     expect(marks('look-agents')).toEqual([
       '.dashboard-outcome .ok-tick', '.landed-count .ok-tick', '.dash-ribbon-mark.outcome', '.dash-ribbon-key-outcome', '.project-disc:not(.nrow.answered *)',
     ])
-    expect(marks('look-plans')).toEqual(['.plan-seg:not([data-state="na"])', '.pl-bar > i:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
+    expect(marks('look-plans')).toEqual(['.plan-seg:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
     // a quiet item's dot is a ring drawn by a box shadow, which has no fill to measure, so only a working item's dot is a mark
     expect(marks('look-strip')).toEqual(['.ag[data-working="true"] .ag-dot'])
     // P7: the done mark (its tick, drawn by the svg's stroke on a surface disc), the answered ask (its line, which is the

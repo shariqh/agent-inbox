@@ -12,7 +12,7 @@ const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
 // Fix 2: changeAnswer() used to POST to /api/items/:id/reply and throw away the
 // response. The server can legitimately refuse (src/store.ts's replyItem guard — an
 // already-picked-up reply cannot be silently blanked), returning { ok: false }. Nothing
-// read it: the human clicked "Change answer" (or Undo, once staged) and nothing
+// read it: the human clicked "Change answer" and nothing
 // happened, with zero explanation.
 describe('changeAnswer surfaces a refused undo instead of silently doing nothing (fix 2)', () => {
   it('reads `ok` off the reply response and branches on refusal', () => {
@@ -38,9 +38,10 @@ describe('changeAnswer surfaces a refused undo instead of silently doing nothing
     expect(refusalBranch![1]).toMatch(/return/)
   })
 
-  it('both call sites pass a target element for the refusal message — the card button its own slot, the row Undo its existing label', () => {
+  it('the one call site passes a target element for the refusal message, the card button\'s own slot', () => {
     expect(js).toMatch(/changeAnswer\(it,\s*msg\)/)
-    expect(js).toMatch(/changeAnswer\(fresh,\s*label\)/)
+    // the staged row's Undo was the other caller; it is gone, so this is the only one
+    expect([...js.matchAll(/\bchangeAnswer\((?!\))/g)].length).toBe(2) // the call and the declaration
   })
 })
 
@@ -84,12 +85,16 @@ describe('every write-path fetch has a catch with a visible signal (fix 3)', () 
       expect(match, `${name}() not found`).toBeTruthy()
       return match![0]
     }
-    expect(functionBody('sendReply')).toMatch(/withPendingResponse\(\(\) => submitItemReply\(\.\.\.args\)\)/)
+    // release 6: sendReply holds an answer under the Undo line; sendReplyNow makes the write
+    expect(functionBody('sendReply')).toMatch(/return sendReplyNow\(it, args\)/)
+    expect(functionBody('sendReplyNow')).toMatch(/withPendingResponse\(\(\) => submitItemReply\(\.\.\.args\)\)/)
     expect(functionBody('submitItemReply')).toMatch(/await postItemReply\(/)
     expect(functionBody('changeAnswer')).toMatch(/await postItemReply\(/)
     expect(functionBody('postItemReply')).toMatch(/return postJSON\(/)
-    expect(functionBody('act')).toMatch(/await postJSON\(/)
-    // board row note (shared by the matrix and the triage card since Task 13),
+    // release 6: act holds E, X and "I've done my part" under the Undo line; actNow makes the write
+    expect(functionBody('act')).toMatch(/return actNow\(id, action\)/)
+    expect(functionBody('actNow')).toMatch(/await postJSON\(/)
+    // board row note (shared by the matrix and Home's card),
     // the archived-board Un-archive handler, and the Archive-confirm button —
     // a per-function existence check rather than a whole-file occurrence count:
     // a count needs editing on every legitimate refactor of these call sites,
@@ -98,7 +103,9 @@ describe('every write-path fetch has a catch with a visible signal (fix 3)', () 
 
     const rowAnswerEl = js.match(/function rowAnswerEl\([\s\S]*?\n\}/)
     expect(rowAnswerEl, 'rowAnswerEl is missing').toBeTruthy()
-    expect(rowAnswerEl![0]).toMatch(/const save = \(choice = null\) => withPendingResponse\(async \(\) => \{/)
+    // release 6: save holds a waiting row's answer under the Undo line; saveNow makes the write
+    expect(rowAnswerEl![0]).toMatch(/return saveNow\(choice, typed\)/)
+    expect(rowAnswerEl![0]).toMatch(/const saveNow = \(choice = null, typed = choice \? choice\.text : input\.value, pins = \{ board: b, row: r \}\) => withPendingResponse\(async \(\) => \{/)
     expect(rowAnswerEl![0], 'rowAnswerEl does not call postJSON(').toMatch(boardsApiPattern)
 
     const unarchiveHandler = js.match(/btn\('Un-archive',[\s\S]*?\}\)\)/)

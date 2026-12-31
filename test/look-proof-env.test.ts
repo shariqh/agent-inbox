@@ -63,7 +63,7 @@ function laptopEnv(runRoot: string, port = 4400, combo = COMBO): Record<string, 
 describe('constants', () => {
   it('pins the port range and the forbidden ports', () => {
     expect(PORT_RANGE).toEqual({ from: 4400, to: 4499 })
-    expect(FORBIDDEN_PORTS).toEqual([4319, 4392])
+    expect(FORBIDDEN_PORTS).toEqual([4319, 4392, 4420, 4421])
     expect(Object.isFrozen(PORT_RANGE)).toBe(true)
     expect(Object.isFrozen(FORBIDDEN_PORTS)).toBe(true)
   })
@@ -300,6 +300,16 @@ describe('checkPort', () => {
     expect(checkPort(4400)).toBeNull()
     expect(checkPort(4499, new Set([4400]))).toBeNull()
   })
+
+  it('checkPort and pickPort keep off 4420 and 4421, the ports of the two local agents the app can start', async () => {
+    for (const port of [4420, 4421]) {
+      expect(checkPort(port)).toBe(`port ${port} is forbidden: it belongs to the owner's Agent Inbox or one of its local agents`)
+    }
+    expect(checkPort(4419)).toBeNull()
+    expect(checkPort(4422)).toBeNull()
+    // every port from 4420 up is free, and the first one handed out is 4422
+    expect(await pickPort(async (p) => p >= 4420, new Set())).toBe(4422)
+  })
 })
 
 describe('checkAttach', () => {
@@ -405,7 +415,8 @@ describe('releasePorts', () => {
       expect(await releasePorts(ports, taken, free)).toEqual([])
     }
     expect(taken.size).toBe(1)
-    expect(used.size).toBe(100)
+    // the range less the two local agents' ports, 4420 and 4421
+    expect(used.size).toBe(98)
   })
 })
 

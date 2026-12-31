@@ -37,7 +37,7 @@ import {
 import {
   USED_METHODS, aimHover, armPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, drawnOf,
   contrastFailures, cvdColour, installRecorder, isHovered, markFailures, missingMethods, movedBoxes, offMeaning, overlappingPairs, pairsTooClose, paletteOf,
-  pressResult,
+  pressResult, takeWrites, timeWrites, writesProblems, fitProblems,
 } from './measure.mjs'
 import { readback } from './readback.mjs'
 import { createSeeder } from './seed.mjs'
@@ -63,6 +63,8 @@ const POLL_STEP_MS = 100
 const AFTER_PRESS_MS = 150
 // how long a wheel's scroll may take to settle before the step reads where it ended
 const SCROLL_SETTLE_MS = 1_000
+// the hub strip the app draws above a remote page (electron/hub-view.cjs HUB_STRIP_HEIGHT); the tool gives the page the whole window
+export const HUB_INSET = 36
 const ITEMS_TIMEOUT_MS = 10_000
 // how long studio's remote entry may take to answer through the proxy once its viewer is ready
 const HUB_READY_MS = 10_000
@@ -306,10 +308,11 @@ export async function hoverStep(page, selector) {
 
 /**
  * One real mouse wheel of `dy` CSS px (down when positive) at the centre of the part of the first match of `selector`
- * inside the window, then the pointer back at rest. The scroller is the element or its nearest ancestor that scrolls,
- * else the page (`document`). `ok` only when the scroller's `scrollTop` changed: a covered aim sends no wheel, and a
- * scroller that left the page, or a read that is not a number, is never a pass. A pass proves the box moved by wheel,
- * not that a child came into view.
+ * inside the window. The pointer moves there first and stays over it while the reads settle, as a person's pointer is on
+ * the list they scroll, and only then goes back to rest. The scroller is the element or its nearest ancestor that
+ * scrolls, else the page (`document`). `ok` only when the scroller's `scrollTop` changed: a covered aim sends no wheel,
+ * and a scroller that left the page, or a read that is not a number, is never a pass, the pointer on it or not. A pass
+ * proves the box moved by wheel, not that a child came into view.
  */
 export async function scrollStep(page, selector, dy) {
   const failed = (problem, rest = {}) => ({ ok: false, problems: [problem], hit: false, scroller: null, before: null, after: null, ...rest })
@@ -323,21 +326,26 @@ export async function scrollStep(page, selector, dy) {
     return failed(`the centre of ${selector} (${round(aim.x)}, ${round(aim.y)}) is covered by another element`, { scroller, before })
   }
   await page.wheel(aim.x, aim.y, dy)
-  // read after each two frames until a number differs from before and the next read agrees, or the time is up
-  const deadline = Date.now() + SCROLL_SETTLE_MS
-  let after = before
-  let last = null
-  for (;;) {
-    await page.evaluate(twoFrames)
-    const now = await page.evaluate(scrollTopNow)
-    if (typeof now !== 'number' || !Number.isFinite(now)) return failed(`${scroller} left the page during the wheel`, { hit: true, scroller, before })
-    after = now
-    if (now !== before && now === last) break
-    last = now
-    if (Date.now() >= deadline) break
+  try {
+    // read after each two frames until a number differs from before and the next read agrees, or the time is up
+    const deadline = Date.now() + SCROLL_SETTLE_MS
+    let after = before
+    let last = null
+    for (;;) {
+      await page.evaluate(twoFrames)
+      const now = await page.evaluate(scrollTopNow)
+      if (typeof now !== 'number' || !Number.isFinite(now)) return failed(`${scroller} left the page during the wheel`, { hit: true, scroller, before })
+      after = now
+      if (now !== before && now === last) break
+      last = now
+      if (Date.now() >= deadline) break
+    }
+    const problems = after === before ? [`the wheel did not scroll ${scroller}: scrollTop stayed ${before}`] : []
+    return { ok: problems.length === 0, problems, hit: true, scroller, before, after }
+  } finally {
+    // the reads are done: the pointer leaves only now
+    await page.rest()
   }
-  const problems = after === before ? [`the wheel did not scroll ${scroller}: scrollTop stayed ${before}`] : []
-  return { ok: problems.length === 0, problems, hit: true, scroller, before, after }
 }
 
 const idsIn = (list) => (Array.isArray(list) ? list.flatMap((item) => (typeof item?.id === 'string' ? [item.id] : [])) : [])
@@ -443,6 +451,10 @@ const textOf = (win, selector) => {
   return String(el.innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 const countOf = (win, selector) => win.document.querySelectorAll(selector).length
+const pageFit = (win) => {
+  const el = win.document.scrollingElement ?? win.document.documentElement
+  return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
+}
 // The scroller of the first match of `selector`: the element or its nearest ancestor below body whose computed
 // overflow-y is auto or scroll and that has more to scroll, else the page. It marks the scroller (clearing older
 // marks; the page is marked on its scrolling element), names it as pathOf names a control, or `document`, and aims
@@ -610,7 +622,7 @@ export const STEPS = {
   async scroll(step, ctx) {
     const selector = fill(step.selector, ctx.refs)
     const r = await scrollStep(ctx.page, selector, step.dy)
-    // a wheel ends with the pointer back at its rest point, as a press does
+    // a scroll ends with the pointer back at its rest point, once its reads have settled, as a press does
     ctx.hovering = null
     return { selector, dy: step.dy, scroller: r.scroller, before: r.before, after: r.after, hit: r.hit, problems: r.problems }
   },
@@ -789,6 +801,30 @@ export const STEPS = {
     const selector = fill(step.selector, ctx.refs)
     const count = await ctx.page.evaluate(countOf, selector)
     return { problems: count === step.equals ? [] : [`${count} match ${selector}, not ${step.equals}`], selector, count }
+  },
+  async writes(step, ctx) {
+    // hands over what the page sent since the last writes step, and starts the record again
+    const { writes, inputs } = await ctx.page.evaluate(takeWrites)
+    const timed = timeWrites(writes, inputs)
+    return { problems: writesProblems(timed, step.equals), count: timed.length, inputs: inputs.length, writes: timed }
+  },
+  async fit(_step, ctx) {
+    const { page, combo } = ctx
+    const inset = combo.view === 'this-mac' ? 0 : HUB_INSET
+    const read = async () => {
+      const r = await page.evaluate(pageFit)
+      return { problems: fitProblems({ ...r, inset }), ...r, inset }
+    }
+    if (inset === 0) return read()
+    // the app shows a remote page under its hub strip: the window is that much shorter, then given back whatever the read does
+    await page.size(combo.width, combo.height - inset)
+    try {
+      await page.evaluate(twoFrames)
+      return await read()
+    } finally {
+      await page.size(combo.width, combo.height)
+      await page.evaluate(twoFrames)
+    }
   },
   // the strip's items, count and "+N working" against the page's own routes (release 5, P2); a problem is not a
   // finding, so otherProblems reports it

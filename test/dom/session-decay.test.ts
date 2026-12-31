@@ -49,7 +49,8 @@ describe('a session card after a claim goes cold (#45)', () => {
     click(document.querySelector('.tab[data-tab="dashboard"]'))
     await settle()
     const nrow = rows().find((r) => r.dataset['cardId'] === ask)!
-    expect(nrow.textContent).toContain('Waiting')
+    // release 6 (L6): a line draws no liveness word; it waits on you in the queue, not in a fold
+    expect(nrow.closest('[data-deferred-fold]')).toBeNull()
   })
 
   it('folds a terminal nobody has touched in hours into Dormant, dated by silence', async () => {

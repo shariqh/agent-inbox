@@ -12,9 +12,8 @@ import {
 } from '../../src/store.js'
 import type { ViewerBridge } from './harness.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, navigateToHash, pollTick, row,
-  sendButton, settle, showInbox, type, useDomTest,
-} from './harness.js'
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, navigateToHash, pollTick, reach, row,
+  sendButton, settle, showInbox, type, useDomTest, frontId } from './harness.js'
 
 useDomTest()
 
@@ -89,8 +88,6 @@ describe('every ask in Home’s list (#454 A.1; the Needs you lane before UX sli
 
     expect(badgeCount()).toBe(4)
     expect(needsYou()).toBe(4)
-    const ended = [...document.querySelectorAll<HTMLElement>('#needsYouList .nrow')].find((el) => el.querySelector('.nrow-title')?.textContent === 'From an ended session')!
-    expect(ended.querySelector('.nrow-session')?.textContent).toBe('session ended')
 
     click(document.querySelector('#rail button.rail-tab[data-project="alpha"]'))
     await settle()
@@ -114,7 +111,6 @@ describe('every ask in Home’s list (#454 A.1; the Needs you lane before UX sli
     await bootApp(db, { interceptFetch: async (input, _init, next) => { reads.push(String(input)); return next() } })
     expect(reads.some((url) => url.includes('/api/launch'))).toBe(false)
     expect(document.querySelector('[data-session-card]')).toBeNull()
-    expect(row(id)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
     click(row(id))
     await settle()
     expect(document.getElementById('needsYou')?.hidden).toBe(false)
@@ -137,10 +133,12 @@ describe('the session panel answers (#454 A.2)', () => {
     type(editor(fromPanel), 'From the panel')
     click(buttonLabelled('Send', block(fromPanel)!))
     await settle()
+    await holdPast()
     expect(getItem(db, fromPanel)?.reply).toBe('From the panel')
     expect(block(fromPanel)).toBeNull()
     click([...block(choice)!.querySelectorAll('.opt-pill')].find((el) => el.textContent?.includes('Ship')))
     await settle()
+    await holdPast()
     expect(getItem(db, choice)?.reply).toBe('Ship')
 
     await showInbox()
@@ -149,6 +147,7 @@ describe('the session panel answers (#454 A.2)', () => {
     type(answerInput(fromInbox), 'From the Inbox')
     click(sendButton(fromInbox))
     await settle()
+    await holdPast()
     const panelBody = body(bridge, `/api/items/${fromPanel}/reply`)
     const inboxBody = body(bridge, `/api/items/${fromInbox}/reply`)
     expect(Object.keys(panelBody).sort()).toEqual(Object.keys(inboxBody).sort())
@@ -165,11 +164,13 @@ describe('the session panel answers (#454 A.2)', () => {
     const board = listBoards(db).find((b) => b.rows[0]!.id === approve)!
     click([...block(approve)!.querySelectorAll('.opt-pill')].find((el) => el.textContent?.includes('Approve')))
     await settle()
+    await holdPast()
     expect(body(bridge, `/rows/${approve}/annotate`)).toMatchObject({
       text: 'Approve', kind: 'answer', expected_revision: board.rows[0]!.revision, expected_board_version: board.revision,
     })
     click(block(task)!.querySelector('.handled-btn'))
     await settle()
+    await holdPast()
     expect(listBoards(db).find((b) => b.rows[0]!.id === task)!.rows[0]!.handled_at).toBeTruthy()
     // answered, not yet picked up: dimmed below, and never counted
     expect([...panel().querySelectorAll<HTMLElement>('.sp-answered')].map((el) => el.dataset.panelAnswered).sort()).toEqual([approve, task].sort())
@@ -191,23 +192,30 @@ describe('the session panel answers (#454 A.2)', () => {
     click(more(clarify))
     click(buttonLabelled('Needs clarification', block(clarify)!))
     await settle()
+    await holdPast()
     expect(getItem(db, clarify)?.reply_kind).toBe('clarify')
     click(more(decline))
     click(buttonLabelled('Decline', block(decline)!))
     await settle()
+    await holdPast()
     expect(getItem(db, decline)?.reply_kind).toBe('decline')
     click(more(wait))
     expect([...block(wait)!.querySelectorAll('summary')].map((el) => el.textContent)).toContain('I’ll take a while')
     click(buttonLabelled('Stop waiting', block(wait)!))
     await settle()
+    await holdPast()
     expect(getItem(db, wait)?.watch_stopped_at).toBeTruthy()
 
     click(askAction(snooze, 'snooze'))
     await settle()
+    expect(block(snooze)).toBeNull()
+    await holdPast()
     expect(getItem(db, snooze)?.snoozed_until).toBeTruthy()
     expect(block(snooze)).toBeNull()
     click(askAction(pin, 'pin'))
     await settle()
+    expect(block(pin)).toBeNull()
+    await holdPast()
     expect(getItem(db, pin)?.pinned_at).toBeTruthy()
     expect(block(pin)).toBeNull()
   })
@@ -231,6 +239,8 @@ describe('a hand-off in the session panel (#612)', () => {
     expect(askAction(id, 'pin')).not.toBeNull()
     click(buttonLabelled('Acknowledge', block(id)!))
     await settle()
+    expect(block(id)).toBeNull()
+    await holdPast()
     expect(getItem(db, id)).toMatchObject({ status: 'resolved', outcome: 'Acknowledged' })
     expect(block(id)).toBeNull()
   })
@@ -424,7 +434,10 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     expect(document.querySelector('#needsYouList .stale-drafts-fold')?.textContent).toContain('Approve after the backup')
   })
 
-  it('a deferral with a draft takes it to the Inbox card (keepDraftInView)', async () => {
+  // a held deferral's write lands 5 s after the press, when the person may be somewhere else: it leaves
+  // at the press, and when it lands it switches no page, opens no card and takes no focus. The draft
+  // stays with its ask, beside its card when the person opens it from its fold.
+  it('a held deferral with a draft leaves at the press; when it lands the page stays and the draft waits with its ask', async () => {
     db = freshDb()
     live(db, 'here')
     const id = question(db, 'Snooze with a draft', { session: 'here' })
@@ -433,12 +446,19 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     type(editor(id), 'keep this')
     click(askAction(id, 'snooze'))
     await settle()
+    expect(block(id), 'the ask leaves at the press').toBeNull()
+    expect(document.getElementById('agents')?.hidden).toBe(false)
+    await holdPast()
     expect(getItem(db, id)?.snoozed_until).toBeTruthy()
-    expect(document.getElementById('needsYou')?.hidden).toBe(false)
+    expect(document.getElementById('agents')?.hidden, 'the page stays').toBe(false)
+    expect(document.getElementById('needsYou')?.hidden).toBe(true)
+    await showInbox()
+    click(await reach(() => row(id)))
+    await settle()
     expect(answerInput(id)?.value).toBe('keep this')
   })
 
-  it('a deferral with a draft from the session page lands focus in the Inbox card’s answer, brought into view', async () => {
+  it('a held deferral with a draft from the session page takes no focus when it lands', async () => {
     db = freshDb()
     live(db, 'here')
     const id = question(db, 'Pin with a draft', { session: 'here' })
@@ -451,11 +471,14 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
     click(snooze)
     await settle()
-    expect(document.getElementById('agents')?.hidden).toBe(true)
-    const input = answerInput(id)
-    expect(input?.value).toBe('keep this')
-    expect(document.activeElement).toBe(input)
-    expect(scrolled.mock.contexts).toContain(input)
+    const focused = document.activeElement
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    await holdPast()
+    expect(getItem(db, id)?.snoozed_until).toBeTruthy()
+    expect(document.getElementById('agents')?.hidden).toBe(false)
+    expect(focus, 'nothing took focus').not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(focused)
+    expect(scrolled.mock.contexts.some((el) => (el as Element).closest?.('#needsYou'))).toBe(false)
   })
 
   it('a notification hash still lands on the Inbox card, not the panel', async () => {
@@ -466,7 +489,7 @@ describe('the panel’s draft rules (#454 A.2)', () => {
     navigateToHash(`#item/${id}`)
     await settle()
     expect(document.getElementById('needsYou')?.hidden).toBe(false)
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
     expect(panel().hidden).toBe(true)
   })
 })
@@ -478,27 +501,6 @@ const key = (target: Element, name: string) =>
 const cardEls = () => [...document.querySelectorAll<HTMLElement>('.working-lane .ah-groups [data-session-card]')]
 
 describe('the Dashboard without the rail (#454 PR 6)', () => {
-  it('has no rail; Home’s list holds the Later section and Review queue', async () => {
-    db = freshDb()
-    question(db, 'Asked here')
-    const later = question(db, 'Pinned for later')
-    await bootApp(db)
-    await showInbox()
-    click(row(later)!)
-    await settle()
-    click(row(later)!.querySelector('.disposition-menu > summary'))
-    click(buttonLabelled('Pin for later', row(later)!))
-    await settle()
-    click(document.querySelector('.tab[data-tab="dashboard"]'))
-    await settle()
-    expect(document.querySelector('#dashRail, .dash-rail, [data-rail-card]')).toBeNull()
-    expect(document.getElementById('needsYou')?.hidden).toBe(false)
-    expect(document.querySelector('#needsYouList [data-deferred-fold="later"] .later-title')?.textContent).toBe('Later · 1')
-
-    click(document.querySelector('#needsYouList .triage-btn'))
-    await settle()
-    expect(document.querySelector<HTMLElement>('#lightbox')?.hidden).toBe(false)
-  })
 
   it('moves between cards with J/K and the arrows, one tabbable, and Enter opens the panel listing the card’s ask', async () => {
     db = freshDb()
@@ -547,12 +549,15 @@ describe('the Dashboard without the rail (#454 PR 6)', () => {
     expect(getItem(db, choose)?.reply).toBeNull()
     key(block(choose)!, '2')
     await settle()
+    await holdPast()
     expect(getItem(db, choose)?.reply).toBe('Beta')
     key(block(snooze)!, 's')
     await settle()
+    await holdPast()
     expect(getItem(db, snooze)?.snoozed_until).toBeTruthy()
     key(block(pin)!, 'p')
     await settle()
+    await holdPast()
     expect(getItem(db, pin)?.pinned_at).toBeTruthy()
   })
 
@@ -586,16 +591,16 @@ describe('the Dashboard without the rail (#454 PR 6)', () => {
     const none = question(db, 'No session')
     await bootApp(db)
     await showInbox()
-    expect(row(own)?.querySelector('.nrow-session')?.textContent).toBe('live · feat/x')
-    expect(row(gone)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
-    expect(row(none)?.querySelector('.nrow-session')).toBeNull()
     // a session that has ended has no card to show it on (lanes design §6)
     click(row(gone))
     await settle()
-    expect(buttonLabelled('Show on Agents ›', row(gone)!)).toBeNull()
+    expect(buttonLabelled('Show on Agents', row(gone)!)).toBeNull()
     click(row(own))
     await settle()
-    click(buttonLabelled('Show on Agents ›', row(own)!))
+    // release 6 (L14): Show on Agents is in the card's More
+    click(row(own)!.querySelector('.ask-more > summary'))
+    await settle()
+    click(buttonLabelled('Show on Agents', row(own)!))
     await settle()
     expect(document.getElementById('agents')?.hidden).toBe(false)
     expect(panel().dataset.session).toBe('here')
@@ -649,22 +654,6 @@ describe('the Dashboard without the rail (#454 PR 6)', () => {
     expect(document.activeElement).toBe(before)
   })
 
-  it('offers Pin on a question that carries a Note, and shows a draft edited in the Review queue once it closes', async () => {
-    db = freshDb()
-    live(db, 'here')
-    const id = question(db, 'Annotated question', { session: 'here' })
-    annotateItem(db, id, 'Feedback, not an answer')
-    await bootApp(db)
-    await answerOn('session:here')
-    expect(askAction(id, 'pin')).not.toBeNull()
-    type(editor(id), 'foo')
-    click(document.querySelector('#needsYouList .triage-btn'))
-    await settle()
-    type(document.querySelector<HTMLTextAreaElement>('#lightbox .reply-input:not(.reply-context-input)'), 'foobar')
-    click(document.querySelector('#lightbox .lb-close'))
-    await settle()
-    expect(editor(id)?.value).toBe('foobar')
-  })
 })
 
 // #701 task 4.3, fix round 1: a card's "Asking you · N" counts what Home counts for this page's

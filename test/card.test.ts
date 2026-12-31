@@ -1,7 +1,7 @@
 // test/card.test.ts
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { actionPresentation, optionOrder, recommendedWarning, cardSections } from '../public/card.js'
+import { actionPresentation, optionOrder, recommendedWarning, cardSections, firstSentence } from '../public/card.js'
 import type { CardItem } from '../public/card.js'
 
 const base: CardItem = {
@@ -159,7 +159,8 @@ describe('app.js wiring (source-level pins)', () => {
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
 
   it('imports the shared card builders instead of re-declaring them', () => {
-    expect(js).toMatch(/import\s*\{\s*cardSections,\s*optionOrder,\s*actionPresentation\s*\}\s*from\s*'\/card\.js'/)
+    // release 6 (L13): Home's tiles also take firstSentence
+    expect(js).toMatch(/import\s*\{\s*cardSections,\s*optionOrder,\s*actionPresentation,\s*firstSentence\s*\}\s*from\s*'\/card\.js'/)
   })
 
   it('has no separate expansion-state variable — only Task 9\'s openRowId/setOpenRow', () => {
@@ -176,25 +177,21 @@ describe('app.js wiring (source-level pins)', () => {
     expect(setOpenRowFn).toMatch(/openRowId\s*=(?!=)/)
   })
 
-  it('separates idempotent activation from explicit collapse', () => {
+  it('activates an ask idempotently, and nothing collapses the ask in front', () => {
     const activateStart = js.indexOf('function activateRow(')
     expect(activateStart, 'activateRow is missing').toBeGreaterThan(-1)
     const activate = js.slice(activateStart, js.indexOf('\nfunction ', activateStart))
-    expect(activate).toContain('if (openRowId === m.id)')
-    expect(activate).toContain("if (layout !== 'wide')")
-    expect(activate).toContain('collapseRow(m.id)')
-    expect(activate).toContain('if (selectedId !== m.id)')
-    expect(activate).toContain('setOpenRow(m.id, { resume: false })')
-    expect(activate).toContain('resumeRender()')
+    // the ask already in front only takes focus again; it is not opened a second time
+    expect(activate).toContain('if (m.id === openRowId)')
+    expect(activate).toContain("document.getElementById('askTitle')?.focus(")
+    // any other ask is brought to the front through showFront, the one way an ask comes forward
+    expect(activate).toContain('showFront(m.id)')
     expect(activate).not.toContain('renderIfIdle()')
     expect(activate).not.toContain('render()')
 
-    const collapseStart = js.indexOf('function collapseRow(')
-    expect(collapseStart, 'collapseRow is missing').toBeGreaterThan(-1)
-    const collapse = js.slice(collapseStart, js.indexOf('\nfunction ', collapseStart))
-    expect(collapse).toContain('setOpenRow(null)')
-    expect(collapse).toContain('renderIfIdle()')
-    expect(collapse).not.toContain('render()')
+    // there is no explicit collapse: an ask in front is never closed by a press or Esc
+    expect(js).not.toMatch(/function collapseRow\(/)
+    expect(js).not.toMatch(/\bcollapseRow\(/)
   })
 
   it('the inline expanded body is rowCardBodyEl, tagged .nrow-card', () => {
@@ -204,23 +201,19 @@ describe('app.js wiring (source-level pins)', () => {
     expect(fn).toMatch(/className\s*=\s*'nrow-card'/)
   })
 
-  it('needsRowEl wires activation and explicit collapse, then restores the open row on rebuild', () => {
+  it('needsRowEl wires activation and no collapse (L9), then restores the open row on rebuild', () => {
     const start = js.indexOf('function needsRowEl(')
     const fn = js.slice(start, js.indexOf('\nfunction rowCardBodyEl('))
     expect(fn).toContain('activateRow(el, m, entry, nowMs)')
-    // Esc on the row may return to the Dashboard it was opened from (dashboard lanes design §3.2)
-    expect(fn).toContain('collapseRow(m.id, { explicit: true })')
+    // release 6 (L9): Home's ask has no close, so Escape on a line closes nothing
+    expect(fn).not.toContain('collapseRow(')
     expect(fn).toMatch(/openRowId === m\.id/)
   })
 
-  it('itemCardEl backs both the inline accordion body and the triage lightbox', () => {
+  it('itemCardEl backs the inline accordion body', () => {
     const rowBodyStart = js.indexOf('function rowCardBodyEl(')
     const rowBodyFn = js.slice(rowBodyStart, js.indexOf('\nfunction activateRow('))
     expect(rowBodyFn).toContain('itemCardEl(')
-
-    const triageStart = js.indexOf('function renderTriage(')
-    const triageFn = js.slice(triageStart, js.indexOf('\nfunction initTriage('))
-    expect(triageFn).toContain('itemCardEl(')
   })
 
   // UX pass, slice 4: Notes' and History's itemEl went with their pages; a Find row opens into the same card
@@ -272,12 +265,28 @@ describe('app.js wiring (source-level pins)', () => {
     expect(replyBlock).toContain("it.reply_source === 'agent'")
     expect(fn).not.toMatch(/esc\(\s*it\.reply_source/)
   })
+})
 
-  it('keeps inline row saves independent from triage completion ownership', () => {
-    const start = js.indexOf('function rowCardEl(')
-    const fn = js.slice(start, js.indexOf('\nfunction renderTriage('))
-    expect(fn).toContain('rowAnswerEl(b, r, onSaved)')
-    expect(fn).not.toContain('triageDeck')
-    expect(js).toContain('() => triageRemoveEntry(renderedDeck, renderedEntryKey)')
+describe('firstSentence (L13)', () => {
+  it('ends after the first full stop, question or exclamation mark that a space follows', () => {
+    expect(firstSentence('Check a small group first. Then widen.')).toBe('Check a small group first.')
+    expect(firstSentence('Why now? Because the window closes.')).toBe('Why now?')
+    expect(firstSentence('Ship it! Nobody waits.')).toBe('Ship it!')
+  })
+  it('stops at a line break', () => {
+    expect(firstSentence('Line one\nline two. More.')).toBe('Line one')
+    expect(firstSentence('\nSecond line. More.')).toBe('Second line.')
+    expect(firstSentence('Line one\r\nline two')).toBe('Line one')
+  })
+  it('keeps a mark no space follows, and a text with no sentence end whole', () => {
+    expect(firstSentence('v1.2 is out')).toBe('v1.2 is out')
+    expect(firstSentence('Done!')).toBe('Done!')
+    expect(firstSentence('  Cheaper.  ')).toBe('Cheaper.')
+  })
+  it('is empty for empty or missing text', () => {
+    expect(firstSentence('')).toBe('')
+    expect(firstSentence('   ')).toBe('')
+    expect(firstSentence(null)).toBe('')
+    expect(firstSentence(undefined)).toBe('')
   })
 })

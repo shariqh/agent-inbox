@@ -69,6 +69,16 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 2: flag needs 2 to 4 options'])
   })
 
+  it('accepts an answer with a detail under it, and refuses one with no label, an empty detail or another key', () => {
+    const c = base()
+    c.seed[1].options = [{ label: 'Loam', detail: 'Drains well.' }, 'Compost']
+    expect(validateCase(c)).toEqual([])
+    for (const bad of [{ detail: 'Drains well.' }, { label: 'Loam', detail: '' }, { label: 'Loam', detail: 'Drains well.', recommended: true }]) {
+      c.seed[1].options = [bad, 'Compost']
+      expect(validateCase(c), JSON.stringify(bad)).toEqual(['seed 2: flag needs 2 to 4 options'])
+    }
+  })
+
   it('accepts a flag with its own next step, and refuses one that is not text', () => {
     const c = base()
     c.seed[1].next_step = 'Pick the soil for the beds.'
@@ -125,9 +135,18 @@ describe('validateCase', () => {
       expect(validateCase(c)).toEqual(['seed 2: row action_owner is only for a blocked row'])
     })
 
-    it('refuses an action_owner that is neither decision nor approval', () => {
-      const c = withSeed(row('Clear', { options: ['A', 'B'], action_owner: 'task' }))
-      expect(validateCase(c)).toEqual(['seed 2: row action_owner must be decision or approval'])
+    it('refuses an action_owner that is not decision, approval or task', () => {
+      const c = withSeed(row('Clear', { options: ['A', 'B'], action_owner: 'owner' }))
+      expect(validateCase(c)).toEqual(['seed 2: row action_owner must be decision, approval or task'])
+    })
+
+    it('takes a blocked task row with no options', () => {
+      expect(validateCase(withSeed(row('Water the beds', { action_owner: 'task' })))).toEqual([])
+    })
+
+    it('refuses options on a task row', () => {
+      const c = withSeed(row('Water the beds', { action_owner: 'task', options: ['Now', 'Later'] }))
+      expect(validateCase(c)).toEqual(['seed 2: a task row takes no options'])
     })
 
     it('refuses a blocked row with one option, as before', () => {
@@ -306,6 +325,20 @@ describe('validateCase', () => {
       { do: 'count', selector: '.nrow', equals: 1.5 },
     ]
     expect(validateCase(c)).toEqual(['step 5: count needs a whole number in equals'])
+  })
+
+  it('accepts a writes step and a fit step, and refuses writes with no whole number in equals', () => {
+    const c = base()
+    c.steps = [{ do: 'writes', equals: 0 }, { do: 'fit' }, { do: 'writes' }, { do: 'writes', equals: 1.5 }, { do: 'writes', equals: -1 },
+      { do: 'fit', views: ['guest'], sizes: ['1000x700'] }]
+    expect(validateCase(c)).toEqual(['step 3: writes needs a whole number in equals', 'step 4: writes needs a whole number in equals',
+      'step 5: writes needs a whole number in equals'])
+  })
+
+  it('refuses a fit inside a still step, and takes a writes step there', () => {
+    const c = base()
+    c.steps = [{ do: 'still', selectors: ['.nrow'], polls: 1, during: [{ do: 'press', selector: '.tab' }, { do: 'fit' }, { do: 'writes', equals: 0 }] }]
+    expect(validateCase(c)).toEqual(['step 1, during 2: fit cannot run inside a still step: it changes the window'])
   })
 
   it('refuses a reply to a flag that was never seeded, and a ref no step can fill', () => {
@@ -946,7 +979,6 @@ describe('loadCase', () => {
 })
 
 describe('home-today.json', () => {
-  const KITCHEN = '#dashboard [data-session-card][aria-label*=" in kitchen"]'
   const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')
 
   it('validates', () => {
@@ -965,44 +997,93 @@ describe('home-today.json', () => {
   it('checks the guest mark only in guest and the hub\'s name only in other-mac', () => {
     const c = loadCase(file)
     const sees = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'see').map((s) => s.selector)
-    const answered = '#needsYouList .nrow.answered[data-card-id="{soil}"]'
+    // the answered soil ask has left the queue for the closed With the agent fold, where its line is not seen: the
+    // fold's summary is
+    const answered = '#needsYouList .queue-footer details[data-deferred-fold="with-agent"] > summary'
     // and, in every view, the board row's Details and More open, its recommended answer's key cap, and Show keys on
     const open = ['details.card-context[open]', 'details.disposition-menu[open]', '.opt-pill.rec[data-shortcut]']
       .map((d) => `#needsYouList .nrow.nrow-row .nrow-card ${d}`).concat('html.keys-shown')
-    expect(sees('this-mac')).toEqual([answered, KITCHEN, ...open])
-    expect(sees('guest')).toEqual([answered, 'html[data-guest]', ...open])
-    expect(sees('other-mac')).toEqual([answered, '#hubBrand', KITCHEN, ...open])
+    // first, before the still, Home's timeline is drawn (at 1440x900 only: at 1000x700 the board row's card leaves it no room)
+    const drawn = '#homeTimeline:not([data-stage="gone"])'
+    expect(sees('this-mac')).toEqual([drawn, answered, ...open])
+    expect(sees('guest')).toEqual([drawn, answered, 'html[data-guest]', ...open])
+    expect(sees('other-mac')).toEqual([drawn, answered, '#hubBrand', ...open])
+    expect(c.steps.find((s) => s.do === 'see' && s.selector === drawn)).toEqual({ do: 'see', selector: drawn, sizes: ['1440x900'] })
     expect(stepsFor(c, 'other-mac').find((s) => s.do === 'see' && s.selector === '#hubBrand'))
       .toMatchObject({ text: 'studio\u2019s Inbox', exact: true })
   })
 
-  it('counts the asks by their item class, so the board row (nrow-row) is not counted', () => {
+  it('counts every waiting ask in the queue, the board row too', () => {
     const steps = loadCase(file).steps as Array<{ do: string; selector?: string; equals?: number }>
     const count = steps.find((step) => step.do === 'count')
-    expect(count).toEqual({ do: 'count', selector: '#needsYouList .nrow.nrow-item', equals: 3 })
+    expect(count).toEqual({ do: 'count', selector: '#needsYouList .queue-list > .nrow', equals: 4 })
   })
 
-  it('proves a guest sees no kitchen card by the selector the owner\'s views see one with', () => {
-    const c = loadCase(file)
-    const counts = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'count' && s.selector === KITCHEN)
-    expect(counts('guest')).toEqual([{ do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] }])
-    expect(counts('this-mac')).toEqual([])
-    expect(counts('other-mac')).toEqual([])
-  })
-
-  it('holds the frame still through the answer and the polls: Home\'s badge, the first mark, the slot, its first item and the bar', () => {
-    const still = (loadCase(file).steps as Array<{ do: string; selectors?: string[] }>).find((s) => s.do === 'still')
+  it('holds Home still through the answer and the polls: the list, its head, its count, the slot and the strip\'s first dot (W56, W57)', () => {
+    const still = (loadCase(file).steps as Array<{ do: string; selectors?: string[]; polls?: number; during?: unknown[] }>).find((s) => s.do === 'still')
     expect(still?.selectors).toEqual([
-      '.tab[data-tab="dashboard"]',
-      '#needsYouList .nrow[data-card-id="{fence}"]',
-      '#needsYouList .nrow[data-card-id="{tomatoes}"]',
-      '.tab[data-tab="dashboard"] .tab-count',
-      '#rail .rail-row:first-child .rail-tab',
+      // at 1000x700 the list's own box grows by the footer's rows once an ask is answered (the fold appears under the
+      // card), so the compact line, which stays put, stands in for it there
+      'body:not(.home-one-line) #needsYouList, body.home-one-line #needsYouList .queue-compact',
+      // the head is hidden at 1180 px and below (W5), where the compact line stands in for it
+      'body:not(.home-one-line) #needsYouList .queue-head, body.home-one-line #needsYouList .queue-compact',
+      'body:not(.home-one-line) #needsYouList .queue-count, body.home-one-line #needsYouList .queue-compact',
       '#agentSlot',
       // the first shown item's dot, not its box: the hold renames k1's task, so an item's width changes on purpose
       '#agentSlot .strip-items > .ag:not([hidden]) .ag-dot',
-      '#topbar',
+      // the last 30 minutes under the ask: an answer moves no lane and a poll never grows the box. With the board row's
+      // card in the queue, row 1 leaves the timeline no room at 1000x700 (data-stage "gone", drawn nothing), so there the
+      // slot, which follows it, stands in; a stage that comes back during the hold reads as a move
+      '#homeTimeline:not([data-stage="gone"]), #agentSlot',
     ])
+    expect(still?.polls).toBe(3)
+    // a pointer press on a new front ask's answers is ignored for 400 ms (L18), so one poll passes before the answer; at
+    // 1000x700 the queue's list is drawn 0 high and hidden (L12), so no line can be pressed and J three times brings soil
+    // forward (the board row is in front, then fence, tomatoes, soil)
+    expect(still?.during).toEqual([
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"] .nrow-title', sizes: ['1440x900'] },
+      { do: 'key', key: 'j', sizes: ['1000x700'] },
+      { do: 'key', key: 'j', sizes: ['1000x700'] },
+      { do: 'key', key: 'j', sizes: ['1000x700'] },
+      { do: 'picture', name: 'open' },
+      { do: 'wait', polls: 1 },
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"] .nrow-card .opt-pill.rec' },
+      // the answer waits 5 seconds under the Undo line, which names it
+      { do: 'see', selector: '#undoLine:not([hidden]) .undo-words', text: 'Answered “Loam” · Pick the soil for the raised beds.', exact: true },
+      { do: 'seed', op: 'status', session: 'k1', project: 'kitchen', doing: 'Labelling the jars' },
+    ])
+  })
+
+  it('waits out the hold, then counts one write', () => {
+    // the three polls (about 9 s) outlast the 5 s hold, so the line has gone and the answer has been sent once
+    const steps = loadCase(file).steps as Array<{ do: string }>
+    const at = steps.findIndex((s) => s.do === 'still')
+    expect(steps.slice(at + 1, at + 3)).toEqual([
+      { do: 'gone', selector: '#undoLine:not([hidden]) .undo-words' },
+      { do: 'writes', equals: 1 },
+    ])
+  })
+
+  it('proves the answered ask left the queue, and shows its fold (W58)', () => {
+    const steps = loadCase(file).steps as Array<{ do: string; selector?: string; equals?: number }>
+    const at = steps.findIndex((s) => s.do === 'still') + 2
+    expect(steps.slice(at + 1, at + 3)).toEqual([
+      { do: 'count', selector: '#needsYouList .queue-list > .nrow[data-card-id="{soil}"]', equals: 0 },
+      { do: 'see', selector: '#needsYouList .queue-footer details[data-deferred-fold="with-agent"] > summary' },
+    ])
+  })
+
+  it('moves the kitchen session back as it is seeded, so its lane is drawn before the still and no minute roll adds it', () => {
+    const seed = loadCase(file).seed as Array<Record<string, unknown>>
+    const at = seed.findIndex((op) => op.op === 'status' && op.session === 'k1')
+    expect(seed.slice(at)).toEqual([
+      { op: 'status', session: 'k1', project: 'kitchen', doing: 'Sorting the spice rack' },
+      { op: 'age', session: 'k1', minutes: 2 },
+    ])
+  })
+
+  it('keeps the kitchen card out of home-today, since Home hides the lanes while an ask waits (W59)', () => {
+    expect(JSON.stringify(loadCase(file).steps)).not.toContain('in kitchen')
   })
 
   it('gives each ask its own next step, so their rows are told apart in pictures', () => {
@@ -1017,10 +1098,31 @@ describe('home-today.json', () => {
     const steps = loadCase(file).steps as Array<{ do: string; selector?: string; name?: string; scope?: string }>
     const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
     expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
-      'press', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
+      'press', 'key', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
       'hover', 'picture decline-hover', 'measure', 'press', 'count', 'hover', 'picture hover', 'measure', 'hover', 'picture send-hover', 'measure',
       'hover', 'picture rec-hover', 'measure', 'see', 'key', 'see', 'picture keys-shown', 'measure', 'key', 'count',
     ])
+    // Details is the foot's own button (W7), pressed twice; More's summary is as it was, pressed twice
+    const card = '#needsYouList .nrow.nrow-row .nrow-card'
+    expect(steps.slice(at + 1).filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
+      '#needsYouList .queue-list > .nrow.nrow-row .nrow-title',
+      `${card} .ask-details`,
+      `${card} .ask-details`,
+      `${card} details.disposition-menu > summary`,
+      `${card} details.disposition-menu > summary`,
+    ])
+  })
+
+  it('brings the board row forward by its line at 1440x900 and by T at 1000x700, pressed with focus still in the answered ask\'s card', () => {
+    // the queue's list is drawn 0 high and hidden at 1000x700 (L12). The answered ask stays in front inside its footer line,
+    // which holds the open card and so is no button (W38): T typed with focus left on the card is the page's
+    const all = loadCase(file).steps as Array<{ do: string; selector?: string; key?: string; name?: string; sizes?: string[] }>
+    const at = all.findIndex((s) => s.do === 'picture' && s.name === 'answered')
+    expect(all.slice(at + 1, at + 3)).toEqual([
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow.nrow-row .nrow-title', sizes: ['1440x900'] },
+      { do: 'key', key: 't', sizes: ['1000x700'] },
+    ])
+    expect(all.some((s) => s.do === 'blur')).toBe(false)
   })
 
   it('proves each disclosure is open before its picture and measure, and Details closed again before More', () => {
@@ -1042,6 +1144,20 @@ describe('home-today.json', () => {
     const before = (name: string) => steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]
     expect(before('details')).toBe(checks[0])
     expect(before('more')).toBe(checks[2])
+    // Details closes with the press that opened it, the foot's button
+    const detailsPresses = steps.filter((s) => s.do === 'press' && s.selector === `${card} .ask-details`)
+    expect(detailsPresses).toHaveLength(2)
+    expect(steps.indexOf(detailsPresses[1]!)).toBeLessThan(steps.indexOf(checks[1]!))
+  })
+
+  it('measures the card with Details open for overlap, and with More open for clipping and colour only', () => {
+    // More is a menu drawn over the card's compose area (LOOK-3), and the overlap check compares boxes without stacking, so
+    // the menu's buttons would cross the reply row's under them by design
+    const card = '#needsYouList .nrow.nrow-row .nrow-card'
+    const steps = loadCase(file).steps as Array<{ do: string; scope?: string; checks?: string[]; name?: string }>
+    const after = (name: string) => steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) + 1]
+    expect(after('details')).toEqual({ do: 'measure', scope: card, checks: ['overlap', 'clip', 'contrast', 'colours'] })
+    expect(after('more')).toEqual({ do: 'measure', scope: card, checks: ['clip', 'contrast', 'colours'] })
   })
 
   it('measures the whole page first', () => {
@@ -1129,7 +1245,7 @@ describe('look-plans.json', () => {
   })
 
   it('measures the plan marks, never a not-needed segment (T26.3)', () => {
-    expect(loadCase(file).marks).toEqual(['.plan-seg:not([data-state="na"])', '.pl-bar > i:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
+    expect(loadCase(file).marks).toEqual(['.plan-seg:not([data-state="na"])', '.sc-bar > span:not([data-state="na"])', '.step-mark'])
   })
 
   it('sees each state on the bar and the word Missing before the plans picture', () => {
@@ -1507,28 +1623,14 @@ describe('look-dialogs.json', () => {
     expect(JSON.stringify(c)).not.toMatch(/closed-fold|projectDisclosure|closedProjectsPopover/)
   })
 
-  it('look-dialogs opens the Review queue, then Handoffs, in every view, each measured alone and closed with Escape', () => {
-    const c = loadCase(file)
-    const first = (view: 'this-mac' | 'other-mac' | 'guest') => (stepsFor(c, view, '1440x900') as Loose[]).slice(0, 13)
-    // a guest has the queue tools too (public/guest-view.js hides none of them), so its deck and Handoffs are measured
-    expect(first('guest')).toEqual(first('this-mac'))
-    expect(first('this-mac').every((s) => s.views === undefined && s.sizes === undefined)).toBe(true)
-    expect(first('this-mac')).toEqual([
-      { do: 'press', selector: '.queue-tools-toggle' },
-      { do: 'press', selector: '.triage-btn' },
-      { do: 'see', selector: '#lightbox:not([hidden])' },
-      { do: 'picture', name: 'review' },
-      { do: 'measure', scope: '#lightbox', checks: ['overlap', 'clip', 'contrast', 'colours'] },
-      { do: 'key', key: 'Escape' },
-      { do: 'count', selector: '#lightbox:not([hidden])', equals: 0 },
-      { do: 'press', selector: '.relay-btn' },
-      { do: 'see', selector: '#relaybox:not([hidden])' },
-      { do: 'picture', name: 'handoffs' },
-      { do: 'measure', scope: '#relaybox', checks: ['overlap', 'clip', 'contrast', 'colours'] },
-      { do: 'key', key: 'Escape' },
-      { do: 'count', selector: '#relaybox:not([hidden])', equals: 0 },
+  it('look-dialogs presses none of the doors Home no longer has: the queue tools, the Review queue and Handoffs', () => {
+    const text = JSON.stringify(loadCase(file))
+    for (const gone of ['.queue-tools-toggle', '.triage-btn', '.relay-btn', '#lightbox', '#relaybox']) expect(text, gone).not.toContain(gone)
+    // the first step of every view is a see or a count of the archived trigger, not a press on a dialog
+    expect((loadCase(file).steps as Loose[]).slice(0, 2)).toEqual([
+      { do: 'see', selector: ARCHIVED, views: OWNER },
+      { do: 'press', selector: ARCHIVED, views: OWNER },
     ])
-    expect(stepsFor(loadCase(file), 'other-mac', '1440x900')).toEqual(stepsFor(loadCase(file), 'this-mac', '1440x900'))
   })
 
   it('look-dialogs proves a guest has no archived project by the selector the owner\'s views see', () => {
@@ -1540,7 +1642,7 @@ describe('look-dialogs.json', () => {
       // archived project and so no Reopen (C43; the measure of Home stays, so the kept dims it finds stay). The guest is
       // given garden only, so cellar never reaches its page: that a guest's archived rows carry no Reopen is the jsdom
       // test's (WP-9)
-      expect(stepsFor(c, 'guest', size).slice(13), size).toEqual([
+      expect(stepsFor(c, 'guest', size), size).toEqual([
         { do: 'count', selector: ARCHIVED, equals: 0, views: ['guest'] },
         { do: 'picture', name: 'home', views: ['guest'] },
         { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'], views: ['guest'] },
@@ -1780,6 +1882,9 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
     const DISMISS = '#searchResults [data-entry="action:act-02"]'
     const NOTE = '#searchResults [data-entry="action:act-03"]'
     const OPTION = '#searchResults [data-entry="action:act-15:0"]'
+    const PEAR = '#searchResults [data-entry="item:{pear1}"]'
+    // the ask in front is Pick pear 1, with focus on its title (the title draws the ask's headline, not its name)
+    const PEAR_FRONT = '#needsYouList .nrow[data-open="1"][data-card-id="{pear1}"] #askTitle:focus'
     const ROW = '.settings-row:has(:focus)'
     const OPEN = 'see #launcher:modal'
     const CHOSEN = '#setup .settings-tab[aria-current="true"]'
@@ -1793,7 +1898,9 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
       // a 0 is read only in an open the launcher is seen in, so it is the view's filter and never a launcher that did not open
       'key meta k', 'type Check for updates automatically', 'wait',
       ...(view === 'this-mac' ? [`see ${UPDATES}`] : [OPEN, `count ${UPDATES}`]),
-      'key Escape', 'press #needsYouList .nrow-item .nrow-title',
+      // the ask is brought forward from the launcher, as a person does at either size: at 1000x700 Home draws the
+      // queue as one line, with no line to press
+      'key Escape', 'key meta k', 'type Pick pear 1', 'wait', `press ${PEAR}`, `see ${PEAR_FRONT}`,
       'key meta k', 'type Dismiss', 'wait', ...(view === 'guest' ? [OPEN, `count ${DISMISS}`] : [`see ${DISMISS}`]), 'key Escape',
       // the guest's control for that 0: an option answer, which like Dismiss is listed only on an ask that is an item
       ...(view === 'guest' ? ['key meta k', 'type Answer with an option: Now', 'wait', `see ${OPTION}`, 'key Escape'] : []),
@@ -1828,8 +1935,10 @@ describe('look-launcher.json (release 4, P1 to P3)', () => {
         ...(view === 'guest' ? [[OPTION, 'Pick pear 1', undefined]] : [[DISMISS, 'Pick pear 1', undefined]]),
         [NOTE, 'Pick pear 1', undefined],
       ])
-      // the press aims at an ask's title, never a plan row's or anything inside an opened card
-      expect(tail.filter((s) => s.do === 'press').map((s) => s.selector), view).toEqual(['#tabs [data-tab="dashboard"]', '#needsYouList .nrow-item .nrow-title'])
+      // the press aims at the ask's row in the launcher, never a plan row's, and the ask comes forward with focus on its title
+      expect(tail.filter((s) => s.do === 'press').map((s) => s.selector), view).toEqual(['#tabs [data-tab="dashboard"]', PEAR])
+      expect(tail[tail.findIndex((s) => s.do === 'press' && s.selector === PEAR) + 1], view).toEqual({ do: 'see', selector: PEAR_FRONT })
+      expect(loadCase(file).seed.some((s) => (s as { ref?: string }).ref === 'pear1')).toBe(true)
       // the pictures sit right after the rows they show
       expect(tail[tail.findIndex((s) => s.do === 'see' && s.selector === LATER) + 1], view).toEqual({ do: 'picture', name: 'launcher-setting' })
       expect(tail[tail.findIndex((s) => s.do === 'see' && s.selector === NOTE) + 1], view).toEqual({ do: 'picture', name: 'launcher-action' })
@@ -1866,17 +1975,457 @@ describe('look-calm.json', () => {
 
   it('look-calm seeds no ask', () => {
     const c = loadCase(file)
-    // two sessions at work and nothing that needs the reader: no flag, no row
+    // two sessions at work and nothing that needs the reader: no flag, no row. Both claims start 2 minutes back, so
+    // the timeline, which steps once a minute, draws their work beside the Working cards (as home-today ages k1)
     expect(c.seed).toEqual([
       { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
       { op: 'status', session: 'k1', project: 'kitchen', doing: 'Sorting the spice rack' },
+      { op: 'age', session: 'g1', minutes: 2 },
+      { op: 'age', session: 'k1', minutes: 2 },
     ])
-    expect(c.steps).toEqual([
+    // and so calm Home's timeline never says "No agent work" beside two Working cards
+    expect(c.steps.at(-1)).toEqual({ do: 'count', selector: '#homeTimeline .tl-empty:not([hidden])', equals: 0 })
+    expect(c.steps.slice(0, 8)).toEqual([
       { do: 'picture', name: 'home' },
       { do: 'see', selector: '.calm-panel' },
+      { do: 'see', selector: '.calm-panel .calm-lead', text: 'New asks come to the front here as they arrive.', exact: true },
+      // calm Home draws the timeline at full size at any width, and the last 24 hours under it on This Mac only
+      { do: 'see', selector: '#homeTimeline[data-stage="full"] .tl[data-view="home"]' },
+      { do: 'see', selector: '#homeTimeline[data-band="true"] .ht-band .hb-cols', views: ['this-mac'] },
+      { do: 'count', selector: '#homeTimeline[data-band="true"]', equals: 0, views: ['other-mac', 'guest'] },
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
     ])
+  })
+
+  // the kitchen session's card moved here from home-today (W59): Home hides the lanes while an ask waits (L16), so only
+  // a calm Home still shows it
+  const KITCHEN = '#dashboard [data-session-card][aria-label*=" in kitchen"]'
+
+  it('counts no ask in front, and proves a guest sees no kitchen card by the selector the owner\'s views see one with', () => {
+    const c = loadCase(file)
+    expect(c.steps.slice(8, 11)).toEqual([
+      { do: 'count', selector: 'body.ask-front', equals: 0 },
+      { do: 'see', selector: KITCHEN, views: ['this-mac', 'other-mac'] },
+      { do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] },
+    ])
+    const of = (view: 'this-mac' | 'other-mac' | 'guest', do_: string) => (stepsFor(c, view) as Array<{ do: string; selector?: string }>).filter((s) => s.do === do_ && s.selector === KITCHEN)
+    expect(of('guest', 'count')).toEqual([{ do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] }])
+    expect(of('guest', 'see')).toEqual([])
+    for (const view of ['this-mac', 'other-mac'] as const) {
+      expect(of(view, 'see')).toHaveLength(1)
+      expect(of(view, 'count')).toEqual([])
+    }
+  })
+})
+
+describe('look-home-ask.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-home-ask.json')
+  const BIG = '1440x900'
+  const SMALL = '1000x700'
+  type Loose = { do: string; selector?: string; key?: string; shift?: boolean; sizes?: string[]; views?: string[]; equals?: number; name?: string; scope?: string }
+  const steps = (size: '1440x900' | '1000x700'): Loose[] => stepsFor(loadCase(file), 'this-mac', size) as Loose[]
+
+  it('validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-home-ask'))
+  })
+
+  it('runs in all three views, oldest first, with home-today\'s colour allowances', () => {
+    const c = loadCase(file)
+    expect(c.views).toBeUndefined()
+    expect(c.storage).toEqual({ 'agent-inbox-default-sort': 'oldest' })
+    expect(c.allow).toEqual(loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')).allow)
+  })
+
+  it('seeds four shapes first, then sixteen plain asks and one answered ask', () => {
+    const seed = loadCase(file).seed as Array<Record<string, unknown>>
+    expect(seed.slice(0, 5).map((op) => [op.op, op.ref ?? op.label])).toEqual([
+      ['status', undefined], ['flag', 'soil'], ['flag', 'orchard'], ['row', 'Order seeds'], ['row', 'Water the beds'],
+    ])
+    // a short question, a question past 90 characters with four answers, a plan step with answers, a task step
+    // its first answer has a detail and its second none, so the pictures show two tiles of one height beside a detail
+    expect(seed[1]).toMatchObject({ options: [{ label: 'Loam', detail: 'Drains well and holds nutrients. It costs more per bag than the compost mix.' }, 'Compost mix'] })
+    // the headline an open question shows is its next step, not its title (actionPresentation), so the next step is the
+    // one past 90 characters, which draws `.ask-title.long`
+    expect(String(seed[2]!.next_step).length).toBeGreaterThan(90)
+    expect(seed[2]!.options).toHaveLength(4)
+    expect(seed[3]).toMatchObject({ board: 'Spring plan', options: ['Order now', 'Wait'] })
+    expect(seed[4]).toMatchObject({ board: 'Spring plan', action_owner: 'task' })
+    expect(seed[4]!.options).toBeUndefined()
+    const plain = seed.slice(5, 21)
+    expect(plain.map((op) => op.ref)).toEqual(Array.from({ length: 16 }, (_, i) => `q${String(i + 1).padStart(2, '0')}`))
+    expect(plain.map((op) => op.title)).toEqual(Array.from({ length: 16 }, (_, i) => `Which seed for row ${i + 1}?`))
+    expect(plain.every((op) => op.op === 'flag' && JSON.stringify(op.options) === '["Beans","Peas"]')).toBe(true)
+    expect(seed.slice(21)).toEqual([
+      { op: 'flag', session: 'g1', ref: 'gate', title: 'Paint the gate green?', options: ['Green', 'Leave it'] },
+      { op: 'reply', ref: 'gate', text: 'Green' },
+    ])
+  })
+
+  it('sees the long headline drawn when the long question is in front', () => {
+    const list = loadCase(file).steps as Loose[]
+    const at = list.findIndex((s) => s.do === 'see' && String(s.selector).includes('{orchard}'))
+    expect(list.slice(at, at + 3)).toEqual([
+      list[at],
+      { do: 'see', selector: '#askTitle.ask-title:focus' },
+      { do: 'see', selector: '#askTitle.ask-title.long' },
+    ])
+  })
+
+  it('fits six times at 1440x900 and five at 1000x700, and checks writes four times', () => {
+    expect(steps(BIG).filter((s) => s.do === 'fit')).toHaveLength(6)
+    expect(steps(SMALL).filter((s) => s.do === 'fit')).toHaveLength(5)
+    for (const size of [BIG, SMALL] as const) expect(steps(size).filter((s) => s.do === 'writes').map((s) => s.equals), size).toEqual([0, 0, 0, 0])
+    // the first writes step comes before any key or press, so a page that writes on load fails it (W65)
+    const all = loadCase(file).steps as Loose[]
+    expect(all.findIndex((s) => s.do === 'writes')).toBeLessThan(all.findIndex((s) => s.do === 'key' || s.do === 'press'))
+    expect(all.find((s) => s.do === 'count')).toEqual({ do: 'count', selector: '#needsYouList .queue-list > .nrow', equals: 20 })
+  })
+
+  it('limits the Tab order, Priority, the last fit and the queue\'s own scroll to 1440x900', () => {
+    const all = loadCase(file).steps as Loose[]
+    const only = all.filter((s) => s.sizes !== undefined)
+    // the Priority label press, a fit, the Tab order and Priority steps and the queue's scroll run at 1440x900 only: at
+    // 1000x700 the queue's list is drawn 0 high and hidden (L12), so a wheel or the pointer cannot be put on it
+    const big = only.filter((s) => s.sizes!.join() === BIG)
+    expect(big.map((s) => s.do)).toEqual([
+      'key', 'see', 'key', 'see', 'press', 'see', 'press', 'see', 'see', 'picture', 'measure', 'key', 'count', 'see', 'fit', 'scroll', 'hover', 'still',
+    ])
+    expect(big.filter((s) => s.do === 'key').map((s) => [s.key, s.shift ?? null])).toEqual([['Tab', true], ['Tab', true], ['Escape', null]])
+    expect(big.find((s) => s.do === 'fit')).toEqual({ do: 'fit', sizes: [BIG] })
+    expect(only.filter((s) => s.sizes!.join() === SMALL)).toEqual([])
+    // the head and Priority are hidden at 1180 px and below (W5), and an open footer fold pushes the page (W34)
+    for (const s of steps(SMALL)) expect(JSON.stringify(s), JSON.stringify(s)).not.toContain('priorityMenu')
+    expect(steps(SMALL).filter((s) => s.do === 'press').map((s) => s.selector)).toEqual([
+      '#needsYouList .queue-footer details[data-deferred-fold="with-agent"] > summary',
+      '#needsYouList details[data-deferred-fold="with-agent"] .nrow[data-card-id="{gate}"] .nrow-title',
+    ])
+    expect(steps(BIG).filter((s) => s.do === 'press')).toHaveLength(4)
+  })
+
+  it('pictures the card with keyboard focus on an answer and the context editor in, at both sizes', () => {
+    const card = '#needsYouList .nrow[data-open="1"] .nrow-card'
+    for (const size of [BIG, SMALL] as const) {
+      const list = steps(size)
+      const at = list.findIndex((s) => s.do === 'picture' && s.name === 'answer')
+      // fit: with the context editor in, the card keeps its height and Home does not scroll (L2, L3)
+      expect(list.slice(at - 3, at + 3), size).toEqual([
+        { do: 'key', key: 'Tab' },
+        { do: 'see', selector: `${card} .opt-pill:focus` },
+        { do: 'see', selector: `${card} .reply-context-row.shown` },
+        { do: 'picture', name: 'answer' },
+        { do: 'fit' },
+        { do: 'key', key: 'Space' },
+      ])
+    }
+  })
+
+  it('moves the front ask with J, K and T, each time with focus on its title', () => {
+    const list = steps(SMALL)
+    const keys = list.filter((s) => s.do === 'key').map((s) => s.key)
+    expect(keys).toEqual(['j', 'j', 'j', 'k', 't', 'Enter', 'Tab', 'Space', 'Escape', 't', 'm', 'Escape'])
+    const focus = list.filter((s) => s.do === 'see' && String(s.selector).endsWith(':focus')).map((s) => s.selector)
+    expect(focus).toEqual([
+      '#askTitle.ask-title:focus', '#askTitle.ask-title:focus', '#askTitle.ask-title:focus', '#askTitle.ask-title:focus', '#askTitle.ask-title:focus',
+      '#needsYouList .nrow[data-open="1"] .nrow-card .opt-pill:focus',
+    ])
+    expect(steps(BIG).filter((s) => s.do === 'see' && String(s.selector).endsWith(':focus'))).toHaveLength(9)
+  })
+
+  it('presses the T that follows a footer line with focus still on the card\'s title, no blur step before it, in both sizes', () => {
+    // the ask a footer line brings forward is drawn inside that line, which holds the open card and so is no button (W38):
+    // T typed on its title is the page's and brings the queue's first ask forward
+    for (const size of [BIG, SMALL] as const) {
+      const list = steps(size)
+      const at = list.findLastIndex((s) => s.do === 'key' && s.key === 't')
+      expect(list.slice(at - 1, at + 2), size).toEqual([
+        size === BIG ? { do: 'fit', sizes: [BIG] } : { do: 'measure', scope: '#needsYouList', checks: ['overlap', 'clip'] },
+        { do: 'key', key: 't' },
+        { do: 'see', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{soil}"]' },
+      ])
+      expect(list.some((s) => s.do === 'blur'), size).toBe(false)
+    }
+  })
+
+  it('presses the words of a Priority choice and finds the panel still open on the same choice', () => {
+    const list = steps(BIG)
+    const at = list.findIndex((s) => s.do === 'press' && String(s.selector).includes('label:has('))
+    expect(list.slice(at - 1, at + 3)).toEqual([
+      { do: 'see', selector: '#priorityPanel:not([hidden])', sizes: [BIG] },
+      { do: 'press', selector: '#priorityPanel label:has(> input[name="queueOrder"][value="oldest"])', sizes: [BIG] },
+      { do: 'see', selector: '#priorityPanel:not([hidden])', sizes: [BIG] },
+      { do: 'see', selector: '#priorityPanel input[name="queueOrder"][value="oldest"]:checked', sizes: [BIG] },
+    ])
+    // the choice pressed is the one already chosen, so the order the later steps rely on does not change
+    expect(loadCase(file).storage).toEqual({ 'agent-inbox-default-sort': 'oldest' })
+  })
+
+  it('opens More with M and measures it for clipping, then holds the queue\'s own scroll still through a poll', () => {
+    for (const size of [BIG, SMALL] as const) {
+      const list = steps(size)
+      const at = list.findIndex((s) => s.do === 'key' && s.key === 'm')
+      const card = '#needsYouList .nrow[data-open="1"] .nrow-card details.ask-more[open]'
+      expect(list.slice(at, at + 6), size).toMatchObject([
+        { do: 'key', key: 'm' }, { do: 'see', selector: card }, { do: 'picture', name: 'more' },
+        { do: 'measure', scope: '#needsYouList', checks: ['clip'] }, { do: 'key', key: 'Escape' }, { do: 'count', selector: card, equals: 0 },
+      ])
+    }
+    expect(steps(SMALL).some((s) => s.do === 'scroll' || s.do === 'hover' || s.do === 'still')).toBe(false)
+    const big = steps(BIG)
+    expect(big.slice(-3)).toMatchObject([
+      { do: 'scroll', selector: '#needsYouList .queue-list', dy: 200 },
+      { do: 'hover', selector: '#needsYouList .queue-list' },
+      { do: 'still', selectors: ['#needsYouList .queue-list > .nrow[data-card-id="{q08}"]'], polls: 2 },
+    ])
+  })
+})
+
+describe('look-home-timeline.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-home-timeline.json')
+  type Loose = { do: string; selector?: string; selectors?: string[]; polls?: number; sizes?: string[]; views?: string[]; equals?: number; during?: Loose[] }
+
+  it('look-home-timeline.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-home-timeline'))
+  })
+
+  it('runs in all three views, oldest first, so the soil ask is in front, with home-today\'s colour allowances', () => {
+    const c = loadCase(file)
+    expect(c.views).toBeUndefined()
+    expect(c.storage).toEqual({ 'agent-inbox-default-sort': 'oldest' })
+    expect(c.allow).toEqual(loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')).allow)
+  })
+
+  it('seeds a working session, one that asks twice, and a quiet lane, each moved back so its pill and rails have width', () => {
+    const c = loadCase(file)
+    expect(c.seed.map((s) => s.op)).toEqual(['status', 'status', 'status', 'flag', 'age', 'status', 'flag', 'flag', 'age', 'age', 'back', 'back'])
+    expect(c.seed.filter((s) => s.op === 'age').map((s) => [s.session, s.minutes, s.silent])).toEqual([['o1', 20, true], ['g1', 12, undefined], ['k1', 8, undefined]])
+    // a plan row's card is drawn taller than a question's: with one, row 1 leaves no room for the one line at 1000x700
+    expect(c.seed.filter((s) => s.op === 'row')).toEqual([])
+    expect(c.seed.filter((s) => s.op === 'back')).toEqual([{ op: 'back', ref: 'soil', minutes: 6 }, { op: 'back', ref: 'tomatoes', minutes: 4 }])
+  })
+
+  it('checks Home does not scroll twice and holds five boxes still through the answer', () => {
+    const steps = loadCase(file).steps as Loose[]
+    expect(steps.filter((s) => s.do === 'fit')).toHaveLength(2)
+    const still = steps.find((s) => s.do === 'still')!
+    // the whole list at every size (the one-line footer row is reserved as tall as the fold an answer adds), then
+    // home-today's head, count and slot, then the timeline, not the strip's dot
+    const today = (loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')).steps as Loose[]).find((s) => s.do === 'still')!
+    expect(still.selectors).toEqual(['#needsYouList', ...today.selectors!.slice(1, 4), '#homeTimeline'])
+    // the press alone, so the record after it lands inside the 5-second hold, and polls 2 and 3 come after the send
+    expect(still.polls).toBe(3)
+    expect(still.during).toEqual([
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{soil}"] .nrow-card .opt-pill.rec' },
+    ])
+    expect(steps.filter((s) => s.do === 'press')).toEqual([])
+  })
+
+  it('reads the pills and rails back at 1440x900 before the answer and after its hold: two rails, then one', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const at = (pred: (s: Loose) => boolean) => steps.findIndex(pred)
+    const measure = at((s) => s.do === 'measure')
+    const still = at((s) => s.do === 'still')
+    const readbacks = steps.map((s, i) => [i, s] as const).filter(([, s]) => s.do === 'readback')
+    expect(readbacks.map(([, s]) => s)).toEqual([
+      { do: 'readback', mode: 'pills', selector: '#homeTimeline', sizes: ['1440x900'] },
+      { do: 'readback', mode: 'rails', selector: '#homeTimeline', sizes: ['1440x900'] },
+      { do: 'readback', mode: 'pills', selector: '#homeTimeline', sizes: ['1440x900'] },
+      { do: 'readback', mode: 'rails', selector: '#homeTimeline', sizes: ['1440x900'] },
+    ])
+    expect(readbacks.map(([i]) => (i < measure ? 'before' : i > still ? 'after' : 'between'))).toEqual(['before', 'before', 'after', 'after'])
+    const rails = steps.map((s, i) => [i, s] as const).filter(([, s]) => s.do === 'count' && s.selector === '#homeTimeline .tl-rail')
+    expect(rails.map(([i, s]) => [i < measure ? 'before' : 'after', s.equals, s.sizes])).toEqual([['before', 2, ['1440x900']], ['after', 1, ['1440x900']]])
+    // past the hold first, as look-timeline waits four polls after an answer
+    expect(steps[still + 1]).toEqual({ do: 'wait', polls: 4 })
+  })
+
+  it('sees the pills and the rail at 1440x900, the one line at 1000x700, and no band in a remote view', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const sees = (size: string) => steps.filter((s) => s.do === 'see' && s.sizes?.includes(size)).map((s) => s.selector)
+    expect(sees('1440x900')).toEqual([
+      '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl[data-view="home"] .tl-row[data-state="working"] .tl-pill',
+      '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl[data-view="home"] .tl-row[data-state="waiting"] .tl-pill',
+      '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl-row[data-tall="true"] .tl-rail',
+      '#homeTimeline:is([data-stage="full"], [data-stage="tight"]) .tl-row[data-tall="true"] .tl-rail',
+    ])
+    // the guest sees garden only, which waits on its asks, so no lane of theirs is working
+    const pills = steps.filter((s) => s.do === 'see' && String(s.selector).endsWith('.tl-pill'))
+    expect(pills.map((s) => [String(s.selector).match(/data-state="(\w+)"/)?.[1], s.views])).toEqual([['working', ['this-mac', 'other-mac']], ['waiting', ['guest']]])
+    expect(sees('1000x700')).toEqual(['#homeTimeline[data-stage="line"] .ht-item .ht-pill'])
+    expect(steps.filter((s) => s.do === 'count' && String(s.selector).includes('data-band'))).toEqual([
+      { do: 'count', selector: '#homeTimeline[data-band="true"]', equals: 0, views: ['other-mac', 'guest'] },
+    ])
+  })
+})
+
+describe('look-undo.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-undo.json')
+  const LINE = '#undoLine:not([hidden]) .undo-words'
+  const BTN = '#undoLine .undo-line-btn'
+  const OWNER = ['this-mac', 'other-mac']
+  type Loose = { do: string; selector?: string; key?: string; meta?: boolean; polls?: number; equals?: number; views?: string[]; text?: string; exact?: boolean; scope?: string; checks?: string[]; selectors?: string[]; during?: Loose[] }
+  const top = (): Loose[] => loadCase(file).steps as Loose[]
+  const flat = (steps: Loose[]): Loose[] => steps.flatMap((s) => [s, ...flat(s.during ?? [])])
+
+  it('validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('runs in all three views, oldest first, with home-today\'s colour allowances', () => {
+    const c = loadCase(file)
+    expect(c.views).toBeUndefined()
+    expect(expandCase(c).map((x) => x.id)).toEqual(idsOf('look-undo'))
+    expect(c.storage).toEqual({ 'agent-inbox-default-sort': 'oldest' })
+    expect(c.allow).toEqual(loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')).allow)
+  })
+
+  it('seeds five questions and four steps of one plan, one of them a task', () => {
+    const seed = loadCase(file).seed as Array<Record<string, unknown>>
+    expect(seed.map((op) => [op.op, op.ref ?? op.label ?? op.doing])).toEqual([
+      ['status', 'Weeding the beds'], ['flag', 'q1'], ['flag', 'q2'], ['flag', 'q3'], ['flag', 'q4'], ['flag', 'q5'],
+      ['row', 'Order seeds'], ['row', 'Water the beds'], ['row', 'Turn the compost'], ['row', 'Mend the hose'],
+    ])
+    expect(seed.filter((op) => op.op === 'row').every((op) => op.board === 'Spring plan')).toBe(true)
+    expect(seed[7]).toMatchObject({ action_owner: 'task' })
+    expect(seed[1]).toMatchObject({ title: 'Which soil for the raised beds?', options: ['Loam', 'Compost mix'] })
+  })
+
+  it('measures the Undo line once it has risen, and then sees its words, so the line is measured inside its hold', () => {
+    // the line rises from transparent in 150 ms (calm motion keeps one-shots), so one more press, on the title of the
+    // ask that came forward, comes between the first press and the measure
+    const steps = top()
+    const at = steps.findIndex((s) => s.do === 'press')
+    expect(steps.slice(at, at + 4)).toEqual([
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{q1}"] .nrow-card .opt-pill.rec' },
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{q2}"] .nrow-card #askTitle' },
+      { do: 'measure', scope: '#undoLine', checks: ['overlap', 'clip', 'contrast', 'colours'] },
+      { do: 'see', selector: LINE, text: 'Answered “Loam” · Choose one option.', exact: true },
+    ])
+  })
+
+  it('counts nine let through for the owner and seven for a guest in three spans, then none undone, one held through the still and the launcher\'s one', () => {
+    // each span is pressed in less than the 5 s hold, so no held write lands, and redraws the card, while a press is
+    // under way
+    expect(top().filter((s) => s.do === 'writes').map((s) => [s.equals, s.views])).toEqual([
+      [3, undefined], [3, OWNER], [2, ['guest']], [3, OWNER], [2, ['guest']], [0, undefined], [1, undefined], [1, OWNER], [0, undefined],
+    ])
+    // the last count waits two polls after the case's last write, so a late second send is counted too, before the last picture
+    const all = top()
+    expect(all.slice(-3)).toEqual([{ do: 'wait', polls: 2 }, { do: 'writes', equals: 0 }, { do: 'picture', name: 'after' }])
+  })
+
+  it('counts each run of writes after a wait that outlasts every hold in its span, but the still\'s, which outlasts its own', () => {
+    // a held write that lands loads the page once, and the tool counts that load as a poll: so a wait of N polls
+    // outlasts the last hold only when N is at least two (the page's own polls in 5 s) plus the holds before it in
+    // the span that may land meanwhile
+    const guarded = (s: Loose) => s.do === 'press' && /\.opt-pill|\[data-press-control=/.test(s.selector ?? '')
+    const c = loadCase(file)
+    for (const view of ['this-mac', 'other-mac', 'guest'] as const) {
+      const steps = flat(stepsFor(c, view, '1440x900') as Loose[]).filter((s) => s.do !== 'still')
+      let holds = 0
+      steps.forEach((s, i) => {
+        if (s.do === 'writes') {
+          const before = steps[i - 1]!
+          const ok = before.do === 'wait' ? (before.polls ?? 0) >= 2 + Math.max(0, holds - 1) : before.do === 'see' && before.selector === LINE
+          expect(ok, `${view} step ${i + 1}`).toBe(true)
+          holds = 0
+        } else if (guarded(s) || (s.do === 'press' && String(s.selector).startsWith('#searchResults')) || (s.do === 'key' && s.key === 'Enter')) holds += 1
+        // an undone hold sends nothing
+        else if ((s.do === 'press' && s.selector === BTN) || (s.do === 'key' && s.key === 'z')) holds = Math.max(0, holds - 1)
+      })
+    }
+    const all = top()
+    const still = all.findIndex((s) => s.do === 'still')
+    expect(all[still + 1]!.do).toBe('writes')
+  })
+
+  it('holds Home still through a held answer with home-today\'s selectors and three polls, and sees the line inside', () => {
+    const still = top().find((s) => s.do === 'still')!
+    const today = (loadCase(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')).steps as Loose[]).find((s) => s.do === 'still')!
+    expect(still.selectors).toEqual(today.selectors)
+    expect(still.polls).toBe(3)
+    // right before it, Home's timeline is drawn at 1440x900 (at 1000x700 the board rows' cards leave it no room)
+    const all = top()
+    expect(all[all.findIndex((s) => s.do === 'still') - 1]).toEqual({ do: 'see', selector: '#homeTimeline:not([data-stage="gone"])', sizes: ['1440x900'] })
+    // the draft typed and undone earlier is still in the field, so Send alone sends it (U6: Undo leaves the text intact)
+    expect(still.during).toEqual([
+      { do: 'press', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card .reply-row > button[data-press-control="send"]' },
+      { do: 'see', selector: LINE, text: 'Sent “Next week then” · Choose one option.', exact: true },
+    ])
+  })
+
+  it('presses a guest\'s N where Esc leaves focus, on More\'s closed summary, with no press to move focus first', () => {
+    const all = top()
+    const at = all.findIndex((s) => s.do === 'key' && s.key === 'n')
+    expect(all.slice(at - 3, at + 2)).toEqual([
+      { do: 'key', key: 'Escape', views: ['guest'] },
+      { do: 'count', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card details.ask-more[open]', equals: 0, views: ['guest'] },
+      { do: 'see', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card details.ask-more:not([open]) > summary:focus', views: ['guest'] },
+      { do: 'key', key: 'n', views: ['guest'] },
+      { do: 'see', selector: '#needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card .note-editor textarea', views: ['guest'] },
+    ])
+  })
+
+  it('takes no fit step', () => {
+    expect(flat(top()).filter((s) => s.do === 'fit')).toEqual([])
+  })
+
+  it('presses Tomorrow in More with the pointer on the short card a calm Home measured, after measuring the open list with the top bar', () => {
+    // row 1 is measured again when the emptied Home gains the cancels' asks, shorter than More's list: the pointer press
+    // fails when an item is under the top bar, and the measure finds the list crossing the top bar's field
+    const all = top()
+    const at = all.findIndex((s) => s.do === 'press' && String(s.selector).endsWith('[data-press-control="snooze:Tomorrow"]'))
+    expect(at).toBeGreaterThan(0)
+    expect(all[at - 1]).toEqual({
+      do: 'measure',
+      scope: '#topbar, #needsYouList .queue-list > .nrow[data-open="1"][data-card-id="{c1}"] .nrow-card details.ask-more[open] > .disposition-actions',
+      checks: ['overlap', 'clip'],
+      views: OWNER,
+    })
+    expect(all[at]!.views).toEqual(OWNER)
+    expect(all.filter((s) => s.do === 'key' && s.key === 'Enter')).toEqual([])
+  })
+
+  it('undoes every way by the button, Z or Command-Z, in a fixed order in each view', () => {
+    const all = top()
+    const from = all.findIndex((s) => s.do === 'writes' && s.equals === 7)
+    const to = all.findIndex((s) => s.do === 'writes' && s.equals === 0)
+    const undos = (view: string) => all.slice(from + 1, to)
+      .filter((s) => !s.views || s.views.includes(view))
+      .flatMap((s) => (s.do === 'press' && s.selector === BTN ? ['button'] : s.do === 'key' && s.key === 'z' ? [s.meta ? 'meta' : 'z'] : []))
+    const owner = ['button', 'z', 'meta', 'button', 'z', 'meta', 'button', 'z', 'z', 'button', 'meta', 'button']
+    expect(undos('this-mac')).toEqual(owner)
+    expect(undos('other-mac')).toEqual(owner)
+    expect(undos('guest')).toEqual(['button', 'z', 'meta', 'button', 'meta'])
+  })
+
+  it('gives the page\'s 400 ms guard on a new front ask its time: three timed presses, or a poll, before a press on its controls', () => {
+    // a pointer press on an answer or a pressed control of an ask that has just come forward is dropped for 400 ms (L18);
+    // each press step waits 150 ms after its click, and a key none, so every step that may bring another ask forward
+    // starts the count again
+    const guarded = (s: Loose) => s.do === 'press' && /\.opt-pill|\[data-press-control=/.test(s.selector ?? '') && !String(s.selector).startsWith('#searchResults')
+    const forward = (s: Loose) => guarded(s) || (s.do === 'press' && (s.selector === BTN || String(s.selector).endsWith('.nrow-title') || String(s.selector).startsWith('#searchResults')))
+      || (s.do === 'key' && ['z', 't', 'j', 'k'].includes(s.key ?? ''))
+    const c = loadCase(file)
+    for (const view of ['this-mac', 'other-mac', 'guest'] as const) {
+      for (const size of ['1440x900', '1000x700'] as const) {
+        let presses = Number.POSITIVE_INFINITY
+        for (const [i, s] of flat(stepsFor(c, view, size) as Loose[]).entries()) {
+          if (guarded(s)) expect(presses, `${view} ${size} step ${i + 1}: ${s.selector}`).toBeGreaterThanOrEqual(3)
+          if (s.do === 'wait') presses = Number.POSITIVE_INFINITY
+          else if (forward(s)) presses = s.do === 'press' ? 1 : 0
+          else if (s.do === 'press') presses += 1
+        }
+      }
+    }
   })
 })
 
@@ -1900,6 +2449,8 @@ describe('look-empty.json', () => {
       { do: 'picture', name: 'home' },
       { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
       { do: 'count', selector: '#dashboard [data-session-card]', equals: 0 },
+      // Home's timeline says there was no agent work
+      { do: 'see', selector: '#homeTimeline[data-stage="full"] .tl-empty', text: 'No agent work in the last 30 minutes', exact: true },
       { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast', 'colours'] },
       { do: 'see', selector: '#sessionsIndicator .si-k', text: '0', exact: true },
       { do: 'see', selector: '#agentSlot .strip-quiet', text: '0 quiet', exact: true },
@@ -2058,11 +2609,11 @@ describe('the rail and keys cases (release 2)', () => {
     expect(c.seed[0]).toEqual({ op: 'mesh' })
   })
 
-  it('look-keys sees Home focused after G D: Home shows from the start, so only the focus proves the key', () => {
+  it('look-keys sees the ask in front\'s title focused after G D: Home shows from the start, so only the focus proves the key, and with the ask waiting Home hides its lanes (#dashboard), so G D lands on the ask', () => {
     for (const view of ['this-mac', 'other-mac', 'guest'] as const) {
       const steps = stepsFor(at('look-keys'), view) as Array<Loose & { key?: string; selector?: string }>
       const d = steps.findIndex((s, i) => s.key === 'd' && steps[i - 1]?.key === 'g')
-      expect(steps[d + 1], view).toEqual({ do: 'see', selector: '#dashboard:focus' })
+      expect(steps[d + 1], view).toEqual({ do: 'see', selector: '#askTitle:focus' })
     }
   })
 
@@ -2221,13 +2772,14 @@ describe('the live picture cases (release 5, P1, P2, P7)', () => {
     expect(words).toBeLessThan(steps.findIndex((s) => s.do === 'picture' && s.name === 'agents'))
   })
 
-  it('look-timeline proves the `1` key answered kitchen\'s ask, by no rail left on the session page (PP-2)', () => {
+  it('look-timeline proves the `1` key answered kitchen\'s ask, by no rail left on the session page once its hold has sent it (PP-2)', () => {
     const steps = at('look-timeline').steps as Loose[]
     const key = steps.findIndex((s) => s.do === 'key' && s.key === '1')
     expect(key).toBeGreaterThan(0)
+    // the answer waits 5 seconds under the Undo line; four polls let it reach the server before the rails are read back
     expect(steps.slice(key, key + 4)).toEqual([
       { do: 'key', key: '1', views: ['this-mac', 'other-mac'] },
-      { do: 'wait', polls: 1 },
+      { do: 'wait', polls: 4 },
       { do: 'count', selector: '#dashFocus .tl-rail', equals: 0, views: ['this-mac', 'other-mac'] },
       { do: 'readback', mode: 'rails', selector: '#dashFocus .sp-lane', views: ['this-mac', 'other-mac'] },
     ])
@@ -2278,7 +2830,6 @@ describe('every case', () => {
 
   it('turns colours on in every case and cvd in look-agents only (P14)', () => {
     const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -'.json'.length)).sort()
-    expect(names).toHaveLength(17)
     for (const name of names) {
       const c = loadCase(join(dir, `${name}.json`))
       const measures = all(c.steps as Loose[]).filter((s) => s.do === 'measure')

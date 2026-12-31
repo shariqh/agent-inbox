@@ -405,9 +405,9 @@ separate Inbox page.
 - **Needs you** lists the requests waiting on you, the same set the badge counts,
   with the number still waiting beside the heading. Answered requests stay at the
   foot, dimmed, until the agent picks the answer up; set-aside ones wait in
-  **Later** below. **Filter** shows the filters (All, Decisions, To do, Updates),
-  the sort order, **Handoffs** and the **Review queue**; they stay shown while a
-  filter or a sort other than your default is on. `G I` goes straight to the list.
+  **Later** below. **Priority**, at the right of the heading, opens the order (Priority,
+  Newest, Oldest) and what to show (All, Decisions, To do, Updates); the button
+  names the order and any kind shown. `G I` goes straight to the list.
 - **The request in front.** In a window 1280 pixels wide or more, the first request
   waiting on you opens by itself beside the list, with its question and its answers,
   and nothing moves your focus or the page. Click any other request to put it in
@@ -442,11 +442,7 @@ separate Inbox page.
   lane's heading. Click a card or row to open its session panel: its
   requests, its plan, its recent outcomes, PR and CI state, links, and a place to
   message it.
-- **Plans in progress** lists up to six plans that still have open steps, in the
-  projects you are looking at: each one's title, its project, a bar of steps done
-  ("7/15"), how many steps need you, in pink, and when it last changed. Plans with a
-  step waiting on you come first. Click a row, or press `Enter`, to open that plan in
-  Plans; **All plans ›** opens Plans.
+- **Agents, last 30 minutes** sits under the ask on Home and draws each session's last half hour; it gets smaller as the ask gets taller and goes when there is no room.
 - **Just landed** shows the four newest outcomes. An outcome on a pull request that
   is still waiting on you is counted there instead of shown.
 - **The Today ribbon**, last on the page, draws one line per project over the last
@@ -625,8 +621,8 @@ back first, then pinned requests, oldest first. Each row says why it waits, and
 **Back to inbox** returns it at once. You can still answer, clarify or decline a
 request inside Later. A snoozed request comes back by itself when its time
 passes. A pinned request comes back when you return it, or when the agent ends
-the request or starts a new one. When nothing else needs you, the queue says how
-many requests wait in Later ("Nothing needs you · 3 in Later"). Search still finds them: a question is listed under
+the request or starts a new one. When nothing else needs you, the queue says
+"Nothing needs you", and the Later fold shows how many requests wait there. Search still finds them: a question is listed under
 Open items with a Later label, and a plan row under Active plans with its plan.
 
 The Later section is on by default. Turn it off in **Settings → Inbox** to keep
@@ -652,11 +648,8 @@ with a new ask), or whose project you closed, is kept with the reason: beside th
 plan step while its card is open, otherwise under **unsent responses**. **Retry**
 sends a question's reply again, **Use this text** puts a step's text in its editor,
 **Copy** copies it, and **Discard** removes an entry for good.
-While one of these is for a question or plan step the Review queue would show, the
-queue waits and the Needs you list says "Finish or discard the 1 unsent response first", with
-a **Show it** button; one for a question or step that has since closed or moved on
-never holds the queue. If you had already sent it and no answer came back,
-it says the send was not confirmed rather than that it was never sent. When you
+If you had already sent one of these and no answer came back,
+the entry says the send was not confirmed rather than that it was never sent. When you
 send or retry such a response, the question is checked first: if it already holds
 exactly your answer, nothing is sent again; if its answer changed since, yours is
 sent as a new answer. If your earlier send turns out to have gone through but a
@@ -689,17 +682,19 @@ Letters do not run shortcuts while you are typing or using a select.
 | `G S` / `G O` / `G A` / `G L` | Settings / project picker / agent filter / Sessions (the Agents view) |
 | `Cmd/Ctrl K` | Open or close the launcher |
 | `/` | Open the launcher (outside a text field; inside the launcher it types) |
-| `J` / `K`, then `Enter` | Move through the queue and expand an item |
+| `J` / `K`, `Enter` on a queue line | Bring the next or the previous ask forward; Enter on a queue line brings that ask forward |
 | `R` / `1`-`4` | Focus the current reply / choose an answer |
-| `Cmd/Ctrl Enter` | Send a multiline response; plain Enter adds a line |
-| `E` / `X` | Resolve / dismiss the current item, with an undo window for dismiss |
-| `T` | Open the review queue |
+| `Enter` / `Shift Enter` | On Home: send the ask’s answer / make a new line. Elsewhere `Cmd/Ctrl Enter` sends and plain Enter adds a line |
+| `E` / `X` | Resolve / dismiss the ask in front |
+| `Z` / `Cmd/Ctrl Z` | Undo the newest held action under the Undo line |
+| `T` | Go back to the first ask |
+| `S` / `P` | Snooze the ask in front for 4 hours / Pin the ask in front for later |
+| `Space` / `M` / `N` | Show or hide the ask’s details / Open More for the ask in front / Add a note to the ask in front |
 | `Tab` / `Shift Tab` | Move between native controls |
 
 `G` starts a sequence: release it, then press the destination letter. `Esc`
-cancels a sequence without closing the item underneath. Expanded cards scroll
-with the page at intermediate widths; the desktop inspector and full-screen
-phone card retain their own scrolling.
+cancels a sequence without closing the item underneath. The ask in front scrolls
+in its middle at every width, so Home never scrolls.
 
 Selected text stays selected while the viewer refreshes, unless that text changes.
 To copy it without pressing `Cmd/Ctrl C`, turn on **Copy text when I select it** in

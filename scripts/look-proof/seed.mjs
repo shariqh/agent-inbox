@@ -59,8 +59,11 @@ const SEEDED = Object.freeze({
   action_owner: 'decision',
 })
 
-/** The tool's options: the first is the recommended one. */
-const choices = (labels) => labels.map((label, i) => (i === 0 ? { label, recommended: true } : { label }))
+/** A blocked task row asks for a step to be done, not an answer, so it has no options. */
+const TASK = Object.freeze({ next_step: 'Water the garden.', impact: 'The plan waits for this step.' })
+
+/** The tool's options, each a label or a label and its detail: the first is the recommended one. */
+const choices = (options) => options.map((o, i) => ({ ...(typeof o === 'string' ? { label: o } : o), ...(i === 0 ? { recommended: true } : {}) }))
 
 export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) {
   /** @type {Map<string, { client: Client, transport: StdioClientTransport, pid: number, command: string, started: string | null, project: string, doing: string, tail: () => string }>} */
@@ -385,12 +388,14 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort, report }) 
             ...(versions.has(key) ? { board_version: versions.get(key) } : {}),
             ...(op.waits_on !== undefined ? { waits_on: op.waits_on } : {}),
             ...(status === 'blocked'
-              ? {
-                  next_step: SEEDED.next_step,
-                  action_owner: op.action_owner ?? SEEDED.action_owner,
-                  impact: 'The plan waits for this answer.',
-                  options: choices(op.options),
-                }
+              ? op.action_owner === 'task'
+                ? { next_step: TASK.next_step, action_owner: 'task', impact: TASK.impact }
+                : {
+                    next_step: SEEDED.next_step,
+                    action_owner: op.action_owner ?? SEEDED.action_owner,
+                    impact: 'The plan waits for this answer.',
+                    options: choices(op.options),
+                  }
               : {}),
           }
           const text = await call(op.session, session, 'board_row', args)

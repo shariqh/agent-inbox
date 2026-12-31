@@ -6,7 +6,7 @@ import {
   markItemWatchIssued, markReplySeen, markRowWatchIssued, openDb, replyItem, stopBoardRowWatch, stopItemWatch, updateBoardRow, upsertBoard,
 } from '../../src/store.js'
 import {
-  answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, row, rowTitles,
+  answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, row, rowTitles,
   pollTick, repaint, sendButton, settle, type, useDomTest,
 } from './harness.js'
 
@@ -75,17 +75,21 @@ describe('human disposition controls', () => {
     await settle()
     click(buttonLabelled('Not now · 4h', row(id)!))
     await settle()
+    // the snooze waits 5 s under the Undo line; the ask is already out of the count
+    expect(badgeCount()).toBe(0)
+    await holdPast()
 
     expect(badgeCount()).toBe(0)
     expect(rowTitles()).toContain('Choose whether to merge.')
-    expect(chipText(id)).toMatch(/^Back in /)
     expect(row(id)?.closest('.later-section')).not.toBeNull()
     expect(row(id)?.dataset.open, 'without a draft the card closes').toBeUndefined()
 
+    // release 6 (L8): a Later line's way back is on its card
+    click(row(id))
+    await settle()
     click(buttonLabelled('Back to inbox', row(id)!))
     await settle()
     expect(badgeCount()).toBe(1)
-    expect(chipText(id)).not.toMatch(/^Back in /)
   })
 
   it('requests clarification on a row without pretending the work is complete', async () => {
@@ -109,12 +113,21 @@ describe('human disposition controls', () => {
     await settle()
     click(buttonLabelled('Needs clarification', row(rowId)!))
     await settle()
+    await holdPast()
 
     expect(badgeCount()).toBe(0)
     const stored = getBoard(d, 'alpha', 'Launch')!.rows[0]!
     expect(stored.annotation_kind).toBe('clarify')
     expect(stored.status).toBe('blocked')
     expect(rowTitles()).toContain('Recruit partners')
+    // release 6 (U6, L8): the landed answer waits in With the agent; its line opens it in front
+    const fold = document.querySelector<HTMLDetailsElement>('details[data-deferred-fold="with-agent"]')!
+    if (!fold.open) {
+      click(fold.querySelector(':scope > summary'))
+      await settle()
+    }
+    click(row(rowId)!.querySelector('.nrow-title'))
+    await settle()
     expect(row(rowId)?.textContent).toContain('Saved · waiting for delivery')
   })
 
@@ -135,6 +148,7 @@ describe('human disposition controls', () => {
     await settle()
     click(buttonLabelled('Decline', row(id)!))
     await settle()
+    await holdPast()
 
     expect(listItems(d)[0]).toMatchObject({ reply: 'Declined', reply_kind: 'decline' })
     expect(badgeCount()).toBe(0)
@@ -164,6 +178,7 @@ describe('human disposition controls', () => {
     })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(getBoard(d, 'alpha', 'Launch')!.rows[0]!.annotation).toBeNull()
     // #636: the same ask with its note edited, so the text stays in its editor
@@ -211,6 +226,7 @@ describe('human disposition controls', () => {
     })
     click(buttonLabelled('Needs clarification', row(rowId)!))
     await settle()
+    await holdPast()
 
     // the ask itself did not change, so the page sent it again at the current revision
     expect(getBoard(d, 'alpha', 'Launch')!.rows.find((candidate) => candidate.id === rowId))

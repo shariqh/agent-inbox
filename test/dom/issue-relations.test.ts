@@ -9,8 +9,7 @@ import { issueRelations } from '../../src/issue-graph.js'
 import { facts, snapshot } from '../issue-fixtures.js'
 import type { SnapshotOpts } from '../issue-fixtures.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, freshDb, pollTick, row, settle, showInbox, type, useDomTest, reach, openOnFind,
-} from './harness.js'
+  advanceClock, answerInput, bootApp, buttonLabelled, click, freshDb, pollTick, row, settle, showInbox, type, useDomTest, reach, openOnFind, frontId } from './harness.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -76,6 +75,11 @@ async function showTab(tab: string): Promise<void> {
 const boardCard = (id: string): HTMLElement => document.querySelector<HTMLElement>(`#boards [data-card-id="${id}"]`)!
 const chipKeys = (scope: ParentNode): string[] =>
   [...scope.querySelectorAll<HTMLElement>('[data-issue-key]')].map((el) => el.dataset.issueKey!)
+// release 6 (L6): a queue line draws no source chips; the open card's origin line draws them, tabbable
+const srcOf = (id: string): HTMLElement => row(id)!.querySelector<HTMLElement>('.nrow-card .card-origin')!
+const chipsHtml = (scope: ParentNode): string =>
+  [...scope.querySelectorAll('.src-chip')].map((el) => el.outerHTML.replace(/ tabindex="[^"]*"/, '')).join('')
+const PLAIN_120_CARD = PLAIN_120.replace(' tabindex="-1"', '')
 /** The children-list entry of one sub-issue. */
 const childEntry = (scope: ParentNode, key: string): HTMLElement | undefined =>
   [...scope.querySelectorAll<HTMLElement>('.src-child')].find((el) => el.querySelector(`[data-issue-key="${key}"]`))
@@ -89,7 +93,7 @@ describe('breadcrumbs and child progress (#103 PR3)', () => {
     await boot(db)
     await showInbox()
 
-    const src = row(question)!.querySelector('.nrow-src')!
+    const src = srcOf(question)
     expect(chipKeys(src)).toEqual([K(117), K(120)])
     expect(src.textContent).toBe('#117›#120')
     expect(src.querySelector('a[data-issue-key]')?.getAttribute('title'))
@@ -126,7 +130,7 @@ describe('breadcrumbs and child progress (#103 PR3)', () => {
     await pollTick()
     await showInbox()
     expect(document.getElementById('status')?.textContent).toBe('')
-    expect(row(question)!.querySelector('.nrow-src')!.innerHTML).toBe(PLAIN_120)
+    expect(chipsHtml(srcOf(question))).toBe(PLAIN_120_CARD)
     await showTab('boards')
     expect(chipKeys(document.getElementById('boards')!)).toEqual([])
     expect(boardCard(umbrella.id).querySelector('.board-issues')).toBeNull()
@@ -151,7 +155,7 @@ describe('an issue GitHub returned without its hierarchy (#103 PR3, review round
     cache(db, 120, { issue: { title: 'Import unresolved AHP input requests' }, unavailable: true })
     await boot(db)
     await showInbox()
-    expect(row(question)!.querySelector('.nrow-src')!.innerHTML).toBe(PLAIN_120)
+    expect(chipsHtml(srcOf(question))).toBe(PLAIN_120_CARD)
     click(row(question))
     await settle()
     const block = row(question)!.querySelector('.nrow-card .card-source')!
@@ -184,13 +188,13 @@ describe('a poll that changes relationships (#103 PR3, criterion 6)', () => {
     expect(answerInput(question)).toBe(input)
     expect(input.value).toBe('Half-typed answer')
     expect(document.activeElement).toBe(input)
-    expect(row(question)?.getAttribute('aria-expanded')).toBe('true')
-    expect(chipKeys(row(question)!.querySelector('.nrow-src')!)).toEqual([K(117), K(120)])
+    expect(frontId()).toBe(question)
+    expect(chipKeys(srcOf(question))).toEqual([K(117), K(120)])
 
     type(answerInput(question), '')
     await settle()
-    expect(chipKeys(row(question)!.querySelector('.nrow-src')!)).toEqual([K(116), K(120)])
-    expect(row(question)?.getAttribute('aria-expanded')).toBe('true')
+    expect(chipKeys(srcOf(question))).toEqual([K(116), K(120)])
+    expect(frontId()).toBe(question)
   })
 
   it('restores the focused control and an expanded plan row across the rebuild', async () => {
@@ -205,7 +209,7 @@ describe('a poll that changes relationships (#103 PR3, criterion 6)', () => {
     cache(db, 120, { issue: { title: 'Renamed on GitHub' }, ancestors: [parent117({ children_completed: 2 })] })
     await pollTick()
     expect(document.activeElement).toBe(buttonLabelled('Send', row(question)!))
-    expect(row(question)!.querySelector('.nrow-src a[data-issue-key]')?.getAttribute('title')).toContain('(2 of 10 done)')
+    expect(srcOf(question).querySelector('a[data-issue-key]')?.getAttribute('title')).toContain('(2 of 10 done)')
 
     await showTab('boards')
     click(await reach(() => boardCard(adapter.id).querySelector(`.board-row[data-row-id="${adapterRow.id}"]`)))
@@ -253,7 +257,7 @@ describe('navigation from Agent Inbox activity (#103 PR3, criterion 7)', () => {
     click(activityFor(120))
     await settle()
     expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(row(question)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(question)
   })
 })
 
@@ -326,7 +330,7 @@ describe('GitHub dependencies in /api/issues (slice 2 PR B, drawn by PR D)', () 
     })
     const surfaces = async () => {
       await showInbox()
-      const breadcrumb = row(question)!.querySelector('.nrow-src')!.innerHTML
+      const breadcrumb = chipsHtml(srcOf(question))
       await showTab('boards')
       const plans = document.getElementById('boards')!.cloneNode(true) as HTMLElement
       const added = [...plans.querySelectorAll('[data-waits-on], .src-deps')]
@@ -347,7 +351,7 @@ describe('GitHub dependencies in /api/issues (slice 2 PR B, drawn by PR D)', () 
     ]))
     expect(withDependencies.added.some((t) => t?.startsWith('Dependencies on GitHubCircular dependency on GitHub'))).toBe(true)
     // and both draw the relationships, not today's plain chips
-    expect(chipKeys(row(question)!.querySelector('.nrow-src')!)).toEqual([K(117), K(120)])
+    expect(chipKeys(srcOf(question))).toEqual([K(117), K(120)])
     expect(boardCard(umbrella.id).querySelector('.board-issues')?.textContent).toContain('Sub-issues on GitHub · 1 of 10 done')
     expect([...document.querySelectorAll('#boards .plan-group-head')]).toHaveLength(1)
   })

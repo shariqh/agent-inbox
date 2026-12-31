@@ -5,7 +5,7 @@
 // The others prove, on small pages, that a press on a button rebuilt between the press and the release is reported
 // as not landed, that one built again before the press is taken as landed on the fresh button only while it still
 // matches the selector, and is recorded as rebuilt, that a press on a tab that a count shown on the move shifts away is
-// reported as not landed, that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// reported as not landed, that a press on a label is one press, that two overlapping buttons are reported as a pair, that a write the page sends is recorded and still reaches the network, that a held write is timed from the press that started its hold and two holds each from their own, that a page that never posts has sent none, that a scroll keeps the pointer on its scroll box until its reads settle and still reports a box the page builds again while hovered, and that fit fails a page 1 px too tall and makes the window 36 px shorter in a remote view. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
@@ -13,7 +13,8 @@
 //
 // TODAY lists, by combination, each finding today's app still has, with the state it shows in (the picture taken
 // before its measure step). Every list is empty since the proof tool's step that named the kept dims (release 1 fixed
-// the rest), but look-strip's, which hold Home's Quiet rows as the app draws them today. KEPT_DIMS lists, by kind and with a reason for each, what stays faint on purpose (an answered row, a
+// the rest), but look-timeline's, which hold the Quiet rows as the app draws them today, and those that hold Home's
+// queue as designed. KEPT_DIMS lists, by kind and with a reason for each, what stays faint on purpose (an answered row, a
 // disabled control): text that measures under the floor, which the tool still reports. A combination must find its
 // TODAY list and its kept dims exactly, so this test passes on today's app and fails on any new, changed or fixed
 // finding, and on any line in neither list (scripts/look-proof/README.md states how many lines each case has in TODAY).
@@ -27,6 +28,7 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
 import { cpus } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -56,7 +58,7 @@ const MIN_IDLE_MS = 2000
 
 // the cases the live test runs, in run order
 const CASES: readonly string[] = [
-  'home-today', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
+  'home-today', 'look-home-ask', 'look-home-timeline', 'look-undo', 'look-plans', 'look-find', 'look-agents', 'look-strip', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty',
   'look-offline', 'look-rail-few', 'look-rail-many', 'look-keys', 'look-launcher', 'look-timeline', 'look-agent-time',
 ]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
@@ -85,12 +87,36 @@ const inStates = (states: readonly string[], ...findings: string[]): string[] =>
 // step 14 the empty outcomes card fits its row, the ribbon's outcome key is a drawn dot and an open card's live
 // session name is ink, so no case finds them
 
-// home-today finds nothing, in every view, since step 22: the 44 px reply field counts its border, so the board row's
+// Home's queue at 1440x900 as the approved design draws it, found wherever Home with an ask is measured at that size.
+// The figure: design/one-at-a-time/spec.md 4.9, "it sits in the head's own 40 px (figure box 30 px, 8 px up)", and
+// its type, "34 px / 500 / -.035em / line 30": the count's glyph box (its font's ascent and descent at 34 px) is
+// taller than its 30 px line, so its text passes the figure's box by 5 px, though the box cuts nothing and the
+// numerals are drawn inside it. A queue line's title: one line ending in an ellipsis, as the design's queue row
+// draws it (white-space: nowrap; overflow: hidden; text-overflow: ellipsis), the whole title in the line's tooltip
+const QUEUE_AS_DESIGNED = [
+  'clip div#needsYouList.rows > div.queue > div.queue-head > h2#needsYouTitle.queue-figure',
+  'clip div.queue > div.queue-head > h2#needsYouTitle.queue-figure > b.queue-count',
+  'clip div.nrow.nrow-item > div.nrow-l1 > div.nrow-primary > span.nrow-title',
+]
+// home-today finds nothing else, in every view, since step 22: the 44 px reply field counts its border, so the board row's
 // card no longer clips it (home, details, more), and the Plan glyph keeps its row's height, so the fence and tomatoes
 // rows hold still when the soil card opens. Its card's own text passes too: its board id, the plan line in Details and
 // its Decline button since step 13, and its live session name since step 14. The hover and keys-shown states added in
-// steps 20 and 21 (decline-hover, send-hover, rec-hover, keys-shown) find nothing either
-const HOME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// steps 20 and 21 (decline-hover, send-hover, rec-hover, keys-shown) find nothing either. In home at 1440x900 it
+// finds the queue as designed (QUEUE_AS_DESIGNED); at 1000x700 the queue is the one compact line
+const HOME_QUEUE = inStates(['home'], ...QUEUE_AS_DESIGNED)
+// the queue's figure as designed, its first two lines: a case whose queue lines' titles all fit finds only these, in each
+// state it measures over Home's queue head at 1440x900
+const QUEUE_FIGURE = QUEUE_AS_DESIGNED.slice(0, 2)
+const HOME: Record<string, string[]> = { 'dark-1440x900': HOME_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_QUEUE, 'light-1000x700': [] }
+// look-home-ask: twenty asks, four shapes in front in turn (queue, long, step, task), an answer focused by Tab with the context editor in (answer), Details open by Space (details), Priority measured alone (priority, 1440x900 only), a footer line's ask in front (fold) and More open as a menu (more); at 1440x900 the three states measured over the queue (queue, fold, more) find the queue as designed (QUEUE_AS_DESIGNED), and nothing else is found
+const HOME_ASK_QUEUE = inStates(['queue', 'fold', 'more'], ...QUEUE_AS_DESIGNED)
+const HOME_ASK: Record<string, string[]> = { 'dark-1440x900': HOME_ASK_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_ASK_QUEUE, 'light-1000x700': [] }
+// look-home-timeline: the ask in front with its agents' last 30 minutes under it (home), and the answer held still (answered);
+// at 1440x900 its one measure, over Home with an ask, finds the queue as designed (QUEUE_AS_DESIGNED), as home-today's does
+const HOME_TIMELINE: Record<string, string[]> = { 'dark-1440x900': HOME_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_QUEUE, 'light-1000x700': [] }
+// look-undo: the only measure is of the Undo line inside its first hold, over the ask that came forward, and it finds nothing
+const UNDO: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 /** One case's lists in every view it runs: `byLook` gives a view's lists by `<theme>-<size>`. */
 const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>): Record<string, string[]> => Object.fromEntries(
@@ -112,32 +138,13 @@ const PLANS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 // project's name in the rail passes
 const FIND: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // look-agents: Home with seven sessions at work and Just landed (home), Agents with the lanes and Today (agents), and
-// the first session's page (session). The two answered asks, in cellar and attic, show in Needs you on Home only, and
-// are not a guest's, given garden only
-const ASK_META = 'div.nrow.nrow-item > div.nrow-l1 > div.nrow-meta'
+// the first session's page (session). The two answered asks, in cellar and attic, are in the closed With the agent fold
+// on Home, so no step measures them and no line of theirs is kept
 const MSG_SEND = 'div.dash-focus-composer > div.msg-composer > div.msg-actions > button.msg-send'
 // since step 14 the green of the outcomes (each outcome's arrow in Just landed, the ribbon's key and its outcome marks)
 // is drawn ticks and dots, so a guest finds nothing; what the owner's views find is all kept dims (KEPT_DIMS), so no
 // view leaves a line in TODAY
 const AGENTS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
-// each answered ask's muted chip and its time, and its dismiss button, at home, all under the answered row's kept dim
-const AGENTS_ASKS_DARK = [
-  ...inStates(['home'], `contrast 3.21 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.85 at ${ASK_META} > span.chip.chip-muted`,
-    `contrast 3.21 at ${ASK_META} > time.nrow-asked`, `contrast 3.85 at ${ASK_META} > time.nrow-asked`),
-  ...inStates(['home'], `contrast 4.19 at ${ASK_META} > button.nrow-dismiss`),
-]
-const AGENTS_ASKS_LIGHT = [
-  ...inStates(['home'], `contrast 2.78 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
-    `contrast 2.78 at ${ASK_META} > time.nrow-asked`, `contrast 3.01 at ${ASK_META} > time.nrow-asked`),
-  ...inStates(['home'], `contrast 3.65 at ${ASK_META} > button.nrow-dismiss`),
-]
-// the owner's views find the answered asks
-const AGENTS: Record<string, string[]> = {
-  'dark-1440x900': AGENTS_ASKS_DARK,
-  'dark-1000x700': AGENTS_ASKS_DARK,
-  'light-1440x900': AGENTS_ASKS_LIGHT,
-  'light-1000x700': AGENTS_ASKS_LIGHT,
-}
 // in the light theme, the owner's views also find the message box's send button on a session page, disabled while the
 // box is empty, under a disabled button's kept dim; since step 20 it stands on the quiet fill (3.54 to 1, from 3.74).
 // look-agents and look-strip both open a session's page in the state they name session
@@ -161,57 +168,23 @@ const CARDS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 // (keys-hover), each measured alone. The same in every view
 const SHEETS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
-// look-dialogs: in every view, the Review queue (review) and Handoffs (handoffs), each measured alone; then, in the
-// owner's views, the archived projects (archived): the launcher the rail's Archived trigger opens on its archived
-// group, measured alone at both sizes since release 4 (P2, P3). Handoffs and the launcher find nothing, and a guest's
-// deck finds what the owner's does. A guest has no archived project and measures Home (home), where the queue's filter
-// buttons, left open since the Review queue, fail contrast in the light theme at both sizes (the disabled Updates
-// filter, under the kept dim of a disabled button); then it opens the launcher by its key and finds no Reopen. Since
-// step 13 the ask in front's star is a solid grey step and passes, and since step 22 the deck's reply
-// field counts its border and is not clipped
-const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
-const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
-// the Review queue, the same in every view: its Back button, disabled on the first ask, under a disabled button's kept
-// dim; since step 20 a quiet pill on the quiet fill (2.49 to 1 dark, from 1.3; 1.86 to 1 light, from 1.21)
-const REVIEW: Record<'dark' | 'light', string[]> = {
-  dark: [`review: contrast 2.49 at ${DECK_PREV}`],
-  light: [`review: contrast 1.86 at ${DECK_PREV}`],
-}
-// the owner's views find the Review queue's Back button; a guest's light theme finds the queue's filter buttons, left
-// open since the Review queue, at both sizes; all under the kept dim of a disabled button (KEPT_DIMS), so no view
-// leaves a line in TODAY
+// look-dialogs: in the owner's views, the archived projects (archived): the launcher the rail's Archived trigger opens on
+// its archived group, measured alone at both sizes; a guest has no archived project and measures Home (home), then opens
+// the launcher by its key and finds no Reopen. Each finds nothing since release 6 took the Review queue and Handoffs off
+// Home, but the guest's home at 1440x900, Home with garden's asks waiting, finds the queue as designed (QUEUE_AS_DESIGNED)
 const DIALOGS_TODAY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
-const DIALOGS: Record<string, string[]> = {
-  'dark-1440x900': REVIEW.dark,
-  'dark-1000x700': REVIEW.dark,
-  'light-1440x900': REVIEW.light,
-  'light-1000x700': REVIEW.light,
-}
-const GUEST_DIALOGS: Record<string, string[]> = {
-  'dark-1440x900': REVIEW.dark,
-  'dark-1000x700': REVIEW.dark,
-  'light-1440x900': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
-  'light-1000x700': [...REVIEW.light, `home: contrast 3.21 at ${FILTERS}`],
-}
+const DIALOGS_GUEST: Record<string, string[]> = { 'dark-1440x900': HOME_QUEUE, 'dark-1000x700': [], 'light-1440x900': HOME_QUEUE, 'light-1000x700': [] }
 
 // look-strip: the strip with four at work, one asking, a long task cut at a word and a quiet one asking (strip), held
 // still while a session starts and another ends, and the first item's page (session). The owner's views find the
-// page's disabled send button in the light theme, under a disabled button's kept dim (KEPT_DIMS). They also find,
-// in strip, three texts cut in Home's Quiet rows: the last caption, the place beside it and the time since. These
-// are Home's Quiet rows as the app draws them today, older than this release (issue 856, item 6, tracks the cut
-// place); look-strip is the first case with quiet sessions, so it is the first to measure them. When the rows are
-// fixed these lines go. A guest is given garden's session alone, at work, so it has no Quiet row and finds nothing
+// page's disabled send button in the light theme, under a disabled button's kept dim (KEPT_DIMS). In strip the
+// owner has kitchen's and attic's asks waiting, so Home hides its lanes and draws no Quiet row. A guest is given
+// garden's session alone, at work, so it has no ask and finds nothing
 const QUIET_ROW = 'div.qt-rows > div.qt-row.tone-idle'
-const STRIP_QUIET_ROWS = inStates(['strip'],
-  `clip ${QUIET_ROW} > span.qt-caption > span.sc-doing.was`,
-  `clip ${QUIET_ROW} > span.qt-caption > span.sc-place`,
-  `clip ${QUIET_ROW} > span.qt-since > span.sc-when`)
-const STRIP_TODAY: Record<string, string[]> = {
-  'dark-1440x900': STRIP_QUIET_ROWS,
-  'dark-1000x700': STRIP_QUIET_ROWS,
-  'light-1440x900': STRIP_QUIET_ROWS,
-  'light-1000x700': STRIP_QUIET_ROWS,
-}
+// Home's strip state, with kitchen's and attic's asks waiting, measures the queue's head at 1440x900 too, and finds its
+// figure as designed (QUEUE_FIGURE)
+const STRIP_QUEUE = inStates(['strip'], ...QUEUE_FIGURE)
+const STRIP_TODAY: Record<string, string[]> = { 'dark-1440x900': STRIP_QUEUE, 'dark-1000x700': [], 'light-1440x900': STRIP_QUEUE, 'light-1000x700': [] }
 const STRIP_GUEST: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
@@ -222,9 +195,14 @@ const EMPTY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': 
 const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // release 2's frame: look-rail-few (three marks: the tip, the chip, every project again), look-rail-many (fifteen marks,
 // the rail scrolled, the last mark chosen and, since release 4, the archived projects in the launcher) and look-keys
-// (each G key, F and ?) find nothing. A finding the frame causes is fixed in the frame, never listed here
-const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
-const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+// (each G key, F and ?) find nothing of the frame's. A finding the frame causes is fixed in the frame, never listed here.
+// Since release 6 Home draws its queue beside the ask in front at 1440x900, so a state measured over the whole page
+// while an ask waits there finds the queue's figure as designed (QUEUE_FIGURE): look-rail-few's filtered (garden, which
+// holds the ask) and every, in every view, and look-rail-many's rail and last (the last mark's project holds an ask too)
+const RAIL_FEW_QUEUE = inStates(['filtered', 'every'], ...QUEUE_FIGURE)
+const RAIL_FEW: Record<string, string[]> = { 'dark-1440x900': RAIL_FEW_QUEUE, 'dark-1000x700': [], 'light-1440x900': RAIL_FEW_QUEUE, 'light-1000x700': [] }
+const RAIL_MANY_QUEUE = inStates(['rail', 'last'], ...QUEUE_FIGURE)
+const RAIL_MANY: Record<string, string[]> = { 'dark-1440x900': RAIL_MANY_QUEUE, 'dark-1000x700': [], 'light-1440x900': RAIL_MANY_QUEUE, 'light-1000x700': [] }
 const KEYS: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
 // release 4: look-launcher (the launcher empty, with the second tile chosen, with results, over the archived projects
 // and asking before it leaves New session, each measured alone) finds nothing. A finding the launcher causes is fixed
@@ -234,8 +212,8 @@ const LAUNCHER: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700
 // page (session), its lane measured alone) and look-agent-time (the tiles and the panel at seven days (seven-days) and
 // at 24 hours (agents)) find nothing of the live picture's own. A finding the live picture causes is fixed in the page,
 // never listed here (P5). The one exception (ruling C106, as C99 did for look-strip): look-timeline needs an ended
-// session (cellar's), so the owner's Agents page shows a Quiet row, and finds in agents the same cuts of Home's Quiet
-// rows look-strip lists (issue 856, item 6). On another Mac at 1440x900 the place beside the caption fits, as both
+// session (cellar's), so the owner's Agents page shows a Quiet row, and finds in agents three texts cut in it: the
+// last caption, the place beside it and the time since (issue 856, item 6). On another Mac at 1440x900 the place beside the caption fits, as both
 // earlier runs of this case found, so that size lists two of the three. A guest is given garden alone and has no
 // Quiet row. When the rows are fixed these lines go
 const TIMELINE_QUIET_ROWS = inStates(['agents'],
@@ -260,13 +238,16 @@ const AGENT_TIME: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x7
 
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', () => HOME),
+  ...listsOf('look-home-ask', () => HOME_ASK),
+  ...listsOf('look-home-timeline', () => HOME_TIMELINE),
+  ...listsOf('look-undo', () => UNDO),
   ...listsOf('look-plans', () => PLANS),
   ...listsOf('look-find', () => FIND),
   ...listsOf('look-agents', () => AGENTS_TODAY),
   ...listsOf('look-strip', (view) => (view === 'guest' ? STRIP_GUEST : STRIP_TODAY)),
   ...listsOf('look-cards', (view) => (view === 'guest' ? QUIET_HOME : CARDS)),
   ...listsOf('look-sheets', () => SHEETS),
-  ...listsOf('look-dialogs', () => DIALOGS_TODAY),
+  ...listsOf('look-dialogs', (view) => (view === 'guest' ? DIALOGS_GUEST : DIALOGS_TODAY)),
   ...listsOf('look-calm', () => QUIET_HOME),
   ...listsOf('look-empty', () => EMPTY),
   ...listsOf('look-offline', () => OFFLINE),
@@ -296,16 +277,15 @@ type KeptDim = { reason: string; at: readonly string[]; lines: Record<string, st
 const KEPT_DIMS: Record<KeptDimKind, KeptDim> = {
   'answered row': {
     reason: 'An answered ask stays in its list at .7 opacity, so what still waits on the reader stands out. Its dismiss button still works, so this is the design\'s choice, not an inactive control.',
-    at: [`${ASK_META} > span.chip.chip-muted`, `${ASK_META} > time.nrow-asked`, `${ASK_META} > button.nrow-dismiss`],
-    lines: listsOf('look-agents', (view) => (view === 'guest' ? {} : AGENTS)),
+    at: [],
+    lines: {},
   },
   'disabled control': {
     reason: 'A control that cannot be used yet (Send with an empty box, Back on the first ask, Updates before a first visit) is drawn faint. WCAG 2.2 sets no contrast for text in an inactive control.',
-    at: [MSG_SEND, DECK_PREV, FILTERS],
+    at: [MSG_SEND],
     lines: {
       ...listsOf('look-agents', (view) => (view === 'guest' ? {} : SESSION_SEND)),
       ...listsOf('look-strip', (view) => (view === 'guest' ? {} : SESSION_SEND)),
-      ...listsOf('look-dialogs', (view) => (view === 'guest' ? GUEST_DIALOGS : DIALOGS)),
     },
   },
   'folded section': {
@@ -343,17 +323,19 @@ function expectedOf(ids: string[]): Record<string, string[]> {
 // the Mac whose folder each view's combinations use
 const MAC: Record<View, string> = { 'this-mac': 'laptop', 'other-mac': 'studio', guest: 'studio' }
 // the fewest controls home-today's first measure step must find, so it never passes on an empty page: floors from
-// when it measured main alone, where a guest's page at 1000x700 has four (Show keys, Keyboard, Filter, and one
-// session's Open; a guest sends no messages); the whole page holds those too
+// when it measured main alone, where a guest's page at 1000x700 had four; release 6's Home has no Filter and hides the
+// lanes while an ask waits, so the floors now hold on the ask in front's card alone (two answers, the reply field, Send
+// and Details)
 const MIN_CONTROLS: Record<View, number> = { 'this-mac': 5, 'other-mac': 5, guest: 4 }
 // the board row's card, which home-today opens and measures
 const HOME_CARD = '#needsYouList .nrow.nrow-row .nrow-card'
-// the kitchen session's card: the owner sees it on both Macs, and a guest, given garden only, never does
+// the kitchen session's card, which look-calm sees for the owner on both Macs and counts 0 for a guest, given garden
+// only; since release 6, Home hides the lanes while an ask waits (L16)
 const KITCHEN = { selector: '#dashboard [data-session-card][aria-label*=" in kitchen"]' }
 // what each view must see that the others do not (the see steps the case limits by view)
 const OWN_SEES: Record<View, Array<{ selector: string; text?: string }>> = {
-  'this-mac': [KITCHEN],
-  'other-mac': [KITCHEN, { selector: '#hubBrand', text: 'studio\u2019s Inbox' }],
+  'this-mac': [],
+  'other-mac': [{ selector: '#hubBrand', text: 'studio\u2019s Inbox' }],
   guest: [{ selector: 'html[data-guest]' }],
 }
 type ComboReport = Report['combos'][number]
@@ -363,10 +345,14 @@ const SHEETS_PRESSES: Record<View, number> = { 'this-mac': 16, 'other-mac': 7, g
 const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> = {
   'home-today': (combo, view) => {
     expect(typeof combo.gutter, combo.id).toBe('number')
+    // the queue's list is drawn 0 high and hidden at 1000x700 (L12): there J three times brings soil forward, so only the
+    // answer is a press; at 1440x900 the soil line is pressed too
+    const big = combo.id.endsWith('1440x900')
     const still = combo.steps.find((s) => s.do === 'still')!
     const presses = (still.during ?? []).filter((s) => s.do === 'press')
-    expect(presses.map((p) => p.landed), combo.id).toEqual([true, true])
-    expect(presses.map((p) => p.trusted), combo.id).toEqual([true, true])
+    expect(presses.map((p) => p.landed), combo.id).toEqual(big ? [true, true] : [true])
+    expect(presses.map((p) => p.trusted), combo.id).toEqual(big ? [true, true] : [true])
+    expect((still.during ?? []).filter((s) => s.do === 'key').map((s) => s.ok), combo.id).toEqual(big ? [] : [true, true, true])
     expect(still.boxes, combo.id).toHaveLength(5)
     const measure = combo.steps.find((s) => s.do === 'measure')!
     expect(measure.texts, combo.id).toBeGreaterThanOrEqual(20)
@@ -381,17 +367,104 @@ const EXTRA: Partial<Record<string, (combo: ComboReport, view: View) => void>> =
     // and none of another view's
     const others = Object.values(OWN_SEES).flat().filter((s) => !OWN_SEES[view].includes(s)).map((s) => s.selector)
     expect(sees.filter((s) => others.includes(s.selector as string)), combo.id).toEqual([])
-    // the guest's page holds no kitchen card, by the selector the other views prove matches one
-    const kitchen = combo.steps.filter((s) => s.do === 'count' && s.selector === KITCHEN.selector)
-    expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
-    // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open
-    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(5).fill([true, true]))
+    // each disclosure of the board row's card opened, and closed again, with a real press, and was measured open; the board
+    // row's own line is pressed at 1440x900 and brought forward by T at 1000x700, pressed with focus still in the answered ask's card
+    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(big ? 5 : 4).fill([true, true]))
+    // the keys of the case itself: Tab into More, F and Escape, and T at 1000x700 (a key's record names no key)
+    expect(combo.steps.filter((s) => s.do === 'key').map((s) => s.ok), combo.id).toEqual(Array(big ? 3 : 4).fill(true))
     // the pointer stood on Decline in More, on a plain answer, on Send and on the recommended answer, each for its own
     // measure
     expect(combo.steps.filter((s) => s.do === 'hover').map((s) => s.ok), combo.id).toEqual([true, true, true, true])
     // each measure of the whole card found its text; More and the reply row, measured alone, hold fewer words, and the
     // tool fails a contrast check that found none
     for (const measure of combo.steps.filter((s) => s.do === 'measure' && s.scope === HOME_CARD)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
+    // the answer waited under the Undo line and was sent once, about 5 s after the press on it
+    const [w] = (combo.steps.find((s) => s.do === 'writes') as unknown as { writes: Array<{ path: string; from: string | null; afterMs: number }> }).writes
+    expect(w!.from, combo.id).toBe('option:Loam')
+    expect(w!.path, combo.id).toMatch(/\/reply$/)
+    expect(w!.afterMs, combo.id).toBeGreaterThanOrEqual(4_900)
+    expect(w!.afterMs, combo.id).toBeLessThanOrEqual(6_500)
+  },
+  'look-calm': (combo, view) => {
+    const sees = combo.steps.filter((s) => s.do === 'see' && s.selector === KITCHEN.selector)
+    expect(sees.map((s) => s.ok), combo.id).toEqual(view === 'guest' ? [] : [true])
+    const kitchen = combo.steps.filter((s) => s.do === 'count' && s.selector === KITCHEN.selector)
+    expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
+  },
+  'look-home-ask': (combo) => {
+    const big = combo.id.endsWith('1440x900')
+    expect(combo.steps.filter((s) => s.do === 'fit').map((s) => s.ok), combo.id).toEqual(Array(big ? 6 : 5).fill(true))
+    expect(combo.steps.filter((s) => s.do === 'writes').map((s) => [s.ok, s.count]), combo.id).toEqual(Array(4).fill([true, 0]))
+    // Priority, a press on a choice's words, the fold and gate's line at 1440x900; the fold and gate's line at 1000x700
+    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(big ? 4 : 2).fill([true, true]))
+    const focus = combo.steps.filter((s) => s.do === 'see' && String(s.selector).endsWith(':focus'))
+    expect(focus.map((s) => s.ok), combo.id).toEqual(Array(big ? 9 : 6).fill(true))
+    const keys = combo.steps.filter((s) => s.do === 'key')
+    expect(keys.every((s) => s.ok !== false), combo.id).toBe(true)
+    // the queue's own scroll, held still through a poll with the pointer on the list, runs at 1440x900 only (at 1000x700 the
+    // list is drawn 0 high and hidden, L12): a wheel, the pointer, then the boxes before, after the seed and after two polls
+    const held = combo.steps.filter((s) => s.do === 'scroll' || s.do === 'hover' || s.do === 'still')
+    expect(held.map((s) => [s.do, s.ok]), combo.id).toEqual(big ? [['scroll', true], ['hover', true], ['still', true]] : [])
+    if (big) expect(combo.steps.find((s) => s.do === 'still')!.boxes, combo.id).toHaveLength(4)
+  },
+  'look-home-timeline': (combo) => {
+    // Home never scrolls, before and after the answer, with the 36 px inset in remote views (the tool applies it)
+    expect(combo.steps.filter((s) => s.do === 'fit').map((s) => s.ok), combo.id).toEqual([true, true])
+    // the press on the soil ask's recommended answer, inside the still, landed by real input; the boxes before, right
+    // after the press (inside the answer's 5 s hold), and after each of three polls, the second and third after the send
+    const still = combo.steps.find((s) => s.do === 'still')!
+    expect(still.ok, combo.id).toBe(true)
+    expect((still.during ?? []).filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual([[true, true]])
+    expect(still.boxes, combo.id).toHaveLength(5)
+  },
+  'look-undo': (combo, view) => {
+    type Timed = { path: string; from: string | null; afterMs: number | null }
+    const writes = combo.steps.filter((s) => s.do === 'writes') as unknown as Array<{ ok: boolean; count: number; writes: Timed[] }>
+    expect(writes.map((s) => s.ok), combo.id).toEqual(Array(view === 'guest' ? 6 : 7).fill(true))
+    // the let-throughs come in three spans; each write is timed from the press that started its hold, in order (the
+    // k-th write of a span from its k-th press)
+    const [cancels, still] = writes.slice(3)
+    const launcher = view === 'guest' ? undefined : writes[5]
+    // two polls after the case's last write, nothing more was sent
+    expect(writes.at(-1)!.count, combo.id).toBe(0)
+    const lets = writes.slice(0, 3).flatMap((s) => s.writes)
+    // each press with the route its held write must take (public/app.js, src/viewer.ts): a question's answer, typed
+    // answer, Needs clarification and Decline post its reply; a step's typed answer posts its note (annotate); a pin
+    // posts Later; I've done my part posts the step's handled
+    const ITEM = (route: string) => new RegExp(`/items/[^/]+/${route}$`)
+    const ROW = (route: string) => new RegExp(`/rows/[^/]+/${route}$`)
+    const OWNER: Array<[string, RegExp]> = [
+      ['option:Loam', ITEM('reply')], ['resolve', ITEM('resolve')], ['dismiss', ITEM('dismiss')],
+      ['snooze:Not now · 4h', ITEM('snooze')], ['pin', ITEM('later')], ['send', ROW('annotate')],
+      ['handled', ROW('handled')], ['snooze:Not now · 4h', ROW('snooze')], ['pin', ROW('later')],
+    ]
+    const GUEST: Array<[string, RegExp]> = [
+      ['option:Loam', ITEM('reply')], ['clarify', ITEM('reply')], ['decline', ITEM('reply')],
+      ['send', ITEM('reply')], ['send', ITEM('reply')], ['send', ROW('annotate')], ['handled', ROW('handled')],
+    ]
+    const want = view === 'guest' ? GUEST : OWNER
+    expect(lets.map((w) => w.from), combo.id).toEqual(want.map(([from]) => from))
+    expect(lets.map((w, i) => [w.from, want[i]![1].test(w.path)]), combo.id).toEqual(want.map(([from]) => [from, true]))
+    for (const w of [...lets, ...still!.writes]) {
+      expect(w.afterMs, `${combo.id} ${w.path}`).toBeGreaterThanOrEqual(4_900)
+      expect(w.afterMs, `${combo.id} ${w.path}`).toBeLessThanOrEqual(6_500)
+    }
+    expect(cancels!.count, combo.id).toBe(0)
+    expect(still!.writes.map((w) => [w.from, /\/reply$/.test(w.path)]), combo.id).toEqual([['send', true]])
+    // the launcher's Dismiss is no press on a control of the card, so its write has no press to be timed from
+    if (view !== 'guest') expect(launcher!.writes.map((w) => [w.from, /\/dismiss$/.test(w.path)]), combo.id).toEqual([[null, true]])
+    const presses = combo.steps.flatMap((s) => [s, ...(s.during ?? [])]).filter((s) => s.do === 'press')
+    expect(presses.every((p) => p.landed && p.trusted), combo.id).toBe(true)
+    const line = combo.steps.find((s) => s.do === 'measure' && s.scope === '#undoLine')!
+    expect(line.ok, combo.id).toBe(true)
+    // the words and the button's Undo, at least
+    expect(line.texts, combo.id).toBeGreaterThanOrEqual(2)
+    // More open on the short card: its list stays on the card, below the top bar (the measure crosses nothing), and
+    // Tomorrow is pressed by the pointer (every press landed, above)
+    const more = combo.steps.filter((s) => s.do === 'measure' && String(s.scope).startsWith('#topbar, '))
+    expect(more.map((s) => s.ok), combo.id).toEqual(view === 'guest' ? [] : [true])
+    // the top bar's field and at least More's first two items
+    if (view !== 'guest') expect(more[0]!.controls, combo.id).toBeGreaterThanOrEqual(3)
   },
   'look-sheets': (combo, view) => {
     const steps = combo.steps.slice(0, combo.steps.findIndex((s) => s.do === 'press' && s.selector === '#keyboardHelp'))
@@ -410,6 +483,8 @@ const off = process.env.AGENT_INBOX_LOOK_PROOF !== '1' || !existsSync(CHROME)
 
 const started: Started[] = []
 const pages: Page[] = []
+// the small pages' servers, closed after each test
+const servers: Server[] = []
 // the folders a failed test keeps: each may hold a pids.json, or a look-proof-* run folder that does
 const evidence: string[] = []
 const STOP_AND_KEEP_MS = 120_000
@@ -435,6 +510,9 @@ afterEach(async (context) => {
     ['closing the pages', async () => {
       // a page of a Chrome that has already gone cannot close, and that is not a failure
       for (const page of pages.splice(0)) await page.close().catch(() => {})
+    }],
+    ['closing the small-page servers', async () => {
+      await Promise.all(servers.splice(0).map((s) => new Promise<void>((done) => { s.closeAllConnections(); s.close(() => done()) })))
     }],
     ['stopping Chrome', () => runEveryStage(started.splice(0).map((chrome) => [`Chrome ${chrome.pid}`, () => chrome.stop()] as const))],
     ['removing the scratch folders', () => removeScratchDirs()],
@@ -471,25 +549,54 @@ function startsWithPng(file: string): boolean {
 // ps exits 1 when no process has the id
 const gone = (pid: number) => spawnSync('/bin/ps', ['-p', String(pid)], { stdio: 'ignore' }).status === 1
 
-/** Chrome on a free port with its profile in a scratch folder, and one tab on `html`, loaded once `ready` matches. */
-async function chromeWith(html: string, ready = 'button'): Promise<Page> {
+/** Chrome on a free port with its profile in a scratch folder, and one tab on `url`, loaded once `ready` matches. */
+async function chromeAt(url: string, ready = 'button'): Promise<Page> {
   const runRoot = scratchDir('look-proof-live-chrome-')
   evidence.push(runRoot)
   mkdirSync(join(runRoot, 'chrome-home'))
   mkdirSync(join(runRoot, 'tmp'))
   const port = await pickPort(portIsFree, new Set())
   started.push(await startChrome({ chrome: CHROME, port, runRoot }))
-  const page = await openPage(port, `data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+  const page = await openPage(port, url)
   pages.push(page)
   const deadline = Date.now() + 10_000
   for (;;) {
-    // the tab can still be on its first empty document, or swapping it, as the data page loads
+    // the tab can still be on its first empty document, or swapping it, as the page loads
     const loaded = await page.evaluate((win, selector) => win.document.readyState === 'complete' && win.document.querySelector(selector) !== null, ready)
       .catch(() => false)
     if (loaded) return page
-    if (Date.now() > deadline) throw new Error('the data: page did not load within 10 s')
+    if (Date.now() > deadline) throw new Error('the page did not load within 10 s')
     await new Promise((done) => setTimeout(done, 50))
   }
+}
+
+/** Chrome as `chromeAt`, on a data: page of `html`. */
+const chromeWith = (html: string, ready = 'button'): Promise<Page> => chromeAt(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`, ready)
+
+type Hit = { method: string; path: string; body: string }
+
+/** A server on a free port of 127.0.0.1: `html` at /, 204 for anything else, and each request that is not a GET in `hits`. */
+async function servePage(html: string): Promise<{ url: string; hits: Hit[] }> {
+  const hits: Hit[] = []
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (chunk) => { body += String(chunk) })
+    req.on('end', () => {
+      const path = (req.url ?? '/').split('?')[0]!
+      if (req.method === 'GET' && path === '/') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        res.end(html)
+        return
+      }
+      if (req.method !== 'GET') hits.push({ method: req.method ?? '', path, body })
+      res.writeHead(204)
+      res.end()
+    })
+  })
+  servers.push(server)
+  const port = await pickPort(portIsFree, new Set())
+  await new Promise<void>((done) => server.listen(port, '127.0.0.1', done))
+  return { url: `http://127.0.0.1:${port}/`, hits }
 }
 
 /** Runs the command on one case in one view, in both themes and both sizes, and checks what it reports. */
@@ -767,6 +874,58 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(last.problems).toEqual(['the wheel did not scroll div#list: scrollTop stayed 480'])
   }, 60_000)
 
+  // a list the page builds again (a fresh box in its place, which carries no mark of the scroll step) in the frame after a
+  // wheel: 'hovered' builds it while the pointer is on it; 'away' builds it only while the pointer is not on it, and again
+  // when the pointer leaves it, as Home's queue keeps its lines while the pointer is over them and draws them on leave. The
+  // list stands clear of the pointer's rest point (2, 2)
+  const rebuildingList = (when: 'hovered' | 'away') => {
+    const marks = Array.from({ length: 15 }, (_, i) => `<button style="display:block;width:160px;height:40px">Line ${i + 1}</button>`).join('')
+    return `<!doctype html><body style="margin:0;height:2000px">
+<div id="list" style="position:absolute;left:40px;top:40px;width:200px;height:120px;overflow-y:auto">${marks}</div>
+<script>
+  const when = ${JSON.stringify(when)}
+  window.hoveredAtWheel = null
+  window.rebuilt = 0
+  const rebuild = () => {
+    const now = document.getElementById('list')
+    const fresh = document.createElement('div')
+    fresh.id = 'list'
+    fresh.setAttribute('style', now.getAttribute('style'))
+    fresh.innerHTML = now.innerHTML
+    fresh.scrollTop = now.scrollTop
+    fresh.addEventListener('pointerleave', leave)
+    now.replaceWith(fresh)
+    window.rebuilt += 1
+  }
+  const leave = () => { if (when === 'away' && window.hoveredAtWheel !== null) rebuild() }
+  document.getElementById('list').addEventListener('pointerleave', leave)
+  addEventListener('wheel', () => {
+    window.hoveredAtWheel = document.getElementById('list').matches(':hover')
+    requestAnimationFrame(() => {
+      if (document.getElementById('list').matches(':hover') === (when === 'hovered')) rebuild()
+    })
+  }, { capture: true, passive: true })
+</script></body>`
+  }
+
+  it('keeps the pointer on a scroll box through its wheel and reads, and still reports a box built again while hovered', async () => {
+    const page = await chromeWith(rebuildingList('hovered'))
+    const r = await scrollStep(page, '#list', 200)
+    expect(r.problems).toEqual(['div#list left the page during the wheel'])
+    expect(await page.evaluate('window.hoveredAtWheel')).toBe(true)
+    // the reads are done: the pointer is back at rest
+    expect(await page.evaluate('document.getElementById("list").matches(":hover")')).toBe(false)
+  }, 60_000)
+
+  it('passes a scroll box that a page builds again only once the pointer is away from it', async () => {
+    const page = await chromeWith(rebuildingList('away'))
+    const r = await scrollStep(page, '#list', 200)
+    expect(r).toMatchObject({ ok: true, problems: [], hit: true, scroller: 'div#list', before: 0 })
+    expect(await page.evaluate('window.hoveredAtWheel')).toBe(true)
+    // built again once, when the pointer left it, after the reads
+    expect(await page.evaluate('window.rebuilt')).toBe(1)
+  }, 60_000)
+
   it('counts a press on a label as one landed, trusted press, though Chrome also clicks its control', async () => {
     const page = await chromeWith(`<!doctype html><body style="margin:0">
 <label id="l" for="c" style="position:absolute;left:40px;top:40px;width:120px;height:40px;display:block">Loam</label>
@@ -984,6 +1143,117 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(await see()).toEqual([])
   }, 60_000)
 
+  // the label is a span that fills the button, as the app's icon controls hold an svg and a span: the real click's
+  // target is the span, and the recorder must still find the control around it
+  const held = (id: string, control: string, left: number, path: string) =>
+    `<button id="${id}" data-press-control="${control}" style="position:absolute;left:${left}px;top:40px;width:120px;height:40px;padding:0"><span style="display:block;width:100%;height:100%;line-height:40px">${control}</span></button>
+<script>document.getElementById('${id}').addEventListener('click', () => setTimeout(() =>
+  fetch('${path}', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: '{"by":"owner@example.com"}' }), 5000))</script>`
+  const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
+  const atRest = (page: Page) => ({ page, refs: {}, hovering: null }) as never
+
+  it('passes a keepalive write through to the network, and records it', async () => {
+    const { url, hits } = await servePage(`<!doctype html><body style="margin:0">
+<button id="send" data-press-control="send" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Send</button>
+<script>document.getElementById('send').addEventListener('click', () => {
+  fetch('/api/items/garden/reply', { method: 'POST', keepalive: true, body: 'Water at dawn' })
+  fetch('/api/boards/rows', { method: 'PATCH', body: 'kitchen' })
+})</script></body>`)
+    const page = await chromeAt(url)
+    await page.evaluate(installRecorder)
+    expect((await pressStep(page, '#send')).ok).toBe(true)
+    await waitUntil(() => hits.length === 2, 'both writes to reach the server', 8_000)
+    expect([...hits].sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { method: 'PATCH', path: '/api/boards/rows', body: 'kitchen' },
+      { method: 'POST', path: '/api/items/garden/reply', body: 'Water at dawn' },
+    ])
+    const r = await STEPS.writes!({ do: 'writes', equals: 2 }, atRest(page))
+    expect(r).toMatchObject({ problems: [], count: 2, inputs: 1 })
+    const [reply, rows] = r.writes as Array<{ afterMs: number | null }>
+    expect(reply).toMatchObject({ method: 'POST', path: '/api/items/garden/reply', keepalive: true, from: 'send' })
+    expect(reply!.afterMs).toBeLessThan(1_000)
+    expect(rows).toEqual({ method: 'PATCH', path: '/api/boards/rows', keepalive: false, from: null, afterMs: null })
+  }, 60_000)
+
+  it('times a write from the press that started its hold, and counts only writes', async () => {
+    const { url, hits } = await servePage(`<!doctype html><body style="margin:0">${held('hold', 'resolve', 40, '/api/items/garden/resolve')}
+<script>document.getElementById('hold').addEventListener('click', () => fetch('/api/items/garden'))</script></body>`)
+    const page = await chromeAt(url)
+    await page.evaluate(installRecorder)
+    // the real click lands on the span inside the control, and still counts as the press that started the hold
+    expect(await pressStep(page, '#hold')).toMatchObject({ ok: true, target: 'span' })
+    await waitUntil(() => hits.length === 1, 'the held write to reach the server', 8_000)
+    expect(hits).toEqual([{ method: 'POST', path: '/api/items/garden/resolve', body: '{"by":"owner@example.com"}' }])
+    const r = await STEPS.writes!({ do: 'writes', equals: 1 }, atRest(page))
+    expect(r).toMatchObject({ problems: [], count: 1, inputs: 1 })
+    const [w] = r.writes as Array<{ afterMs: number }>
+    expect(w).toMatchObject({ method: 'POST', path: '/api/items/garden/resolve', keepalive: true, from: 'resolve' })
+    expect(w!.afterMs).toBeGreaterThanOrEqual(4_900)
+    expect(w!.afterMs).toBeLessThanOrEqual(6_500)
+    // the step emptied the record: the next one counts its own span
+    expect(await STEPS.writes!({ do: 'writes', equals: 0 }, atRest(page))).toEqual({ problems: [], count: 0, inputs: 0, writes: [] })
+  }, 60_000)
+
+  it('counts no write from a page that never posts', async () => {
+    const { url, hits } = await servePage(`<!doctype html><body style="margin:0">
+<button id="hold" data-press-control="dismiss" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Dismiss</button>
+<script>document.getElementById('hold').addEventListener('click', () => setTimeout(() => fetch('/api/items/kitchen'), 5000))</script></body>`)
+    const page = await chromeAt(url)
+    await page.evaluate(installRecorder)
+    expect((await pressStep(page, '#hold')).ok).toBe(true)
+    await later(6_000)
+    expect(await STEPS.writes!({ do: 'writes', equals: 1 }, atRest(page)))
+      .toEqual({ problems: ['the page sent 0 writes, not 1'], count: 0, inputs: 1, writes: [] })
+    expect(hits).toEqual([])
+  }, 60_000)
+
+  it('times two holds each from its own press', async () => {
+    const { url, hits } = await servePage(`<!doctype html><body style="margin:0">${held('pin', 'pin', 40, '/api/items/garden/pin')}
+${held('dismiss', 'dismiss', 200, '/api/items/kitchen/dismiss')}</body>`)
+    const page = await chromeAt(url)
+    await page.evaluate(installRecorder)
+    expect((await pressStep(page, '#pin')).ok).toBe(true)
+    await later(2_000)
+    expect((await pressStep(page, '#dismiss')).ok).toBe(true)
+    await waitUntil(() => hits.length === 2, 'both held writes to reach the server', 10_000)
+    const r = await STEPS.writes!({ do: 'writes', equals: 2 }, atRest(page))
+    expect(r).toMatchObject({ problems: [], count: 2, inputs: 2 })
+    const writes = r.writes as Array<{ path: string; from: string; afterMs: number }>
+    expect(writes.map((w) => [w.path, w.from])).toEqual([['/api/items/garden/pin', 'pin'], ['/api/items/kitchen/dismiss', 'dismiss']])
+    // timed from the first press, the second would be about 7,000 ms
+    for (const w of writes) {
+      expect(w.afterMs, w.path).toBeGreaterThanOrEqual(4_900)
+      expect(w.afterMs, w.path).toBeLessThanOrEqual(6_500)
+    }
+  }, 60_000)
+
+  const settled = (page: Page) => page.evaluate((win) => new Promise((done) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done(true)))))
+  const fitAt = (page: Page, view: View) => ({ page, combo: { view, width: 1000, height: 700 }, refs: {}, hovering: null }) as never
+
+  it('fails a page 1 px too tall, and passes one that fits', async () => {
+    const page = await chromeWith('<!doctype html><body style="margin:0"><div id="box" style="height:calc(100vh + 1px)"></div></body>', '#box')
+    await page.size(1000, 700)
+    await settled(page)
+    expect(await STEPS.fit!({ do: 'fit' }, fitAt(page, 'this-mac')))
+      .toEqual({ problems: ['the page scrolls by 1 px: 701 px of content in 700 px'], scrollHeight: 701, clientHeight: 700, inset: 0 })
+    await page.evaluate((win) => { win.document.getElementById('box')!.style.height = '100vh' })
+    expect((await STEPS.fit!({ do: 'fit' }, fitAt(page, 'this-mac'))).problems).toEqual([])
+  }, 60_000)
+
+  it('narrows the window by the hub strip in a remote view, and gives the size back', async () => {
+    const page = await chromeWith('<!doctype html><body style="margin:0"><div id="box" style="height:680px"></div></body>', '#box')
+    await page.size(1000, 700)
+    await settled(page)
+    expect((await STEPS.fit!({ do: 'fit' }, fitAt(page, 'this-mac'))).problems).toEqual([])
+    for (const view of ['other-mac', 'guest'] as const) {
+      expect(await STEPS.fit!({ do: 'fit' }, fitAt(page, view))).toEqual({
+        problems: ['the page scrolls by 16 px: 680 px of content in 664 px, the window less the 36 px hub strip'],
+        scrollHeight: 680, clientHeight: 664, inset: 36,
+      })
+      expect(await page.evaluate('window.innerHeight'), view).toBe(700)
+    }
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]
@@ -1167,7 +1437,7 @@ describe('TODAY', () => {
     expect(readmeCounts(README)).toEqual(Object.fromEntries(CASES.map((name) => [name, lines(name)])))
   })
 
-  it('every TODAY list is empty but look-strip\'s and look-timeline\'s, which hold the cuts of Home\'s Quiet rows in the owner\'s views', () => {
+  it('every TODAY list is empty but look-timeline\'s, which hold the cuts of the Quiet rows in the owner\'s views, and Home\'s queue as designed at 1440x900, whole or its figure alone', () => {
     const owners = expandCase(LOADED['look-strip']!).filter((x) => x.view !== 'guest').map((x) => x.id)
     expect(owners).toHaveLength(8)
     const quiet = (state: string) => [
@@ -1178,8 +1448,33 @@ describe('TODAY', () => {
     // ruling C106 item 4: look-timeline's two owner views, in agents; on another Mac at 1440x900 the place fits
     const timeline = expandCase(LOADED['look-timeline']!).filter((x) => x.view !== 'guest')
     expect(timeline).toHaveLength(8)
+    // Home's queue at 1440x900 as the design draws it: home-today and the guest's look-dialogs in home, look-home-ask
+    // in the three states measured over the queue, look-home-timeline in home; the queue's figure alone (its first two
+    // lines) in look-rail-few's
+    // filtered and every, look-rail-many's rail and last, and the owner's look-strip in strip, whose queue lines' titles fit
+    const figure = (states: string[]) => states.flatMap((state) => [
+      `${state}: clip div#needsYouList.rows > div.queue > div.queue-head > h2#needsYouTitle.queue-figure`,
+      `${state}: clip div.queue > div.queue-head > h2#needsYouTitle.queue-figure > b.queue-count`,
+    ])
+    const queue = (states: string[]) => states.flatMap((state) => [
+      ...figure([state]),
+      `${state}: clip div.nrow.nrow-item > div.nrow-l1 > div.nrow-primary > span.nrow-title`,
+    ])
+    const wide = (name: string, views?: string[]) => expandCase(LOADED[name]!).filter((x) => x.width === 1440 && (!views || views.includes(x.view)))
+    expect(wide('home-today')).toHaveLength(6)
+    expect(wide('look-home-ask')).toHaveLength(6)
+    expect(wide('look-home-timeline')).toHaveLength(6)
+    expect(wide('look-dialogs', ['guest'])).toHaveLength(2)
+    expect(wide('look-rail-few')).toHaveLength(6)
+    expect(wide('look-rail-many')).toHaveLength(4)
     expect(Object.fromEntries(Object.entries(TODAY).filter(([, list]) => list.length > 0))).toEqual({
-      ...Object.fromEntries(owners.map((id) => [id, quiet('strip')])),
+      ...Object.fromEntries(wide('home-today').map((x) => [x.id, queue(['home'])])),
+      ...Object.fromEntries(wide('look-home-ask').map((x) => [x.id, queue(['queue', 'fold', 'more'])])),
+      ...Object.fromEntries(wide('look-home-timeline').map((x) => [x.id, queue(['home'])])),
+      ...Object.fromEntries(wide('look-dialogs', ['guest']).map((x) => [x.id, queue(['home'])])),
+      ...Object.fromEntries(wide('look-rail-few').map((x) => [x.id, figure(['filtered', 'every'])])),
+      ...Object.fromEntries(wide('look-rail-many').map((x) => [x.id, figure(['rail', 'last'])])),
+      ...Object.fromEntries(owners.filter((id) => id.endsWith('1440x900')).map((id) => [id, figure(['strip'])])),
       ...Object.fromEntries(timeline.map((x) => [x.id, x.view === 'other-mac' && x.width === 1440
         ? quiet('agents').filter((line) => !line.endsWith('span.sc-place'))
         : quiet('agents')])),
@@ -1192,13 +1487,13 @@ describe('KEPT_DIMS', () => {
   const count = (kind: KeptDimKind): number => Object.values(KEPT_DIMS[kind].lines).reduce((n, list) => n + list.length, 0)
   const LINE = /^[\w-]+: contrast [\d.]+ at (.+)$/
 
-  it('holds every dim kept on purpose, by kind, 62 lines today', () => {
+  it('holds every dim kept on purpose, by kind, 8 lines today', () => {
     expect(Object.keys(KEPT_DIMS)).toEqual([...KEPT_DIM_KINDS])
     expect(Object.fromEntries(KEPT_DIM_KINDS.map((kind) => [kind, count(kind)]))).toEqual({
-      'answered row': 40, 'disabled control': 22, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
+      'answered row': 0, 'disabled control': 8, 'folded section': 0, 'staged row': 0, 'stale plan group head': 0, 'stale source chip': 0,
     })
     const byCase = Object.fromEntries(CASES.map((name) => [name, expandCase(LOADED[name]!).reduce((n, x) => n + keptOf(x.id).length, 0)]))
-    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 44, 'look-dialogs': 14, 'look-strip': 4 } as Record<string, number>)[name] ?? 0])))
+    expect(byCase).toEqual(Object.fromEntries(CASES.map((name) => [name, ({ 'look-agents': 4, 'look-strip': 4 } as Record<string, number>)[name] ?? 0])))
   })
 
   it('keeps only contrast lines, each at a path its kind names, and every path still found', () => {
@@ -1212,8 +1507,8 @@ describe('KEPT_DIMS', () => {
       }
       for (const path of at) expect(all.some((line) => LINE.exec(line)?.[1] === path), `${kind}: no line at ${path}`).toBe(true)
     }
-    expect(KEPT_DIMS['answered row'].at).toEqual([`${ASK_META} > span.chip.chip-muted`, `${ASK_META} > time.nrow-asked`, `${ASK_META} > button.nrow-dismiss`])
-    expect(KEPT_DIMS['disabled control'].at).toEqual([MSG_SEND, DECK_PREV, FILTERS])
+    expect(KEPT_DIMS['answered row'].at).toEqual([])
+    expect(KEPT_DIMS['disabled control'].at).toEqual([MSG_SEND])
   })
 
   it('names only combinations of the cases, and no line twice', () => {
@@ -1273,18 +1568,19 @@ describe('KEPT_DIMS', () => {
   })
 
   it('expects of each combination its TODAY list and its kept dims, and nothing else', () => {
-    expect(expectedOf(['home-today-this-mac-dark-1440x900'])).toEqual({ 'home-today-this-mac-dark-1440x900': [] })
+    // home-today keeps no dim: what it expects at 1440x900 is the queue as designed, in home
+    expect(expectedOf(['home-today-this-mac-dark-1440x900'])).toEqual({ 'home-today-this-mac-dark-1440x900': HOME_QUEUE })
+    expect(expectedOf(['home-today-this-mac-dark-1000x700'])).toEqual({ 'home-today-this-mac-dark-1000x700': [] })
     const agents = expectedOf(['look-agents-this-mac-light-1440x900'])['look-agents-this-mac-light-1440x900']!
-    // the five answered-ask lines at home and the send button on the session page
-    expect(agents).toHaveLength(6)
-    expect(agents).toContain(`session: contrast 3.54 at ${MSG_SEND}`)
-    const guest = expectedOf(['look-dialogs-guest-light-1000x700'])['look-dialogs-guest-light-1000x700']!
-    expect(guest).toHaveLength(2)
-    expect(guest.filter((line) => line.endsWith(` at ${DECK_PREV}`))).toHaveLength(1)
-    expect(guest.filter((line) => line.endsWith(` at ${FILTERS}`))).toHaveLength(1)
-    // look-strip in the owner's light theme: the three Quiet-row cuts in strip and the send button on the session page
+    // the send button on the session page, and no answered-ask line since release 6 closed their fold
+    expect(agents).toEqual([`session: contrast 3.54 at ${MSG_SEND}`])
+    // look-dialogs keeps no dim since release 6 took the Review queue and Handoffs off Home
+    expect(expectedOf(['look-dialogs-guest-light-1000x700', 'look-dialogs-this-mac-light-1440x900'])).toEqual({
+      'look-dialogs-guest-light-1000x700': [], 'look-dialogs-this-mac-light-1440x900': [],
+    })
+    // look-strip in the owner's light theme: the send button on the session page
     const strip = expectedOf(['look-strip-this-mac-light-1000x700'])['look-strip-this-mac-light-1000x700']!
-    expect(strip).toEqual([...STRIP_QUIET_ROWS, `session: contrast 3.54 at ${MSG_SEND}`])
+    expect(strip).toEqual([`session: contrast 3.54 at ${MSG_SEND}`])
     expect(expectedOf(['look-strip-guest-light-1000x700'])).toEqual({ 'look-strip-guest-light-1000x700': [] })
     expect(() => expectedOf(['look-attic-this-mac-dark-1440x900'])).toThrow('TODAY has no list for look-attic-this-mac-dark-1440x900')
   })
@@ -1338,6 +1634,20 @@ describe('README', () => {
     expect(part).not.toContain('an in-flow element with no text, image or control in it')
     const item = README.slice(README.indexOf('\n14. **'), README.indexOf('\n15. **')).replace(/\s+/g, ' ')
     expect(item).not.toMatch(/a dot, a bar or a rule/)
+  })
+  it('names the live tests of writes and fit', () => {
+    for (const [heading, names] of [
+      ['## Writes and holds', ['passes a keepalive write through to the network, and records it',
+        'times a write from the press that started its hold, and counts only writes', 'counts no write from a page that never posts',
+        'times two holds each from its own press']],
+      ['## Whether the page fits', ['fails a page 1 px too tall, and passes one that fits',
+        'narrows the window by the hub strip in a remote view, and gives the size back']],
+    ] as const) {
+      const start = README.indexOf(heading)
+      expect(start, heading).toBeGreaterThan(-1)
+      const part = README.slice(start, README.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ')
+      for (const name of names) expect(part, heading).toContain(name)
+    }
   })
 })
 

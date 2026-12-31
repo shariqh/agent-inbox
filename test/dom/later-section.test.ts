@@ -13,7 +13,7 @@ import {
   closeProject, getBoard, getItem, insertItem, pinBoardRow, pinItem, snoozeItem, updateBoardRow, upsertBoard,
 } from '../../src/store.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, navigateToHash,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, choosePriority, click, expectConsoleError, freshDb, holdPast, navigateToHash,
   pollTick, row, rows, searchFor, sendButton, settle, showInbox, tabCount, type, useDomTest, reach,
 } from './harness.js'
 
@@ -75,17 +75,6 @@ const laterIds = () => [...(laterSection()?.querySelectorAll<HTMLElement>('.nrow
 const calmHead = () => document.querySelector('#needsYouList .calm-head')?.textContent ?? null
 const menuChoices = (id: string) => [...(row(id)?.querySelectorAll('.disposition-menu:not(.wait-menu) .disposition-actions button') ?? [])]
   .map((button) => button.textContent)
-const lightbox = () => document.getElementById('lightbox')!
-const deckInput = () => lightbox().querySelector<HTMLTextAreaElement>('.reply-input:not(.reply-context-input)')
-
-function chipText(id: string): string {
-  const chip = row(id)?.querySelector('.chip')
-  return [...(chip?.childNodes ?? [])]
-    .filter((node) => node.nodeType === 3)
-    .map((node) => node.textContent ?? '')
-    .join('')
-    .trim()
-}
 
 function laterToggle(): HTMLInputElement {
   const input = document.querySelector<HTMLInputElement>('#setup .later-section-toggle')
@@ -109,29 +98,6 @@ async function reopen(d: Database.Database): Promise<void> {
   await bootApp(d)
 }
 
-// The Inbox header's Review queue button runs the same openTriage() as the `t`
-// key, and it exists while another tab is showing. A synthetic keydown on
-// document would also reach the listeners of every earlier boot in this file
-// (the harness cannot remove them), so tests here click the button;
-// later-review-tab.test.ts presses `t` itself, as the only boot in its file.
-async function openReviewQueue(): Promise<void> {
-  click(buttonLabelled('Review queue'))
-  await settle()
-}
-
-// Step the open Review queue to the card that shows `text`, refusing to loop past its end.
-async function showInDeck(text: string): Promise<void> {
-  for (let step = 0; step < 10; step++) {
-    if (lightbox().hidden) throw new Error('the Review queue is not open')
-    if (lightbox().querySelector('.lb-card')?.textContent?.includes(text)) return
-    const next = lightbox().querySelector<HTMLButtonElement>('.lb-next')
-    if (!next || next.disabled) break
-    click(next)
-    await settle()
-  }
-  throw new Error(`the Review queue never showed ${text}: ${lightbox().querySelector('.lb-count')?.textContent} ${lightbox().querySelector('.lb-card')?.textContent?.slice(0, 160)}`)
-}
-
 describe('the Later section (#247)', () => {
   it('gathers pinned and snoozed asks at the foot of the queue, after Show more and before the stale fold', async () => {
     const d = open()
@@ -151,10 +117,10 @@ describe('the Later section (#247)', () => {
     await bootApp(d)
     await showInbox()
 
-    const children = [...document.getElementById('needsYouList')!.children]
+    // release 6 (L7): every ask is a line, and the folds are the queue's footer lines
+    const children = [...document.querySelector('#needsYouList .queue-footer')!.children]
     const at = (selector: string) => children.findIndex((child) => child.matches(selector))
-    expect(at('.show-more')).toBeGreaterThan(0)
-    expect(at('.later-section')).toBe(at('.show-more') + 1)
+    expect(at('.later-section')).toBeGreaterThan(-1)
     expect(at('.stale-fold')).toBe(at('.later-section') + 1)
     expect(fold('snoozed'), 'Later replaces the snoozed fold').toBeNull()
     expect(fold('pinned')).toBeNull()
@@ -163,12 +129,15 @@ describe('the Later section (#247)', () => {
     expect(laterTitle()).toBe('Later · 3')
     expect(laterBreakdown()).toBe('2 pinned · 1 snoozed, next back in 4h')
     expect(laterIds()).toEqual([snoozed, pinnedOld, pinnedNew])
+    // release 6 (L8): a Later line's way back is on its card
+    click(document.querySelector('#needsYouList .later-section > summary'))
+    await settle()
     for (const id of [snoozed, pinnedOld, pinnedNew]) {
+      click(row(id))
+      await settle()
       expect(buttonLabelled('Back to inbox', row(id)!), id).not.toBeNull()
       expect(buttonLabelled('Wake now', row(id)!), id).toBeNull()
     }
-    expect(chipText(snoozed)).toBe('Back in 4h')
-    expect(chipText(pinnedOld)).toBe('Pinned moments ago')
     expect(row(stale)?.closest('.stale-fold')).not.toBeNull()
     expect(badgeCount()).toBe(11)
     expect(tabCount('dashboard')).toBe('11')
@@ -190,11 +159,8 @@ describe('the Later section (#247)', () => {
     const order = [backSoon, backLate, pinnedOld, pinnedNew]
     expect(laterIds()).toEqual(order)
 
-    const select = document.querySelector<HTMLSelectElement>('#needsYouList .queue-sort select')!
     for (const value of ['newest', 'oldest']) {
-      select.value = value
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-      await settle()
+      await choosePriority('queueOrder', value)
       expect(laterIds(), value).toEqual(order)
     }
     advanceClock()
@@ -224,7 +190,7 @@ describe('the Later section (#247)', () => {
     expect(badgeCount()).toBe(1)
   })
 
-  it('names the Later count when nothing else needs you', async () => {
+  it('says "Nothing needs you" when only Later holds asks, and the Later fold counts them (H6)', async () => {
     const d = open()
     const pinned = question(d, 'Pinned?')
     const snoozed = question(d, 'Snoozed?')
@@ -232,11 +198,19 @@ describe('the Later section (#247)', () => {
     snoozeItem(d, snoozed, new Date(Date.now() + HOUR).toISOString())
     await bootApp(d)
     await showInbox()
-    expect(calmHead()).toBe('Nothing needs you · 2 in Later')
+    expect(calmHead()).toBe('Nothing needs you')
+    expect(laterTitle()).toBe('Later · 2')
 
+    // release 6 (L8): a Later line's way back is on its card
+    click(row(pinned))
+    await settle()
     click(buttonLabelled('Back to inbox', row(pinned)!))
     await settle()
     expect(calmHead(), 'an ask in the queue is not an empty state').toBeNull()
+    click(document.querySelector('#needsYouList .later-section > summary'))
+    await settle()
+    click(row(snoozed))
+    await settle()
     click(buttonLabelled('Back to inbox', row(snoozed)!))
     await settle()
     expect(calmHead()).toBeNull()
@@ -252,7 +226,8 @@ describe('the Later section (#247)', () => {
 
     pinItem(d, question(d), true)
     await pollTick()
-    expect(calmHead()).toBe('Nothing needs you · 1 in Later')
+    expect(calmHead()).toBe('Nothing needs you')
+    expect(laterTitle()).toBe('Later · 1')
     await chooseLater(false)
     await showInbox()
     expect(fold('pinned')).not.toBeNull()
@@ -360,6 +335,7 @@ describe('the Later section (#247)', () => {
 
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(getItem(d, id)).toMatchObject({ reply: 'Hold until Friday', pinned_at: null })
     expect(laterSection()).toBeNull()
     expect(row(id)?.classList.contains('answered')).toBe(true)
@@ -682,7 +658,8 @@ describe('the Later section setting (#247)', () => {
     await showInbox()
     click(row(asking))
     await settle()
-    expect(menuChoices(asking)[0]).toBe('Pin for later')
+    // release 6 (L14): More lists the snoozes first, then Pin
+    expect(menuChoices(asking)).toContain('Pin for later')
     type(answerInput(asking), 'half-written answer')
 
     await chooseLater(false)
@@ -690,8 +667,6 @@ describe('the Later section setting (#247)', () => {
     expect(laterSection()).toBeNull()
     expect(fold('snoozed')?.querySelector('summary')?.textContent).toBe('snoozed (1)')
     expect(fold('pinned')?.querySelector('summary')?.textContent).toBe('pinned (1)')
-    expect(buttonLabelled('Wake now', row(snoozed)!)).not.toBeNull()
-    expect(buttonLabelled('Back to inbox', row(pinned)!)).not.toBeNull()
     expect(answerInput(asking)?.value).toBe('half-written answer')
     expect(menuChoices(asking)).not.toContain('Pin for later')
     expect(menuChoices(asking)[0]).toBe('Not now · 4h')
@@ -706,6 +681,11 @@ describe('the Later section setting (#247)', () => {
     expect(laterSection()).toBeNull()
     expect(fold('pinned')).not.toBeNull()
 
+    // release 6 (L8): the pinned fold's line comes forward, and its way back is on its card
+    click(fold('pinned')!.querySelector('summary'))
+    await settle()
+    click(row(pinned))
+    await settle()
     click(buttonLabelled('Back to inbox', row(pinned)!))
     await settle()
     expect(laterHint()?.hidden, 'the hint follows the pins').toBe(true)
@@ -791,12 +771,17 @@ describe('"I’ll take a while" with the Later section on (#247)', () => {
     type(answerInput(id), 'Half an answer')
     click(waitChoice(id, 'Stop waiting'))
     await settle()
+    await holdPast()
 
     const posted = bridge.posts.filter((post) => post.url.endsWith('/stop-waiting'))
     expect(posted.map((post) => JSON.parse(String(post.init?.body)))).toEqual([{ until: null, defer: true }])
     expect(getItem(d, id)).toMatchObject({ watch_stopped_at: expect.any(String), watch_stopped_until: null, pinned_at: expect.any(String) })
     expect(badgeCount()).toBe(0)
     expect(inLater(id)).toBe(true)
+    // the held write lands 5 s after the press and opens nothing (U6): the person opens the ask in Later
+    expect(laterSection()?.open).toBe(false)
+    click(await reach(() => row(id)))
+    await settle()
     expect(laterSection()?.open).toBe(true)
     expect(row(id)?.dataset.open).toBe('1')
     expect(answerInput(id)?.value).toBe('Half an answer')
@@ -820,6 +805,7 @@ describe('"I’ll take a while" with the Later section on (#247)', () => {
     await settle()
     click(waitChoice(rowId, 'Back in ~3 h'))
     await settle()
+    await holdPast()
 
     const posted = bridge.posts.filter((post) => post.url.endsWith('/stop-waiting'))
     const body = JSON.parse(String(posted[0]?.init?.body))
@@ -833,7 +819,6 @@ describe('"I’ll take a while" with the Later section on (#247)', () => {
     expect(badgeCount()).toBe(0)
     expect(inLater(rowId)).toBe(true)
     expect(laterSection()?.open, 'no draft, so Later stays as it was').toBe(false)
-    expect(chipText(rowId)).toBe('Back in 3h · agent waits quietly')
   })
 
   it('shows the refusal and defers nothing when the row changed first', async () => {
@@ -852,6 +837,7 @@ describe('"I’ll take a while" with the Later section on (#247)', () => {
     })
     click(waitChoice(rowId, 'Stop waiting'))
     await settle()
+    await holdPast()
     expect(getBoard(d, 'alpha', 'Release')!.rows[0]).toMatchObject({ watch_stopped_at: null, pinned_at: null })
     expect(inQueue(rowId)).toBe(true)
     expect(row(rowId)?.querySelector('.write-error')?.textContent)
@@ -938,115 +924,9 @@ describe('search with the Later section (#247)', () => {
   })
 })
 
-// #247 part 2 review, carried into this slice. A deferral from the Review queue
-// keeps a drafted ask in view by giving it the open card in the list, so the
-// list lens must show it, and the list must be the visible tab.
-describe('a drafted ask deferred from the Review queue lands in view (#247)', () => {
-  async function pinFromDeck(text = 'Half an answer') {
-    type(deckInput(), text)
-    click(buttonLabelled('Pin for later', lightbox()))
-    await settle()
-    click(lightbox().querySelector('.lb-close'))
-    await settle()
-  }
-  function expectDraftInLater(id: string, text = 'Half an answer') {
-    expect(laterSection()?.open).toBe(true)
-    expect(inLater(id)).toBe(true)
-    expect(row(id)?.dataset.open).toBe('1')
-    expect(answerInput(id)?.value).toBe(text)
-  }
-
-  // UX pass, slice 4: Find replaced Notes and History
-  it.each([
-    ['Find', 'find'],
-    ['Plans', 'boards'],
-  ])('switches to Home from %s, without moving focus, once the write succeeds', async (_label, tab) => {
-    const d = open()
-    const id = question(d)
-    await bootApp(d)
-    click(document.querySelector(`.tab[data-tab="${tab}"]`))
-    await settle()
-    expect(document.getElementById('needsYou')?.hidden).toBe(true)
-    await openReviewQueue()
-    expect(lightbox().hidden).toBe(false)
-    type(deckInput(), 'Half an answer')
-    const focused = document.activeElement
-    click(buttonLabelled('Pin for later', lightbox()))
-    await settle()
-
-    expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(document.getElementById('needsYou')?.hidden).toBe(false)
-    expect(document.getElementById(tab)?.hidden).toBe(true)
-    expect(lightbox().hidden, 'the Review queue stays open').toBe(false)
-    expect(document.activeElement === focused || lightbox().contains(document.activeElement)).toBe(true)
-    click(lightbox().querySelector('.lb-close'))
-    await settle()
-    expectDraftInLater(id)
-  })
-
-  // Closing the queue returns focus to whatever opened it; after the switch that
-  // is the Inbox's Review queue button, never a control on the tab that is gone.
-  // The switch itself focuses nothing, even when the write lands while the
-  // window is in the background.
-  it('returns focus to the Inbox Review queue button after the switch, and moves none while in the background', async () => {
-    const d = open()
-    const id = question(d)
-    await bootApp(d)
-    const notesTab = document.querySelector<HTMLElement>('.tab[data-tab="boards"]')!
-    click(notesTab)
-    await settle()
-    notesTab.focus()
-    await openReviewQueue()
-    type(deckInput(), 'Half an answer')
-    const before = document.activeElement
-    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
-    click(buttonLabelled('Pin for later', lightbox()))
-    await settle()
-    expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('true')
-    expect(document.activeElement, 'the switch moves no focus').toBe(before)
-
-    hasFocus.mockRestore()
-    click(lightbox().querySelector('.lb-close'))
-    await settle()
-    expect(document.activeElement).toBe(document.querySelector('#needsYou .triage-btn'))
-    expect(document.activeElement).not.toBe(notesTab)
-    expectDraftInLater(id)
-  })
-
-  it('stays on the tab when the deferred ask holds no draft', async () => {
-    const d = open()
-    const id = question(d)
-    await bootApp(d)
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    await openReviewQueue()
-    click(buttonLabelled('Pin for later', lightbox()))
-    await settle()
-    expect(getItem(d, id)!.pinned_at).not.toBeNull()
-    expect(document.getElementById('boards')?.hidden).toBe(false)
-    expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('false')
-  })
-
-  it('stays on the tab when the deferral is refused', async () => {
-    const d = open()
-    const id = question(d)
-    await bootApp(d, {
-      interceptFetch: async (input, init, next) => (String(input).endsWith('/later')
-        ? new Response(JSON.stringify({ ok: false, reason: 'not_pinnable' }), { headers: { 'content-type': 'application/json' } })
-        : await next()),
-    })
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    await openReviewQueue()
-    type(deckInput(), 'Half an answer')
-    click(buttonLabelled('Pin for later', lightbox()))
-    await settle()
-    expect(getItem(d, id)!.pinned_at).toBeNull()
-    expect(document.getElementById('boards')?.hidden).toBe(false)
-    expect(document.querySelector('.tab[data-tab="dashboard"]')?.getAttribute('aria-selected')).toBe('false')
-    expect(deckInput()?.value).toBe('Half an answer')
-  })
-
+// #247 part 2 review, carried into this slice. A deferral from a plan panel
+// keeps a drafted ask in view, and the plan panel stays the visible page.
+describe('a drafted ask deferred from a plan panel lands in view (#247)', () => {
   it('stays on Plans when a drafted row is set aside from its plan panel, where the draft still shows', async () => {
     const d = open()
     upsertBoard(d, { ...AGENT, title: 'Release', rows: [blockedRow()] })
@@ -1060,6 +940,7 @@ describe('a drafted ask deferred from the Review queue lands in view (#247)', ()
     type(panel()!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Half an answer')
     click(await reach(() => buttonLabelled('Pin for later', panel()!)))
     await settle()
+    await holdPast()
 
     expect(getBoard(d, 'alpha', 'Release')!.rows[0]!.pinned_at).not.toBeNull()
     expect(document.getElementById('boards')?.hidden).toBe(false)
@@ -1067,101 +948,4 @@ describe('a drafted ask deferred from the Review queue lands in view (#247)', ()
     expect(panel()?.querySelector<HTMLTextAreaElement>('.reply-input')?.value).toBe('Half an answer')
   })
 
-  it('clears an agent filter that would hide the ask', async () => {
-    const d = open()
-    const id = question(d)
-    advanceClock()
-    question(d, 'From another agent', { agent: 'codex' })
-    await bootApp(d)
-    await showInbox()
-    const agents = document.getElementById('agentSelect') as HTMLSelectElement
-    agents.value = 'codex'
-    agents.dispatchEvent(new Event('change', { bubbles: true }))
-    await settle()
-    expect(row(id)).toBeNull()
-
-    await openReviewQueue()
-    await showInDeck('Choose: Merge?')
-    await pinFromDeck()
-    expect((document.getElementById('agentSelect') as HTMLSelectElement).value).toBe('')
-    expectDraftInLater(id)
-  })
-
-  it('keeps a project filter of All projects, and switches only a filter that would hide the ask', async () => {
-    const d = open()
-    const id = question(d)
-    advanceClock()
-    const beta = question(d, 'Beta question', { project: 'beta' })
-    await bootApp(d)
-    await showInbox()
-    await openReviewQueue()
-    await showInDeck('Choose: Merge?')
-    await pinFromDeck()
-    expect(document.querySelector('#rail .rail-tab[aria-selected="true"]')).toBeNull()
-    expect(document.getElementById('projectChip')!.hidden).toBe(true)
-    expect(inQueue(beta)).toBe(true)
-    expectDraftInLater(id)
-  })
-
-  it.each([
-    ['resets an action filter that would hide the ask', 'task', 'all'],
-    ['keeps an action filter that shows the ask', 'decision', 'decision'],
-  ])('%s', async (_label, filter, expected) => {
-    const d = open()
-    const id = question(d)
-    advanceClock()
-    upsertBoard(d, { ...AGENT, title: 'Release', rows: [blockedRow()] })
-    await bootApp(d)
-    await showInbox()
-    click(document.querySelector(`#needsYouList [data-action-filter="${filter}"]`))
-    await settle()
-    await openReviewQueue()
-    await showInDeck('Choose: Merge?')
-    await pinFromDeck()
-    expect(document.querySelector('#needsYouList [data-action-filter].active')?.getAttribute('data-action-filter')).toBe(expected)
-    expectDraftInLater(id)
-  })
-
-  it.each([
-    ['turns off an Updates filter that would hide the ask', 'before', false],
-    ['keeps an Updates filter that shows the ask', 'after', true],
-  ])('%s', async (_label, asked, active) => {
-    const d = open()
-    const visit = Date.now() + HOUR
-    localStorage.setItem('agent-inbox-last-visit', new Date(visit).toISOString())
-    if (asked === 'after') advanceClock(2 * HOUR)
-    const id = question(d)
-    advanceClock(2 * HOUR)
-    const fresh = question(d, 'Fresh since the last visit')
-    await bootApp(d)
-    await showInbox()
-    click(document.querySelector('#needsYouList [data-changed-filter]'))
-    await settle()
-    expect(row(fresh)).not.toBeNull()
-    await openReviewQueue()
-    await showInDeck('Choose: Merge?')
-    await pinFromDeck()
-    expect(document.querySelector('#needsYouList [data-changed-filter]')?.classList.contains('active')).toBe(active)
-    expectDraftInLater(id)
-  })
-
-  it('hands the list selection to the ask it keeps in view', async () => {
-    const d = open()
-    const first = question(d, 'Selected first')
-    advanceClock()
-    const id = question(d, 'Deferred with a draft')
-    await bootApp(d)
-    await showInbox()
-    expect(row(first)?.classList.contains('selected')).toBe(true)
-    click(buttonLabelled('Review queue'))
-    await settle()
-    click(lightbox().querySelector('.lb-next'))
-    await settle()
-    expect(lightbox().textContent).toContain('Choose: Deferred with a draft')
-    await pinFromDeck()
-    expectDraftInLater(id)
-    expect(row(id)?.classList.contains('selected')).toBe(true)
-    expect(row(id)?.getAttribute('aria-current')).toBe('true')
-    expect(row(first)?.classList.contains('selected')).toBe(false)
-  })
 })

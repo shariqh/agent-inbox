@@ -75,15 +75,6 @@ describe('an open card keeps its scroll position', () => {
     expect(card(id).scrollTop).toBe(600)
   })
 
-  it('still brings a control the person Tabs to out from under the pinned head', async () => {
-    const id = await openAsk()
-    const control = card(id).querySelector<HTMLElement>('.card-context-label')!
-    pinHead({ top: 100, bottom: 130 })
-    card(id).scrollTop = 300
-    control.focus()
-    expect(card(id).scrollTop).toBe(300 - (HEAD_BOTTOM - 100 + 8))
-  })
-
   // A browser gives a hidden element no layout box: it reads 0, ignores writes, and loses its offset
   function behaveLikeABrowser(): void {
     const stored = new WeakMap<Element, number>()

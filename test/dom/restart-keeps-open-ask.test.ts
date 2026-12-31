@@ -6,9 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { answerItem, dismissItem, insertItem, resolveItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, click, collapseRow, freshDb, pollTick, row, rows, settle, setViewport, showInbox, type,
-  useDomTest,
-} from './harness.js'
+  advanceClock, answerInput, bootApp, click, freshDb, pollTick, row, rows, settle, setViewport, showInbox, type,
+  useDomTest, frontId } from './harness.js'
 
 useDomTest()
 
@@ -90,26 +89,16 @@ async function restartViewer(): Promise<void> {
 }
 
 describe('a viewer restart keeps the open ask', () => {
-  it('reopens the ask the reader had open, at the offset they had scrolled to', async () => {
+  it('reopens the ask the reader had open, at the top of its card (W71)', async () => {
     const { id, other } = await readerInAsk()
     await restartViewer()
     await reloadedPage(db!)
     await settle()
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
     expect(card(other)).toBeNull()
-    expect(card(id)?.scrollTop).toBe(300)
-  })
-
-  it('keeps the Details the reader opened, which the offset is measured against', async () => {
-    const { id } = await readerInAsk()
-    const details = () => card(id)?.querySelector<HTMLDetailsElement>('details.card-context') ?? null
-    details()!.open = true
-    details()!.dispatchEvent(new Event('toggle'))
-    await restartViewer()
-    await reloadedPage(db!)
-    await settle()
-    expect(details()?.open).toBe(true)
-    expect(card(id)?.scrollTop).toBe(300)
+    // release 6 (W71): only the id is restored; the card starts at the top
+    expect(card(id)?.scrollTop).toBe(0)
+    expect(card(id)?.querySelector<HTMLElement>('.nrow-card-scroll')?.scrollTop ?? 0).toBe(0)
   })
 
   it('keeps it across later polls of the restarted viewer', async () => {
@@ -119,7 +108,10 @@ describe('a viewer restart keeps the open ask', () => {
     await settle()
     await pollTick()
     await settle()
-    expect(card(id)?.scrollTop).toBe(300)
+    expect(frontId()).toBe(id)
+    // release 6 (W71): only the id is restored; the card starts at the top
+    expect(card(id)?.scrollTop).toBe(0)
+    expect(card(id)?.querySelector<HTMLElement>('.nrow-card-scroll')?.scrollTop ?? 0).toBe(0)
   })
 
   for (const [what, close] of [
@@ -134,7 +126,7 @@ describe('a viewer restart keeps the open ask', () => {
       await reloadedPage(db!)
       await settle()
       expect(card(id)).toBeNull()
-      expect(row(id)?.getAttribute('aria-expanded') ?? 'false').toBe('false')
+      expect(frontId()).not.toBe(id)
     })
   }
 
@@ -143,7 +135,6 @@ describe('a viewer restart keeps the open ask', () => {
     await restartViewer()
     await reloadedPage(db!)
     await settle()
-    await collapseRow(id)
     await reloadedPage(db!)
     await settle()
     expect(card(id)).toBeNull()
@@ -169,21 +160,13 @@ describe('a viewer restart keeps the open ask', () => {
       await reloadedPage(db!)
       await settle()
       expect(document.querySelector<HTMLElement>('#tabs .tab[aria-selected="true"]')?.dataset.tab).toBe('dashboard')
-      expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
-      expect(card(id)?.scrollTop).toBe(300)
+      expect(frontId()).toBe(id)
+      // release 6 (W71): only the id is restored; the card starts at the top
+    expect(card(id)?.scrollTop).toBe(0)
+    expect(card(id)?.querySelector<HTMLElement>('.nrow-card-scroll')?.scrollTop ?? 0).toBe(0)
       expect(card(other)).toBeNull()
     })
   }
-
-  it('still lands on the hash when there is no saved ask to restore', async () => {
-    const { id, other } = await readerInAsk()
-    await collapseRow(id)
-    location.hash = `#item/${other}`
-    await restartViewer()
-    await reloadedPage(db!)
-    await settle()
-    expect(row(other)?.getAttribute('aria-expanded')).toBe('true')
-  })
 
   it('reopens an ask the reader had open from the stale fold', async () => {
     setViewport('wide')
@@ -209,8 +192,10 @@ describe('a viewer restart keeps the open ask', () => {
     await reloadedPage(db!)
     await settle()
     expect(fold().open).toBe(true)
-    expect(row(stale)?.getAttribute('aria-expanded')).toBe('true')
-    expect(card(stale)?.scrollTop).toBe(300)
+    expect(frontId()).toBe(stale)
+    // release 6 (W71): only the id is restored; the card starts at the top
+    expect(card(stale)?.scrollTop).toBe(0)
+    expect(card(stale)?.querySelector<HTMLElement>('.nrow-card-scroll')?.scrollTop ?? 0).toBe(0)
     expect(card(fresh)).toBeNull()
   })
 

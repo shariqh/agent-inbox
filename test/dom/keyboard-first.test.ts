@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { advanceBoardRow, closeProject, getBoard, getItem, insertItem, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, click, freshDb, pollTick, row, settle, showInbox, type, useDomTest,
-} from './harness.js'
+  advanceClock, answerInput, bootApp, click, freshDb, holdPast, pollTick, queueLines, row, settle, showInbox, type, useDomTest, frontId } from './harness.js'
 import { agent, fakeMesh } from './agent-cards-fake.js'
 
 useDomTest()
@@ -96,10 +95,14 @@ describe('keyboard-first workspace', () => {
     await bootApp(d)
     press('g')
     press('i')
-    expect(document.activeElement).toBe(row(id))
+    // release 6 (W74): G I brings the first queue ask forward, focus on its title
+    expect(frontId()).toBe(queueLines()[0]!.dataset.cardId)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    // Enter on the title changes nothing (K1)
     press('Enter')
     await settle()
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
     press('r')
     expect(document.activeElement).toBe(answerInput(id))
   })
@@ -159,6 +162,7 @@ describe('keyboard-first workspace', () => {
     after.closest<HTMLElement>('.nrow-card')!.focus()
     press('2')
     await settle()
+    await holdPast()
     expect(getBoard(d, scope.project, 'Keyboard plan')!.rows[0]!.annotation).toBe('Hold')
   })
 
@@ -172,13 +176,13 @@ describe('keyboard-first workspace', () => {
     card.focus()
     press('g')
     press('Escape')
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
     press('g')
     press('x')
     await vi.advanceTimersByTimeAsync(5_100)
     await settle()
     expect(getItem(d, id)?.status).toBe('open')
-    expect(row(id)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(id)
   })
 
   it('keeps shortcut help focused and restores its caller after a poll', async () => {
@@ -252,6 +256,7 @@ describe('keyboard-first workspace', () => {
     choices[1]!.focus()
     press('2')
     await settle()
+    await holdPast()
     expect(getItem(d, id)?.reply).toBe('Hold')
   })
 
@@ -264,6 +269,7 @@ describe('keyboard-first workspace', () => {
     row(id)!.querySelector<HTMLButtonElement>('.opt-pill')!.focus()
     press('2')
     await settle()
+    await holdPast()
     expect(getItem(d, id)?.reply).toBe('Hold')
   })
 
@@ -279,33 +285,14 @@ describe('keyboard-first workspace', () => {
     const reply = answerInput(id)!
     expect(document.activeElement).toBe(reply)
     type(reply, 'Use a canary\nThen expand')
-    expect(press('Enter', reply).defaultPrevented).toBe(false)
+    // release 6 (K2): on Home Enter sends; Shift-Enter is the new line
+    expect(press('Enter', reply, { shiftKey: true }).defaultPrevented).toBe(false)
     await settle()
     expect(getItem(d, id)?.reply).toBeNull()
     press('Enter', reply, { ctrlKey: true })
     await settle()
+    await holdPast()
     expect(getItem(d, id)?.reply).toBe('Use a canary\nThen expand')
-  })
-
-  it('does not route navigation or destructive shortcuts behind another dialog', async () => {
-    const { db: d, id } = open()
-    await bootApp(d)
-    await showInbox()
-    const handoffs = [...document.querySelectorAll<HTMLButtonElement>('button')]
-      .find((button) => button.textContent === 'Handoffs')!
-    click(handoffs)
-    const panel = document.querySelector<HTMLElement>('#relaybox .relay-panel')!
-    panel.tabIndex = -1
-    panel.focus()
-    press('g')
-    press('s')
-    press('x')
-    press('e')
-    await vi.advanceTimersByTimeAsync(5_100)
-    await settle()
-    expect(document.getElementById('relaybox')?.hidden).toBe(false)
-    expect(document.getElementById('needsYou')?.hidden).toBe(false)
-    expect(getItem(d, id)?.status).toBe('open')
   })
 
 })

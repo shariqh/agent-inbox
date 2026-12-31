@@ -15,8 +15,8 @@
 // press would run in several app.js instances at once (docs/architecture/testing.md, DOM harness).
 import { describe, it, expect, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem, listBoards, upsertBoard } from '../../src/store.js'
-import { advanceClock, bootApp, freshDb, row, rowTitles, settle, showInbox, useDomTest } from './harness.js'
+import { insertItem, listBoards, listItems, upsertBoard } from '../../src/store.js'
+import { advanceClock, bootApp, buttonLabelled, freshDb, holdPast, openMore, row, rowTitles, settle, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -43,23 +43,24 @@ describe('the ✕ on a Needs-you row (issue #36, the half that is in scope)', ()
     // a blocked row sorts ahead of an asking question, so 'j' lands on it first
     expect(rowTitles()).toEqual(['Merge', 'which storage?'])
 
-    // the pointer affordance
-    expect(row(itemId)?.querySelector('.nrow-dismiss'), 'an item genuinely has a dismiss path').not.toBeNull()
-    expect(row(rowId)?.querySelector('.nrow-dismiss'), 'a board row has none — drawing ✕ was the lie').toBeNull()
+    // release 6 (L6): no line draws a ✕; the board row in front offers no Dismiss in its More
+    expect(document.querySelector('#needsYouList .nrow-dismiss')).toBeNull()
+    expect(buttonLabelled('Dismiss', (await openMore(row(rowId)!))!)).toBeNull()
 
     // Roving focus seeds the first operable row; 'x' on that row does nothing…
     expect(row(rowId)?.classList.contains('selected')).toBe(true)
     press('x')
     await settle()
     expect(rowTitles(), 'the row must survive a key it was never told about').toEqual(['Merge', 'which storage?'])
-    expect(row(rowId)?.className).not.toContain('staged')
 
     // …and this is a deliberate no-op, not a dead handler: the very next 'x',
-    // on the item below it, stages a real dismissal.
+    // on the item below it, dismisses it after its 5 s hold under the Undo line (U10, U3).
     press('j')
     expect(row(itemId)?.classList.contains('selected')).toBe(true)
     press('x')
     await settle()
-    expect(row(itemId)?.className).toContain('staged')
+    expect(document.getElementById('undoLine')!.hidden).toBe(false)
+    await holdPast()
+    expect(listItems(d).find((item) => item.id === itemId)?.status).toBe('dismissed')
   })
 })

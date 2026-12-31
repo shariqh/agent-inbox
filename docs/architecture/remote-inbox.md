@@ -28,7 +28,6 @@ paths:
   - "test/dom/settings-connect.test.ts"
   - "test/dom/hub-strip.test.ts"
   - "test/dom/hub-strip-keys.test.ts"
-  - "test/dom/hub-strip-deck-keys.test.ts"
   - "test/dom/hub-mode.test.ts"
   - "electron/attention-watch.cjs"
   - "test/attention-watch.test.ts"
@@ -56,7 +55,7 @@ paths:
   - "test/shared-local.test.ts"
   - "electron/shared-asks-watch.cjs"
   - "test/shared-asks-watch.test.ts"
-applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js,test/remote-guest*.test.ts,electron/shared-socket.cjs,test/shared-socket.test.ts,test/shared-local.test.ts,electron/shared-asks-watch.cjs,test/shared-asks-watch.test.ts"
+applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js,test/remote-guest*.test.ts,electron/shared-socket.cjs,test/shared-socket.test.ts,test/shared-local.test.ts,electron/shared-asks-watch.cjs,test/shared-asks-watch.test.ts"
 ---
 
 # Remote entry: one Inbox from every device (#617)
@@ -1644,8 +1643,7 @@ the name; This Mac never does.
 - While it shows, this Mac's page is covered by the other Mac's view and acts only through the
   strip: every other element of `body` (and any added meanwhile) is `inert`, and every `keydown`,
   `keypress` and `keyup` is stopped on the window in the capture phase, before any of the page's
-  own handlers, wherever it is aimed (with the triage deck open the page's handler acts on a digit
-  even when a button has focus: `1` pressed on This Mac answered a hidden question). A key aimed
+  own handlers, wherever it is aimed. A key aimed
   outside the strip also loses its default action, and Tab from outside moves focus to This Mac;
   inside the strip the browser's own action stays, so Enter and Space press This Mac. Both end the
   moment the strip goes, and what was inert before stays inert. (Reproduced in the real app before

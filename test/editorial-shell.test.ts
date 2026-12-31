@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -48,7 +48,6 @@ describe('the editorial desk shell', () => {
     // release 4 (K4): the results live in the launcher, a dialog 680 px wide at most, 12vh down
     expect(css).toMatch(/\.launcher\s*\{[^}]*width:\s*min\(680px,\s*100vw - 48px\)/s)
     expect(css).toMatch(/\.launcher\s*\{[^}]*margin:\s*12vh auto 0/s)
-    expect(css).toMatch(/\.nrow-card\s*\{[^}]*bottom:\s*104px/s)
   })
 
   it('keeps the archive × inside its project row and reveals it only on the selected mark, on hover or keyboard focus (R15)', () => {
@@ -62,42 +61,6 @@ describe('the editorial desk shell', () => {
     expect(css).not.toMatch(/\.rail-close \.rail-action-label\s*\{[^}]*display:\s*inline/s)
   })
 
-  it('presents an expanded queue card as the desktop inspector without moving its DOM', () => {
-    expect(css).toMatch(/\.nrow-card\s*\{[^}]*position:\s*fixed\s*;/s)
-    expect(css).toContain('--inspector-width: 640px')
-    expect(css).toMatch(/\.nrow-card\s*\{[^}]*width:\s*var\(--inspector-width\)\s*;/s)
-    // UX pass, slice 2: the list and the lanes keep clear of the card only while an ask is in front
-    expect(css).toMatch(/body\.ask-front #needsYouList,\s*body\.ask-front #dashboard\s*\{\s*padding-right:\s*calc\(var\(--inspector-width\) \+ var\(--sp-6\)\);\s*\}/)
-    expect(css).not.toMatch(/\n#needsYouList\s*\{[^}]*padding-right/)
-    expect(css).toMatch(/\.nrow-card\s*\{[^}]*max-height:\s*var\(--card-max\)[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
-  })
-
-  it('lets inline card regions grow with the page instead of trapping wheel scrolling', () => {
-    // jsdom cannot evaluate these queries. The release must be inside both the
-    // compact media layer and the exact complement of the phone card container.
-    const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
-    const inline = compact.match(/@container needs-queue \(width > 440px\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/s)?.[1] ?? ''
-    expect(compact).toMatch(/#needsYouList \.nrow-card\s*\{[^}]*position:\s*static[^}]*overflow:\s*visible/s)
-    expect(inline).toMatch(/\.nrow-card\s*\{[^}]*overscroll-behavior:\s*auto/s)
-    expect(inline).toMatch(/\.nrow-card-head,\s*\.nrow-card-scroll,\s*\.nrow-card-compose\s*\{[^}]*flex:\s*0 0 auto[^}]*max-height:\s*none[^}]*overflow:\s*visible[^}]*overscroll-behavior:\s*auto/s)
-  })
-
-  it('keeps fixed desktop and phone card scrolling bounded and contained', () => {
-    const desktop = css.slice(0, css.indexOf('@media (max-width: 1279px)'))
-    // the wide card is the one scroll area: its head is pinned and capped, the other parts are never scrollers
-    expect(desktop).toMatch(/\.nrow-card-head\s*\{[^}]*position:\s*sticky[^}]*max-height:\s*calc\(var\(--card-max\) \* \.3\)[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
-    expect(desktop).toMatch(/\.nrow-card-scroll\s*\{[^}]*flex:\s*0 0 auto/s)
-    expect(desktop).not.toMatch(/\.nrow-card-scroll\s*\{[^}]*overflow/s)
-    expect(desktop).not.toMatch(/\.nrow-card-compose\s*\{[^}]*overflow/s)
-    const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
-    const phone = compact.slice(compact.indexOf('@container needs-queue (max-width: 440px)'))
-    expect(phone).toMatch(/#needsYouList \.nrow-card\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0;[^}]*top:\s*var\(--hub-strip-h, 0px\);[^}]*height:\s*calc\(100dvh - var\(--hub-strip-h, 0px\)\)[^}]*overflow:\s*hidden/s)
-    expect(phone).toMatch(/\.nrow-card-head\s*\{[^}]*position:\s*static[^}]*max-height:\s*40%[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
-    expect(phone).toMatch(/\.nrow-card-scroll\s*\{[^}]*min-height:\s*0[^}]*flex:\s*1 1 auto[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
-    expect(phone).toMatch(/\.nrow-card-compose\s*\{[^}]*max-height:\s*min\(42dvh,\s*320px\)[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
-    expect(phone).not.toMatch(/overscroll-behavior(?:-y)?:\s*auto/)
-  })
-
   it('keeps code blocks horizontally scrollable without trapping vertical chaining', () => {
     const code = css.match(/\.structured-code pre\s*\{([^}]*)\}/s)?.[1] ?? ''
     expect(code).toMatch(/overflow:\s*auto/)
@@ -105,22 +68,13 @@ describe('the editorial desk shell', () => {
   })
 
   it('wraps action headlines and option labels without clipping warnings or crowding touch controls', () => {
-    // UX pass, slice 1: the list row's title is one line, cut with an ellipsis; the open card wraps it in full
-    expect(css).toMatch(/\.nrow > \.nrow-l1 \.nrow-title\s*\{[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/s)
     expect(css).toMatch(/\.card-title\s*\{[^}]*overflow-wrap:\s*anywhere/s)
     expect(css).toMatch(/\.opt-pill\s*\{[^}]*min-width:\s*0[^}]*max-width:\s*100%[^}]*white-space:\s*normal[^}]*overflow-wrap:\s*anywhere/s)
     expect(css).toMatch(/\.card-tldr,\s*\.card-impact,\s*\.card-after\s*\{[^}]*padding:\s*0[^}]*border:\s*0[^}]*background:\s*transparent/s)
-    expect(css).toMatch(/\.nrow-card-head\s*\{[^}]*display:\s*flex/s)
     expect(css).toMatch(/\.opt-pill,\s*\.reply-row button,\s*\.disposition-btn\s*\{[^}]*min-height:\s*44px/s)
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
     // a card has no Compare, so no .comparing layout is drawn for it
     expect(compact).not.toMatch(/\.nrow-card-compose \.options\.comparing/)
-  })
-
-  it('exposes a keyboard-accessible splitter for the inspector, the one adjustable pane (F12)', () => {
-    expect(html).toMatch(/id="inspectorResize"[^>]*role="separator"/)
-    expect(css).toMatch(/\.pane-resizer\s*\{/)
-    expect(css).toMatch(/@media \(max-width: 1279px\)[\s\S]*\.pane-resizer\s*\{[^}]*display:\s*none/s)
   })
 
   it('keeps compact plan rows inside the viewport', () => {
@@ -145,12 +99,8 @@ describe('the editorial desk shell', () => {
   })
 
   it('reflows queue controls by queue width instead of scrolling them under adjacent panes', () => {
-    expect(css).toMatch(/#needsYouList\s*\{[^}]*container:\s*needs-queue\s*\/\s*inline-size/s)
     expect(css).toMatch(/\.tab-header\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/s)
-    expect(css).toMatch(/\.queue-filter-group,\s*\.queue-tool-group\s*\{[^}]*display:\s*flex/s)
-    expect(css).toMatch(/\.header-toggle,\s*\.triage-btn,\s*\.relay-btn\s*\{[^}]*white-space:\s*nowrap/s)
-    expect(css).toMatch(/@container needs-queue \(max-width:\s*760px\)[\s\S]*\.tab-header\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)[^}]*\}[\s\S]*\.queue-tool-group\s*\{[^}]*grid-template-columns:\s*minmax\(140px,\s*1fr\)\s+auto\s+auto/s)
-    expect(css).toMatch(/@container needs-queue \(max-width:\s*440px\)[\s\S]*\.queue-filter-group\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s)
+    expect(css).toMatch(/\.header-toggle\s*\{[^}]*white-space:\s*nowrap/s)
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
     expect(compact).not.toMatch(/\.tab-header\s*\{[^}]*overflow-x:\s*auto/s)
   })
@@ -166,11 +116,10 @@ describe('the editorial desk shell', () => {
 
   it('gives compact queue titles their own row before wrapping metadata', () => {
     expect(css).toMatch(/\.nrow-primary,\s*\.nrow-meta\s*\{[^}]*display:\s*flex/s)
-    expect(css).toMatch(/@container needs-queue \(max-width:\s*620px\)[\s\S]*\.nrow-l1\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)[^}]*\}[\s\S]*\.nrow-meta\s*\{[^}]*flex-wrap:\s*wrap/s)
   })
 
   it('contains nested scroll surfaces including the compact project menu', () => {
-    expect(css).toMatch(/\.nrow-card,\s*\.lb-card,\s*\.relay-body,\s*\.mission-paths,\s*\.mission-detail-body,\s*\.setup-body pre\s*\{[^}]*overscroll-behavior:\s*contain/s)
+    expect(css).toMatch(/\.nrow-card,\s*\.mission-paths,\s*\.mission-detail-body,\s*\.setup-body pre\s*\{[^}]*overscroll-behavior:\s*contain/s)
     const desktop = css.slice(0, css.indexOf('@media (max-width: 1279px)'))
     // release 2 (R12): the rail of marks scrolls in its own box at every width
     expect(desktop).toMatch(/#rail\s*\{[^}]*overscroll-behavior:\s*contain/s)
@@ -296,12 +245,19 @@ describe('the Working and Quiet lanes (dashboard lanes PR 4)', () => {
   })
 })
 
-// Dashboard lanes design §3.5, §4: Plans in progress, Just landed and Today are
+// Dashboard lanes design §3.5, §4: Just landed and Today are
 // full-width lanes on the tokens. jsdom lays out none of it, so the promises at
 // 1440px (the base sheet), 900px and 620px (the operations-desk container) are
 // pinned in the source.
-describe('the Plans in progress lane and the full-width tail (dashboard lanes PR 6)', () => {
-  const OURS = /(^|[\s,>])\.(plans-lane|pl-[\w-]+|dashboard-outcome-list|dashboard-outcome)(?![\w-])/
+describe('the full-width tail (dashboard lanes PR 6)', () => {
+  it('leaves no Plans in progress lane on Home (H7)', () => {
+    expect(app).not.toMatch(/plansLane|plans-lane|plansInProgress/)
+    expect(readFileSync(resolve(root, 'public/dashboard.js'), 'utf8')).not.toMatch(/plansInProgress/)
+    expect(css).not.toMatch(/\.plans-lane|\.pl-[a-z]/)
+    expect(existsSync(resolve(root, 'public/plans-lane.js'))).toBe(false)
+  })
+
+  const OURS = /(^|[\s,>])\.(dashboard-outcome-list|dashboard-outcome)(?![\w-])/
   const all = [...css.matchAll(/(?:^|\n)([^{}@\n][^{}\n]*)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }))
   const rules = all.filter((r) => OURS.test(r.selector))
   const body = (selector: string, sheet = all) => sheet.find((r) => r.selector === selector)?.body ?? ''
@@ -312,65 +268,39 @@ describe('the Plans in progress lane and the full-width tail (dashboard lanes PR
   const sheetOf = (text: string) => [...text.matchAll(/\n\s*([^{}\n]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }))
   const narrow = sheetOf(block('@container operations-desk (max-width: 900px) {'))
   const phone = sheetOf(block('@container operations-desk (max-width: 620px) {'))
-  const CELLS = [['pl-title', 'title'], ['pl-project', 'project'], ['pl-progress', 'progress'], ['pl-waiting', 'waiting'], ['pl-updated', 'updated']]
 
   it('take the tokens for every font size, gap, margin and padding', () => {
     expect(rules.length).toBeGreaterThan(10)
     for (const { selector, body: decls } of rules) {
-      const props = /\.(plans-lane|pl-)/.test(selector) ? 'font-size|gap|row-gap|column-gap|margin[\\w-]*|padding[\\w-]*' : 'gap|row-gap|column-gap|margin[\\w-]*|padding[\\w-]*'
+      const props = 'gap|row-gap|column-gap|margin[\\w-]*|padding[\\w-]*'
       for (const [, prop, value] of decls.matchAll(new RegExp(`(?<![\\w-])(${props}):\\s*([^;]+);`, 'g'))) {
         for (const part of value!.trim().split(/\s+/)) {
           expect(part, `${selector} ${prop}`).toMatch(/^(0|auto|var\(--(fs-[\w-]+|sp-\d|lane-gap)\))$/)
         }
       }
     }
-    expect(body('.pl-title')).toMatch(/font-size: var\(--fs-lead\);/)
-    expect(body('.pl-row')).toMatch(/padding: var\(--sp-3\) var\(--sp-2\);/)
   })
 
-  it('1440px and up: every tail lane spans the grid, and a plan row is one line', () => {
-    expect(body('.plans-lane, .dashboard-outcomes, .dashboard-activity')).toMatch(/grid-column: 1 \/ -1;/)
+  it('1440px and up: every tail lane spans the grid', () => {
+    expect(body('.dashboard-outcomes, .dashboard-activity')).toMatch(/grid-column: 1 \/ -1;/)
     // no rule anywhere, a container or media block included, narrows one of them again
     const spans = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
-      .filter((m) => /\.(plans-lane|dashboard-outcomes|dashboard-activity)(?![\w-])/.test(m[1]!) && /grid-column:/.test(m[2]!))
+      .filter((m) => /\.(dashboard-outcomes|dashboard-activity)(?![\w-])/.test(m[1]!) && /grid-column:/.test(m[2]!))
     expect(spans.length).toBeGreaterThan(0)
     for (const m of spans) expect(m[2], m[1]!.trim()).toMatch(/grid-column: 1 \/ -1;/)
-    const row = body('.pl-row')
-    const template = row.match(/grid-template-columns: ([^;]+);/)?.[1] ?? ''
-    const tracks = template.match(/minmax\([^)]*\)/g) ?? []
-    expect(tracks).toHaveLength(5)
-    for (const track of tracks) expect(track).toMatch(/^minmax\(0, \d+(\.\d+)?fr\)$/)
-    expect(row).toMatch(/grid-template-areas: "title project progress waiting updated";/)
-    // every cell has its area, so a hidden one (the project under a lens, a zero count) moves no other
-    for (const [cell, area] of CELLS) expect(body(`.${cell}`), cell).toMatch(new RegExp(`grid-area: ${area};`))
     // Just landed: its four items across, the empty or loading note across all of them
     expect(body('.dashboard-outcome-list')).toMatch(/grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/)
     expect(body('.dashboard-outcome-list')).toMatch(/column-gap: var\(--sp-4\);/)
     expect(body('.dashboard-outcome-list > .dashboard-empty')).toMatch(/grid-column: 1 \/ -1;/)
   })
 
-  it('under 900px: a plan row is two lines, and Just landed two across', () => {
-    const row = body('.pl-row', narrow)
-    expect(row).toMatch(/grid-template-areas: "title title updated" "project progress waiting";/)
-    expect(row).toMatch(/grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1\.5fr\) minmax\(0, 1fr\);/)
+  it('under 900px: Just landed two across', () => {
     expect(body('.dashboard-outcome-list', narrow)).toMatch(/grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/)
     expect(block('@container operations-desk (max-width: 900px) {')).not.toMatch(/span 12/)
   })
 
-  it('under 620px: a plan row stacks, and Just landed is one across', () => {
-    const row = body('.pl-row', phone)
-    expect(row).toMatch(/grid-template-areas: "title title" "progress waiting" "project updated";/)
-    expect(row).toMatch(/grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/)
+  it('under 620px: Just landed is one across', () => {
     expect(body('.dashboard-outcome-list', phone)).toMatch(/grid-template-columns: minmax\(0, 1fr\);/)
-  })
-
-  it('no plan-row track widens the page; a long title ellipsizes', () => {
-    expect(css).not.toMatch(/\.pl-[\w-]+[^{}]*\{[^}]*(subgrid|max-content)/)
-    const title = body('.pl-title')
-    expect(title).toMatch(/white-space: nowrap;/)
-    expect(title).toMatch(/overflow: hidden;/)
-    expect(title).toMatch(/text-overflow: ellipsis;/)
-    expect(title).toMatch(/min-width: 0;/)
   })
 })
 

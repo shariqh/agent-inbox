@@ -17,7 +17,7 @@ import {
   upsertBoard, upsertPerson,
 } from '../../src/store.js'
 import {
-  advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, navigateToHash, pollTick, reach, repaint, row,
+  advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, holdPast, navigateToHash, pollTick, reach, repaint, row,
   searchFor, settle, showInbox, type, useDomTest,
 } from './harness.js'
 
@@ -356,6 +356,7 @@ describe('holding a plan in place under the hand (D5)', () => {
     type(panelRow(rowId)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Thursday.')
     click(buttonLabelled('Send', panelRow(rowId)!))
     await settle()
+    await holdPast()
     expect(getBoard(db, 'alpha', 'Older ask')!.rows[0]!.annotation).toBe('Thursday.')
     expect(activePlanIds()).toEqual([newer.id, older.id, moving.id])
     expect(card(older.id)!.dataset['section']).toBe('needs')
@@ -775,41 +776,6 @@ describe('ways in land on a visible step (D5, D9)', () => {
     expect([nodeMark('Pick one').dataset['state'], nodeMark('Pick one').getAttribute('aria-label')]).toEqual(['todo', 'To do'])
   })
 
-  it('Home’s "Plan" button opens the plan and its step wherever the plan sits, leaving the lens as it was', async () => {
-    db = freshDb()
-    localStorage.setItem('agent-inbox-group-plans', 'true')
-    // a visit before these asks: "Updates" can be turned on
-    localStorage.setItem('agent-inbox-last-visit', new Date(Date.now() - DAY).toISOString())
-    const target = plan(db, 'Oldest ask', [tracked(), { label: 'Decide', status: 'blocked', note: 'Pick.', action_owner: 'decision', next_step: 'Pick one.' }])
-    for (let i = 0; i < 6; i++) plan(db, `Ask ${i}`, [asks(`Ask ${i}`)])
-    upsertBoard(db, { project: 'beta', stream: 'main', agent: 'copilot', title: 'Beta plan', rows: [tracked()] })
-    await bootApp(db)
-    // the person's lens: project alpha, Decisions only
-    click(document.querySelector('#rail button.rail-tab[data-project="alpha"]'))
-    await settle()
-    await showInbox()
-    click(document.querySelector('.queue-tools-toggle'))
-    click(document.querySelector('[data-action-filter="decision"]'))
-    await settle()
-    expect(document.querySelector('[data-action-filter="decision"]')?.classList.contains('active')).toBe(true)
-    click(document.querySelector('[data-changed-filter]'))
-    await settle()
-    expect(document.querySelector('[data-changed-filter]')?.classList.contains('active')).toBe(true)
-    const stepId = target.rows[1]!.id
-    click(row(stepId)!.querySelector('.nrow-glyph'))
-    await settle()
-    await vi.advanceTimersByTimeAsync(50)
-    expect(document.querySelector<HTMLElement>('.tab[aria-selected="true"]')?.dataset['tab']).toBe('boards')
-    expect(shown(stepRow(stepId))).toBe(true)
-    expect(shown(panelRow(stepId))).toBe(true)
-    expect(card(target.id)!.dataset['form']).toBe('full')
-    // the lens is as the person left it
-    expect(document.querySelector('#rail button.rail-tab[data-project="alpha"]')?.getAttribute('aria-selected')).toBe('true')
-    await showInbox()
-    expect(document.querySelector('[data-action-filter="decision"]')?.classList.contains('active')).toBe(true)
-    expect(document.querySelector('[data-changed-filter]')?.classList.contains('active')).toBe(true)
-  })
-
   it('a restored draft on a step of a closed Moving plan', async () => {
     db = freshDb()
     const b = plan(db, 'Docs', [{ label: 'Write notes', status: 'partial', note: 'Drafting.' }, tracked()])
@@ -847,6 +813,7 @@ describe('ways in land on a visible step (D5, D9)', () => {
     rewrite(db, 'Release', [{ label: 'Install test', status: 'done', note: 'Done by hand.' }, tracked()])
     click(buttonLabelled('Send', row(rowId)!))
     await settle()
+    await holdPast()
     const fold = document.querySelector<HTMLDetailsElement>('#needsYouList .stale-drafts-fold')!
     click(buttonLabelled('Use this text', fold))
     await settle()
@@ -854,26 +821,6 @@ describe('ways in land on a visible step (D5, D9)', () => {
     expect(input?.value).toBe('Half an answer')
     expect(shown(input)).toBe(true)
     expect(card(b.id)!.dataset['form']).toBe('full')
-  })
-})
-
-describe('Home’s Plans in progress lane (D10)', () => {
-  it('keeps the row’s text and draws the plan’s steps in order, as runs past ten', async () => {
-    db = freshDb()
-    const rows: Rows = [
-      { label: 'One', status: 'done' }, { label: 'Two', status: 'done' }, asks('Three'),
-      ...Array.from({ length: 8 }, (_, n) => tracked(`Later ${n}`)),
-    ]
-    const b = plan(db, 'Long plan', rows)
-    await bootApp(db)
-    const laneRow = document.querySelector<HTMLElement>(`[data-pl-plan="${b.id}"]`)!
-    expect(laneRow.querySelector('.pl-count')?.textContent).toBe('2/11')
-    expect(laneRow.querySelector('.pl-waiting')?.textContent).toBe('1 needs you')
-    const bar = laneRow.querySelector<HTMLElement>('.pl-bar')!
-    expect(bar.getAttribute('aria-hidden')).toBe('true')
-    expect(bar.classList.contains('runs')).toBe(true)
-    expect([...bar.children].map((seg) => [(seg as HTMLElement).dataset['state'], (seg as HTMLElement).style.flexGrow]))
-      .toEqual([['done', '2'], ['needs', ''], ['todo', '8']])
   })
 })
 
@@ -1272,6 +1219,7 @@ describe('review fixes: held steps, paging, View, keys, count', () => {
     type(panelRow(ask)!.querySelector<HTMLTextAreaElement>('.reply-input'), 'Approved.')
     click(buttonLabelled('Send', panelRow(ask)!))
     await settle()
+    await holdPast()
     expect(card(b.id)!.dataset['section']).toBe('needs')
     expect(shown(stepRow(ask))).toBe(true)
     click(stepRow(ask)!.querySelector('.row-expand'))
@@ -1527,7 +1475,7 @@ describe('the stylesheet (CSS)', () => {
     expect(slice).toMatch(/\[data-state="done"\][^{]*\{[^}]*background: var\(--app-success\)/)
     expect(slice).toMatch(/\[data-state="progress"\][^{]*\{[^}]*border: 1\.5px solid var\(--app-success\); background: var\(--app-partly\)/)
     expect(slice).toMatch(/\[data-state="needs"\][^{]*\{[^}]*min-width: 3px;[^}]*background: var\(--app-needs-dot\) var\(--app-accent-mark\)/)
-    expect(slice).toMatch(/:is\(\.plan-seg, \.pl-bar > i, \.sc-bar > span\):is\(\[data-state="todo"\], \[data-state="others"\]\) \{[^}]*border: 1\.5px solid var\(--app-edge\)/)
+    expect(slice).toMatch(/:is\(\.plan-seg, \.sc-bar > span\):is\(\[data-state="todo"\], \[data-state="others"\]\) \{[^}]*border: 1\.5px solid var\(--app-edge\)/)
   })
   it('never hides the number cell (a hidden cell shifts every cell a column left under 1280 px)', () => {
     expect(css).not.toMatch(/\.row-num[^{]*\{[^}]*display:\s*none/)

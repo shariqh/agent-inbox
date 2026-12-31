@@ -5,7 +5,7 @@ import {
   advanceBoardRow, getBoard, insertItem, recordActivityCall, resolveItem, upsertActivity, upsertBoard,
 } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, click, collapseRow, expectConsoleError, freshDb, pollTick, row, rowTitles, settle,
+  advanceClock, answerInput, bootApp, click, expectConsoleError, freshDb, pollTick, row, rowTitles, settle,
   setViewport, showInbox, type, useDomTest,
   changedPollTick,
 } from './harness.js'
@@ -27,16 +27,23 @@ function open(): Database.Database {
   return db
 }
 
-function sortSelect(): HTMLSelectElement {
-  const select = document.querySelector<HTMLSelectElement>('#needsYouList .queue-sort select')
-  if (!select) throw new Error('sort select not rendered')
-  return select
+// release 6 (L11): the queue's order is the Priority menu's Order radios
+const priorityPanel = (): HTMLElement => document.getElementById('priorityPanel')!
+function orderRadio(value: 'priority' | 'newest' | 'oldest'): HTMLInputElement {
+  const radio = document.querySelector<HTMLInputElement>(`#priorityPanel input[name="queueOrder"][value="${value}"]`)
+  if (!radio) throw new Error('Priority panel not rendered')
+  return radio
 }
-
+function sortValue(): string {
+  return document.querySelector<HTMLInputElement>('#priorityPanel input[name="queueOrder"]:checked')?.value ?? ''
+}
+async function openPriority(): Promise<void> {
+  if (priorityPanel().hidden) click(document.getElementById('priorityMenu'))
+  await settle()
+}
 async function chooseSort(value: 'priority' | 'newest' | 'oldest'): Promise<void> {
-  const select = sortSelect()
-  select.value = value
-  select.dispatchEvent(new Event('change', { bubbles: true }))
+  await openPriority()
+  click(orderRadio(value))
   await settle()
 }
 
@@ -74,11 +81,8 @@ describe('current ask time and queue sorting (#64)', () => {
     for (const time of [askedTime(oldId), askedTime(rowId)]) {
       expect(time.getAttribute('aria-label')).toContain(time.title)
       expect(time.dateTime).toMatch(/^\d{4}-/)
-      expect(time.tabIndex).toBe(0)
       expect(time.dataset.exact).toBeTruthy()
       expect(time.getAttribute('aria-label')).toContain(time.dataset.exact!)
-      time.focus()
-      expect(document.activeElement).toBe(time)
     }
   })
 
@@ -133,10 +137,10 @@ describe('current ask time and queue sorting (#64)', () => {
     seedMixedQueue(d)
     await bootApp(d)
 
-    const select = sortSelect()
-    expect(select.value).toBe('priority')
-    expect(select.getAttribute('aria-label')).toBe('Sort queue')
-    expect([...select.options].map((option) => option.textContent))
+    expect(sortValue()).toBe('priority')
+    const order = orderRadio('priority').closest('fieldset')!
+    expect(order.querySelector('legend')?.textContent).toBe('Order')
+    expect([...order.querySelectorAll('label')].map((label) => label.textContent?.trim()))
       .toEqual(['Priority', 'Newest', 'Oldest'])
     expect(rowTitles()).toEqual(['middle approval', 'old question', 'new question'])
 
@@ -146,23 +150,25 @@ describe('current ask time and queue sorting (#64)', () => {
     expect(rowTitles()).toEqual(['old question', 'middle approval', 'new question'])
   })
 
-  it('leaves native select keyboard handling in control of sorting', async () => {
+  it('leaves the Order radios\' own arrow keys in control of sorting (L11, W70)', async () => {
     const d = open()
     seedMixedQueue(d)
     await bootApp(d)
-    const select = sortSelect()
-    select.focus()
+    await openPriority()
+    const radio = orderRadio('priority')
+    expect(document.activeElement).toBe(radio)
 
-    for (const key of ['ArrowDown', 'ArrowUp', 'Enter', ' ', 'Escape']) {
+    for (const key of ['ArrowDown', 'ArrowUp']) {
       const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
-      select.dispatchEvent(event)
+      radio.dispatchEvent(event)
       expect(event.defaultPrevented, `${key} was intercepted by a queue shortcut`).toBe(false)
-      expect(document.activeElement, `${key} moved focus away from the native select`).toBe(select)
+      expect(document.activeElement, `${key} moved focus away from the radio`).toBe(radio)
     }
 
-    select.value = 'newest'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-    expect(document.activeElement).toBe(sortSelect())
+    click(orderRadio('newest'))
+    await settle()
+    expect(sortValue()).toBe('newest')
+    expect(priorityPanel().contains(document.activeElement)).toBe(true)
   })
 
   it('preserves the active sort control after a safe compact polling render', async () => {
@@ -170,34 +176,17 @@ describe('current ask time and queue sorting (#64)', () => {
     seedMixedQueue(d)
     setViewport('narrow')
     await bootApp(d)
-    const before = sortSelect()
-    before.focus()
+    await openPriority()
+    const before = orderRadio('priority')
     expect(document.activeElement).toBe(before)
 
     await pollTick()
 
-    const after = sortSelect()
+    const after = orderRadio('priority')
     expect(after).toBe(before)
     expect(document.contains(before)).toBe(true)
     expect(document.activeElement).toBe(after)
-    expect(after.value).toBe('priority')
-  })
-
-  it('restores focused exact-time detail after a safe polling render', async () => {
-    const d = open()
-    const { oldId } = seedMixedQueue(d)
-    await bootApp(d)
-    const before = askedTime(oldId)
-    before.focus()
-    expect(document.activeElement).toBe(before)
-
-    await changedPollTick(d)
-
-    const after = askedTime(oldId)
-    expect(after).not.toBe(before)
-    expect(document.contains(before)).toBe(false)
-    expect(document.activeElement).toBe(after)
-    expect(after.dataset.exact).toBe(before.dataset.exact)
+    expect(sortValue()).toBe('priority')
   })
 
   it('starts at current priority on a fresh app load when no default is saved', async () => {
@@ -205,7 +194,7 @@ describe('current ask time and queue sorting (#64)', () => {
     seedMixedQueue(d)
     await bootApp(d)
 
-    expect(sortSelect().value).toBe('priority')
+    expect(sortValue()).toBe('priority')
     expect(rowTitles()).toEqual(['middle approval', 'old question', 'new question'])
   })
 
@@ -270,22 +259,13 @@ describe('current ask time and queue sorting (#64)', () => {
 
     await bootApp(d)
 
-    const showMore = Array.from(document.querySelectorAll<HTMLButtonElement>('#needsYouList .show-more'))
-      .find((button) => button.textContent?.startsWith('Show 2 more'))
-    expect(showMore).toBeTruthy()
-    click(showMore!)
-    await settle()
-
     click(row(ids[0]!))
     await settle()
     const input = answerInput(ids[0]!)!
     input.value = 'Keep this draft visible'
     input.dispatchEvent(new Event('input', { bubbles: true }))
 
-    const select = sortSelect()
-    select.value = 'newest'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-    await settle()
+    await chooseSort('newest')
 
     expect(row(ids[0]!)).toBeTruthy()
     expect(row(ids[0]!)!.dataset.open).toBe('1')
@@ -327,13 +307,9 @@ describe('current ask time and queue sorting (#64)', () => {
     input.value = 'Unfinished'
     input.dispatchEvent(new Event('input', { bubbles: true }))
 
-    const select = sortSelect()
-    select.focus()
-    select.value = 'newest'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-    await settle()
+    await chooseSort('newest')
 
-    expect(document.activeElement).toBe(select)
+    expect(priorityPanel().contains(document.activeElement)).toBe(true)
     expect(answerInput(id)?.value).toBe('Unfinished')
   })
 
@@ -354,7 +330,6 @@ describe('current ask time and queue sorting (#64)', () => {
 
     click(row(ids[0]!))
     await settle()
-    await collapseRow(ids[0]!)
     const selected = document.querySelector<HTMLElement>('#needsYouList .nrow.selected')!
     const selectedId = selected.dataset.cardId!
     expect(selectedId).toBe(ids[0])
@@ -378,7 +353,7 @@ describe('current ask time and queue sorting (#64)', () => {
     expect(tabbable[0]?.classList.contains('selected')).toBe(true)
   })
 
-  it('gives a focused sort select ownership of the settings and Escape shortcuts', async () => {
+  it('gives the open Priority panel ownership of Escape (K5, W70)', async () => {
     const d = open()
     seedMixedQueue(d)
     upsertActivity(d, {
@@ -391,22 +366,14 @@ describe('current ask time and queue sorting (#64)', () => {
     recordActivityCall(d, 'active')
     await bootApp(d)
 
-    const select = sortSelect()
-    select.focus()
-    const settings = new KeyboardEvent('keydown', {
-      key: ',',
-      metaKey: true,
-      bubbles: true,
-      cancelable: true,
-    })
-    select.dispatchEvent(settings)
-    expect(settings.defaultPrevented).toBe(false)
-    expect(document.getElementById('setup')?.hidden).toBe(true)
-
+    await openPriority()
+    const select = orderRadio('priority')
+    expect(document.activeElement).toBe(select)
     const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
     select.dispatchEvent(escape)
-    expect(escape.defaultPrevented).toBe(false)
-    expect(document.activeElement).toBe(select)
+    expect(escape.defaultPrevented).toBe(true)
+    expect(priorityPanel().hidden).toBe(true)
+    expect(document.activeElement).toBe(document.getElementById('priorityMenu'))
   })
 })
 
@@ -452,7 +419,7 @@ describe('saved default sort order (#221)', () => {
     seedMixedQueue(d)
     await bootApp(d)
 
-    expect(sortSelect().value).toBe('newest')
+    expect(sortValue()).toBe('newest')
     expect(rowTitles()).toEqual(NEWEST_ORDER)
     expect(defaultSort()).toBe('newest')
     expect([...defaultSortGroup().querySelectorAll('.settings-segment')].map((segment) => segment.textContent))
@@ -465,7 +432,7 @@ describe('saved default sort order (#221)', () => {
     seedMixedQueue(d)
     await bootApp(d)
 
-    expect(sortSelect().value).toBe('priority')
+    expect(sortValue()).toBe('priority')
     expect(rowTitles()).toEqual(PRIORITY_ORDER)
     expect(defaultSort()).toBe('priority')
   })
@@ -489,7 +456,7 @@ describe('saved default sort order (#221)', () => {
 
     expect(localStorage.getItem(DEFAULT_SORT_KEY)).toBe('newest')
     expect(rowTitles()).toEqual(['draft-gated arrival', ...NEWEST_ORDER])
-    expect(sortSelect().value).toBe('newest')
+    expect(sortValue()).toBe('newest')
     expect(answerInput(oldId)?.value).toBe('half-written answer')
     expect(document.getElementById('setup')?.hidden).toBe(false)
     expect(document.activeElement).toBe(defaultSortGroup().querySelector('input[type="radio"]:checked'))
@@ -533,7 +500,7 @@ describe('saved default sort order (#221)', () => {
     expect(reload).toHaveBeenCalledTimes(1)
     await reopen(d)
 
-    expect(sortSelect().value).toBe('newest')
+    expect(sortValue()).toBe('newest')
     expect(rowTitles()).toEqual(NEWEST_ORDER)
   })
 
@@ -550,7 +517,7 @@ describe('saved default sort order (#221)', () => {
     expect(defaultSort()).toBe('oldest')
 
     await reopen(d)
-    expect(sortSelect().value).toBe('oldest')
+    expect(sortValue()).toBe('oldest')
     expect(rowTitles()).toEqual(OLDEST_ORDER)
   })
 

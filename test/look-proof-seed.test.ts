@@ -92,7 +92,7 @@ describe('createSeeder', () => {
     const s = setup()
     const seeder = seederFor(s)
     await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
-    await seeder.apply({ op: 'flag', session: 'a', ref: 'soil', title: 'Which soil?', options: ['Loam', 'Clay'], next_step: 'Pick the soil for the beds.' })
+    await seeder.apply({ op: 'flag', session: 'a', ref: 'soil', title: 'Which soil?', options: [{ label: 'Loam', detail: 'Drains well.' }, 'Clay'], next_step: 'Pick the soil for the beds.' })
     await seeder.apply({ op: 'flag', session: 'a', ref: 'water', title: 'Water at dawn?', options: ['Yes', 'No', 'Later'] })
     await seeder.apply({ op: 'row', session: 'a', board: 'Spring plan', label: 'Pick the seeds', options: ['Tomatoes', 'Beans'] })
 
@@ -107,6 +107,8 @@ describe('createSeeder', () => {
       // a flag's own next step, which the page shows as the row's headline, or the default
       expect(soil?.next_step).toBe('Pick the soil for the beds.')
       expect(water?.next_step).toBe('Choose one option.')
+      // an answer seeded with its detail keeps it, and the first is still the recommended one
+      expect(soil?.options).toEqual([{ label: 'Loam', detail: 'Drains well.', recommended: true }, { label: 'Clay' }])
       expect(seeder.refs.soil).toBe(soil!.id)
       expect(seeder.refs.water).toBe(water!.id)
       const board = getBoard(db, 'garden', 'Spring plan')
@@ -165,6 +167,21 @@ describe('createSeeder', () => {
       db.close()
     }
     expect(seeder.pids).toHaveLength(1)
+  }, SLOW)
+
+  it('seeds a blocked task row with no options', async () => {
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
+    await seeder.apply({ op: 'row', session: 'a', board: 'Spring plan', label: 'Water the beds', action_owner: 'task' } as Parameters<Seeder['apply']>[0])
+    const db = openDb(s.env.AGENT_INBOX_DB!)
+    try {
+      const [row] = getBoardByTitle(db, 'garden', 'Spring plan')!.rows
+      expect(row).toMatchObject({ label: 'Water the beds', status: 'blocked', action_owner: 'task', next_step: 'Water the garden.', impact: 'The plan waits for this step.' })
+      expect(row!.options ?? []).toEqual([])
+    } finally {
+      db.close()
+    }
   }, SLOW)
 
   it('archive throws when the store refuses it', async () => {

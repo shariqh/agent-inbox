@@ -10,7 +10,7 @@ export type WriteOutcome = 'ok' | 'refused' | 'failed' | 'timeout'
 
 export interface Presses {
   /** A press of `control` on `scope`: its token, or null while that ask has a press in flight. */
-  start(scope: string, control: string): number | null
+  start(scope: string, control: string, quiet?: boolean): number | null
   /** A write made for the press `token` was answered. The scope whose look changed, or null. */
   answered(token: number, outcome: WriteOutcome): string | null
   /** The handler of the press `token` has explained a refusal: its look and lock end now. The scope, or null. */
@@ -19,6 +19,12 @@ export interface Presses {
   end(token: number): string | null
   /** How `control` of `scope` looks now. */
   look(scope: string, control: string): PressLook | null
+  /** The control the press `token` of `scope` was made with, or null. */
+  control(token: number | null, scope: string): string | null
+  /** Whether `scope` has a quiet press sending or sent. */
+  quiet(scope: string): boolean
+  /** A quiet press of `scope` draws its look from now on. */
+  show(scope: string): void
   /** Whether `scope` has a press sending or sent. */
   live(scope: string): boolean
   /** The reason a failed press of `scope` gives while its handler finishes, or ''. */

@@ -32,6 +32,7 @@ import { openDb, upsertActivity } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import type { ViewerOpts } from '../../src/viewer.js'
 import { scratchDir } from '../scratch.js'
+import { HOLD_MS } from '../../public/star.js'
 
 // NOT `new URL('../../public/x', import.meta.url)`. The rest of test/ uses that form
 // happily, but those files run in the NODE environment (ssr transform mode). A jsdom
@@ -362,6 +363,7 @@ export function useDomTest(): void {
   })
 
   afterEach(async () => {
+    undoLeftHolds()
     // let anything already in flight settle against THIS test's fetch bridge rather
     // than resolving into the next test's DOM
     await vi.advanceTimersByTimeAsync(0)
@@ -373,6 +375,22 @@ export function useDomTest(): void {
       expect(consoleErrors.some((e) => re.test(e)), `expected a console.error matching ${re}, got: ${JSON.stringify(consoleErrors)}`).toBe(true)
     }
   })
+}
+
+/**
+ * Undo every hold this test's page still has (release 6, U2), sending nothing. jsdom's window lives
+ * for the whole file and so do each booted page's hide and close listeners, so a hold left by a
+ * test that ended or failed inside the 5 s would be sent by a later test's hide or close, through
+ * that test's fetch. The Undo line names the newest hold; its button undoes it, so it is pressed
+ * until the line hides.
+ */
+function undoLeftHolds(): void {
+  for (let i = 0; i < 100; i += 1) {
+    const line = document.getElementById('undoLine')
+    const undo = line?.querySelector<HTMLButtonElement>('.undo-line-btn')
+    if (!line || line.hidden || !undo) return
+    undo.click()
+  }
 }
 
 /** Flush microtasks first, then timers and one jsdom rAF frame within 20ms. */
@@ -391,6 +409,16 @@ export async function settle(): Promise<void> {
  */
 export async function pollTick(): Promise<void> {
   await vi.advanceTimersByTimeAsync(3000)
+}
+
+/**
+ * Let every hold started so far send (release 6, U2): the clock moves exactly HOLD_MS, then the
+ * page settles. A test that presses a way of handling an ask and then reads its write calls this
+ * between the two.
+ */
+export async function holdPast(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(HOLD_MS)
+  await settle()
 }
 
 /**
@@ -425,6 +453,23 @@ export function row(id: string): HTMLElement | null {
 
 export function rowTitles(): string[] {
   return rows().map((el) => el.querySelector('.nrow-title')?.textContent ?? '')
+}
+
+/** The id of the ask in front (release 6): the open line, in the queue or in a footer fold (L8); null when nothing is in front. */
+/** Release 6 (L11): choose in Home's Priority menu, an Order (`queueOrder`) or a Show (`queueShow`) radio. */
+export async function choosePriority(name: 'queueOrder' | 'queueShow', value: string): Promise<void> {
+  if (document.getElementById('priorityPanel')?.hidden) click(document.getElementById('priorityMenu'))
+  await settle()
+  click(document.querySelector(`#priorityPanel input[name="${name}"][value="${value}"]`))
+  await settle()
+}
+export function frontId(): string | null {
+  return document.querySelector<HTMLElement>('#needsYouList .nrow[data-open="1"]')?.dataset.cardId ?? null
+}
+
+/** The queue's lines in order (release 6), not the footer's fold lines. */
+export function queueLines(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('#needsYouList .queue-list > .nrow[data-card-id]')]
 }
 
 /**
@@ -557,18 +602,6 @@ export async function showAgents(): Promise<void> {
   await settle()
 }
 
-/** Close an open Needs-you inspector through its explicit Escape action. */
-export async function collapseRow(id: string): Promise<void> {
-  const el = row(id)
-  if (!el?.querySelector('.nrow-card')) return
-  el.dispatchEvent(new window.KeyboardEvent('keydown', {
-    key: 'Escape',
-    bubbles: true,
-    cancelable: true,
-  }))
-  await settle()
-}
-
 /** Set an editor's value and fire the bubbling `input` event app.js listens for. */
 export function type(el: HTMLInputElement | HTMLTextAreaElement | null | undefined, value: string): void {
   if (!el) throw new Error('type(): nothing to type into — the selector matched nothing')
@@ -584,12 +617,23 @@ export function noteEditor(scope: ParentNode | null | undefined): HTMLTextAreaEl
   return scope?.querySelector<HTMLTextAreaElement>('.note-editor textarea') ?? null
 }
 
+/** Release 6 (L14): open the More menu of the ask in `scope` (its line or its card) and return it. */
+export async function openMore(scope: ParentNode | null | undefined): Promise<HTMLElement> {
+  const more = scope?.querySelector<HTMLDetailsElement>('.ask-more')
+  if (!more) throw new Error('openMore(): no More menu here')
+  if (!more.open) click(more.querySelector('summary'))
+  await settle()
+  return more
+}
+
 /**
  * Write a Note the way a person does: press Note on the card, type into the editor that
  * opens in place, press Save. `locate` finds the card afresh after every press.
  */
 export async function writeItemNote(locate: () => ParentNode | null | undefined, text: string): Promise<void> {
-  click(buttonLabelled('Note', locate() ?? document.createElement('div')))
+  // release 6 (L14): on Home the card's Note is "Add a note", in More
+  const more = locate()?.querySelector('.ask-more') ? await openMore(locate()) : null
+  click(buttonLabelled(more ? 'Add a note' : 'Note', more ?? locate() ?? document.createElement('div')))
   await settle()
   type(noteEditor(locate()), text)
   click(buttonLabelled('Save', locate()?.querySelector('.note-editor') ?? document.createElement('div')))

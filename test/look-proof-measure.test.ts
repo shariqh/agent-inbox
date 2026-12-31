@@ -11,6 +11,7 @@ import {
   contrastFailures,
   contrastRatio,
   cvdColour,
+  fitProblems,
   gradientStops,
   isNeutral,
   markFailures,
@@ -23,6 +24,8 @@ import {
   pairsTooClose,
   paletteOf,
   simulate,
+  timeWrites,
+  writesProblems,
   type Box,
   type ColourSample,
   type RGBA,
@@ -687,5 +690,62 @@ describe('colour vision', () => {
     expect(cvdColour(mark({ image: true }))).toBeNull()
     expect(cvdColour(mark({ gradient: { at: 0, stops: [WHITE] } }))).toBeNull()
     expect(cvdColour(mark({ backgrounds: [[0, 0, 0, 0.5]] }))).toBeNull()
+  })
+})
+
+describe('timeWrites', () => {
+  const post = (path: string, at: number) => ({ method: 'POST', path, at, keepalive: true })
+  it('times the k-th write from the k-th press since the last writes step', () => {
+    expect(timeWrites([post('/api/items/k1/pin', 6_000.4), post('/api/items/k2/dismiss', 8_100)],
+      [{ at: 1_000, control: 'pin' }, { at: 3_000, control: 'dismiss' }])).toEqual([
+      { method: 'POST', path: '/api/items/k1/pin', keepalive: true, from: 'pin', afterMs: 5_000 },
+      { method: 'POST', path: '/api/items/k2/dismiss', keepalive: true, from: 'dismiss', afterMs: 5_100 },
+    ])
+  })
+  it('gives a write with no press of its own no time', () => {
+    expect(timeWrites([post('/a', 1_200), post('/b', 1_300)], [{ at: 1_000, control: 'send' }])).toEqual([
+      { method: 'POST', path: '/a', keepalive: true, from: 'send', afterMs: 200 },
+      { method: 'POST', path: '/b', keepalive: true, from: null, afterMs: null },
+    ])
+  })
+  it('pairs writes with presses by order: a write no press started shifts every later write onto the wrong press', () => {
+    // (a) a key started the first write, a click the second: the first write takes the click's press, and the
+    // click's own write is left with no press, so a case author must start every timed hold with a press on a control
+    expect(timeWrites([post('/dismiss', 5_100), post('/pin', 7_200)], [{ at: 2_100, control: 'pin' }])).toEqual([
+      { method: 'POST', path: '/dismiss', keepalive: true, from: 'pin', afterMs: 3_000 },
+      { method: 'POST', path: '/pin', keepalive: true, from: null, afterMs: null },
+    ])
+    // (b) more writes than presses: the writes past the last press have no press, whatever started them
+    expect(timeWrites([post('/a', 6_000), post('/b', 6_100), post('/c', 6_200)],
+      [{ at: 1_000, control: 'pin' }, { at: 1_100, control: 'dismiss' }])).toEqual([
+      { method: 'POST', path: '/a', keepalive: true, from: 'pin', afterMs: 5_000 },
+      { method: 'POST', path: '/b', keepalive: true, from: 'dismiss', afterMs: 5_000 },
+      { method: 'POST', path: '/c', keepalive: true, from: null, afterMs: null },
+    ])
+  })
+  it('drops a press with no write, as a hold that was undone', () => {
+    expect(timeWrites([], [{ at: 1_000, control: 'resolve' }, { at: 2_000, control: 'pin' }])).toEqual([])
+  })
+})
+
+describe('writesProblems', () => {
+  const w = (path: string) => ({ method: 'POST', path, keepalive: true, from: null, afterMs: null })
+  it('passes the count it expects, and names every write when the count is off', () => {
+    expect(writesProblems([w('/a')], 1)).toEqual([])
+    expect(writesProblems([], 0)).toEqual([])
+    expect(writesProblems([], 1)).toEqual(['the page sent 0 writes, not 1'])
+    expect(writesProblems([w('/a')], 2)).toEqual(['the page sent 1 write, not 2: POST /a'])
+    expect(writesProblems([w('/api/items/k1/resolve'), w('/api/boards/rows/handled')], 0))
+      .toEqual(['the page sent 2 writes, not 0: POST /api/items/k1/resolve, POST /api/boards/rows/handled'])
+  })
+})
+
+describe('fitProblems', () => {
+  it('passes a page no taller than its window, and says by how much one scrolls', () => {
+    expect(fitProblems({ scrollHeight: 700, clientHeight: 700, inset: 0 })).toEqual([])
+    expect(fitProblems({ scrollHeight: 600, clientHeight: 664, inset: 36 })).toEqual([])
+    expect(fitProblems({ scrollHeight: 701, clientHeight: 700, inset: 0 })).toEqual(['the page scrolls by 1 px: 701 px of content in 700 px'])
+    expect(fitProblems({ scrollHeight: 680, clientHeight: 664, inset: 36 }))
+      .toEqual(['the page scrolls by 16 px: 680 px of content in 664 px, the window less the 36 px hub strip'])
   })
 })

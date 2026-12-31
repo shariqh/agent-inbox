@@ -13,10 +13,9 @@ import {
 } from '../../src/store.js'
 import type { BootOptions, ViewerBridge } from './harness.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, pollTick,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, expectConsoleError, freshDb, holdPast, pollTick,
   repaint, row, rowTitles, sendButton, settle, showInbox, tabCount, type, useDomTest, reach, writeItemNote,
-  findRowFor, openOnFind,
-} from './harness.js'
+  findRowFor, openOnFind, frontId } from './harness.js'
 
 useDomTest()
 
@@ -94,7 +93,7 @@ async function reopen(d: Database.Database, opts?: BootOptions): Promise<ViewerB
   return bootApp(d, opts)
 }
 
-const recovery = () => document.querySelector<HTMLDetailsElement>('#needsYouList .stale-drafts-fold')
+const recovery = () => document.querySelector<HTMLDetailsElement>('#needsYouList .queue-footer .stale-drafts-fold')
 const contextInput = (id: string) => row(id)?.querySelector<HTMLTextAreaElement>('.nrow-card .reply-context-input') ?? null
 const panelInput = (rowId: string) => document.querySelector<HTMLTextAreaElement>(
   `#boards [data-row-id="${rowId}"] + .row-panel-row .reply-input`,
@@ -166,6 +165,7 @@ async function pickOption(id: string, label: string): Promise<void> {
   await settle()
   click(buttonLabelled(label, row(id)!))
   await settle()
+  await holdPast()
 }
 
 async function draftAnswer(id: string, text: string, context = ''): Promise<void> {
@@ -192,7 +192,7 @@ describe('a draft comes back where it was', () => {
     expect(bridge.posts).toHaveLength(0)
     expect(getItem(db, id)?.reply).toBeNull()
     await showInbox()
-    expect(row(id)?.getAttribute('aria-expanded'), 'the restored draft reopens its card').toBe('true')
+    expect(frontId(), 'the restored draft reopens its card').toBe(id)
     expect(answerInput(id)?.value).toBe('Ship on Tuesday.')
     expect(contextInput(id)?.value).toBe('Only if CI is green.')
     expect(recovery()).toBeNull()
@@ -238,7 +238,7 @@ describe('a draft comes back where it was', () => {
         return next()
       },
     })
-    expect(row(blocked.id)?.getAttribute('aria-expanded'), 'the restored draft reopens its card').toBe('true')
+    expect(frontId(), 'the restored draft reopens its card').toBe(blocked.id)
     expect(reads).toEqual([])
     await pollTick()
     await showInbox()
@@ -386,6 +386,7 @@ describe('a draft comes back where it was', () => {
     expectConsoleError(/reply failed: HTTP 500/)
     click(buttonLabelled('Tuesday', row(id)!))
     await settle()
+    await holdPast()
     const lost = JSON.parse(String(first.posts.at(-1)?.init?.body)) as Record<string, unknown>
     expect(recovery()?.textContent).toContain('answer: Tuesday')
 
@@ -420,6 +421,7 @@ describe('a draft comes back where it was', () => {
     expectConsoleError(/reply failed: HTTP 500/)
     click(buttonLabelled('Tuesday', row(id)!))
     await settle()
+    await holdPast()
     resolveItem(db, id)
 
     const bridge = await reopen(db)
@@ -456,6 +458,7 @@ describe('a draft comes back where it was', () => {
     expectConsoleError(/reply failed: HTTP 500/)
     click(sendButton(id))
     await settle()
+    await holdPast()
     const lost = JSON.parse(String(first.posts.at(-1)?.init?.body)) as Record<string, unknown>
     expect(answerInput(id)?.value).toBe('Exact reply.')
 
@@ -465,6 +468,7 @@ describe('a draft comes back where it was', () => {
     expect(answerInput(id)?.value).toBe('Exact reply.')
     click(sendButton(id))
     await settle()
+    await holdPast()
     const sent = JSON.parse(String(bridge.posts[0]!.init?.body)) as Record<string, unknown>
     expect(sent['intent_client_id']).toBe(lost['intent_client_id'])
     expect(sent['intent_action_id']).toBe(lost['intent_action_id'])
@@ -527,7 +531,8 @@ describe('a draft whose target changed goes to the unsent responses', () => {
     const bridge = await reopen(db)
     await pollTick()
     expect(bridge.posts).toHaveLength(0)
-    const fold = recovery()!
+    // #636: a step still on screen shows its kept text beside its card, and the unsent responses leave it out
+    const fold = row(rowId)?.querySelector<HTMLElement>('.row-recovery') ?? recovery()!
     expect(fold.textContent).toContain(reason)
     expect(fold.textContent).toContain('Approve the original action.')
     await saved()
@@ -559,6 +564,7 @@ describe('a draft whose target changed goes to the unsent responses', () => {
     expect(row(rowId)?.querySelector('.ask-edited')?.textContent ?? null).toBe(notice)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(getBoard(db, 'alpha', 'Launch plan')!.rows[0]!.annotation).toBe('Approve the original action.')
   })
 
@@ -604,6 +610,7 @@ describe('a draft whose target changed goes to the unsent responses', () => {
 
       click(sendButton(rowId))
       await settle()
+      await holdPast()
       expect(getBoard(db, 'alpha', 'Launch plan')!.rows[0]!.annotation).toBe('Approve the original action.')
       expect(row(rowId)?.querySelector('.ask-edited')).toBeNull()
       await saved()
@@ -783,6 +790,7 @@ describe('a draft whose target changed goes to the unsent responses', () => {
     })
     click(buttonLabelled('Thursday', row(rowId)!))
     await settle()
+    await holdPast()
     expect(recovery()!.querySelectorAll('.stale-draft-line')).toHaveLength(1)
     await saved()
     expect(Object.keys(stored())).toEqual([`row-recovery:${rowId}:${optionsBoard.rows[0]!.revision}:choice`])
@@ -871,12 +879,14 @@ describe('a draft whose target changed goes to the unsent responses', () => {
     ['a typed answer', 'Ship Tuesday.', async (id: string) => {
       await draftAnswer(id, 'Ship Tuesday.')
       click(sendButton(id))
+      await holdPast()
     }],
     ['an option pick', 'Tuesday', async (id: string) => {
       await showInbox()
       click(row(id))
       await settle()
       click(buttonLabelled('Tuesday', row(id)!))
+      await holdPast()
     }],
   ] as const)('says %s whose send was not confirmed is not confirmed, and Retry sends it afresh', async (_label, text, send) => {
     db = freshDb()
@@ -926,13 +936,15 @@ describe('a draft whose target changed goes to the unsent responses', () => {
     await draftAnswer(rowId, 'Approved for Thursday.')
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(getBoard(db, 'alpha', 'Launch plan')!.rows[0]!.annotation).toBe('Approved for Thursday.')
     window.dispatchEvent(new Event('pagehide'))
     moveAction(db)
 
     await reopen(db)
     await pollTick()
-    const fold = recovery()!
+    // #636: the step is still on screen, so its kept text shows beside its card
+    const fold = row(rowId)?.querySelector<HTMLElement>('.row-recovery') ?? recovery()!
     expect(fold.textContent).toContain(SEND_UNCONFIRMED_ACTION)
     expect(fold.textContent).toContain('Approved for Thursday.')
     expect(fold.textContent).not.toContain(ACTION_CHANGED)
@@ -946,6 +958,7 @@ describe('a draft whose target changed goes to the unsent responses', () => {
     await draftAnswer(rowId, 'Half an answer')
     click(buttonLabelled('Not now · 4h', row(rowId)!))
     await settle()
+    await holdPast()
 
     const bridge = await reopen(db)
     await pollTick()
@@ -971,6 +984,7 @@ describe('the stored copy follows the draft', () => {
     expect(Object.keys(stored())).toEqual([`reply:${id}`])
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(getItem(db, id)?.reply).toBe('Ship it.')
     await saved()
     expect(stored()).toEqual({})
@@ -993,6 +1007,7 @@ describe('the stored copy follows the draft', () => {
     await draftAnswer(id, 'Landed answer.')
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(getItem(db, id)?.reply).toBe('Landed answer.')
 
     const bridge = await reopen(db)
@@ -1013,6 +1028,7 @@ describe('the stored copy follows the draft', () => {
     resolveItem(db, id)
     click(sendButton(id))
     await settle()
+    await holdPast()
     await saved()
     expect(Object.keys(stored())).toEqual([expect.stringMatching(/^item-recovery:/)])
     expect(storedTexts()).toEqual(['Too late?'])
@@ -1031,6 +1047,7 @@ describe('the stored copy follows the draft', () => {
     moveAction(db)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     await saved()
     expect(Object.keys(stored())).toEqual([`row-recovery:${rowId}:${board.rows[0]!.revision}`])
   })
@@ -1051,6 +1068,7 @@ describe('the stored copy follows the draft', () => {
     resolveItem(db, other)
     click(sendButton(other))
     await settle()
+    await holdPast()
     await saved()
     expect(storedTexts()).toEqual(['Too late again.'])
     click(buttonLabelled('Discard', recovery()!))
@@ -1107,6 +1125,7 @@ describe('bounds', () => {
     await draftAnswer(other, 'Other, before the clock moved.')
     click(sendButton(other))
     await settle()
+    await holdPast()
     expect(getItem(db, other)?.reply).toBe('Other, before the clock moved.')
     await saved()
     expect(storedTexts()).toEqual(['After the clock moved back.'])
@@ -1116,6 +1135,7 @@ describe('bounds', () => {
     expect(answerInput(id)?.value).toBe('After the clock moved back.')
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(getItem(db, id)?.reply).toBe('After the clock moved back.')
     await saved()
     expect(stored()).toEqual({})
@@ -1162,6 +1182,7 @@ describe('bounds', () => {
     expect(document.getElementById('status')?.textContent).toBe('')
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(getItem(db, id)?.reply).toBe('Still here.')
   })
 })
@@ -1196,6 +1217,7 @@ describe('a saved reply intent is reused by one rule', () => {
     await draftAnswer(id, 'Ship Tuesday.')
     click(sendButton(id))
     await settle()
+    await holdPast()
     const lost = body(bridge.posts.at(-1))
     agentAnswers(db, id, 'Chat answer')
     await pollTick()
@@ -1204,9 +1226,11 @@ describe('a saved reply intent is reused by one rule', () => {
     // #321: the paused editor never showed the chat answer, so Send names it first
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(body(bridge.posts.at(-1))['intent_action_id']).toBe(lost['intent_action_id'])
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(body(bridge.posts.at(-1))['intent_action_id']).not.toBe(lost['intent_action_id'])
     expect(getItem(db, id)).toMatchObject({ reply: 'Ship Tuesday.', reply_source: 'inbox' })
   })
@@ -1251,6 +1275,7 @@ describe('a saved reply intent is reused by one rule', () => {
         await draftAnswer(id, text)
         click(sendButton(id))
         await settle()
+        await holdPast()
       } else {
         await pickOption(id, text)
       }
@@ -1260,6 +1285,7 @@ describe('a saved reply intent is reused by one rule', () => {
 
       click(path === 'an editor\'s Send' ? sendButton(id) : buttonLabelled('Retry', recovery()!))
       await settle()
+      await holdPast()
       expect(bridge.posts, 'nothing is sent again').toHaveLength(posts)
       expect(recovery()).toBeNull()
       expect(answerInput(id)).toBeNull()
@@ -1319,6 +1345,7 @@ describe('a saved reply intent is reused by one rule', () => {
     await draftAnswer(id, 'Mine.')
     click(sendButton(id))
     await settle()
+    await holdPast()
     const lost = body(bridge.posts.at(-1))
     // The agent's next chat answer lands in the millisecond of the one this send was made against.
     vi.setSystemTime(new Date(pinnedAt))
@@ -1329,9 +1356,11 @@ describe('a saved reply intent is reused by one rule', () => {
     // #321: Send names the chat answer the paused editor never showed, then sends
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(bridge.posts).toHaveLength(1)
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(body(bridge.posts.at(-1))['intent_action_id']).not.toBe(lost['intent_action_id'])
     expect(getItem(db, id)).toMatchObject({ reply: 'Mine.', reply_source: 'inbox' })
   })
@@ -1439,7 +1468,7 @@ describe('a replay the server answered from its record (#322)', () => {
   async function replayEditorSend(
     opts: (id: string) => BootOptions,
     change?: (d: Database.Database, id: string) => void,
-  ): Promise<{ id: string; bridge: ViewerBridge }> {
+  ): Promise<{ id: string; bridge: ViewerBridge; focused: Element | null }> {
     db = freshDb()
     const id = question(db)
     const bridge = await bootApp(db, opts(id))
@@ -1447,27 +1476,33 @@ describe('a replay the server answered from its record (#322)', () => {
     await draftAnswer(id, 'Ship Tuesday.')
     click(sendButton(id))
     await settle()
+    await holdPast()
     const lost = body(bridge.posts.at(-1))
     expect(getItem(db, id)?.reply, 'the send landed; only its answer was lost').toBe('Ship Tuesday.')
     change?.(db, id)
     const before = getItem(db, id)
     click(sendButton(id))
     await settle()
+    const focused = document.activeElement
+    await holdPast()
     expect(body(bridge.posts.at(-1))['intent_action_id'], 'the exact replay').toBe(lost['intent_action_id'])
     expect(getItem(db, id), 'which wrote nothing').toEqual(before)
-    return { id, bridge }
+    return { id, bridge, focused }
   }
 
   it.each([
     ['a reply from another window', answerInWindowB],
     ['a chat answer', (d: Database.Database, id: string) => agentAnswers(d, id, 'Thursday, said in chat')],
   ] as const)('keeps an editor\'s text as an unsent response when its replay finds %s', async (_label, change) => {
-    const { id } = await replayEditorSend(loseFirstReply, change)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    const { id, focused } = await replayEditorSend(loseFirstReply, change)
     const fold = recovery()!
     expect(fold.textContent).toContain(REPLACED)
     expect(fold.textContent).toContain('answer: Ship Tuesday.')
     expect(answerInput(id)?.value ?? '').not.toBe('Ship Tuesday.')
-    expect(document.activeElement, 'focus follows the text out of the editor').toBe(fold.querySelector('summary'))
+    // the replay is a held Send's write, 5 s after the press: the text leaves the editor, and the
+    // keyboard stays where the person is
+    expect(document.activeElement, 'a held write\'s result takes no focus').toBe(focused)
     await saved()
     expect(storedTexts()).toEqual(['Ship Tuesday.'])
 
@@ -1501,37 +1536,6 @@ describe('a replay the server answered from its record (#322)', () => {
     expect(fold.textContent).toContain('answer: Tuesday')
     await saved()
     expect(storedTexts()).toEqual(['Tuesday'])
-  })
-
-  it('keeps the newer text of an editor typed in while the replay was in flight', async () => {
-    db = freshDb()
-    const id = question(db)
-    let replies = 0
-    let release!: () => void
-    const held = new Promise<void>((resolve) => { release = resolve })
-    await bootApp(db, {
-      interceptFetch: async (input, init, next) => {
-        if (init?.method !== 'POST' || !String(input).includes(`/items/${id}/reply`)) return next()
-        replies += 1
-        const response = await (replies === 2 ? held.then(next) : next())
-        if (replies === 1) throw new Error('lost reply response')
-        return response
-      },
-    })
-    expectConsoleError(/lost reply response/)
-    await draftAnswer(id, 'Ship Tuesday.')
-    click(sendButton(id))
-    await settle()
-    answerInWindowB(db, id)
-    click(sendButton(id))
-    await vi.advanceTimersByTimeAsync(0)
-    type(answerInput(id), 'Ship Thursday instead.')
-    release()
-    await settle()
-    expect(getItem(db, id)?.reply).toBe('Later Y')
-    const fold = recovery()!
-    expect(fold.textContent, 'the newer text is the human\'s').toContain('Ship Thursday instead.')
-    expect(fold.textContent).not.toContain('Ship Tuesday.')
   })
 
   it('spends the replayed intent: the kept response\'s Retry is a fresh send', async () => {
@@ -1604,6 +1608,7 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     await draftAnswer(id, 'Original X')
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(getItem(db, id)?.reply, 'the send landed; only its answer was lost').toBe('Original X')
     laterYPickedUp(db, id)
     await pollTick()
@@ -1615,6 +1620,7 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
 
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(replyPosts(bridge, id), 'the first click sends nothing').toHaveLength(posts)
     expect(editorNotice(id)?.textContent).toBe(notice('Later Y'))
     expect(editorNotice(id)?.hidden).toBe(false)
@@ -1628,21 +1634,35 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
 
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(replyPosts(bridge, id)).toHaveLength(posts + 1)
     expect(getItem(db, id)).toMatchObject({ reply: 'Original X', reply_source: 'inbox', reply_seen_at: null })
   })
 
   it('names a reply that landed after the last poll, from the server\'s refusal, and sends only on the next click', async () => {
     db = freshDb()
-    const id = question(db)
-    const bridge = await bootApp(db)
+    const d = db
+    const id = question(d)
+    // window B's answer lands after this window's last read, as the held Send leaves: a poll inside the
+    // hold would otherwise show it, and this window would no longer be one that has not shown it
+    let before = getItem(d, id)
+    let first = true
+    const bridge = await bootApp(d, {
+      interceptFetch: async (input, init, next) => {
+        if (first && init?.method === 'POST' && String(input).includes(`/items/${id}/reply`)) {
+          first = false
+          laterYPickedUp(d, id)
+          before = getItem(d, id)
+        }
+        return await next()
+      },
+    })
     await draftAnswer(id, 'Mine.')
-    laterYPickedUp(db, id)
-    const before = getItem(db, id)
     const attention = [badgeCount(), tabCount('dashboard')]
 
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(replyPosts(bridge, id)).toHaveLength(1)
     expect(body(replyPosts(bridge, id)[0])['expect_answer'], 'the send expected the answer its editor showed')
       .toEqual({ replied_at: null, reply_source: null, reply_kind: null, reply: null })
@@ -1653,6 +1673,7 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
 
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(body(replyPosts(bridge, id)[1])['expect_answer']).toMatchObject({ reply: 'Later Y', reply_source: 'inbox' })
     expect(getItem(db, id)).toMatchObject({ reply: 'Mine.', reply_source: 'inbox' })
   })
@@ -1689,10 +1710,12 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     await pollTick()
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(replyPosts(bridge, id)).toHaveLength(0)
     expect(editorNotice(id)?.textContent).toBe(notice('Later Y'))
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(getItem(db, id)?.reply).toBe('Kept across the reload.')
   })
 
@@ -1759,6 +1782,7 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     await pollTick()
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(replyPosts(bridge, id), 'the click sends, and the server refuses it').toHaveLength(1)
     expect(document.body.textContent).not.toContain('A newer reply was sent')
     expect(recovery()?.textContent).toContain('answer: Mine.')
@@ -1774,6 +1798,7 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     await pollTick()
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(replyPosts(bridge, id)).toHaveLength(1)
     expect(getItem(db, id)?.reply).toBe('Mine.')
   })
@@ -1800,46 +1825,13 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
 
       click(path === 'an editor\'s Send' ? sendButton(id) : buttonLabelled('Retry', recovery()!))
       await settle()
+      await holdPast()
       expect(replyPosts(bridge, id), 'one click, one send').toHaveLength(posts + 1)
       expect(getItem(db, id)).toMatchObject({ reply: 'Tuesday', reply_source: 'inbox' })
       expect(document.body.textContent).not.toContain('replaces it')
       expect(recovery()).toBeNull()
     },
   )
-
-  // Both clicks expect the unanswered question. Since #669 the second click is held
-  // while the first is in flight, so it sends nothing: the answer goes through once.
-  it('holds a double Send while the first is in flight: one write, no notice, nothing left over', async () => {
-    db = freshDb()
-    const id = question(db)
-    let replies = 0
-    let releaseFirst!: () => void
-    const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve })
-    const bridge = await bootApp(db, {
-      interceptFetch: async (input, init, next) => {
-        if (init?.method !== 'POST' || !String(input).includes(`/items/${id}/reply`)) return next()
-        replies += 1
-        const response = await next()
-        // the first send lands at once, but its answer comes back after the second's
-        if (replies === 1) await firstHeld
-        return response
-      },
-    })
-    await draftAnswer(id, 'Ship Tuesday.')
-    click(sendButton(id))
-    click(sendButton(id))
-    await settle()
-    expect(replyPosts(bridge, id), 'the second click sends nothing (#669)').toHaveLength(1)
-    releaseFirst()
-    await settle()
-
-    expect(getItem(db, id), 'written once').toMatchObject({ reply: 'Ship Tuesday.', reply_source: 'inbox', response_revision: 1 })
-    expect(answerInput(id), 'no draft is left in an editor').toBeNull()
-    expect(recovery(), 'and no unsent response').toBeNull()
-    expect(document.body.textContent).not.toContain('replaces it')
-    await saved()
-    expect(stored()).toEqual({})
-  })
 
   // #669 (review P4): the double Send above no longer reaches submitItemReply's "delivered meanwhile"
   // branch (a second click is held). An unsent response's Retry is no press, so a Send can still meet
@@ -1878,6 +1870,7 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     await draftAnswer(id, 'Ship Tuesday.')
     click(sendButton(id))
     await settle()
+    await holdPast()
     const sent = replyPosts(bridge, id)
     expect(sent).toHaveLength(2)
     expect(JSON.parse(String(sent[1]!.init?.body))).toMatchObject({ text: 'Ship Tuesday.', expect_answer: { reply: null } })
@@ -1901,6 +1894,8 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
       interceptFetch: async (input, init, next) => {
         if (init?.method !== 'POST' || !String(input).includes(`/items/${id}/reply`)) return next()
         replies += 1
+        // window B's answer lands after this window's last read, as the first held Send leaves
+        if (replies === 1) laterYPickedUp(db!, id)
         const response = await next()
         // the send made after the notice lands, but its answer is lost
         if (replies === 2) throw new Error('lost reply response')
@@ -1909,12 +1904,18 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     })
     expectConsoleError(/lost reply response/)
     await draftAnswer(id, 'Mine.')
-    laterYPickedUp(db, id)
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(editorNotice(id)?.textContent, 'the server named Later Y').toBe(notice('Later Y'))
+    // the person sends and switches away at once: hiding the window sends the held write now (U7), so
+    // no poll comes between that send and the next one
     click(sendButton(id))
     await settle()
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    Reflect.deleteProperty(document, 'visibilityState')
     expect(getItem(db, id)?.reply, 'that send landed').toBe('Mine.')
     const landed = body(replyPosts(bridge, id)[1])
     const revision = getItem(db, id)!.response_revision
@@ -1922,6 +1923,7 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     // no poll since: its intent was pinned to Later Y, the answer the window knows
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(replyPosts(bridge, id)).toHaveLength(3)
     expect(body(replyPosts(bridge, id)[2])['intent_action_id'], 'the exact replay').toBe(landed['intent_action_id'])
     expect(getItem(db, id)?.response_revision, 'nothing was written again').toBe(revision)
@@ -1983,6 +1985,7 @@ describe('two windows on one profile', () => {
     })
     click(sendButton(id))
     await settle()
+    await holdPast()
     expect(getItem(db, id)?.reply).toBe('This window.')
     await saved()
     expect(storedTexts().sort()).toEqual(['The other window.', 'Theirs.'])
@@ -2099,7 +2102,7 @@ describe('a restored draft behaves like a typed one', () => {
     const { pinned, open } = restoredDrafts(db)
     const bridge = await bootApp(db)
     await showInbox()
-    expect(row(open)?.getAttribute('aria-expanded')).toBe('true')
+    expect(frontId()).toBe(open)
     expect(answerInput(open)?.value).toBe('Open draft.')
     const later = document.querySelector<HTMLDetailsElement>('#needsYouList .later-section')!
     expect(later.open, 'the Later section holding a restored draft is open').toBe(true)

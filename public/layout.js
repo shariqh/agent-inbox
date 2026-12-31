@@ -2,6 +2,18 @@
 
 export const NARROW_MAX = 1279
 
+// Release 6 (L4): Home folds its queue to one line above the ask at 1180 px or narrower. Home reads this,
+// never `layoutMode` or NARROW_MAX, which go on deciding the rest of the page at 1279.
+export const HOME_ONE_LINE_MAX = 1180
+export function homeNarrow(width) { return Number(width) <= HOME_ONE_LINE_MAX }
+
+// Release 6 (L3): the height the ask in front may take: the window less what sits above the list
+// (`listTop`) and below the card (the strip, the Undo line's room, the narrow compact line and footer row,
+// Home's bottom padding). Every part is in CSS pixels.
+export function homeAskRoom(viewportHeight, { listTop, slot, undo, compact, foot, endPad }) {
+  return Math.max(0, viewportHeight - listTop - slot - undo - compact - foot - endPad)
+}
+
 export function layoutMode(width) {
   return Number(width) <= NARROW_MAX ? 'narrow' : 'wide'
 }

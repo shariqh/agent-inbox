@@ -1,6 +1,6 @@
 // public/card.js
 // Which sections the unified item card shows (spec §4). Pure so the one
-// component behind the inline accordion and the triage lightbox has a single,
+// component behind Home's card has a single,
 // tested definition of "what belongs on a card".
 import { humanActedOnRow, isOpenHandoff } from './attention.js'
 import { itemAnnotationReceipt } from './action.js'
@@ -41,6 +41,14 @@ export function optionOrder(options) {
 export function recommendedWarning(options) {
   const n = (options ?? []).filter((o) => o.recommended).length
   return n > 1 ? `${n} options are marked recommended — one-tap accept is disabled` : null
+}
+
+// Release 6 (L13): a tile shows the first sentence of its detail; Details and the tile's description
+// hold all of it. The sentence ends after the first . ? or ! that a space follows, or at a line break.
+export function firstSentence(text) {
+  const line = String(text ?? '').trim().split('\n')[0].trim()
+  const end = line.search(/[.?!] /)
+  return end < 0 ? line : line.slice(0, end + 1)
 }
 
 export function cardSections(it, { done = false } = {}) {

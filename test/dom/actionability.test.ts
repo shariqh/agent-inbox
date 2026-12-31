@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, upsertBoard } from '../../src/store.js'
-import { bootApp, buttonLabelled, click, freshDb, pollTick, row, settle, useDomTest } from './harness.js'
+import { bootApp, buttonLabelled, choosePriority, click, freshDb, holdPast, pollTick, row, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -38,8 +38,6 @@ describe('action-first attention cards', () => {
     await bootApp(d)
     expect(row(rowId)?.querySelector('.nrow-title')?.textContent)
       .toBe('Choose the tracker and send the first three messages.')
-    expect(row(rowId)?.querySelector('.nrow-sec')?.textContent)
-      .toBe('The outreach kit is ready; nothing has been sent.')
     expect(row(rowId)?.querySelector('.nrow-stream')).toBeNull()
 
     click(row(rowId))
@@ -47,8 +45,8 @@ describe('action-first attention cards', () => {
     const card = row(rowId)?.querySelector('.nrow-card')
     expect([...card!.querySelectorAll('.card-section-label')].map((label) => label.textContent))
       .toEqual(['Why it matters', 'Then'])
-    expect(card?.querySelectorAll('.card-title')).toHaveLength(1)
-    expect(card?.querySelector('.card-title')?.textContent)
+    expect(card?.querySelectorAll('.ask-title')).toHaveLength(1)
+    expect(card?.querySelector('.ask-title')?.textContent)
       .toBe('Choose the tracker and send the first three messages.')
     expect(card?.querySelector('.card-next')).toBeNull()
     expect(card?.querySelector('.card-tldr')?.textContent)
@@ -85,8 +83,8 @@ describe('action-first attention cards', () => {
     await settle()
     const card = row(id)?.querySelector('.nrow-card')
     expect(card?.querySelector('.card-section-label')).toBeNull()
-    expect(card?.querySelectorAll('.card-title')).toHaveLength(1)
-    expect(card?.querySelector('.card-title')?.textContent).toBe('Choose Merge now (recommended) or Hold.')
+    expect(card?.querySelectorAll('.ask-title')).toHaveLength(1)
+    expect(card?.querySelector('.ask-title')?.textContent).toBe('Choose Merge now (recommended) or Hold.')
     expect(card?.querySelector('.card-tldr')?.textContent)
       .toContain('Six review rounds are complete and every gate is green.')
     expect(card?.querySelector<HTMLDetailsElement>('.card-context')?.open).toBe(false)
@@ -120,10 +118,7 @@ describe('action-first attention cards', () => {
     let background = row(itemId)?.querySelector<HTMLDetailsElement>('.card-context')
     background!.open = true
     background!.dispatchEvent(new window.Event('toggle'))
-    const allFilter = [...document.querySelectorAll<HTMLButtonElement>('#needsYouList .header-toggle')]
-      .find((button) => button.textContent === 'All')
-    click(allFilter)
-    await settle()
+    await choosePriority('queueShow', 'all')
     background = row(itemId)?.querySelector<HTMLDetailsElement>('.card-context')
     expect(background?.open).toBe(true)
 
@@ -168,6 +163,7 @@ describe('action-first attention cards', () => {
 
     click(merge)
     await settle()
+    await holdPast()
     expect(listBoards(d)[0]!.rows[0]!.annotation).toBe('Merge PR #582')
     expect(row(rowId)?.querySelector('.nrow-title')?.textContent).toBe('#334 PR-X0 spec (#582)')
   })
@@ -179,40 +175,6 @@ describe('action-first attention cards', () => {
   const restOrder = (card: Element) => [...card.children]
     .map((child) => ORDER.find((name) => child.classList.contains(name)))
     .filter(Boolean)
-
-  it('draws an item card as the question, its why, its links, then Details, the answers and the actions', async () => {
-    const d = open()
-    insertItem(d, {
-      ...AGENT,
-      kind: 'question',
-      title: 'Release window',
-      detail: 'The build is green; the guide is at https://example.com/guide.',
-      next_step: 'Choose when to release.',
-      action_owner: 'decision',
-      impact: 'Customers wait for the fix until we release.',
-      next_after: 'The agent tags the release.',
-      context: 'Long background.',
-      options: [{ label: 'Tonight', recommended: true }, { label: 'Tomorrow' }],
-    })
-    await bootApp(d)
-    click(document.querySelector('.triage-btn'))
-    await settle()
-    const card = document.querySelector('#lightbox .card')!
-    expect(restOrder(card)).toEqual(['card-title', 'card-origin', 'card-tldr', 'card-links', 'card-context', 'options', 'actions'])
-    expect(card.querySelector(':scope > .card-origin')?.textContent?.trim()).toBe('alpha')
-    const details = card.querySelector<HTMLDetailsElement>(':scope > .card-context')!
-    expect(details.open).toBe(false)
-    expect(details.querySelector(':scope > summary')?.textContent).toBe('Details')
-    const inside = [...details.children].map((child) => child.className)
-    expect(inside.slice(0, 4)).toEqual(['card-context-label', 'card-impact', 'card-after', 'card-sources'])
-    for (const selector of ['.card-impact', '.card-after', '.action-owner']) {
-      expect(card.querySelectorAll(selector), selector).toHaveLength(1)
-      expect(card.querySelector(selector)?.closest('details'), selector).toBe(details)
-    }
-    expect(details.querySelector('.action-owner')?.textContent).toBe('Decision')
-    expect([...details.querySelectorAll('.card-section-label')].map((label) => label.textContent))
-      .toEqual(['Why it matters', 'Then'])
-  })
 
   it('draws a plan row the same way in the Inbox inspector, keeping only the plan at rest', async () => {
     const d = open()
@@ -246,38 +208,4 @@ describe('action-first attention cards', () => {
     expect(row(rowId)!.querySelector('.nrow-card-compose > .row-answer')).not.toBeNull()
   })
 
-  it('uses the same request and full explanation in Review queue and Plans', async () => {
-    const d = open()
-    upsertBoard(d, {
-      ...AGENT, title: 'Release',
-      rows: [{
-        label: 'R-14 technical gate', status: 'blocked',
-        next_step: 'Approve the release after verifying the backup.',
-        note: 'The older client will stop working. Do not skip the backup.',
-        impact: 'The older client will stop working. Do not skip the backup.',
-        next_after: 'The agent will publish and check the service.',
-        options: [
-          { label: 'Approve', detail: 'Customers receive the update.', recommended: true },
-          { label: 'Hold', detail: 'No customer changes yet.' },
-        ],
-      }],
-    })
-    await bootApp(d)
-    click(document.querySelector('.triage-btn'))
-    await settle()
-    const review = document.querySelector('#lightbox .lb-row-card')!
-    expect(review.querySelector('.card-title')?.textContent).toBe('Approve the release after verifying the backup.')
-    expect(review.querySelectorAll('.card-tldr, .card-impact')).toHaveLength(1)
-    expect(review.querySelector('.card-tldr')?.textContent).toContain('Do not skip the backup.')
-    expect(review.querySelector('.card-context .card-original-title')?.textContent).toBe('R-14 technical gate')
-    click(document.querySelector('#lightbox .lb-close'))
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    click(document.querySelector('#boards .board-row'))
-    await settle()
-    const plan = document.querySelector('#boards .row-panel')!
-    expect(plan.querySelector('.card-title')?.textContent).toBe('Approve the release after verifying the backup.')
-    expect(plan.querySelector('.card-tldr')?.textContent).toContain('Do not skip the backup.')
-    expect(plan.querySelector('.row-options:not(.comparing) .opt-detail')?.textContent).toBe('Customers receive the update.')
-  })
 })

@@ -227,7 +227,8 @@ describe('the PR links read (issue #288)', () => {
   const link = (over: Record<string, unknown> = {}) => ({
     repo: 'o/n', branch: 'feature', pr_number: 41, pr_state: 'OPEN', pr_url: 'https://github.com/o/n/pull/41', ...over,
   })
-  const chips = (id: string): string => row(id)?.querySelector('.nrow-src')?.textContent ?? ''
+  // release 6 (L6): a line draws no source chips; the open card's origin line does
+  const chips = (id: string): string => row(id)?.querySelector('.nrow-card .card-origin')?.textContent ?? ''
 
   it('revalidates while nothing changes and shows the poller\'s write within one tick', async () => {
     db = freshDb()

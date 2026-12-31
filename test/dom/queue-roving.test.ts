@@ -4,7 +4,7 @@ import type Database from 'better-sqlite3'
 import {
   getBoard, insertItem, snoozeBoardRow, snoozeItem, upsertBoard,
 } from '../../src/store.js'
-import { bootApp, click, freshDb, pollTick, row, searchFor, settle, showInbox, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, frontId, pollTick, queueLines, row, searchFor, settle, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -25,38 +25,50 @@ function tabbableQueueRows(): HTMLElement[] {
 }
 
 describe('Needs-you roving tab stop', () => {
-  it('keeps closed-fold rows untabbable and reconciles j/k focus as folds open', async () => {
+  it('keeps fold lines untabbable, and J and K move the ask in front through the queue only', async () => {
     const d = open()
     const staleId = insertItem(d, { ...AGENT, kind: 'question', title: 'Stale folded row' })
     vi.setSystemTime(Date.now() + 73 * HOUR)
     const snoozedId = insertItem(d, { ...AGENT, kind: 'question', title: 'Snoozed folded row' })
     snoozeItem(d, snoozedId, new Date(Date.now() + 4 * HOUR).toISOString())
+    insertItem(d, { ...AGENT, kind: 'question', title: 'First waiting ask' })
+    insertItem(d, { ...AGENT, kind: 'question', title: 'Second waiting ask' })
     await bootApp(d)
     await showInbox()
 
+    const [first, second] = queueLines()
+    expect(queueLines()).toHaveLength(2)
     const snoozed = document.querySelector<HTMLDetailsElement>('.later-section')!
     const stale = document.querySelector<HTMLDetailsElement>('.stale-fold')!
     expect(snoozed.open).toBe(false)
     expect(stale.open).toBe(false)
     expect(row(snoozedId)?.tabIndex).toBe(-1)
     expect(row(staleId)?.tabIndex).toBe(-1)
-    expect(tabbableQueueRows()).toHaveLength(0)
+    // release 6 (L19): the front line is the queue's one tab stop
+    expect(frontId()).toBe(first!.dataset.cardId)
+    expect(tabbableQueueRows()).toEqual([first])
 
     snoozed.open = true
     snoozed.dispatchEvent(new Event('toggle'))
-    expect(tabbableQueueRows()).toEqual([row(snoozedId)])
-
     stale.open = true
     stale.dispatchEvent(new Event('toggle'))
-    expect(tabbableQueueRows()).toEqual([row(snoozedId)])
+    expect(tabbableQueueRows()).toEqual([first])
+
+    // W44: J brings the next queue ask forward, never a fold line, focus on its title
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true }))
+    expect(frontId()).toBe(second!.dataset.cardId)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(queueLines().map((line) => line.tabIndex)).toEqual([-1, 0])
+    expect(row(snoozedId)?.tabIndex).toBe(-1)
+    expect(row(staleId)?.tabIndex).toBe(-1)
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true }))
-    expect(document.activeElement).toBe(row(staleId))
-    expect(tabbableQueueRows()).toEqual([row(staleId)])
+    expect(frontId()).toBe(second!.dataset.cardId)
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true, cancelable: true }))
-    expect(document.activeElement).toBe(row(snoozedId))
-    expect(tabbableQueueRows()).toEqual([row(snoozedId)])
+    expect(frontId()).toBe(first!.dataset.cardId)
+    expect(document.activeElement).toBe(document.getElementById('askTitle'))
+    expect(queueLines().map((line) => line.tabIndex)).toEqual([0, -1])
   })
 
   it('keeps one roving tab stop while indexed search opens and clears', async () => {
@@ -136,16 +148,19 @@ describe('Needs-you roving tab stop', () => {
 
     const titles = (selector: string) => [...document.querySelectorAll(`${selector} .nrow-title`)]
       .map((title) => title.textContent)
-    const select = document.querySelector<HTMLSelectElement>('#needsYouList .queue-sort select')!
+    // release 6 (L11): the Priority menu's Order radios
+    const choose = (value: string) => {
+      const radio = document.querySelector<HTMLInputElement>(`#priorityPanel input[name="queueOrder"][value="${value}"]`)!
+      radio.checked = true
+      radio.dispatchEvent(new Event('change', { bubbles: true }))
+    }
 
-    select.value = 'newest'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+    choose('newest')
     await settle()
     expect(titles('.snoozed-fold')).toEqual(['Snoozed row new', 'Snoozed item old'])
     expect(titles('.stale-fold:not(.snoozed-fold)')).toEqual(['Stale new', 'Stale old'])
 
-    select.value = 'oldest'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+    choose('oldest')
     await settle()
     expect(titles('.snoozed-fold')).toEqual(['Snoozed item old', 'Snoozed row new'])
     expect(titles('.stale-fold:not(.snoozed-fold)')).toEqual(['Stale old', 'Stale new'])

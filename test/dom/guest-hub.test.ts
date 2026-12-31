@@ -4,9 +4,9 @@
 // guest's projects and every answer the scope tag. Values are synthetic: garden and kitchen.
 import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
-import { getItem, insertItem } from '../../src/store.js'
+import { getBoard, getItem, insertItem, upsertBoard } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
-import { answerInput, bootApp, click, freshDb, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
+import { answerInput, bootApp, click, freshDb, holdPast, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
 
 useDomTest()
@@ -117,7 +117,7 @@ describe('a hub that shares some projects with this Mac (#701)', () => {
     guest.share(['garden'])
     click(sendButton(id))
     await settle()
-    await settle()
+    await holdPast()
     expect(getItem(db, id)).toMatchObject({ status: 'open', reply: null })
     const fold = document.querySelector('.stale-drafts-fold')?.textContent ?? ''
     expect(fold).toContain('This project is no longer shared with you')
@@ -138,7 +138,7 @@ describe('a hub that shares some projects with this Mac (#701)', () => {
     guest.share(['garden'])
     click(sendButton(id))
     await settle()
-    await settle()
+    await holdPast()
     const buttons = () => [...document.querySelectorAll('.stale-drafts-fold .stale-draft-line button')].map((b) => b.textContent)
     expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('The iron one.')
     expect(buttons()).toEqual(['Copy', 'Discard'])
@@ -149,6 +149,26 @@ describe('a hub that shares some projects with this Mac (#701)', () => {
     await pollTick()
     await settle()
     expect(buttons()).toContain('Retry')
+  })
+
+  // H20: a held step's write never lands on a project the owner stopped sharing during the hold
+  it('never marks a held step of a project the owner stopped sharing during the hold', async () => {
+    db = freshDb()
+    upsertBoard(db, { project: 'kitchen', ...AGENT, title: 'Kitchen plan', rows: [
+      { label: 'Season the pan', status: 'blocked', next_step: 'Season it', action_owner: 'task' },
+    ] } as never)
+    const step = getBoard(db, 'kitchen', 'Kitchen plan')!.rows[0]!
+    const guest = await bootGuest(db, ['garden', 'kitchen'])
+    click(row(step.id))
+    await settle()
+    click(row(step.id)!.querySelector('[data-press-control="handled"]'))
+    await settle()
+    expect(document.querySelector('#undoLine .undo-words')?.textContent).toBe('Marked done · Season it')
+    guest.share(['garden'])
+    await pollTick()
+    await settle()
+    await holdPast()
+    expect(getBoard(db, 'kitchen', 'Kitchen plan')!.rows[0]!.handled_at ?? null).toBeNull()
   })
 
   it('says no sessions in plain words, not the owner\'s set-up advice', async () => {

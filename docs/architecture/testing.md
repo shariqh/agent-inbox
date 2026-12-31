@@ -121,7 +121,7 @@ then imports `public/app.js` **unmodified** — top-level side effects and all.
 
 - **Fake timers freeze `Date`,** so every row seeded inside one test shares one
   `created_at` unless you call the harness's `advanceClock()` between writes. That silently
-  breaks `listItems`' `ORDER BY created_at DESC`, `buildDeck`'s sort and — worst —
+  breaks `listItems`' `ORDER BY created_at DESC`, the queue's sort and — worst —
   `seenWatermark`, whose whole job is comparing stamps. Item timestamps cannot be
   backdated through `store.ts`, so a staleness fixture moves the CLOCK, never the row.
 

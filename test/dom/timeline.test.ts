@@ -61,7 +61,7 @@ describe('paintTimeline on Agents (release 5)', () => {
       .toEqual([false, 'agents', String(nowMs), '1800000', 'img', describeTimeline(m)])
     expect(host.querySelector('.tl-head h3')!.textContent).toBe('Last 30 minutes')
     expect([...host.querySelectorAll('.tl-legend li')].map((li) => li.textContent)).toEqual(['Working', 'Quiet', 'Waits on you'])
-    expect([...host.querySelectorAll('.tl-ticks span')].map((s) => s.textContent)).toEqual(['30m ago', '20m', '10m'])
+    expect([...host.querySelectorAll('.tl-ticks span')].map((s) => s.textContent)).toEqual(['30m ago', '20m', '10m', 'now'])
     expect([...host.querySelectorAll<HTMLElement>('.tl-legend [data-key="working"] i')].map((i) => i.dataset.slot)).toEqual(['1'])
     const who = host.querySelector('.tl-who')!
     expect([who.textContent, who.getAttribute('aria-hidden')]).toEqual(['garden · main', 'true'])
@@ -74,6 +74,13 @@ describe('paintTimeline on Agents (release 5)', () => {
     expect(pills.every((p) => p.querySelector('.tl-tail')!.hasAttribute('hidden'))).toBe(true)
     expect(pills[0]!.querySelector('.tl-label')!.textContent).toBe('Weeding the beds')
     expect(host.querySelectorAll('.tl [tabindex], .tl button, .tl a, .tl input')).toHaveLength(0)
+  })
+
+  it("says now under the now line, at the axis's right edge, hidden from the reader and out of the tab order", () => {
+    paintTimeline(host, twoPills(), deps)
+    const word = host.querySelector<HTMLElement>('.tl-axis .tl-ticks .tl-tick-now')!
+    expect([word.textContent, word.style.left, word.closest('.tl-axis')!.getAttribute('aria-hidden')]).toEqual(['now', '100%', 'true'])
+    expect([word.hasAttribute('tabindex'), word.localName]).toEqual([false, 'span'])
   })
 
   it('draws a quiet tail inside its pill', () => {
@@ -263,6 +270,16 @@ describe('paintTimeline on a session page (L15, part 3)', () => {
     const a1 = cardOf('a1', { base: 'idle', agent: 'copilot', asks: [{ kind: 'item', item: ask }] })
     paintTimeline(lane, buildTimeline({ view: 'session', nowMs, cards: [a1], rows: [a1.row], items: [ask], messages: null, spans: [sp('a1', '14:00', '14:11', '14:11')] } as never), deps)
     expect(lane.querySelector('.tl .tl-wait')!.textContent).toBe(`Stopped ${clockTime(at('14:11'))} to ask you · 49m`)
+  })
+
+  it('says now under the now line, as Agents does', () => {
+    document.body.innerHTML = '<section class="sp-lane" hidden></section>'
+    const lane = document.querySelector<HTMLElement>('.sp-lane')!
+    const g = cardOf('g1')
+    paintTimeline(lane, buildTimeline({ view: 'session', nowMs, cards: [g], rows: [g.row], items: [], messages: null, spans: [sp('g1', '14:52', '14:59')] } as never), deps)
+    expect([...lane.querySelectorAll('.tl-ticks span')].map((s) => s.textContent)).toEqual(['30m ago', '20m', '10m', 'now'])
+    const word = lane.querySelector<HTMLElement>('.tl-tick-now')!
+    expect([word.style.left, word.closest('.tl-axis')!.getAttribute('aria-hidden')]).toEqual(['100%', 'true'])
   })
 })
 

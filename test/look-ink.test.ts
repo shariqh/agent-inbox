@@ -8,7 +8,7 @@ import { allRules, blockBody, collapse, lookBlocks, readRepo, rule, stripComment
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
-const S = ':is(.plan-seg, .pl-bar > i, .sc-bar > span)'
+const S = ':is(.plan-seg, .sc-bar > span)'
 
 /** Each public/*.css, *.js and *.html file's name and raw text, comments included. */
 const publicText = (): [string, string][] => readdirSync(join(import.meta.dirname, '..', 'public'))
@@ -83,7 +83,7 @@ describe('the colour-moves list (P15)', () => {
 })
 
 describe('counts and needs-you marks (S13, S14, M33)', () => {
-  it.each(['.queue-count', '.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a flat pink-mark pill', (selector) => {
+  it.each(['.sp-approval-count', '.sp-asks-count', '.plan-section-count'])('%s is a flat pink-mark pill', (selector) => {
     const body = rule(flat, selector)
     expect(body).toMatch(/background: var\(--app-accent-mark\);/)
     expect(body).toMatch(/color: var\(--app-on-mark\);/)
@@ -158,7 +158,9 @@ describe('chosen states and links in ink (K11, S16)', () => {
 describe('focus and links (S15, S16)', () => {
   const focusRules = () => allRules(css).filter((r) => /:focus/.test(r.selector.replace(/:not\(:focus(?:-visible)?\)/g, '')))
   it('draws every focus outline as the 2 px ink ring', () => {
-    const odd = focusRules().filter((r) => /(?:^|[;\s])outline:/.test(r.body) && !/outline:\s*(?:none|0)\s*;/.test(r.body) && !/outline:\s*2px solid var\(--app-focus\);/.test(r.body))
+    // The Undo line's button sits on the ink pill, where an ink ring would not show: it rings in the pill's own text colour.
+    const onInkPill = (r: { selector: string; body: string }) => r.selector === '.undo-line-btn:focus-visible' && /outline:\s*2px solid var\(--app-on-primary\);/.test(r.body)
+    const odd = focusRules().filter((r) => /(?:^|[;\s])outline:/.test(r.body) && !/outline:\s*(?:none|0)\s*;/.test(r.body) && !/outline:\s*2px solid var\(--app-focus\);/.test(r.body) && !onInkPill(r))
     expect(odd.map((r) => r.selector)).toEqual([])
   })
   it('changes no border colour to show focus', () => {
@@ -203,7 +205,7 @@ describe('the Settings switch and selection (S17, S18)', () => {
 })
 
 describe('dimmed words as grey steps (S19)', () => {
-  const ink2 = ['.lb-row-card .lb-context', '.wait-stop-note', '.reply-context', '.detail, .annotation', '.board-table .row-note', '.row-context-body', '.src-chip', '.src-tldr', '.src-activity', 'button.src-activity', '.rec-tag']
+  const ink2 = ['.wait-stop-note', '.reply-context', '.detail, .annotation', '.board-table .row-note', '.row-context-body', '.src-chip', '.src-tldr', '.src-activity', 'button.src-activity', '.rec-tag']
   const ink3 = ['.meta', '.empty', '.board-meta', '.bar-label', '.board-table .row-num', '.nrow-asked', '.prog-secondary', '.src-chip.tone-muted', '.card-source-label', '.src-sep', '.src-more', '.reply-source', '.setup-hint']
   it.each(ink2)('%s is ink2 at full opacity', (selector) => {
     expect(rule(flat, selector)).toContain('color: var(--app-muted);')
@@ -226,7 +228,7 @@ describe('dimmed words as grey steps (S19)', () => {
     expect(allRules(css).filter((r) => /\.board\.archived \.(?:complete-badge|plan-count)/.test(r.selector))).toEqual([])
   })
   it('keeps the recommended word ink2 on the recommended tile', () => {
-    expect(rule(flat, ':is(.nrow-card-compose, .lb-card, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag')).toBe('color: var(--app-muted);')
+    expect(rule(flat, ':is(.nrow-card-compose, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag')).toBe('color: var(--app-muted);')
   })
 })
 
@@ -234,16 +236,10 @@ describe('dimmed controls, rail and glyphs (S19)', () => {
   it.each([
     ['.rail-tab.quiet', 'color: var(--app-text-soft);'], ['.row-expand', 'color: var(--app-text-soft);'], ['.caret', 'color: var(--app-text-soft);'],
     ['.closed-banner', 'color: var(--app-muted);'],
-    ['.star-btn', 'color: var(--app-muted);'], ['.disposition-btn', 'color: var(--app-muted);'], ['.disposition-btn.decline', 'color: var(--app-danger);'],
+    ['.disposition-btn', 'color: var(--app-muted);'], ['.disposition-btn.decline', 'color: var(--app-danger);'],
   ])('%s takes %s at full opacity', (selector, declaration) => {
     expect(rule(flat, selector)).toContain(declaration)
     expect(rule(flat, selector)).not.toMatch(/opacity:\s*\./)
-  })
-  it('keeps the controls it reveals visible', () => {
-    for (const selector of ['.nrow:hover .nrow-dismiss, .nrow:focus-within .nrow-dismiss']) {
-      expect(rule(flat, selector), selector).toMatch(/opacity: 1;[^}]*color: var\(--app-text-soft\);/)
-    }
-    expect(rule(flat, '.nrow:hover .nrow-dismiss:hover')).toBe('color: var(--app-text);')
   })
   it('shows the selected mark\'s archive cross on a touch screen (R15)', () => {
     const touch = blockBody(css, '@media (hover: none), (pointer: coarse), (any-pointer: coarse)')

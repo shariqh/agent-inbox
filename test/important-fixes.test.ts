@@ -11,9 +11,6 @@
 // DISCRIMINATION, re-verified by reverting each hunk on THIS tree one at a time
 // (the older "all five verified to fail on 4f12144^" was a claim about a tree six
 // commits behind, which is not the same statement):
-//   I1  buildDeck AND findEntryData put back on their own predicate → 1 red,
-//       "expected '1 of 1' to be 'all clear'". buildDeck ALONE → 0 red: the
-//       re-validation in findEntryData catches it, so both halves are load-bearing.
 //   I2  the `!rest.length` guard removed          → 1 red, "claimed 'no boards' above
 //                                                  the fold holding the match"
 //       the `!stale.length` guard removed        → 1 red, "denied a match the stale
@@ -51,29 +48,14 @@ describe('I5 · postJSON survives page teardown', () => {
   })
 })
 
-// ── I1: the triage deck ran a SECOND attention predicate ─────────────────────
-// Spec §7 tenet 3 names the deck explicitly: the dock badge, the rail badges,
-// the Needs-you tab count AND the triage deck derive from one predicate. The
-// deck filtered `!i.reply` + `status === 'blocked'` instead, so it included
-// stale items and blocked rows the human had already annotated and the agent had
-// already seen — badge 0, calm panel, and then a deck reading "1 of 5".
-describe('I1 · the triage deck is built from THE attention predicate', () => {
-  const build = fn('function buildDeck()', '\n// resolve a deck entry')
-  const find = fn('function findEntryData(', '\nfunction openTriage')
-
-  it('buildDeck calls attentionEntries over the same inputs the badge uses', () => {
-    expect(build).toMatch(/attentionEntries\(/)
-    expect(build).toMatch(/allItems\(lastData\.g\)/)
-    expect(build).toMatch(/liveSessionIds\(\)/)
-  })
-
-  it('buildDeck no longer runs its own second filter', () => {
-    expect(build).not.toMatch(/!i\.reply/)
-    expect(build).not.toMatch(/status === 'blocked'/)
-  })
+// ── I1: an entry resolved its own SECOND attention predicate ─────────────────
+// Spec §7 tenet 3: the dock badge, the rail badges and the Needs-you tab count
+// derive from one predicate, and findEntryData re-validates an entry through it.
+describe('I1 · findEntryData re-validates through THE attention predicate', () => {
+  const find = fn('function findEntryData(', '\n// rows the user expanded in the matrix')
 
   it('findEntryData re-validates through the same shared predicates', () => {
-    // isAskingItem is isAskingQuestion plus the open hand-off (#612), so a hand-off stays in the deck
+    // isAskingItem is isAskingQuestion plus the open hand-off (#612), so a hand-off stays an ask
     expect(find).toMatch(/isAskingItem\(/)
     expect(find).toMatch(/isBlockedRowAttention\(/)
     expect(find).not.toMatch(/!it\.reply/)
@@ -87,7 +69,7 @@ describe('I3 · one scope for both note numbers, and only rendered notes get mar
     const extras = fn('function renderNeedsYouExtras(', '\n// the calm state')
     expect(extras, 'the chip still reads the global lastData.g.notes').not.toMatch(/lastData\.g\.notes/)
     expect(extras).toMatch(/function renderNeedsYouExtras\(host,\s*notes\)/)
-    expect(fn('function renderNeedsYou(', '\n// the stale fold')).toMatch(/renderNeedsYouExtras\(host,\s*g\.notes/)
+    expect(fn('function renderNeedsYou(', '\n// the stale fold')).toMatch(/renderNeedsYouExtras\(footer,\s*g\.notes/)
   })
 
   it('markNotesSeen advances the unit-tested watermark instead of stamping now()', () => {

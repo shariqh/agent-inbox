@@ -89,6 +89,8 @@ export function pressStep(page: Page, selector: string): Promise<PressStepResult
 export function hoverStep(page: Page, selector: string): Promise<HoverStepResult>
 /** One real mouse wheel of `dy` CSS px (down when positive) at the centre of the element's part in the window, then the pointer at rest. */
 export function scrollStep(page: Page, selector: string, dy: number): Promise<ScrollStepResult>
+/** The hub strip's height in CSS px, taken off the window by fit in other-mac and guest. */
+export const HUB_INSET: number
 /** The step handlers by `do`, exported for tests only. */
 export const STEPS: Readonly<Record<string, (step: Step, ctx: StepContext) => Promise<{ problems: string[]; [measured: string]: unknown }>>>
 /** The seeded ids an /api/items answer (needsYou and notes by project, and done) does not list, in order. */

@@ -31,7 +31,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, upsertActivity, upsertBoard } from '../../src/store.js'
 import {
-  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, pollTick,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, holdPast, pollTick,
   row, rowTitles, searchFor, sendButton, settle, tabCount, type, useDomTest, reach, writeItemNote,
 } from './harness.js'
 
@@ -51,6 +51,20 @@ function open(): Database.Database {
 function blockedRow(d: Database.Database, title = 'PR #429', label = 'Merge'): string {
   upsertBoard(d, { ...AGENT, title, rows: [{ label, status: 'blocked', note: 'ready when you are' }] })
   return listBoards(d).find((b) => b.title === title)!.rows.find((r) => r.label === label)!.id
+}
+
+/**
+ * Release 6 (U3, U6, L8): an answer leaves the front on the click and waits 5 s under the Undo line; once its write
+ * lands the ask waits in With the agent, and its line there opens it in front again.
+ */
+async function openFromFold(id: string): Promise<void> {
+  const fold = document.querySelector<HTMLDetailsElement>('details[data-deferred-fold="with-agent"]')!
+  if (!fold.open) {
+    click(fold.querySelector(':scope > summary'))
+    await settle()
+  }
+  click(row(id)!.querySelector('.nrow-title'))
+  await settle()
 }
 
 /** Show the Boards tab, the way the human does. */
@@ -113,13 +127,14 @@ describe('#38 · a board-row answer shows itself, with no collapse and no poll t
     type(answerInput(rowId), 'merge it')
     click(sendButton(rowId))
     await settle()
+    // no collapse and no poll tick: the hold's own 5 s, then the step's line in With the agent
+    await holdPast()
+    await openFromFold(rowId)
 
-    // NOTHING else happens here: no collapse, no pollTick, no tab switch. This is
-    // the frame the click itself asked for.
     expect(row(rowId)?.querySelector('.nrow-card .annotation')?.textContent,
       'the saved answer must appear without the human having to collapse the card').toContain('merge it')
     expect(answerInput(rowId)?.value, 'a box that still holds the text re-sends it on the next click').toBe('')
-    expect(row(rowId)?.dataset['open'], 'the card the human is reading must stay open').toBe('1')
+    expect(row(rowId)?.dataset['open'], 'the card the human opened must stay open').toBe('1')
   })
 
   // THE OWNER'S BUG, stated as an assertion. Two completely unrelated surfaces:
@@ -140,6 +155,7 @@ describe('#38 · a board-row answer shows itself, with no collapse and no poll t
     await answerInMatrix('go ahead and merge')
     click(panelSend())
     await settle()
+    await holdPast()
 
     const panel = document.querySelector('#boards .row-panel')
     expect(panel?.querySelector('.annotation')?.textContent,
@@ -155,7 +171,7 @@ describe('#38 · a board-row answer shows itself, with no collapse and no poll t
   // the board row's `save()` above — different endpoint (/api/items/:id/reply),
   // different state (draftReplies/draftReplyContexts, not rowDrafts) — and it is
   // the one the human hits most, since it is also where the option pills, Enter,
-  // the ★'s staged send and the triage card all land. It ended in a bare `load()`
+  // the ★'s staged send all land. It ended in a bare `load()`
   // too. At the time, the input's expanded card also participated in suspension,
   // so the gate was guaranteed to refuse. Reverting this one call site alone left
   // the rest of the suite green, which is why it gets its own test rather than
@@ -171,6 +187,10 @@ describe('#38 · a board-row answer shows itself, with no collapse and no poll t
     type(answerInput(id), 'yes — 30s')
     click(sendButton(id))
     await settle()
+    // out of the count at once, while the answer waits 5 s under the Undo line
+    expect(badgeCount()).toBe(0)
+    await holdPast()
+    await openFromFold(id)
 
     const card = row(id)?.querySelector('.nrow-card')
     expect(card, 'the card must still be on screen, or this proves nothing').not.toBeNull()
@@ -180,7 +200,7 @@ describe('#38 · a board-row answer shows itself, with no collapse and no poll t
     expect(answerInput(id), 'an answered question has no answer box left to re-send from').toBeNull()
     expect(row(id)?.className, 'the row must wear its answered state').toContain('answered')
     expect(badgeCount(), 'an answered question has stopped needing the human').toBe(0)
-    expect(row(id)?.dataset['open'], 'the card the human is reading must stay open').toBe('1')
+    expect(row(id)?.dataset['open'], 'the card the human opened must stay open').toBe('1')
   })
 
   it('a second Send cannot re-send the same string, because the box was cleared', async () => {
@@ -193,9 +213,14 @@ describe('#38 · a board-row answer shows itself, with no collapse and no poll t
     type(answerInput(rowId), 'merge it')
     click(sendButton(rowId))
     await settle()
-    // the human, seeing nothing happen, clicks Send again — the #38 double-write
+    // release 6 (U3): the step leaves the front on the click, so no Send is left to press during the hold
+    expect(sendButton(rowId)).toBeNull()
+    await holdPast()
+    // the human opens the answered step and clicks Send again — the #38 double-write
+    await openFromFold(rowId)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     const annotates = bridge.posts.filter((p) => p.url.includes('/annotate'))
     expect(annotates.length, 'the empty box is what makes the second click a no-op').toBe(1)
@@ -231,24 +256,6 @@ describe('#38 · the card actions repaint the card they live in', () => {
     await pollTick()
     expect(rowTitles(), 'the poll froze — openRowId was left pointing at a deleted row').toContain('and this one?')
     expect(badgeCount()).toBe(1)
-  })
-
-  it('a staged Dismiss repaints when its 5s undo window closes', async () => {
-    const d = open()
-    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'noise' })
-    await bootApp(d)
-
-    click(row(id))
-    await settle()
-    click(row(id)!.querySelector('.nrow-dismiss'))
-    await settle()
-    expect(row(id)?.className, 'the row stages first, undoable').toContain('staged')
-
-    await vi.advanceTimersByTimeAsync(5000) // the undo window closes and act() fires
-    await settle()
-
-    expect(rowTitles()).not.toContain('noise')
-    expect(badgeCount()).toBe(0)
   })
 
   it('Note shows the note it just saved', async () => {

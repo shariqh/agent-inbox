@@ -138,9 +138,15 @@ export async function attachPage(target) {
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
   }
 
-  // one real wheel at (x, y), `dy` CSS px down when positive, then the pointer back at REST, so no hover stays
+  // the pointer moved onto (x, y), then one real wheel there, `dy` CSS px down when positive; the pointer stays on what
+  // it wheels, as a person's does, until `rest` (or the next press) puts it back at REST
   async function wheel(x, y, dy) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: dy })
+  }
+
+  // the pointer back at REST, so no hover stays
+  async function rest() {
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...REST })
   }
 
@@ -170,6 +176,7 @@ export async function attachPage(target) {
     mouse,
     hover,
     wheel,
+    rest,
     key,
     async type(text) {
       for (const ch of text) await key(ch)

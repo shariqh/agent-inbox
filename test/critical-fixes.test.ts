@@ -57,10 +57,14 @@ const fn = (name: string, endMarker: string) => {
 describe('C1 · focusItem only claims the accordion for a row that exists (layer 1)', () => {
   const body = fn('function focusItem(', '\nlet bootFocusDone')
 
-  it('guards setOpenRow behind a rendered Needs-you row lookup', () => {
-    expect(body).toMatch(/needsYouRowEl\(id\)[\s\S]*setOpenRow\(id\)/)
-    // the old unconditional statement must be gone
+  it('guards showFront behind a rendered Needs-you row lookup', () => {
+    expect(body).toMatch(/needsYouRowEl\(id\)[\s\S]*showFront\(id\)/)
+    // the old unconditional statement must be gone, and the front is only ever set through showFront
     expect(body).not.toMatch(/^\s*setOpenRow\(id\)\s*(\/\/.*)?$/m)
+    expect(body).not.toMatch(/^ {0,2}showFront\(id\)\s*(\/\/.*)?$/m)
+    // and showFront refuses a row Needs you has not rendered by its own lookup, so a caller that skips focusItem's
+    // guard still cannot claim the front for a board or notes id
+    expect(fn('function showFront(', '\n}')).toMatch(/\|\|\s*!needsYouRowEl\(id\)\)\s*return false/)
   })
 
   it('looks the row up in the Needs-you list specifically, not any [data-card-id]', () => {
@@ -120,10 +124,12 @@ describe('C2 · changeAnswer only stages the draft once the server accepted', ()
 // next successful poll ≤3s later and the next render rebuilds an empty input.
 describe('C3 · a failed write restores the draft and leaves a persistent inline error', () => {
   const send = fn('async function submitItemReply(', '\n// the answer surface')
-  const save = fn('  const save = (choice = null) => withPendingResponse(async () => {', '\n  input.addEventListener')
+  // release 6: the write a held row answer runs at its 5 s (save holds it, saveNow sends it)
+  const save = fn('  const saveNow = (choice = null, typed = choice ? choice.text : input.value, pins = { board: b, row: r }) => withPendingResponse(async () => {', '\n  input.addEventListener')
 
   it('sendReply keeps response settlement protected while delegating the write', () => {
-    expect(fn('function sendReply(', '\n}'))
+    // release 6: sendReply holds an answer under the Undo line; sendReplyNow is the write it runs
+    expect(fn('function sendReplyNow(', '\n}'))
       .toMatch(/return withPendingResponse\(\(\) => submitItemReply\(\.\.\.args\)\)/)
   })
 

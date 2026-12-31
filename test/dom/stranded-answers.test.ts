@@ -15,7 +15,7 @@ import {
   advanceBoardRow, annotateBoardRow, closeProject, getBoard, markRowHandled, updateBoardRow, upsertActivity, upsertBoard,
 } from '../../src/store.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, pollTick, repaint, row,
+  advanceClock, answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, holdPast, pollTick, repaint, row,
   sendButton, settle, showInbox, type, useDomTest, reach,
 } from './harness.js'
 
@@ -118,6 +118,30 @@ const editedNotice = (id: string) => noticeIn(row(id))
 const panel = (id: string) => document.querySelector<HTMLElement>(`#boards [data-row-id="${id}"] + .row-panel-row`)
 const panelInput = (id: string) => panel(id)?.querySelector<HTMLTextAreaElement>('.reply-input') ?? null
 const panelSend = (id: string) => buttonLabelled('Send', panel(id) ?? document)
+// Release 6, pull request 4: a step whose Send is held leaves Home while it waits and while its write is
+// out (U1), but Plans still draws it with its editor (test/dom/undo-held-elsewhere.test.ts)
+async function onPlans(id: string): Promise<HTMLTextAreaElement> {
+  click(document.querySelector('.tab[data-tab="boards"]'))
+  await settle()
+  const plan = document.querySelector<HTMLDetailsElement>('#boards details.board')
+  if (plan && !plan.open) {
+    click(plan.querySelector('summary'))
+    await settle()
+  }
+  const expand = document.querySelector(`#boards [data-row-id="${id}"] .row-expand`)
+  if (expand && expand.getAttribute('aria-expanded') !== 'true') {
+    click(expand)
+    await settle()
+  }
+  return await reach(() => planEditor(id))
+}
+const planEditor = (id: string) => document.querySelector<HTMLTextAreaElement>(`#boards [data-draft-focus-key="row:${id}"]`)
+// the step's failure slot on Plans, as shown
+const planError = (id: string) => {
+  const slot = planEditor(id)?.closest('.row-answer')?.parentElement?.querySelector<HTMLElement>(`.write-error[data-error-for="${id}"]`)
+    ?? document.querySelector<HTMLElement>(`#boards .write-error[data-error-for="${id}"]`)
+  return slot && !slot.hidden ? slot.textContent ?? '' : ''
+}
 const notesRow = (d: Database.Database) => getBoard(d, 'alpha', TITLE)!.rows.find((r) => r.label === 'Notes')!
 async function noteOn(id: string, text = 'A note on this step'): Promise<void> {
   click(document.querySelector('.tab[data-tab="boards"]'))
@@ -137,6 +161,7 @@ describe('case 1: the same ask, nothing the person reads changed', () => {
     agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBe('Half an answer')
     const current = getBoard(d, 'alpha', TITLE)!
@@ -156,6 +181,7 @@ describe('case 1: the same ask, nothing the person reads changed', () => {
     agentWrite(d, { note: 'Drafting, page two.' }, 'Notes')
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBe('Half an answer')
     expect(fold()).toBeNull()
@@ -170,6 +196,7 @@ describe('case 1: the same ask, nothing the person reads changed', () => {
     agentWrite(d, { waits_on: ['Notes'] })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBe('Hold')
     expect(fold()).toBeNull()
@@ -187,6 +214,7 @@ describe('case 1: the same ask, nothing the person reads changed', () => {
     await draftOn(rowId)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(annotatePosts(bridge)).toHaveLength(2)
@@ -210,6 +238,7 @@ describe('case 1: the same ask, nothing the person reads changed', () => {
     expect(editedNotice(rowId)).toBeNull()
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer')
     expect(annotatePosts(bridge)).toHaveLength(1)
   })
@@ -223,6 +252,7 @@ describe('case 2: the same ask, its words edited', () => {
     agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(answerInput(rowId)?.value).toBe('Half an answer')
@@ -233,6 +263,7 @@ describe('case 2: the same ask, its words edited', () => {
 
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer')
     expect(editedNotice(rowId)).toBeNull()
     expect(fold()).toBeNull()
@@ -248,6 +279,7 @@ describe('case 2: the same ask, its words edited', () => {
     agentWrite(d, { options: [{ label: 'Ship it', recommended: true }, { label: 'Hold', detail: 'Wait for 1.4.1.' }] })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(editedNotice(rowId)).toBe(EDITED_CHOOSE)
@@ -256,6 +288,7 @@ describe('case 2: the same ask, its words edited', () => {
 
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Hold')
   })
 
@@ -272,6 +305,7 @@ describe('case 2: the same ask, its words edited', () => {
     expect(fold()).toBeNull()
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer')
     expect(annotatePosts(bridge)).toHaveLength(1)
   })
@@ -295,6 +329,7 @@ describe('what the person reads', () => {
     agentWrite(d, edit as RowEdit)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(editedNotice(rowId)).toBe(EDITED)
@@ -309,6 +344,11 @@ describe('what the person reads', () => {
     const board = getBoard(d, 'alpha', TITLE)!
     expect(markRowHandled(d, rowId, board.rows.find((r) => r.id === rowId)!.revision, board.revision)).toBe(true)
     click(sendButton(rowId))
+    await settle()
+    await holdPast()
+    // the refusal comes 5 s after the press and opens nothing (L8); the step is in its fold, and its
+    // line opens its card with the kept text and the notice beside it
+    click(row(rowId))
     await settle()
 
     expect(annotation(d)).toBeNull()
@@ -327,6 +367,7 @@ describe('what the person reads', () => {
     expect(annotateBoardRow(d, rowId, 'Same words', 'answer', moved.rows.find((r) => r.id === rowId)!.revision, moved.revision)).toBe(true)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBe('Same words')
     expect(editedNotice(rowId)).toBe(ANSWERED)
@@ -354,6 +395,7 @@ describe('text the row already holds', () => {
     await draftOn(rowId)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer')
     await pollTick()
     await repaint()
@@ -372,6 +414,10 @@ describe('text the row already holds', () => {
     const board = getBoard(d, 'alpha', TITLE)!
     expect(annotateBoardRow(d, rowId, 'Half an answer', 'answer', board.rows.find((r) => r.id === rowId)!.revision, board.revision)).toBe(true)
     click(sendButton(rowId))
+    await settle()
+    await holdPast()
+    // the step is answered, so it waits in its fold (L8); its line opens its card
+    click(row(rowId))
     await settle()
 
     expect(annotatePosts(bridge)).toHaveLength(1)
@@ -392,6 +438,7 @@ describe('a note on a step that is not waiting on the person', () => {
     agentWrite(d, { issue: { repo: 'example/repo', number: 9 } }, 'Notes')
     click(panelSend(id))
     await settle()
+    await holdPast()
 
     expect(notesRow(d).annotation).toBe('A note on this step')
     expect(annotatePosts(bridge)).toHaveLength(2)
@@ -407,6 +454,7 @@ describe('a note on a step that is not waiting on the person', () => {
     agentWrite(d, { note: 'Drafting, page two.' }, 'Notes')
     click(panelSend(id))
     await settle()
+    await holdPast()
 
     expect(notesRow(d).annotation).toBeNull()
     expect(panelInput(id)?.value).toBe('A note on this step')
@@ -416,6 +464,7 @@ describe('a note on a step that is not waiting on the person', () => {
 
     click(panelSend(id))
     await settle()
+    await holdPast()
     expect(notesRow(d).annotation).toBe('A note on this step')
     expect(noticeIn(panel(id))).toBeNull()
   })
@@ -433,6 +482,7 @@ describe('a note on a step that is not waiting on the person', () => {
     expect(noticeIn(panel(id))).toBe(UPDATED)
     click(panelSend(id))
     await settle()
+    await holdPast()
     expect(notesRow(d).annotation).toBe('A note on this step')
     expect(annotatePosts(bridge)).toHaveLength(1)
   })
@@ -447,6 +497,7 @@ describe('a note on a step that is not waiting on the person', () => {
     }, 'Notes')
     click(panelSend(id))
     await settle()
+    await holdPast()
 
     expect(notesRow(d).annotation).toBeNull()
     const block = beside(id)!
@@ -504,6 +555,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     const slot = row(rowId)!.querySelector<HTMLElement>('.write-error:not(.stale-draft)')!
     expect(slot.getAttribute('role')).toBe('status')
@@ -536,24 +588,30 @@ describe('what a Send or a click says and leaves', () => {
     const bridge = await bootApp(d, {
       interceptFetch: async (input, init, next) => {
         if (armed && init?.method !== 'POST') await gate
+        // the agent's write lands after the page's last read, as the held Send leaves: a poll inside
+        // the hold would have shown it, and the Send would then go to the current revision (H20)
+        if (init?.method === 'POST' && String(input).includes('/annotate')) agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
         const response = await next()
         if (init?.method === 'POST' && String(input).includes('/annotate')) armed = true
         return response
       },
     })
     await draftOn(rowId)
-    agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
     click(sendButton(rowId))
     await settle()
+    // the step leaves Home for its hold (U1); Plans still draws it, with its editor
+    const input = await onPlans(rowId)
+    expect(input.value).toBe('Half an answer')
+    await holdPast()
     // the first send was refused and the re-read is in flight
-    type(answerInput(rowId), 'Newer words')
+    type(planEditor(rowId), 'Newer words')
     release()
     await settle()
 
     expect(annotatePosts(bridge)).toHaveLength(1)
     expect(annotation(d)).toBeNull()
-    expect(answerInput(rowId)?.value).toBe('Newer words')
-    expect(row(rowId)?.querySelector('.write-error')?.textContent ?? '').toBe('')
+    expect(planEditor(rowId)?.value).toBe('Newer words')
+    expect(planError(rowId)).toBe('')
   })
 
   it('keeps newer text and says an earlier response was not applied when it is typed while the send is in flight', async () => {
@@ -562,24 +620,27 @@ describe('what a Send or a click says and leaves', () => {
     const gate = new Promise<void>((resolve) => { release = resolve })
     const bridge = await bootApp(d, {
       interceptFetch: async (input, init, next) => {
+        // the agent's edit lands as the held Send leaves, after the page's last read (see the test above)
+        if (init?.method === 'POST' && String(input).includes('/annotate')) agentWrite(d, { note: 'The 1.4.1 build is ready.' })
         const response = await next()
         if (init?.method === 'POST' && String(input).includes('/annotate')) await gate
         return response
       },
     })
     await draftOn(rowId)
-    agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
-    type(answerInput(rowId), 'Newer words')
+    // the step leaves Home for its hold (U1); Plans still draws it, with its editor
+    await onPlans(rowId)
+    await holdPast()
+    type(planEditor(rowId), 'Newer words')
     release()
     await settle()
 
     expect(annotatePosts(bridge)).toHaveLength(1)
     expect(annotation(d)).toBeNull()
-    expect(answerInput(rowId)?.value).toBe('Newer words')
-    expect(row(rowId)?.querySelector('.write-error')?.textContent)
-      .toBe('An earlier response was not applied; your newer draft is preserved.')
+    expect(planEditor(rowId)?.value).toBe('Newer words')
+    expect(planError(rowId)).toBe('An earlier response was not applied; your newer draft is preserved.')
   })
 
   it('leaves what was typed alone when an option click gets no answer', async () => {
@@ -593,6 +654,7 @@ describe('what a Send or a click says and leaves', () => {
     expectConsoleError(/annotate failed/)
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(answerInput(rowId)?.value).toBe('Typed first')
     expect(row(rowId)?.querySelector('.write-error')?.textContent)
@@ -600,6 +662,7 @@ describe('what a Send or a click says and leaves', () => {
     bridge.failPostsWith(null)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Typed first')
   })
 
@@ -609,6 +672,9 @@ describe('what a Send or a click says and leaves', () => {
     const bridge = await bootApp(d, {
       interceptFetch: async (input, init, next) => {
         if (armed && init?.method !== 'POST') throw new Error('reread blocked')
+        // the agent's write lands after the page's last read, as the held Send leaves: a poll inside
+        // the hold would have shown it, and the Send would then go to the current revision (H20)
+        if (init?.method === 'POST' && String(input).includes('/annotate')) agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
         const response = await next()
         if (init?.method === 'POST' && String(input).includes('/annotate')) armed = true
         return response
@@ -616,9 +682,9 @@ describe('what a Send or a click says and leaves', () => {
     })
     expectConsoleError(/reread blocked/)
     await draftOn(rowId)
-    agentWrite(d, { issue: { repo: 'example/repo', number: 7 } })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotatePosts(bridge)).toHaveLength(1)
     expect(answerInput(rowId)?.value).toBe('Half an answer')
@@ -632,6 +698,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(editedNotice(rowId)).toBe(EDITED)
 
     type(answerInput(rowId), '')
@@ -651,9 +718,11 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { note: 'The 1.4.1 build is ready.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     type(answerInput(rowId), 'Half an answer, more')
     click(buttonLabelled('Send', row(rowId)!))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer, more')
     expect(editedNotice(rowId)).toBeNull()
   })
@@ -667,6 +736,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { options: [{ label: 'Ship it', recommended: true }, { label: 'Hold', detail: 'Wait for 1.4.1.' }] })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
     expect(editedNotice(rowId)).toBe(EDITED_CHOOSE)
 
     // a new ask: the old sentence is not left against it
@@ -685,6 +755,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { options: [{ label: 'Ship it', recommended: true }, { label: 'Hold', detail: 'Wait for 1.4.1.' }] })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
     expect(editedNotice(rowId)).toBe(EDITED_CHOOSE)
 
     agentWrite(d, { status: 'partial' })
@@ -707,6 +778,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { status: 'done', outcome: 'Tested by hand.' })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(annotatePosts(bridge)).toHaveLength(1)
@@ -731,6 +803,7 @@ describe('what a Send or a click says and leaves', () => {
     expect(closeProject(d, 'alpha')).toBe(true)
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(annotatePosts(bridge)).toHaveLength(1)
@@ -750,6 +823,7 @@ describe('what a Send or a click says and leaves', () => {
     agentWrite(d, { status: 'done', outcome: 'Tested by hand.' })
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
     await pollTick()
     await settle()
 
@@ -760,33 +834,6 @@ describe('what a Send or a click says and leaves', () => {
     await settle()
     expect(lines()).toHaveLength(1)
     expect(lines()[0]!.textContent).toContain('Typed first')
-  })
-})
-
-// #636 review, point 13 (M26): a Send reads the ask as ITS editor showed it, not as
-// the draft's stored meta, which another editor of the same row may have moved on.
-describe('two editors of one row', () => {
-  it('refuses a Send from the editor that still shows the old ask, though the draft moved on in the other', async () => {
-    const { d, rowId } = seed()
-    const bridge = await bootApp(d)
-    click(document.querySelector('.tab[data-tab="boards"]'))
-    await settle()
-    click(buttonLabelled('Answer', document.querySelector(`#boards tr.board-row[data-row-id="${rowId}"]`)!))
-    await settle()
-    type(panelInput(rowId), 'Half an answer')
-    agentWrite(d, { note: 'The 1.4.1 build is ready.' })
-    // the typed draft holds the Plans panel as it was
-    await pollTick()
-    expect(panel(rowId)?.textContent).toContain('The 1.4 build is ready.')
-    // the Review queue draws its own editor from the new data, and moves the draft's meta to it
-    click(buttonLabelled('Review queue'))
-    await settle()
-    expect(document.getElementById('lightbox')!.textContent).toContain('The 1.4.1 build is ready.')
-
-    click(panelSend(rowId))
-    await settle()
-    expect(annotation(d), 'the old editor never lands text on an ask its writer did not read').toBeNull()
-    expect(annotatePosts(bridge)).toHaveLength(1)
   })
 })
 
@@ -847,6 +894,7 @@ describe('case 3: a different ask, or none', () => {
     agentAdvance(d)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     const block = beside(rowId)!
@@ -865,6 +913,7 @@ describe('case 3: a different ask, or none', () => {
 
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     expect(annotation(d)).toBe('Half an answer')
   })
 
@@ -884,11 +933,17 @@ describe('case 3: a different ask, or none', () => {
   it('returns the keyboard to the row’s editor after Discard beside it', async () => {
     const { d, rowId } = seed()
     await bootApp(d)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     await draftOn(rowId)
     agentAdvance(d)
     click(sendButton(rowId))
     await settle()
-    expect(document.activeElement, 'a refused Send leaves the keyboard on the kept text').toBe(beside(rowId))
+    const focused = document.activeElement
+    await holdPast()
+    // the refusal comes 5 s after the press, when the person may be elsewhere: it takes no focus, and the
+    // text waits beside the step, back in its place
+    expect(document.activeElement, 'a refused held Send takes no focus').toBe(focused)
+    expect(beside(rowId)?.textContent).toContain('Half an answer')
 
     const discard = buttonLabelled('Discard', beside(rowId)!)!
     discard.focus()
@@ -897,6 +952,24 @@ describe('case 3: a different ask, or none', () => {
     expect(beside(rowId)).toBeNull()
     expect(fold()).toBeNull()
     expect(document.activeElement).toBe(answerInput(rowId))
+  })
+
+  it('switches no page when a held Send is refused after the person went to Plans: the text waits beside the step', async () => {
+    const { d, rowId } = seed()
+    await bootApp(d)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    await draftOn(rowId)
+    agentAdvance(d)
+    click(sendButton(rowId))
+    await settle()
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    const focused = document.activeElement
+    await holdPast()
+    expect(document.getElementById('boards')?.hidden, 'the person stays on Plans').toBe(false)
+    expect(document.activeElement, 'and keeps the keyboard').toBe(focused)
+    await showInbox()
+    expect(beside(rowId)?.textContent).toContain('Half an answer')
   })
 
   it('does not keep an option clicked for an ask that was replaced', async () => {
@@ -908,6 +981,7 @@ describe('case 3: a different ask, or none', () => {
     agentAdvance(d)
     click(pill(rowId, 'Hold'))
     await settle()
+    await holdPast()
 
     expect(annotation(d)).toBeNull()
     expect(annotatePosts(bridge)).toHaveLength(1)
@@ -924,6 +998,7 @@ describe('case 3: a different ask, or none', () => {
     agentAdvance(d)
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     type(answerInput(rowId), 'New words')
     click(buttonLabelled('Use this text', beside(rowId)!))
     await settle()
@@ -937,6 +1012,7 @@ describe('case 3: a different ask, or none', () => {
     agentWrite(d, { status: 'done', outcome: 'Tested by hand.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
 
     expect(row(rowId)).toBeNull()
     const line = fold()!.querySelector<HTMLElement>('.stale-draft-line')!
@@ -965,6 +1041,7 @@ describe('case 3: a different ask, or none', () => {
     agentWrite(d, { status: 'done', outcome: 'Tested by hand.' })
     click(sendButton(rowId))
     await settle()
+    await holdPast()
     click(buttonLabelled('Use this text', fold()!))
     await settle()
 
@@ -974,25 +1051,4 @@ describe('case 3: a different ask, or none', () => {
     expect(annotation(d)).toBeNull()
   })
 
-  it('offers Use this text in the unsent responses once the row asks again', async () => {
-    const { d, rowId } = seed()
-    await bootApp(d)
-    await draftOn(rowId)
-    agentAdvance(d)
-    click(sendButton(rowId))
-    await settle()
-    // the card closes: the row is on screen, its editor is not
-    row(rowId)!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-    await settle()
-    expect(beside(rowId)).toBeNull()
-    const line = fold()!.querySelector<HTMLElement>('.stale-draft-line')!
-    expect(line.textContent).toContain(ASK_CHANGED)
-    expect(fold()!.querySelector('.stale-drafts-help')?.textContent).toBe(HELP_ALL)
-
-    click(buttonLabelled('Use this text', fold()!))
-    await settle()
-    expect(answerInput(rowId)?.value).toBe('Half an answer')
-    expect(document.activeElement).toBe(answerInput(rowId))
-    expect(fold()).toBeNull()
-  })
 })

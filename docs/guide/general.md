@@ -5,7 +5,7 @@ General controls how Agent Inbox looks and a few app-wide settings.
 ## Change how Agent Inbox looks
 
 1. Press **Settings**, the sliders icon at the bottom of the left rail, then choose **General**.
-2. Next to **Appearance**, choose **Light**, **Dark** or **System**. System follows your Mac.
+2. At **Appearance**, choose **Light**, **Dark** or **System**. System follows your Mac.
 3. Next to **Motion**, choose **Full** or **Calm**. Calm turns off animations that never stop and keeps the short ones.
 
 ## Show project names in the rail

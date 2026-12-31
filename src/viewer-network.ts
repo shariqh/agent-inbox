@@ -2,7 +2,7 @@ import type { Server } from 'node:http'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { compress } from 'hono/compress'
-import { cacheControlFor } from './viewer-static.js'
+import { cacheControlFor, sandboxedPolicy } from './viewer-static.js'
 
 const LOOPBACK_HOST = '127.0.0.1'
 const BOUNDARY_HEADER = 'x-agent-inbox-local-boundary'
@@ -87,10 +87,11 @@ export function startLocalViewer(app: Hono, port: number): Server {
 
     await next()
     // The unversioned ESM graph must not mix heuristically cached releases: a file of the page
-    // says no-cache (kept, but checked before each use), everything else no-store.
-    c.header('Cache-Control', cacheControlFor(c.req.raw, c.res.status))
+    // says no-cache (kept, but checked before each use), everything else no-store, unless the route
+    // set its own. A route's policy stays only when it sandboxes the answer.
+    if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', cacheControlFor(c.req.raw, c.res.status))
     c.header(BOUNDARY_HEADER, BOUNDARY_VERSION)
-    c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY)
+    if (!sandboxedPolicy(c.res.headers.get('Content-Security-Policy'))) c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY)
     c.header('X-Frame-Options', 'DENY')
   })
 

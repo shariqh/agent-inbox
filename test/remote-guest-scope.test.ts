@@ -5,10 +5,11 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
+import { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  archiveBoard, closeProject, getBoard, getItem, insertItem, listActivitySpans, listBoards, listItems, listOpenAsks, openDb, resolveItem,
-  sendSessionMessage, setActivityPlace, setOwnerName, upsertActivity, upsertBoard, upsertPerson, upsertSourceLink,
+  archiveBoard, closeProject, getBoard, getItem, insertItem, listActivitySpans, listBoards, listItems, listOpenAsks, openDb, pickProjectIcon,
+  projectIconRevisions, resolveItem, sendSessionMessage, setActivityPlace, setOwnerName, upsertActivity, upsertBoard, upsertPerson, upsertSourceLink,
 } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { remoteGuestOf, startRemoteEntry } from '../src/viewer-remote.js'
@@ -19,6 +20,9 @@ import { waitUntil } from './wait.js'
 import { HOST, LOGIN, ORIGIN, device, freePort, newSecret, rawRequest, secretSha256, setting, writeSetting } from './remote-fixtures.js'
 
 const FRIEND = 'friend@example.com'
+// the page's policy, which both listeners send on every answer but a picture's
+const PAGE_POLICY = "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const PICTURE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 const owner = newSecret()
 const lab = newSecret()
 
@@ -28,7 +32,14 @@ function viewerOpts(home: string) {
 
 interface Hub { dir: string; db: Database.Database; port: number; entry: RemoteEntry }
 
-async function startHub(seed: (db: Database.Database) => void): Promise<Hub> {
+/** The apps behind the gate, as src/viewer-server.ts builds them. */
+function viewerApps(db: Database.Database, dir: string): { app: Hono; scoped: (projects: readonly string[]) => Hono } {
+  const app = createViewer(db, viewerOpts(dir))
+  app.get('/*', staticFiles('./public'))
+  return { app, scoped: (projects) => createViewer(db, { ...viewerOpts(dir), scope: projects, guestOf: remoteGuestOf }) }
+}
+
+async function startHub(seed: (db: Database.Database) => void, apps = viewerApps): Promise<Hub> {
   const dir = scratchDir('remote-guest-scope-')
   const db = openDb(join(dir, 'inbox.db'))
   seed(db)
@@ -36,13 +47,8 @@ async function startHub(seed: (db: Database.Database) => void): Promise<Hub> {
   writeSetting(dir, setting(port, [device(owner, '1111111111111111')], {
     guests: [{ id: '2222222222222222', label: 'lab', secretSha256: secretSha256(lab), login: FRIEND, projects: ['garden'], pairedAt: '2026-12-06T09:00:00.000Z' }],
   }))
-  // as src/viewer-server.ts builds it
-  const remoteApp = createViewer(db, viewerOpts(dir))
-  remoteApp.get('/*', staticFiles('./public'))
-  const entry = startRemoteEntry({
-    app: remoteApp, dir, viewerPort: 4319, intervalMs: 3_600_000,
-    scoped: (projects) => createViewer(db, { ...viewerOpts(dir), scope: projects, guestOf: remoteGuestOf }),
-  })
+  const { app, scoped } = apps(db, dir)
+  const entry = startRemoteEntry({ app, dir, viewerPort: 4319, intervalMs: 3_600_000, scoped })
   await waitUntil(() => entry.status().listening, 'the remote entry')
   return { dir, db, port, entry }
 }
@@ -233,6 +239,134 @@ describe('a hub whose only work is kitchen\'s', () => {
     expect((await read(hub, `/api/boards/archived/plans?ids=${planIds(hub.db).archived.join(',')}`)).json).toEqual([])
     expect((await read(hub, '/api/messages')).json).toEqual({ open: [], closed: [] })
     expect((await read(hub, '/api/issues')).body).not.toMatch(/kitchen/)
+  })
+})
+
+// Project pictures: the hub's, read only. A guest's list and bytes cover the shared projects alone; an
+// unshared name, sent as base64url as the page sends every name, answers as a name with no picture.
+describe('a guest\'s project pictures', () => {
+  let hub: Hub
+  /** A PNG's signature and IHDR, `width` px square: all the hub reads of a picked picture. */
+  const png = (width: number) => {
+    const head = Buffer.alloc(33)
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(head, 0)
+    head.writeUInt32BE(13, 8)
+    head.write('IHDR', 12, 'latin1')
+    head.writeUInt32BE(width, 16)
+    head.writeUInt32BE(width, 20)
+    return head
+  }
+  const icon = (project: string, v = '') => `/api/projects/icon?p=${Buffer.from(project).toString('base64url')}&v=${v}`
+  beforeAll(async () => {
+    hub = await startHub((db) => {
+      seedProject(db, 'garden')
+      seedProject(db, 'kitchen')
+      pickProjectIcon(db, 'garden', png(64))
+      pickProjectIcon(db, 'kitchen', png(128))
+    })
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  it('lists garden\'s picture alone, while the owner\'s device lists both, each with its own ETag', async () => {
+    const all = projectIconRevisions(hub.db, undefined)
+    expect(Object.keys(all).sort()).toEqual(['garden', 'kitchen'])
+    const guest = await read(hub, '/api/projects/icons')
+    const owner = await read(hub, '/api/projects/icons', 'owner')
+    expect([guest.status, guest.json]).toEqual([200, { garden: all['garden'] }])
+    expect([owner.status, owner.json]).toEqual([200, all])
+    expect(guest.etag).toBeTruthy()
+    expect(guest.etag).not.toBe(owner.etag)
+    expect((await read(hub, '/api/projects/icons', 'guest', [['If-None-Match', owner.etag!]])).status).toBe(200)
+    expect((await read(hub, '/api/projects/icons', 'guest', [['If-None-Match', guest.etag!]])).status).toBe(304)
+  })
+
+  it('serves garden\'s bytes, and answers kitchen\'s as a name with no picture, even under its current revision', async () => {
+    const all = projectIconRevisions(hub.db, undefined)
+    const garden = await rawRequest(hub.port, { target: icon('garden', all['garden']), headers: as(lab, FRIEND) })
+    expect(garden.status).toBe(200)
+    expect(garden.headers['content-type']).toBe('image/png')
+    expect(garden.headers['x-content-type-options']).toBe('nosniff')
+    expect(garden.body).toContain('IHDR')
+    const kitchen = await read(hub, icon('kitchen', all['kitchen']))
+    const unknown = await read(hub, icon('cellar'))
+    expect(kitchen.status).toBe(404)
+    expect([kitchen.status, kitchen.body]).toEqual([unknown.status, unknown.body])
+    // the owner's device reads kitchen's
+    expect((await rawRequest(hub.port, { target: icon('kitchen', all['kitchen']), headers: as(owner, LOGIN) })).status).toBe(200)
+  })
+
+  it('sends the picture with its own caching and sandbox policy, while the list and a missing picture stay no-store under the page\'s', async () => {
+    const all = projectIconRevisions(hub.db, undefined)
+    const heads = (response: { status: number; headers: Record<string, string | string[] | undefined> }) =>
+      [response.status, response.headers['cache-control'], response.headers['content-security-policy']]
+    for (const [who, project] of [['guest', 'garden'], ['owner', 'kitchen']] as const) {
+      const headers = who === 'guest' ? as(lab, FRIEND) : as(owner, LOGIN)
+      const send = (target: string) => rawRequest(hub.port, { target, headers })
+      expect([who, ...heads(await send(icon(project, all[project])))]).toEqual([who, 200, 'private, max-age=31536000, immutable', PICTURE_POLICY])
+      expect([who, ...heads(await send(icon(project, 'old')))]).toEqual([who, 200, 'no-cache', PICTURE_POLICY])
+      expect([who, ...heads(await send('/api/projects/icons'))]).toEqual([who, 200, 'no-store', PAGE_POLICY])
+      expect([who, ...heads(await send(icon('cellar')))]).toEqual([who, 404, 'no-store', PAGE_POLICY])
+    }
+  })
+
+  it('refuses the guest and the owner\'s device the picture\'s source and every change, writing nothing', async () => {
+    const before = projectIconRevisions(hub.db, undefined)
+    for (const who of ['guest', 'owner'] as const) {
+      expect((await read(hub, '/api/projects/icons/detail', who)).status, who).toBe(403)
+      const writes: Array<[string, unknown]> = [
+        ['/api/projects/icon', { project: 'garden', png: png(48).toString('base64') }],
+        ['/api/projects/icon/letters', { project: 'garden' }],
+        ['/api/projects/icon/find-again', { project: 'garden' }],
+      ]
+      for (const [target, body] of writes) expect([target, who, await post(hub, target, body, who)]).toEqual([target, who, { status: 403, body: 'Forbidden' }])
+    }
+    expect(projectIconRevisions(hub.db, undefined)).toEqual(before)
+  })
+})
+
+// A route's own headers at the gate: its Cache-Control stays, and its Content-Security-Policy stays only
+// when it carries a bare `sandbox`; any other policy gives way to the page's, as before.
+describe('a route\'s own headers at the gate', () => {
+  let hub: Hub
+  const POLICIES: Record<string, string> = {
+    loose: "default-src *",
+    scripts: "default-src 'none'; sandbox allow-scripts",
+    sandboxed: "default-src 'none'; sandbox",
+  }
+  const stub = () => {
+    const app = new Hono()
+    app.get('/api/items', (c) => {
+      const policy = POLICIES[c.req.query('policy') ?? '']
+      if (policy) c.header('Content-Security-Policy', policy)
+      if (c.req.query('cache') === 'own') c.header('Cache-Control', 'private, max-age=60')
+      return c.text('ok')
+    })
+    return app
+  }
+  beforeAll(async () => {
+    hub = await startHub(() => {}, () => ({ app: stub(), scoped: stub }))
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  it('keeps a sandbox policy and an own Cache-Control, and replaces any other policy, for another Mac and a guest', async () => {
+    for (const who of ['guest', 'owner'] as const) {
+      const headers = who === 'guest' ? as(lab, FRIEND) : as(owner, LOGIN)
+      const heads = async (target: string) => {
+        const response = await rawRequest(hub.port, { target, headers })
+        return [who, target, response.status, response.headers['cache-control'], response.headers['content-security-policy']]
+      }
+      expect(await heads('/api/items')).toEqual([who, '/api/items', 200, 'no-store', PAGE_POLICY])
+      expect(await heads('/api/items?policy=loose')).toEqual([who, '/api/items?policy=loose', 200, 'no-store', PAGE_POLICY])
+      expect(await heads('/api/items?policy=scripts')).toEqual([who, '/api/items?policy=scripts', 200, 'no-store', PAGE_POLICY])
+      expect(await heads('/api/items?policy=sandboxed&cache=own'))
+        .toEqual([who, '/api/items?policy=sandboxed&cache=own', 200, 'private, max-age=60', POLICIES['sandboxed']])
+    }
   })
 })
 

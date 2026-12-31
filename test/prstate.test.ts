@@ -803,7 +803,7 @@ describe('the poller runs in the viewer process only', () => {
     expect(server).toContain("if (shared.state() !== 'unavailable') {\n  const uploader = startSharedUploader(db, shared)\n  shared.onChange(() => uploader.nudge())\n}")
     expect(server).toContain('const sharedSet = sharedSetup(takeHandOver(), process.env)')
     expect(server).toContain('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions, projectIcons })')
-    expect(server).toContain('const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions })')
+    expect(server).toContain('const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions, projectIcons })')
   })
 
   it('the local HTTP boundary never enters the stdio MCP import graph', () => {

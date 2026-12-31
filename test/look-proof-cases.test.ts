@@ -2688,6 +2688,20 @@ describe('the rail and keys cases (release 2)', () => {
     expect((stepsFor(c, 'other-mac', '1440x900') as Loose[]).filter((s) => s.do === 'count').map((s) => s.equals)).toEqual([15])
   })
 
+  it('look-rail-icons scrolls all five Projects rows into view and lets Settings finish fading in before its picture', () => {
+    const c = at('look-rail-icons')
+    expect(validateCase(c)).toEqual([])
+    for (const size of ['1440x900', '1280x800'] as const) {
+      const steps = stepsFor(c, 'this-mac', size) as (Loose & { name?: string; polls?: number })[]
+      const picture = steps.findIndex((s) => s.do === 'picture' && s.name === 'settings')
+      expect(steps.slice(picture - 2, picture), size).toEqual([
+        { do: 'scroll', selector: '#settings-section-projects', dy: 600, views: ['this-mac'] },
+        { do: 'wait', polls: 1, views: ['this-mac'] },
+      ])
+    }
+    for (const view of ['other-mac', 'guest'] as const) expect((stepsFor(c, view, '1440x900') as Loose[]).some((s) => s.do === 'scroll'), view).toBe(false)
+  })
+
   it('look-rail-many seeds FIFTEEN, an ask in cellar and an archived attic, and scrolls the rail before the hold', () => {
     const c = at('look-rail-many')
     expect(c.seed.filter((op) => op.op === 'status').map((op) => (op as { project: string }).project)).toEqual([...FIFTEEN, 'attic'])

@@ -367,6 +367,17 @@ describe('counts and the segmented control (S14, S29)', () => {
     expect(rule(flat, '.settings-segmented')).toMatch(/border: 1px solid transparent;[^}]*background: var\(--app-inset\);/)
     expect(rule(flat, '.settings-segment input:checked + span')).toBe('background: var(--app-switch-chosen-card); color: var(--app-text); box-shadow: var(--app-switch-chosen-shadow);')
   })
+  it('never breaks a label inside a word beside the choices: the choices go under it instead', () => {
+    // at 1280 with names shown and a guide open, the row is narrower than "Appearance" and the choices together
+    const ROW = '.settings-row:has(> .settings-segmented)'
+    expect(rule(flat, ROW)).toBe('flex-wrap: wrap;')
+    // the words take the room left of the choices and never shrink under their longest word
+    expect(rule(flat, `${ROW} > .settings-row-text`)).toBe('flex: 1 1 0; min-width: auto;')
+    expect(rule(flat, `${ROW} .settings-row-label`)).toBe('overflow-wrap: break-word;')
+    // under 1280 every row already wraps by its words' whole width, and keeps doing so
+    const narrow = blocks(css).find((b) => b.head.startsWith('@media (max-width: 1279px)'))!
+    expect(rule(narrow.body, `${ROW} > .settings-row-text`)).toBe('flex-basis: auto;')
+  })
 })
 
 /** The answers block of a waiting plan step: Home's card and Plans' row panel. */

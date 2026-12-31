@@ -1951,6 +1951,11 @@ a.link-file-action { text-decoration: none; }
 }
 .settings-row select { flex: none; min-width: 180px; max-width: 100%; min-height: 40px; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); border: 1px solid var(--app-field-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
+/* a label never breaks inside a word beside its choices: a row too narrow for both (1280 with names shown and a guide
+   open) takes the choices under the label. The words fill the room left of them, so a row that fits looks the same */
+.settings-row:has(> .settings-segmented) { flex-wrap: wrap; }
+.settings-row:has(> .settings-segmented) > .settings-row-text { flex: 1 1 0; min-width: auto; }
+.settings-row:has(> .settings-segmented) .settings-row-label { overflow-wrap: break-word; }
 .settings-segmented { display: inline-flex; flex: none; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--app-inset); overflow: hidden; }
 .settings-segment { position: relative; display: block; cursor: pointer; }
 .settings-segment + .settings-segment { border-left: 1px solid transparent; }
@@ -3391,6 +3396,8 @@ body:has(#guideSheet:not([hidden])) main { padding-right: calc(var(--guide-width
   /* Settings: a narrower index column; under 900 the index is a row above the groups (the 899 band) */
   .settings-layout { grid-template-columns: 170px minmax(0, 1fr); gap: var(--sp-5); }
   .settings-row { flex-wrap: wrap; }
+  /* every row wraps here by its words' whole width, the choices' row as well */
+  .settings-row:has(> .settings-segmented) > .settings-row-text { flex-basis: auto; }
   body:has(#guideSheet:not([hidden])) main { padding-right: var(--sp-4); }
   .guide-sheet { inset: 0; top: var(--hub-strip-h, 0px); z-index: 90; width: auto; border: 0; border-radius: 0; }
   /* #454 A.3: two columns of session cards, one in a narrow desk, where the

@@ -1075,7 +1075,10 @@ html[data-rail="open"] .sidebar-shell { align-items: stretch; padding-inline: va
 html[data-rail="open"] .brand-mark { margin-left: var(--sp-1); }
 html[data-rail="open"] :is(.tabstrip, #rail, .rail-archived, .rail-foot, .keyboard-tools) { align-items: stretch; }
 html[data-rail="open"] :is(.rail-sep, .tab, .rail-row, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names) { width: auto; }
-html[data-rail="open"] :is(.tab, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names) { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-10px); text-align: left; }
+/* a rail item given hidden draws nothing, open or closed: each one's own display beats the browser's [hidden], and the
+   open rule's :is() weighs as #keyboardHelp, so it leaves hidden items out */
+:is(.tab, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names)[hidden] { display: none; }
+html[data-rail="open"] :is(.tab, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names):not([hidden]) { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-10px); text-align: left; }
 /* a mark's row centres its button while the rail is closed; open, the button fills the row, as a place fills its column */
 html[data-rail="open"] .rail-row { justify-items: stretch; }
 /* the 26 px disc stands where a 20 px icon does, and its name starts where theirs do */

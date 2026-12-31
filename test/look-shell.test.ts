@@ -136,7 +136,7 @@ describe('the rail (R3 to R7, R12, R19)', () => {
     expect(rule(flat, '#rail')).not.toMatch(/padding(-inline|-left)?:/)
     const root = rule(css, ':root')
     const sp = (name: string): number => Number(new RegExp(`--${name}: (\\d+)px;`).exec(root)![1])
-    expect(rule(flat, 'html[data-rail="open"] :is(.tab, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names)')).toContain('gap: var(--sp-3); padding: 0 var(--sp-10px);')
+    expect(rule(flat, 'html[data-rail="open"] :is(.tab, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names):not([hidden])')).toContain('gap: var(--sp-3); padding: 0 var(--sp-10px);')
     expect(rule(flat, 'html[data-rail="open"] .rail-tab')).toBe('gap: calc(var(--sp-10px) - 1px); padding-left: calc(var(--sp-6px) + 1px);')
     expectRule(flat, '.tab-icon', ['width: 20px;'])
     expectRule(flat, '.rail-tab .project-disc', ['width: 26px;'])

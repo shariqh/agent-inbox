@@ -5,7 +5,7 @@
 // keeps the choice. Home folds by the width the open rail leaves it.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem } from '../../src/store.js'
+import { closeProject, insertItem } from '../../src/store.js'
 import { attachStylesheet, bootApp, click, freshDb, settle, setViewport, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
@@ -300,5 +300,26 @@ describe('Home folds by the width the open rail leaves it', () => {
     document.getElementById('guideSheet')!.hidden = true
     await settle()
     expect(folded()).toBe(false)
+  })
+})
+
+describe('a hidden item stays hidden in the open rail', () => {
+  it('draws no Agent cards tab while the cards are not shown, and hides any listed item given hidden', async () => {
+    attachStylesheet()
+    localStorage.setItem(KEY, 'true')
+    const d = seed('garden', 'cellar')
+    closeProject(d, 'cellar')
+    await bootApp(d)
+    expectOpen(true)
+    const cards = document.querySelector<HTMLElement>('#tabs .tab[data-tab="cards"]')!
+    expect(cards.hidden).toBe(true)
+    expect(getComputedStyle(cards).display).toBe('none')
+    // every item the open rail draws as a row: hidden wins over its display: flex
+    for (const el of [marks()[0], document.querySelector<HTMLElement>('.closed-projects-trigger'), document.getElementById('keyboardHelp'), document.querySelector<HTMLElement>('.gear'), button()]) {
+      expect(el, 'an item the open rail lists').toBeTruthy()
+      expect(getComputedStyle(el!).display).toBe('flex')
+      el!.hidden = true
+      expect(getComputedStyle(el!).display).toBe('none')
+    }
   })
 })

@@ -14,6 +14,7 @@ General controls how Agent Inbox looks and a few app-wide settings.
 2. The left rail widens and shows the name of each place and project next to its icon. A name too long for the rail ends in an ellipsis; point at it to read it whole.
 3. Press **Hide names**, or [ again, to go back to icons.
 4. In General, **Show names in the rail** turns the same choice on or off.
+5. While the names are hidden, rest the pointer on the left rail: after a moment it shows the names over the page, and hides them again when the pointer moves away.
 
 ## Make text bigger or smaller
 

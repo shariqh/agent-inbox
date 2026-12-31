@@ -993,3 +993,4 @@ Other tests:
 - `test/look-corners.test.ts`: `#keyboardHelp`
 - `test/look-depth.test.ts`: `#keyboardHelp`
 - `test/look-shell.test.ts`: `#keyboardHelp`
+- `test/shell.test.ts`: `#keyboardHelp`

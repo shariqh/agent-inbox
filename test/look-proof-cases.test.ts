@@ -46,10 +46,16 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['step 2: unknown do "click"'])
   })
 
-  it('refuses a still step with no press and no seed in during', () => {
+  it('refuses a still step with no press, no hover and no seed in during', () => {
     const c = base()
     c.steps[2] = { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'wait', polls: 1 }] }
-    expect(validateCase(c)).toEqual(['step 3: a still step needs a press or a seed in during'])
+    expect(validateCase(c)).toEqual(['step 3: a still step needs a press, a hover or a seed in during'])
+  })
+
+  it('accepts a still step with a hover in during: boxes that must not move while the pointer rests on something', () => {
+    const c = base()
+    c.steps[2] = { do: 'still', selectors: ['.tab'], polls: 1, during: [{ do: 'hover', selector: '.tab' }] }
+    expect(validateCase(c)).toEqual([])
   })
 
   it('accepts a still step with a seed in during', () => {

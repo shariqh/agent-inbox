@@ -191,6 +191,7 @@ DOM tests (`test/dom`):
 - `test/dom/queue-hidden-target.test.ts`: `#tabs`
 - `test/dom/queue-roving.test.ts`: `#tabs`, `showInbox(`
 - `test/dom/rail-open.test.ts`: `.tab[data-tab=`, `#tabs`, `showInbox(`
+- `test/dom/rail-peek.test.ts`: `.tab[data-tab=`, `#tabs`
 - `test/dom/rail-tip.test.ts`: `#railTip`
 - `test/dom/recovery-mission-visibility.test.ts`: `.tab[data-tab=`
 - `test/dom/recovery-plans-visibility.test.ts`: `.tab[data-tab=`

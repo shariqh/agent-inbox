@@ -1091,9 +1091,9 @@ html:is([data-rail="open"], [data-rail="peek"]) :is(.tab-count, .rail-badge) { p
 html:is([data-rail="open"], [data-rail="peek"]) .rail-close { top: 50%; right: var(--sp-2); transform: translateY(-50%); }
 html:is([data-rail="open"], [data-rail="peek"]) .rail-row:has(.rail-tab[aria-selected="true"]):is(:hover, :focus-within) .rail-badge { visibility: hidden; }
 /* Popped out (rail-peek.js): a mouse or pen resting on the closed rail draws the rows above over the page, which keeps
-   its room (the root's --rail-w stays 64 px), so it works at every width. A shadow lifts it; its names slide in, and
-   reduced motion shows them at once. */
-html[data-rail="peek"] .sidebar-shell { --rail-w: 220px; box-shadow: var(--app-float-sm); }
+   its room (the root's --rail-w stays 64 px), so it works at every width. The line colour edges it and the deep shadow
+   lifts it, since over a dark page a shadow alone draws nothing; its names slide in, and reduced motion shows them at once. */
+html[data-rail="peek"] .sidebar-shell { --rail-w: 220px; border-right-color: var(--app-line2); box-shadow: var(--app-float); }
 html[data-rail="peek"] :is(.tab-name, .rail-name) { animation: rail-peek-in var(--motion-fast) var(--motion-ease-out); }
 @keyframes rail-peek-in { from { opacity: 0; transform: translateX(calc(-1 * var(--sp-2))); } }
 

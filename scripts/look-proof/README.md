@@ -722,8 +722,8 @@ Lines in `TODAY`: 0.
 ### look-sheets
 
 Settings and the sheets, with one ask in garden, in all three views. The case presses the gear, sees
-Settings shown and waits one poll, then counts what each view draws: seven groups in the index and
-seven Guide links beside the groups' headings on this Mac, three (General, Inbox and Google Drive) in
+Settings shown and waits one poll, then counts what each view draws: eight groups in the index and
+eight Guide links beside the groups' headings on this Mac (Projects since release 7), three (General, Inbox and Google Drive) in
 the other Mac's view, where Drive's card names "studio’s Inbox", and two (General and Inbox) for a
 guest, who has no Drive; Opening files, Macs, Agents and Updates only on this Mac, and no fold open.
 It takes the `settings` picture and measures Settings over its own panel (`#setup`: the index, each
@@ -956,6 +956,26 @@ one exception is look-rail-few's: the archive cross (R15).
 - **Contrast, clipping and overlaps**: nothing else, in every view and state.
 
 Lines in `TODAY`: 16.
+
+### look-rail-icons
+
+Projects' pictures (release 7), in all three views and at 1440x900 and 1280x800. Garden's work folder is a
+git checkout with `public/favicon.svg`, pantry's holds `favicon.ico`, cellar's a 100 KB `icon.png`, over
+the 64 KB a found picture may be, kitchen has a picture picked through the viewer's route, and orchard has
+no folder. Each folder is recorded by a note its session flags after the file is written, and an `icons`
+op then reads the pictures list as the owner's page does, which starts the search. After two polls the
+closed rail draws garden's, kitchen's and pantry's pictures, each loaded with a width, and letters for
+cellar and orchard (`closed`, measured over the whole page); a guest, given garden only, has one mark,
+garden's picture. Show names opens the rail with the pictures beside the names (`open`), and a press on
+garden's mark draws its picture in the bar's chip (`chip`, the bar measured). On this Mac Settings shows
+the Projects group with each project's source line (`settings`, measured over the bar and Settings);
+another Mac's page and a guest's have no Projects group. Its one exception is look-rail-few's: the
+archive cross.
+
+- **Contrast, clipping and overlaps**: nothing, in every view and state: the projects hold notes, not
+  asks, so Home shows no queue.
+
+Lines in `TODAY`: 0.
 
 ### look-keys
 
@@ -1474,8 +1494,14 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   owner's page does; no `flag` or `row` may follow in that project, as one would reopen it) and
   `mesh` (turns the mesh on, once per case: it writes `mesh.json` naming one agent with no
   address, which the viewer marks invalid and never contacts, and waits up to 10 seconds for the
-  viewer to read it). `status` takes `detail`, `children` and `done` as the MCP tool does; `age`
-  takes `silent`, which also moves the open span's last activity.
+  viewer to read it). `status` takes `detail`, `children` and `done` as the MCP tool does, and
+  `git` (release 7: makes the session's work folder a git checkout first, so its server records the
+  folder as the project's); `age` takes `silent`, which also moves the open span's last activity.
+  Release 7 adds three ops for projects' pictures: `file` (writes a generated `svg`, `png` or `ico`
+  `picture` at a relative `path` in a seeded `session`'s work folder, padded to `bytes`, at most
+  300000, when given; it refuses a file already there), `pick` (picks a 64 px picture for a `project`
+  through the viewer's own route with its origin, as Settings does) and `icons` (reads the pictures
+  list as the owner's page does each poll, which starts the search for a folder first recorded).
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `scroll` (a real mouse wheel of `dy` CSS px, down when positive, at the centre of the part of the element inside the window, with the real pointer moved there first and left over it, as a person's is on what they scroll, until the reads settle; it fails when the element, or its nearest ancestor that scrolls, else the page, did not move, or when the page built that scroller again during the reads, the pointer on it or not; the pointer then rests), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, `writes` (how many writes
@@ -1589,8 +1615,9 @@ Attach mode runs exactly one combination, so it needs one `--theme`, one `--size
 meet the first one's asks. Start the copy on a new database for each run. The tool refuses a
 database outside `$TMPDIR` or under the real `~/.agent-inbox`, a port outside 4400-4499, a case
 that seeds no ask (no `flag` op), as it would have nothing to look for, and, before anything starts,
-a case that seeds a `close` or a `mesh` op, in its seed list or in a step: a close writes to the
-viewer before the tool has confirmed that it reads `--db`, and a mesh op writes a mesh folder in
+a case that seeds a `close`, `pick`, `icons` or `mesh` op, in its seed list or in a step: a close, a
+pick or an icons read (whose search records what it found) writes to the viewer before the tool has
+confirmed that it reads `--db`, and a mesh op writes a mesh folder in
 the run folder, which the app never reads. After seeding, it reads `/api/items` from the viewer on
 `--viewer-port` and stops unless every ask it seeded is there, so a viewer that reads another store
 than `--db` is never driven. It reloads the page and only detaches at the end: it never closes the

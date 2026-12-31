@@ -190,7 +190,7 @@ DOM tests (`test/dom`):
 - `test/dom/queue-existence.test.ts`: `#tabs`
 - `test/dom/queue-hidden-target.test.ts`: `#tabs`
 - `test/dom/queue-roving.test.ts`: `#tabs`, `showInbox(`
-- `test/dom/rail-open.test.ts`: `#tabs`, `showInbox(`
+- `test/dom/rail-open.test.ts`: `.tab[data-tab=`, `#tabs`, `showInbox(`
 - `test/dom/rail-tip.test.ts`: `#railTip`
 - `test/dom/recovery-mission-visibility.test.ts`: `.tab[data-tab=`
 - `test/dom/recovery-plans-visibility.test.ts`: `.tab[data-tab=`
@@ -750,6 +750,7 @@ DOM tests (`test/dom`):
 - `test/dom/launcher-actions.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
 - `test/dom/launcher.test.ts`: `data-tab="cards"`
 - `test/dom/mesh-agents.test.ts`: `#cards`, `data-tab="cards"`, `.ma-card`
+- `test/dom/rail-open.test.ts`: `data-tab="cards"`
 
 Other tests:
 
@@ -992,3 +993,4 @@ Other tests:
 - `test/look-corners.test.ts`: `#keyboardHelp`
 - `test/look-depth.test.ts`: `#keyboardHelp`
 - `test/look-shell.test.ts`: `#keyboardHelp`
+- `test/shell.test.ts`: `#keyboardHelp`

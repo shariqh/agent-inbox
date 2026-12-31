@@ -1074,8 +1074,13 @@ html[data-rail="open"] { --rail-w: 220px; }
 html[data-rail="open"] .sidebar-shell { align-items: stretch; padding-inline: var(--sp-3); }
 html[data-rail="open"] .brand-mark { margin-left: var(--sp-1); }
 html[data-rail="open"] :is(.tabstrip, #rail, .rail-archived, .rail-foot, .keyboard-tools) { align-items: stretch; }
-html[data-rail="open"] :is(.rail-sep, .tab, .rail-row, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names) { width: auto; }
-html[data-rail="open"] :is(.tab, .rail-tab, .closed-projects-trigger, #keyboardHelp, .gear, .rail-names) { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-10px); text-align: left; }
+/* Keys (#keyboardHelp) sits in :where() in these lists, so each weighs as its classes and a later rule for one item, as
+   .rail-tab's below, wins by order; Keys' own id rule takes its open row from a rule of its own. An item given hidden
+   draws nothing, open or closed: the open row leaves it out, and each item's own display beats the browser's [hidden]. */
+html[data-rail="open"] :is(.rail-sep, .tab, .rail-row, .rail-tab, .closed-projects-trigger, .gear, .rail-names, :where(#keyboardHelp)) { width: auto; }
+:is(.tab, .rail-tab, .closed-projects-trigger, .gear, .rail-names)[hidden], #keyboardHelp[hidden] { display: none; }
+html[data-rail="open"] :is(.tab, .rail-tab, .closed-projects-trigger, .gear, .rail-names, :where(#keyboardHelp)):where(:not([hidden])) { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-10px); text-align: left; }
+html[data-rail="open"] #keyboardHelp:not([hidden]) { display: flex; width: auto; padding: 0 var(--sp-10px); }
 /* a mark's row centres its button while the rail is closed; open, the button fills the row, as a place fills its column */
 html[data-rail="open"] .rail-row { justify-items: stretch; }
 /* the 26 px disc stands where a 20 px icon does, and its name starts where theirs do */
@@ -1948,6 +1953,11 @@ a.link-file-action { text-decoration: none; }
 }
 .settings-row select { flex: none; min-width: 180px; max-width: 100%; min-height: 40px; padding: var(--sp-2) var(--sp-6) var(--sp-2) var(--sp-2); border: 1px solid var(--app-field-edge); border-radius: var(--radius-field); background: var(--app-field); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
+/* a label never breaks inside a word beside its choices: a row too narrow for both (1280 with names shown and a guide
+   open) takes the choices under the label. The words fill the room left of them, so a row that fits looks the same */
+.settings-row:has(> .settings-segmented) { flex-wrap: wrap; }
+.settings-row:has(> .settings-segmented) > .settings-row-text { flex: 1 1 0; min-width: auto; }
+.settings-row:has(> .settings-segmented) .settings-row-label { overflow-wrap: break-word; }
 .settings-segmented { display: inline-flex; flex: none; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--app-inset); overflow: hidden; }
 .settings-segment { position: relative; display: block; cursor: pointer; }
 .settings-segment + .settings-segment { border-left: 1px solid transparent; }
@@ -2317,9 +2327,13 @@ body.home-one-line .ht-line { box-sizing: content-box; padding-top: calc(var(--s
 .ht-item { display: flex; align-items: center; gap: var(--sp-6px); }
 .ht-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--slot, var(--app-p-stone)); }
 .ht-name { flex: none; max-width: 88px; overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; }
-.ht-lane { position: relative; flex: none; width: 120px; height: 10px; overflow: hidden; border-radius: var(--radius-seg); box-shadow: inset -1.5px 0 0 var(--app-text); }
-.ht-pill { position: absolute; top: 0; bottom: 0; background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 0 0 0 1px var(--slot, var(--app-p-stone)); }
-.ht-rail { position: absolute; bottom: 0; height: 2px; background: var(--app-accent-mark); }
+/* the lane is square, so its 1.5 px now-edge stays straight (a rounded lane bent it into a ")" beside a lane with nothing
+   drawn yet); its segments take the corner. The open ask is a rail under it with a 6 px dot where the ask began, so an
+   ask that has just come shows as the full form's dot does */
+.ht-lane { position: relative; flex: none; width: 120px; height: 10px; box-shadow: inset -1.5px 0 0 var(--app-text); }
+.ht-pill { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-seg); background: var(--slot-band, var(--app-p-stone-band)); box-shadow: inset 0 0 0 1px var(--slot, var(--app-p-stone)); }
+.ht-rail { position: absolute; top: calc(100% + 2px); height: 2px; background: var(--app-accent-mark); }
+.ht-rail::before { position: absolute; top: 50%; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--app-accent-mark); content: ""; transform: translate(-50%, -50%); }
 .ht-more { color: var(--app-muted); }
 .ht-quiet, .ht-empty { color: var(--app-text-soft); }
 .ht-quiet { margin-left: auto; }
@@ -2665,7 +2679,6 @@ body.home-one-line .ht-line { box-sizing: content-box; padding-top: calc(var(--s
    column's width (a container query, never a second width query), or one agent's page in its
    place. Global and never an ask, so ink2 for a card it cannot use and never the
    attention colour; no motion, and nothing enters or leaves the layout on hover or focus. */
-.tab[hidden] { display: none; }
 .agent-cards {
   container: agent-cards / inline-size;
   display: flex;
@@ -3388,6 +3401,8 @@ body:has(#guideSheet:not([hidden])) main { padding-right: calc(var(--guide-width
   /* Settings: a narrower index column; under 900 the index is a row above the groups (the 899 band) */
   .settings-layout { grid-template-columns: 170px minmax(0, 1fr); gap: var(--sp-5); }
   .settings-row { flex-wrap: wrap; }
+  /* every row wraps here by its words' whole width, the choices' row as well */
+  .settings-row:has(> .settings-segmented) > .settings-row-text { flex-basis: auto; }
   body:has(#guideSheet:not([hidden])) main { padding-right: var(--sp-4); }
   .guide-sheet { inset: 0; top: var(--hub-strip-h, 0px); z-index: 90; width: auto; border: 0; border-radius: 0; }
   /* #454 A.3: two columns of session cards, one in a narrow desk, where the

@@ -5,7 +5,7 @@
 // keeps the choice. Home folds by the width the open rail leaves it.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem } from '../../src/store.js'
+import { closeProject, insertItem } from '../../src/store.js'
 import { attachStylesheet, bootApp, click, freshDb, settle, setViewport, showInbox, useDomTest } from './harness.js'
 
 useDomTest()
@@ -300,5 +300,65 @@ describe('Home folds by the width the open rail leaves it', () => {
     document.getElementById('guideSheet')!.hidden = true
     await settle()
     expect(folded()).toBe(false)
+  })
+})
+
+describe('a hidden item stays hidden in the open rail', () => {
+  it('draws no Agent cards tab while the cards are not shown, and hides any listed item given hidden', async () => {
+    attachStylesheet()
+    localStorage.setItem(KEY, 'true')
+    const d = seed('garden', 'cellar')
+    closeProject(d, 'cellar')
+    await bootApp(d)
+    expectOpen(true)
+    const cards = document.querySelector<HTMLElement>('#tabs .tab[data-tab="cards"]')!
+    expect(cards.hidden).toBe(true)
+    expect(getComputedStyle(cards).display).toBe('none')
+    // every item the open rail draws as a row: hidden wins over its display: flex
+    for (const el of [marks()[0], document.querySelector<HTMLElement>('.closed-projects-trigger'), document.getElementById('keyboardHelp'), document.querySelector<HTMLElement>('.gear'), button()]) {
+      expect(el, 'an item the open rail lists').toBeTruthy()
+      expect(getComputedStyle(el!).display).toBe('flex')
+      el!.hidden = true
+      expect(getComputedStyle(el!).display).toBe('none')
+    }
+  })
+})
+
+/** A length in px. jsdom returns var() unresolved, so the sheet's own root values stand in; a calc() here only adds and
+ * takes away px. */
+function px(value: string): number {
+  const css = document.head.querySelector('style')!.textContent!
+  const resolved = value.replace(/var\((--[\w-]+)\)/g, (_, name: string) => css.match(new RegExp(`${name}:\\s*([^;]+);`))![1]!.trim())
+  const terms = resolved.replace(/^calc\((.*)\)$/, '$1').match(/[+-]?\s*[\d.]+px/g)
+  expect(terms, `a length in px: ${value}`).toBeTruthy()
+  return terms!.reduce((sum, term) => sum + Number(term.replace(/\s|px/g, '')), 0)
+}
+
+/** Where a row's name starts inside its button: its padding, then its icon or its mark's disc, then the gap. */
+function nameStart(el: HTMLElement, paddingLeft = getComputedStyle(el).paddingLeft): number {
+  const s = getComputedStyle(el)
+  expect(s.display).toBe('flex')
+  return px(paddingLeft) + px(getComputedStyle(el.firstElementChild!).width) + px(s.gap)
+}
+
+describe('the open rail lines its names up', () => {
+  it('starts a project\'s name where a place\'s name starts: the .rail-tab rule\'s gap and padding apply', async () => {
+    attachStylesheet()
+    localStorage.setItem(KEY, 'true')
+    await bootApp(seed('garden'))
+    expectOpen(true)
+    const place = document.querySelector<HTMLElement>('#tabs .tab[data-tab="dashboard"]')!
+    const mark = marks()[0]!
+    expect(mark.firstElementChild!.classList.contains('project-disc')).toBe(true)
+    // jsdom drops a padding shorthand that holds var(), so a place's padding is read from the open rule's text
+    const sheet = document.head.querySelector('style')!.textContent!
+    const placePadding = sheet.match(/html\[data-rail="open"\] :is\(\.tab,[^{]*\{[^}]*display: flex;[^}]*padding: 0 (var\(--[\w-]+\));/)![1]!
+    // 10 + 20 + 12 for a place, and 7 + 26 + 9 for a project
+    expect(nameStart(place, placePadding)).toBe(42)
+    expect(nameStart(mark)).toBe(42)
+    // Keys, its own rule an id's, still draws as a row as wide as the rail
+    const keys = document.getElementById('keyboardHelp')!
+    expect(getComputedStyle(keys).display).toBe('flex')
+    expect(getComputedStyle(keys).width).toBe('auto')
   })
 })

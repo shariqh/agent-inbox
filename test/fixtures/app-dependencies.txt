@@ -69,6 +69,7 @@ node_modules/@esbuild/win32-x64
 node_modules/@exodus/bytes
 node_modules/@hono/node-server
 node_modules/@isaacs/fs-minipass
+node_modules/@isaacs/nonrecursive-glob-match
 node_modules/@jridgewell/sourcemap-codec
 node_modules/@leeoniya/ufuzzy
 node_modules/@malept/cross-spawn-promise
@@ -87,6 +88,7 @@ node_modules/@rolldown/binding-linux-s390x-gnu
 node_modules/@rolldown/binding-linux-x64-gnu
 node_modules/@rolldown/binding-linux-x64-musl
 node_modules/@rolldown/binding-openharmony-arm64
+node_modules/@rolldown/binding-wasm32-wasi
 node_modules/@rolldown/binding-win32-arm64-msvc
 node_modules/@rolldown/binding-win32-x64-msvc
 node_modules/@rolldown/pluginutils
@@ -130,7 +132,6 @@ node_modules/call-bound
 node_modules/chai
 node_modules/chownr
 node_modules/color-convert
-node_modules/commander
 node_modules/content-disposition
 node_modules/content-type
 node_modules/convert-source-map
@@ -265,6 +266,7 @@ node_modules/murmur-32
 node_modules/nan
 node_modules/nanoid
 node_modules/napi-build-utils
+node_modules/napi-windows-process-start-time
 node_modules/negotiator
 node_modules/nice-try
 node_modules/node-abi

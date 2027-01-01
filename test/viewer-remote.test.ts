@@ -197,8 +197,6 @@ describe('step 4: the path form, read from the raw request target', () => {
     ['a double slash', '/api//items'],
     ['a leading double slash', '//api/items'],
     ['a double slash in the query', '/api/items?x=//y'],
-    ['a backslash', '/api\\setup'],
-    ['a backslash in a static path', '/static\\..\\api\\setup'],
     ['a dot-dot segment', '/static/../api/setup'],
     ['a dot-dot segment at the end', '/api/items/..'],
     ['a dot segment', '/./index.html'],
@@ -213,6 +211,17 @@ describe('step 4: the path form, read from the raw request target', () => {
 
   it('a non-ASCII byte never reaches the gate: Node\'s parser answers 400', async () => {
     const response = await get('/indexé.html', deviceHeaders(first))
+    expect(response.status).toBe(400)
+    expect(response.headers['x-agent-inbox-remote-boundary']).toBeUndefined()
+  })
+
+  // Since @hono/node-server 2.1.11 a backslash before the query is refused while the request is
+  // built, so over HTTP it never reaches the gate; the raw-path cases below still test the gate's own check.
+  it.each([
+    ['a backslash', '/api\\setup'],
+    ['a backslash in a static path', '/static\\..\\api\\setup'],
+  ])('%s never reaches the gate: node-server answers 400: %s', async (_name, target) => {
+    const response = await get(target, deviceHeaders(first))
     expect(response.status).toBe(400)
     expect(response.headers['x-agent-inbox-remote-boundary']).toBeUndefined()
   })
